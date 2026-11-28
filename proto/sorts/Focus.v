@@ -599,6 +599,33 @@ Proof. exact (sall_elim _ (f_unit _ _ _ _ _ _ _ _ H B) K t x). Qed.
 
 End FamUse.
 
+(** ** The classes
+
+    A sort's family and its Kleisli function ([SortKleisli]); its
+    variables and laws ([SortSyntax]); a family over some of the sorts of
+    a carrier, its Kleisli function and laws ([FamKleisli],
+    [FamSyntax]).  Keyed on the user's families and the sort's place
+    ([a] sorts to its left, [b] to its right); the laws are the records
+    above, so a user proves them as before ([kleisli_induction]) and
+    declares the instances from them. *)
+Class SortKleisli (a b : nat) (F : arity (radd a (S b))) := skleisli : sort_kl a b F.
+
+Class SortSyntax (a b : nat) (F : arity (radd a (S b))) {kp : SortKleisli a b F} := {
+  svar : forall K, var (focus K) -> F @ K;
+  slaws : sort_laws a b F svar kp }.
+
+Class FamKleisli (aT bT : nat) (s : mask) (F : arity (radd (lkept s aT) (S (rkept s aT bT))))
+    (T : arity (radd aT (S bT))) :=
+  fkleisli : fam_kl_in aT bT s F T.
+
+Class FamSyntax (aT bT : nat) (s : mask) (F : arity (radd (lkept s aT) (S (rkept s aT bT))))
+    {kp : SortKleisli _ _ F} {sy : SortSyntax _ _ F} (T : arity (radd aT (S bT))) {kt : FamKleisli aT bT s F T} :=
+  flaws : fam_laws aT bT s F svar kp T kt.
+
+Arguments skleisli {a b F kp} B M f {K L} x t : rename.
+Arguments svar {a b F kp sy} K v : rename.
+Arguments fkleisli {aT bT s F T kt} B M f {K L} x t : rename.
+
 (** ** All the laws at once
 
     [kleisli_induction] proves law records ([sort_laws], [fam_laws]),
@@ -858,10 +885,18 @@ Proof. kleisli_induction. Defined.
 
 (** Types inside terms, over the first of their sorts: where [kl_tmty]
     calls [kl_ty], the laws of [kl_ty] (through the restriction). *)
-Let ty_in_tm := true :: false :: nil.
+Definition ty_in_tm : mask := true :: false :: nil.
 
 Definition tmty_laws : fam_laws 0 1 ty_in_tm ty (fun K v => tyvar v) (@kl_ty) tm (@kl_tmty).
 Proof. kleisli_induction using ty_laws. Defined.
+
+(** The instances. *)
+#[export] Instance ty_kl : SortKleisli 0 0 ty := @kl_ty.
+#[export] Instance ty_sy : SortSyntax 0 0 ty := {| svar K v := tyvar v; slaws := ty_laws |}.
+#[export] Instance tm_kl : SortKleisli 1 0 tm := @kl_tm.
+#[export] Instance tm_sy : SortSyntax 1 0 tm := {| svar K v := tmvar v; slaws := tm_laws |}.
+#[export] Instance tmty_kl : FamKleisli 0 1 ty_in_tm ty tm := @kl_tmty.
+#[export] Instance tmty_sy : FamSyntax 0 1 ty_in_tm ty tm := tmty_laws.
 
 (** Independent records together: each by its own induction. *)
 Goal sort_laws 0 0 ty (fun K v => tyvar v) (@kl_ty) /\ sort_laws 1 0 tm (fun K v => tmvar v) (@kl_tm).

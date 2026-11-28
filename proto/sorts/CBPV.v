@@ -105,6 +105,12 @@ Definition comp_laws : fam_laws 0 0 all_sorts val (fun K v => vvar v) (@kl_val) 
     (fun B n => proj2 (kl_vc_unit B n))
     (fun B M Mi g f n => proj2 (kl_vc_assoc (B := B) (M := M) Mi g f n)).
 
+(** The instances. *)
+#[export] Instance val_kl : SortKleisli 0 0 val := @kl_val.
+#[export] Instance val_sy : SortSyntax 0 0 val := {| svar K v := vvar v; slaws := val_laws |}.
+#[export] Instance comp_kl : FamKleisli 0 0 all_sorts val comp := @kl_comp.
+#[export] Instance comp_sy : FamSyntax 0 0 all_sorts val comp := comp_laws.
+
 (** ** All at once *)
 
 Goal sort_laws 0 0 val (fun K v => vvar v) (@kl_val) /\ fam_laws 0 0 all_sorts val (fun K v => vvar v) (@kl_val) comp (@kl_comp).
