@@ -602,7 +602,7 @@ Proof.
   all: apply (f_equal (fun e => gapply0 Bo ρ' (projT1 u) Mx _ L HL1 Hρ _ _ (dof (B := Bo) e) v2)), main_other.
 Qed.
 
-Theorem kl_apply_other {N M} (a : adj (fun k => F @ refocus Bo k) N M) K L (x : descent (refocus Bo' N) M K L) t :
+Theorem kl_apply_other {N M} (a : adj (sterm Bo) N M) K L (x : descent (refocus Bo' N) M K L) t :
   skleisli _ _ (apply Bo a) (fapp (psnoc pnil sother) x) t = skleisli _ _ (apply Bo' (pmap wkb a)) x t.
 Proof.
   rewrite <- (kp_rebase LW); apply (kp_ext LW); intros K' L' x' v; unfold rebase_m.
@@ -611,7 +611,7 @@ Proof.
 Qed.
 
 (** At a variable. *)
-Theorem apply_other {N M} (a : adj (fun k => F @ refocus Bo k) N M) K L (x : descent (refocus Bo' N) M K L) v :
+Theorem apply_other {N M} (a : adj (sterm Bo) N M) K L (x : descent (refocus Bo' N) M K L) v :
   apply Bo a K L (fapp (psnoc pnil sother) x) v = apply Bo' (pmap wkb a) K L x v.
 Proof.
   rewrite (apply_gapply0 Bo a top_HL (top_aok a)), (apply_gapply0 Bo' (pmap wkb a) top_HL (top_aok (pmap wkb a))).

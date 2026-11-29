@@ -852,6 +852,12 @@ Local Notation descent := (descent na nb).
     k v] as the variable [v]). *)
 Definition svar_at (Bo : scopes na nb) k (v : var k) : F @ refocus Bo k := tv (refocus Bo k) v.
 
+(** The sort's terms at bases [Bo], with the focus's scope [k]: the term
+    family of its substitutions and their adjustments (named, so that
+    the laws, the nodes and the adjustments [names] builds say it the same
+    way, and briefly). *)
+Definition sterm (Bo : scopes na nb) (k : nat) : Type := F @ refocus Bo k.
+
 (** [kp_ext] as the class's function. *)
 Lemma kl_ext {B M} (f g : morph na nb F B M) (E : forall K L x v, f K L x v = g K L x v) {K L} (x : descent B M K L) t :
   kl f x t = kl g x t.
@@ -960,8 +966,8 @@ Proof. intros Hx; rewrite (proj2 (compose_spec _ _ (radj_wf a) Hx)); reflexivity
 Section Base.
 
 Context (Bo : scopes na nb).
-Local Notation term := (fun k => F @ refocus Bo k).
-Local Notation P := {k & F @ refocus Bo k}.
+Local Notation term := (sterm Bo).
+Local Notation P := {k & sterm Bo k}.
 Local Notation nadj := (@nadj P).
 
 (** As [gapply]: descents of the sort's own [ext] ([main]); a variable
@@ -1796,7 +1802,7 @@ Lemma fk_rebase_apply {B M K1 L1} (x1 : descent aT bT B M K1 L1) (f : morph_in s
 Proof. exact (eq_trans (eq_sym (fk_rebase fs f x1 x t)) (fk_ext fs _ _ E x t)). Qed.
 
 Context (Bt : scopes aT bT).
-Local Notation term := (fun k => F @ refocus (zsub s Bt) k).
+Local Notation term := (sterm (zsub s Bt)).
 
 Definition fsub0 : forall N M, adj term N M -> T @ refocus Bt N -> T @ refocus Bt M :=
   fun N M a t => fkleisli (refocus Bt N) M (apply (zsub s Bt) a) here t.

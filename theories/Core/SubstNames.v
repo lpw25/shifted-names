@@ -29,8 +29,8 @@ From Ltac2 Require Import Ltac2.
 (** The sorts' families are in [fam]'s universe: the constraints the
     lemmas [names] uses on them need, once. *)
 Definition univ_pmap {a b} (F : arity (radd a (S b))) (B B' : scopes a b) :=
-  (@g_pmap_def (fun k => F @ refocus B k) (fun k => F @ refocus B' k), @pmap (fun k => F @ refocus B k) (fun k => F @ refocus B' k),
-   @pmapf (fun k => F @ refocus B k) (fun k => F @ refocus B' k)).
+  (@g_pmap_def (sterm (F := F) B) (sterm (F := F) B'), @pmap (sterm (F := F) B) (sterm (F := F) B'),
+   @pmapf (sterm (F := F) B) (sterm (F := F) B')).
 
 (** ** Reading the goal *)
 
@@ -341,20 +341,43 @@ Ltac2 peel_fam (c : constr) : (constr * constr) option :=
   end.
 
 (** Each round, every such term one binder down, in one rewrite. *)
-Ltac2 rec push_descents () : unit :=
-  let cs := Names.apps_of (Names.lit_inds ()) constr:(@skleisli) constr:(@Subst.apply) (Control.goal ()) [] in
-  let fs := Names.apps_of (Names.lit_inds ()) constr:(@fkleisli) constr:(@fkleisli) (Control.goal ()) [] in
-  let bt := Names.new_rb () in
-  List.iter (fun c => match peel_fam c with
-                      | Some (r, pf) => Names.rb_push bt c r pf
-                      | None => () end) fs;
-  List.iter (fun c => match peel c with
-                      | Some (r, pf) => Names.rb_push bt c r pf
-                      | None => () end) cs;
-  match bt.(Names.rb_eqs) with
-  | [] => ()
-  | _ => Names.rb_flush bt; push_descents ()
+(** Whether [p] matches somewhere in the goal (matched in OCaml, without
+    an Ltac2 traversal). *)
+Ltac2 has_sub (p : pattern) : bool :=
+  match Control.case (fun () => Pattern.matches_subterm p (Control.goal ())) with
+  | Val _ => true
+  | Err _ => false
   end.
+
+(** The closed applications of [skleisli], [apply] and [fkleisli]. *)
+Ltac2 rec kl_apps (li : inductive list) (c : constr) (acc : constr list) : constr list :=
+  if Names.is_lit li c then acc else
+  let acc :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App h _ =>
+        if (if Constr.equal h constr:(@skleisli) then true
+            else if Constr.equal h constr:(@Subst.apply) then true else Constr.equal h constr:(@fkleisli))
+        then (if Constr.Unsafe.is_closed c then c :: acc else acc) else acc
+    | _ => acc
+    end in
+  let r := Ref.ref acc in
+  Constr.Unsafe.iter (fun x => Ref.set r (kl_apps li x (Ref.get r))) c;
+  Ref.get r.
+
+(** Each round, every such term one binder down, in one rewrite; only
+    when there are binders gone under ([cbn] has run). *)
+Ltac2 rec push_descents () : unit :=
+  if has_sub pat:(@under _ _ _ _ _ _ _ _) then
+    let cs := kl_apps (Names.lit_inds ()) (Control.goal ()) [] in
+    let bt := Names.new_rb () in
+    List.iter (fun c => match (match peel_fam c with Some x => Some x | None => peel c end) with
+                        | Some (r, pf) => Names.rb_push bt c r pf
+                        | None => () end) cs;
+    match bt.(Names.rb_eqs) with
+    | [] => ()
+    | _ => Names.rb_flush bt; push_descents ()
+    end
+  else ().
 
 (** ** Conversions *)
 
@@ -425,7 +448,8 @@ Ltac2 fold_kleisli () : unit :=
 (** Step 3: the substitutions at the root, as nodes. *)
 Ltac2 node_of (na : constr) (nb : constr) (fF : constr) (kp : constr) (sy : constr) (bo : constr)
     (n : constr) (m : constr) (ad : constr) (t : constr) : constr :=
-  let lw := Names.app constr:(@subst_law) [na; nb; fF; kp; sy; canon_scopes bo] in
+  let bo := canon_scopes bo in
+  let lw := Names.app constr:(@subst_law) [na; nb; fF; kp; sy; bo] in
   let (_, ta) := Names.split_app (Constr.type lw) in
   Names.app constr:(@csubst) [Array.get ta 0; Array.get ta 1; Array.get ta 2; lw; n; m; ad; t].
 
@@ -459,12 +483,11 @@ Ltac2 fam_node (aT : constr) (bT : constr) (s : constr) (cF : constr) (kp : cons
   univs_fam (Array.of_list args);
   Names.app constr:(@fsubst) (List.append args [lw; n; m; ad; t]).
 
-Ltac2 rec as_node (li : inductive list) (c : constr) : constr option :=
+Ltac2 as_node_with (inner : constr -> constr) (li : inductive list) (c : constr) : constr option :=
   if Bool.neg (Constr.Unsafe.is_closed c) then None else
   let (h, a) := Names.split_app c in
   let n := Array.length a in
   let at_here x := let (xh, _) := Names.split_app x in Constr.equal xh constr:(@here) in
-  let inner t := map_terms li (as_node li) t in
   if (if Constr.equal h constr:(@sub0) then Int.equal n 10 else false) then
     Some (node_of (Array.get a 0) (Array.get a 1) (Array.get a 2) (Array.get a 3) (Array.get a 4) (Array.get a 5)
             (Array.get a 6) (Array.get a 7) (inner (Array.get a 8)) (inner (Array.get a 9)))
@@ -493,29 +516,54 @@ Ltac2 rec as_node (li : inductive list) (c : constr) : constr option :=
             (Names.app constr:(@svar_at) [na; nb; fF; kp; sy; canon_scopes bo; nn; Array.get a 12]))
   else None.
 
+(** Each kind of substitution at the root, a node, an instance at a time
+    (the matching is OCaml's; each [change] replaces every occurrence of
+    the instance).  The patterns name every argument, in order. *)
+Ltac2 rec rounds (p : pattern) (f : constr array -> constr) : unit :=
+  if has_sub p then Names.attempt (fun () => Std.change (Some p) f (Names.concl ()); rounds p f) (fun _ => ()) else ().
+
 Ltac2 subst_nodes () : unit :=
   push_descents ();
   let li := Names.lit_inds () in
-  change_terms (as_node li).
+  (* a chain [t [a₁] … [aₙ]] at once: the node's term converted too *)
+  let rec chain t := match as_node_with chain li t with Some n => n | None => t end in
+  let flat c := match as_node_with chain li c with Some n => n | None => Control.throw Not_found end in
+  let app := Names.app in
+  let sub x i j := Array.to_list (Array.sub x i j) in
+  rounds pat:(@skleisli ?a ?b ?c ?d ?e ?f (@Subst.apply ?g ?h ?i ?j ?k ?l ?m ?n ?o) ?p ?q (@here ?r ?s ?t ?u) ?v)
+    (fun x => flat (app constr:(@skleisli)
+                      (List.concat [sub x 0 6; [app constr:(@Subst.apply) (sub x 6 9)]; sub x 15 2;
+                                    [app constr:(@here) (sub x 17 4)]; [Array.get x 21]])));
+  rounds pat:(@fkleisli ?a ?b ?c ?d ?e ?f ?g ?h (@Subst.apply ?i ?j ?k ?l ?m ?n ?o ?p ?q) ?r ?s (@here ?t ?u ?v ?w) ?x)
+    (fun x => flat (app constr:(@fkleisli)
+                      (List.concat [sub x 0 8; [app constr:(@Subst.apply) (sub x 8 9)]; sub x 17 2;
+                                    [app constr:(@here) (sub x 19 4)]; [Array.get x 23]])));
+  rounds pat:(@Subst.apply ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j ?k (@here ?l ?m ?n ?o) ?p)
+    (fun x => flat (app constr:(@Subst.apply)
+                      (List.concat [sub x 0 11; [app constr:(@here) (sub x 11 4)]; [Array.get x 15]])));
+  rounds pat:(@sub0 ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j) (fun x => flat (app constr:(@sub0) (Array.to_list x)));
+  rounds pat:(@fsub0 ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j ?k ?l ?m) (fun x => flat (app constr:(@fsub0) (Array.to_list x))).
 
 (** Step 4: [svar_at Bo k v] with the user's constructor. *)
 Ltac2 unfold_vars () : unit :=
-  let cache := { contents := [] } in
-  let body sy :=
-    match List.find_opt (fun (s, _) => Constr.equal s sy) (cache.(contents)) with
-    | Some (_, b) => b
-    | None => let b := svar_body sy in cache.(contents) := (sy, b) :: cache.(contents); b
-    end in
-  change_terms (fun c =>
-    let (h, a) := Names.split_app c in
-    if (if Constr.equal h constr:(@svar_at) then Int.equal (Array.length a) 8 else false) then
-      match body (Array.get a 4) with
-      | Some b =>
-          let k := Names.app constr:(@refocus) [Array.get a 0; Array.get a 1; Array.get a 5; Array.get a 6] in
-          Some (Constr.Unsafe.substnl [Array.get a 7; k] 0 b)
-      | None => None
-      end
-    else None).
+  if has_sub pat:(@svar_at _ _ _ _ _ _ _ _) then
+    let cache := { contents := [] } in
+    let body sy :=
+      match List.find_opt (fun (s, _) => Constr.equal s sy) (cache.(contents)) with
+      | Some (_, b) => b
+      | None => let b := svar_body sy in cache.(contents) := (sy, b) :: cache.(contents); b
+      end in
+    change_terms (fun c =>
+      let (h, a) := Names.split_app c in
+      if (if Constr.equal h constr:(@svar_at) then Int.equal (Array.length a) 8 else false) then
+        match body (Array.get a 4) with
+        | Some b =>
+            let k := Names.app constr:(@refocus) [Array.get a 0; Array.get a 1; Array.get a 5; Array.get a 6] in
+            Some (Constr.Unsafe.substnl [Array.get a 7; k] 0 b)
+        | None => None
+        end
+      else None)
+  else ().
 
 #[global] Ltac2 Set Names.names_fold_hook := fold_kleisli.
 #[global] Ltac2 Set Names.names_node_hook := subst_nodes.

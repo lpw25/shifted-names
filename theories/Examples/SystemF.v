@@ -104,7 +104,7 @@ Proof. commute_instance. Qed.
 (** ** Substitutions *)
 
 Notation tsub N M := (adj ty N M).
-Notation sub N K K' := (adj (fun k => tm N k) K K').
+Notation sub N K K' := (adj (tm N) K K').
 
 (** Parsed as the substitution ([sub0], [fsub0]); printed as what [cbn]
     and [names] leave, the Kleisli function along [apply] at the root. *)
