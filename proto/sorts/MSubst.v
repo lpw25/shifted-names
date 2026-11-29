@@ -1105,3 +1105,59 @@ Qed.
 End Other.
 
 End MSubst.
+
+(** ** Another family over the sorts: its substitution and law
+
+    A family [T] over sorts around the focus, containing the sort's
+    family over the sorts [s] keeps: substituted along the carrier's
+    [apply], at the other sorts' bases [Bt] (restricted, for the
+    carrier). *)
+Section Fam.
+
+Context {aT bT : nat} {s : mask} {F : arity (radd (lkept s aT) (S (rkept s aT bT)))}
+  {kp : SortKleisli _ _ F} {sy : SortSyntax _ _ F} {wn : SortWeaken _ _ F}
+  {T : arity (radd aT (S bT))} {kt : FamKleisli aT bT s F T} {fs : FamSyntax aT bT s F T}.
+
+Local Notation LW := (@slaws _ _ _ kp sy).
+
+Lemma fk_assoc {B M} Mi (g : morph_in s (refocus B Mi) M F) (f : morph_in s B (refocus M Mi) F) {K L} (x : descent aT bT B M K L) t :
+  fkleisli B M (comp_m _ _ F skleisli (B := zsub s B) (M := zsub s M) Mi g f) x t
+  = fkleisli _ _ g (fright Mi x) (fkleisli _ _ f (fleft Mi x) t).
+Proof. exact (sall_elim _ (sall_elim _ (f_assoc _ _ _ _ _ _ _ _ fs B M Mi g f) K t) L x). Qed.
+
+Context (Bt : scopes aT bT).
+Local Notation term := (fun k => F @ refocus (zsub s Bt) k).
+
+Definition fsub0 : forall N M, adj term N M -> T @ refocus Bt N -> T @ refocus Bt M :=
+  fun N M a t => fkleisli (refocus Bt N) (refocus Bt M) (apply (zsub s Bt) a) here t.
+
+Lemma fam_rel N M (a a' : adj term N M) :
+  (forall v : var N, drel (lawbase (fun k (v : var k) => svar (refocus (zsub s Bt) k) v) (sub0 (zsub s Bt)))
+                          (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
+  forall t, fsub0 N M a t = fsub0 N M a' t.
+Proof.
+  intros H t; unfold fsub0.
+  exact (fk_ext fs (B := refocus Bt N) (M := refocus Bt M) (apply (zsub s Bt) a) (apply (zsub s Bt) a')
+           (apply_rv (zsub s Bt) a a' (fun v => drel_rv (zsub s Bt) M _ _ (H v))) here t).
+Qed.
+
+Lemma fam_id N (t : T @ refocus Bt N) : fsub0 N N identity t = t.
+Proof.
+  unfold fsub0.
+  refine (eq_trans (fk_ext fs (B := refocus Bt N) (M := refocus Bt N) (apply (zsub s Bt) identity) (unit_m _ _ F svar (B := zsub s (refocus Bt N)) (M := zsub s (refocus Bt N)))
+             (fun K L x v => apply_identity (zsub s Bt) x v) here t) _).
+  exact (fk_unit fs (B := refocus Bt N) here t).
+Qed.
+
+Lemma fam_comp N M P' (a : adj term M P') (b : adj term N M) (t : T @ refocus Bt N) :
+  fsub0 M P' a (fsub0 N M b t) = fsub0 N P' (compose a b) t.
+Proof.
+  unfold fsub0.
+  refine (eq_trans (eq_sym (fk_assoc (B := refocus Bt N) (M := refocus Bt P') M (apply (zsub s Bt) a) (apply (zsub s Bt) b) here t)) _).
+  exact (fk_ext fs (B := refocus Bt N) (M := refocus Bt P') _ _ (fun K L x v => apply_compose (zsub s Bt) a b x v) here t).
+Qed.
+
+Definition fam_law : FamLaw (subst_law (zsub s Bt)) (fun k => T @ refocus Bt k) fsub0 :=
+  {| fl_rel := fam_rel; fl_id := fam_id; fl_comp := fam_comp |}.
+
+End Fam.
