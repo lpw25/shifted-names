@@ -235,47 +235,35 @@ hypotheses, closed as for one family.
 
 ## Moving a substitution of one sort past one of another (`proto/sorts/Commute.v`)
 
-*(Written for the earlier descents, whose other sorts had two sides; to be
-reworked for the one-sided ones. It does not build at present.)*
-
 Two sorts `i` left of `j` are two foci at once: a zipper with two holes
 (`scopes2 a c d`: the `a` sorts left of `i`, `i`, the `c` sorts between, `j`,
 the `d` sorts right of `j`). Seen from either hole it is a one-hole zipper
-(`zi`, `zj`). The witness is a path of two-hole zippers of `ext`s
-(`descent2`), a witness for either sort step by step (`wi`, `wj`); each
-substitution sees the other's `ext` read from the side it is on (`flipx`,
-`flipy`). All of these are plain functions (maps over the path).
+(`zi`, `zj`). A step of the witness (`descent2`) has, for each hole, its
+input and output scopes, and for every other sort its scope. Each
+substitution sees the witness with the other hole at its input or at its
+output scope (`viL`, `viR` from `i`; `vjL`, `vjR` from `j`): maps over the
+path.
 
-The two views plug to the same vector by computation only for a concrete
-number of sorts between (for an abstract `c` even the vectors' lengths
-differ as expressions), so the class is stated on the two-hole zipper
-itself: both substitutions act on the family there (`T2`), and nothing
-relates the views. The morphism of `j`'s sort mapped by a substitution of
-`i`'s (`tmap`) is defined once, from the class:
+The law: `i`'s substitution `g` moves past `j`'s (`f`, becoming `f'`) on any
+term whenever it does so at each variable; and `g` keeps `j`'s variables:
 
 ```coq
-Record commute kx ky := {
-  move : forall B M h f K L (X : descent2 B M K L) t,
-    kx _ _ h _ _ (flipy X) (ky _ _ f _ _ X t) = ky _ _ (tmap kx h f) _ _ (flipx X) (kx _ _ h _ _ X t) }.
+c_move : … (forall K L X v, kx g (viR X) (yapp f (vjL X) v) = yapp f' (vjR X) v) ->
+         forall K L X t, kx g (viR X) (ky f (vjL X) t) = ky f' (vjR X) (kx g (viL X) t)
 ```
 
-The user registers their own two Kleisli functions, naming the two sorts
-(sorts 0 and 1 of 2), and the law's proof is a library tactic (recursion on
-the term; at a variable, and at a family inside, the two sides' witnesses
-are the same step by step, by induction on the path; under a binder the
-witness goes under):
+Stated with a hypothesis at variables, nothing maps `j`'s morphisms back
+from `j`'s view to the two-hole zipper. The user registers their two
+Kleisli functions and `j`'s variables (the morphisms' types are read off the
+user's functions); the proof is a library tactic (at a variable the
+hypothesis; under a binder the witness goes under; at a family inside, the
+two sides' restricted witnesses are the same step by step):
 
 ```coq
-Definition tm_types_terms := register 2 0 1 (uncurry 2 tm) (@kl_tmty) (@kl_tm).
+Definition tm_types_terms := register 2 0 1 (uncurry 2 tm) (@kl_tmty) (@kl_tm) (fun K v => (tmvar v : tm @ K)).
 Theorem tm_commute : commute tm_types_terms.
 Proof. commute_proof. Qed.
 ```
-
-`register` reads the morphisms of the first sort's substitution off the
-user's function, so the mask is not repeated. Going back from `j`'s view
-(`unzj`, `unwj`) rebuilds the sorts between, whose vector ends in a unit
-tail with no eta; the tail is taken from the zipper seen from, so the
-result is the same zipper by computation.
 
 Checked on System F (types past terms) and on a family with a sort between
 (types past terms, regions between: `tm3_commute`).
@@ -353,9 +341,9 @@ computation.
 
 1. `Weak.v` covers one other sort, to the left, whose carrier does not
    have the substituted sort; generalise to other shapes and to several
-   other sorts (one piece each, in turn). Rework `Commute.v` (the general
-   law, for `names` to move substitutions of different sorts past each
-   other) on the one-sided descents, in the form of `Commute`.
+   other sorts (one piece each, in turn). Derive `Weak.v`'s weakening from
+   `Commute.v`'s law (the case of a shift), so each pair of sorts has one
+   commuting instance, used by the weakening and by `names`.
 2. Move the machinery into `theories/Core`, replacing `Syntax.v`, the
    one-sorted part of `Subst.v` and `SyntaxMap`; port the examples.
 3. `names` on the multi-sorted machinery: its hooks, and moving a
