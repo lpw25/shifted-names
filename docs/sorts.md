@@ -291,12 +291,14 @@ result is built at the output scopes; a payload result is weakened along
 the other sorts' binders crossed, step by step in the descent's order
 (`wk`, a fold of the class's `wks`).
 
-Weakening is a class, `SortWeaken a b F`: along one step, by the other
-sorts' parts of it, with three laws: along no binders it is nothing
-(`wks_here`); it keeps the focused sort's variables (`wks_var`); and it is a
-syntax map for the focused sort's substitution at the root
-(`wks_kleisli`, the law `SyntaxMap` states today). With no other sorts it is
-the identity (`weaken00`, an instance for every `0 0` family).
+Weakening is part of the substitution's class: `SortSyntax a b F` holds the
+sort's variables, its laws, and `sweak`, a record: the weakening along one
+step, by the other sorts' parts of it, with three facts: along no binders it
+is nothing (`wks_here`); it keeps the focused sort's variables
+(`wks_var`); and it is a syntax map for the focused sort's substitution at
+the root (`wks_kleisli`, the law `SyntaxMap` states today). With no other
+sorts it is the identity (`weak00`). A sort with others builds it from
+their Kleisli functions on its family (`proto/sorts/Weak.v`, below).
 
 `Subst.v`'s laws are proved directly over descents, with no one-sorted
 layer. The device is the *natural* morphism: one whose result along a
@@ -316,26 +318,41 @@ the path). Proved:
   `names`' `SubstLaw` (`subst_law Bo`);
 * a family's substitution and its `FamLaw` (`fam_law Bt`).
 
-## System F's terms (`proto/sorts/SysF.v`)
+## A substitution's weakening, from the other sort's (`proto/sorts/Weak.v`)
 
-Substituting terms, a payload under type binders has its types shifted:
-`wks_tm` is the user's `kl_tmty` with a shift of the type sort (`shift_m`,
-from the type sort's variables). Two of its laws hold by computation or by
-the unit law of `kl_tmty`. The third is by induction on the term, along
-four related descents built by the same `under`s (`rel`): the term
-substitution at the two type scopes, and the shift in the result and in the
-term. At a variable it is the commuting of two shifts of the type sort,
-from `kl_tmty`'s laws and arithmetic (`shc_comm`). With the instance
-`tm_wk`, `subst_law` holds for System F's terms, and a named variable
+For a family over two sorts substituted in the second, the first kept by
+the family's other Kleisli function (`kl_tmty` on System F's terms, over
+the carrier of the first sort alone): payloads under the first sort's
+binders are shifted by it (`wks_tm`, with a shift built from the carrier's
+variables). The weakening's first fact is that function's unit law; the
+other two are the commuting law (`commuting`), stated along four related
+descents built by the same `under`s (`rel`): the substitution at the other
+sort's two scopes, and the shift in the result and in the term. The user
+proves it by `commute_proof`, an induction on the term: at a variable the
+library's `commute_var` (the payload's shifts commute, from the carrier
+function's laws and arithmetic); under a binder the induction hypothesis one
+binder down; at the carrier, the restricted descents are the same. For
+System F (`proto/sorts/SysF.v`):
+
+```coq
+Lemma tm_commuting : commuting (fun K v => tmvar v).
+Proof. commute_proof. Qed.
+
+#[export] Instance tm_sy : SortSyntax 1 0 tm :=
+  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak_left1 _ tm_commuting |}.
+```
+
+With it `subst_law` holds for System F's terms, and a named variable
 substituted under a type binder has its payload's types shifted, by
 computation.
 
 ## Still to do
 
-1. Derive the weakening instance from the user's Kleisli functions by a
-   tactic (as `kleisli_induction` does for the laws), rather than the
-   proof by hand in `SysF.v`; rework `Commute.v` for the one-sided
-   descents.
+1. `Weak.v` covers one other sort, to the left, whose carrier does not
+   have the substituted sort; generalise to other shapes and to several
+   other sorts (one piece each, in turn). Rework `Commute.v` (the general
+   law, for `names` to move substitutions of different sorts past each
+   other) on the one-sided descents, in the form of `commuting`.
 2. Move the machinery into `theories/Core`, replacing `Syntax.v`, the
    one-sorted part of `Subst.v` and `SyntaxMap`; port the examples.
 3. `names` on the multi-sorted machinery: its hooks, and moving a
