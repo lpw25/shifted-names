@@ -1702,7 +1702,7 @@ Proof.
     intros Hs; apply scoped_spec in Hs as [_ Hv]; apply Hv, Is_true_s_elim, var_ok.
   - unfold rv, rvn; cbn [lower projT1 projT2]; intros d L HL t [Hρ ->].
     unfold svar_at; rewrite (s_var _ _ _ _ _ LW), lower_rapply.
-    rewrite (gapply0_natural (radj_n W) K M d L HL (Is_true_s_intro Hρ) here w).
+    rewrite (gapply0_natural (radj_n W) K M d L HL _ here w).
     assert (Hout : outer (ext_depth (@ext_here K L)) (var_raw w)) by (unfold outer; cbn; lia).
     pose proof (rvn_gapply0 _ _ _ _ _ HL (Is_true_s_intro Hρ) ext_here w (W_HL M d ext_here HL) Hout) as R.
     cbn [ext_depth] in R; rewrite down0 in R.
