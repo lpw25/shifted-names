@@ -1793,7 +1793,7 @@ Lemma fk_rebase_apply {B M K1 L1} (x1 : descent aT bT B M K1 L1) (f : morph_in s
     (E : forall K L y v, rebase_m (lkept s aT) (rkept s aT bT) (restrict s x1) f K L y v = g K L y v)
     {K L} (x : descent aT bT K1 L1 K L) t :
   fkleisli B M f (fapp x1 x) t = fkleisli K1 L1 g x t.
-Proof. rewrite <- (fk_rebase fs f x1 x t); exact (fk_ext fs _ _ E x t). Qed.
+Proof. exact (eq_trans (eq_sym (fk_rebase fs f x1 x t)) (fk_ext fs _ _ E x t)). Qed.
 
 Context (Bt : scopes aT bT).
 Local Notation term := (fun k => F @ refocus (zsub s Bt) k).
