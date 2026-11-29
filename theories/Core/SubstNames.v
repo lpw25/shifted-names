@@ -26,6 +26,12 @@ From Stdlib Require Import Arith StrictProp.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Sorts Subst PMap Names.
 From Ltac2 Require Import Ltac2.
 
+(** The sorts' families are in [fam]'s universe: the constraints the
+    lemmas [names] uses on them need, once. *)
+Definition univ_pmap {a b} (F : arity (radd a (S b))) (B B' : scopes a b) :=
+  (@g_pmap_def (fun k => F @ refocus B k) (fun k => F @ refocus B' k), @pmap (fun k => F @ refocus B k) (fun k => F @ refocus B' k),
+   @pmapf (fun k => F @ refocus B k) (fun k => F @ refocus B' k)).
+
 (** ** Reading the goal *)
 
 (** A descent [under tₖ (… (under t₁ here))]: the binders [t₁ … tₖ],

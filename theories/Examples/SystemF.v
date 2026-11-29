@@ -178,3 +178,16 @@ Example named_under_tlam :
   (tlam (tmvar (fvar "x" 0)) : tm 1 0) [[ ⟦ "x" := (lam (tyvar bvar0) (tmvar bvar0) : tm 1 0) ⟧ ]]
   = tlam (lam (tyvar (@mk_var 2 (mk_rvar None 1) stt)) (tmvar bvar0)).
 Proof. reflexivity. Qed.
+
+(** ** Term substitution under type binders
+
+    Going under a type binder, the payloads are weakened past it (the
+    class's weakening, from the commuting law): [names] maps them, as
+    [pmap]. *)
+Example sub_tlam_compose {N K K' K''} (a1 : sub N K K') (a2 : sub N K' K'') (b : tm (S N) K) :
+  (tlam b) [[a1]] [[a2]] = (tlam b) [[a1 ⨾ a2]].
+Proof. cbn; names; reflexivity. Qed.
+
+Example sub_tlam_lam {N K K'} (a : sub N K K') (A : ty (S N)) (b : tm (S N) (S K)) :
+  (tlam (lam A b)) [[a]] [[⟦⟧]] = (tlam (lam A b)) [[a]].
+Proof. cbn; names; reflexivity. Qed.
