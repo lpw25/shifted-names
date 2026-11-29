@@ -3,10 +3,11 @@
     The user's side is this file's first two sections: an indexed
     inductive, one Kleisli-extension function, and its laws, each a routine
     induction.  Everything about substitution then comes from the library
-    ([Subst]), given the syntax as instances of [Kleisli] and [Syntax]. *)
+    ([Subst]), given the syntax as instances of [SortKleisli] and
+    [SortSyntax] (a sort with no others). *)
 
 From Stdlib Require Import Arith List Lia Bool StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed Syntax Subst Names.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed Syntax Sorts Subst Names SubstNames.
 
 (** ** The syntax *)
 
@@ -23,80 +24,30 @@ Arguments tconst {N} n.
 Arguments tapp {N} t1 t2.
 Arguments tlam {N} b.
 
-Module LambdaSyntax.
+(** ** The user's one function, and its laws
 
-  Definition term := tm.
-  Definition tvar {N} : var N -> term N := @tvar N.
+    A Kleisli function, structural on terms: a morphism at a variable,
+    the witness one binder down under [tlam]. *)
+Fixpoint kl {B M} (f : morph 0 0 tm B M) {K L} (x : descent 0 0 B M K L) (t : tm @ K) : tm @ out K L :=
+  match t with
+  | tvar v => f K L x v
+  | tconst n => tconst n
+  | tapp t1 t2 => tapp (kl f x t1) (kl f x t2)
+  | tlam b => tlam (kl f (under 0 x) b)
+  end.
 
-  Definition morph (N M : nat) : Type := forall K L, ext N M K L -> var K -> term L.
-
-  (** The one function: Kleisli extension, structural on terms. *)
-  Fixpoint kleisli {N M} (f : morph N M) {K L} (e : ext N M K L) (t : term K) : term L :=
-    match t with
-    | Lambda.tvar v => f K L e v
-    | tconst n => tconst n
-    | tapp t1 t2 => tapp (kleisli f e t1) (kleisli f e t2)
-    | tlam b => tlam (kleisli f (ext_under e) b)
-    end.
-
-  Definition unit_m {N} : morph N N := fun K L e v => tvar (ext_var e v).
-
-  Definition comp_m {N M P} (g : morph M P) (f : morph N M) : morph N P :=
-    fun K L e v => kleisli g (ext_right M e) (f K (ext_mid M e) (ext_left M e) v).
-
-  Definition rebase_m {N M K L} (e1 : ext N M K L) (f : morph N M) : morph K L :=
-    fun K' L' e v => f K' L' (ext_app e1 e) v.
-
-  (** ** The laws *)
-
-  Lemma kleisli_var N M (f : morph N M) K L (e : ext N M K L) (v : var K) :
-    kleisli f e (tvar v) = f K L e v.
-  Proof. reflexivity. Qed.
-
-  Lemma kleisli_ext N M (f g : morph N M) :
-    (forall K L (e : ext N M K L) v, f K L e v = g K L e v) ->
-    forall K L (e : ext N M K L) t, kleisli f e t = kleisli g e t.
-  Proof.
-    intros H K L e t; revert L e; induction t; intros L e; cbn;
-      try rewrite IHt1, IHt2; try rewrite IHt; auto.
-  Qed.
-
-  Lemma kleisli_rebase N M (f : morph N M) K L K' L' (e1 : ext N M K L) (e2 : ext K L K' L') t :
-    kleisli f (ext_app e1 e2) t = kleisli (rebase_m e1 f) e2 t.
-  Proof.
-    revert L' e2; induction t; intros L' e2; cbn;
-      try rewrite IHt1, IHt2; try rewrite <- IHt; reflexivity.
-  Qed.
-
-  Lemma kleisli_unit N K (e : ext N N K K) t : kleisli unit_m e t = t.
-  Proof.
-    induction t; cbn; try rewrite IHt1, IHt2; try rewrite IHt; reflexivity.
-  Qed.
-
-  Lemma kleisli_assoc N M P (g : morph M P) (f : morph N M) K L (e : ext N P K L) t :
-    kleisli (comp_m g f) e t = kleisli g (ext_right M e) (kleisli f (ext_left M e) t).
-  Proof.
-    revert L e; induction t; intros L e; cbn;
-      try rewrite IHt1, IHt2; try rewrite IHt; reflexivity.
-  Qed.
-
-End LambdaSyntax.
+Definition tm_laws : sort_laws 0 0 tm (fun K v => tvar v) (@kl).
+Proof. kleisli_induction. Defined.
 
 (** ** Substitution, from the library *)
 
-#[export] Instance lambda_kleisli : Kleisli tm tm := {| Syntax.kleisli := @LambdaSyntax.kleisli |}.
-#[export] Instance lambda_syntax : Syntax tm := {|
-  Syntax.tvar := @tvar;
-  Syntax.kleisli_var := LambdaSyntax.kleisli_var;
-  Syntax.kleisli_ext := LambdaSyntax.kleisli_ext;
-  Syntax.kleisli_rebase := LambdaSyntax.kleisli_rebase;
-  Syntax.kleisli_unit_ := LambdaSyntax.kleisli_unit;
-  Syntax.kleisli_assoc_ := LambdaSyntax.kleisli_assoc |}.
-(** Canonical too: unification finds them from [LambdaSyntax.kleisli] and
-    [tvar], so that the library's lemmas rewrite goals as written and as
-    [cbn] leaves them. *)
-Canonical Structure lambda_kleisli.
-Canonical Structure lambda_syntax.
+#[export] Instance tm_kl : SortKleisli 0 0 tm := @kl.
+#[export] Instance tm_sy : SortSyntax 0 0 tm := {| svar K v := tvar v; slaws := tm_laws; sweak := weak00 _ _ _ |}.
+
+(** Substitution: at the root, along the morphism of an adjustment (no
+    other sorts, so their scopes are none: [tmB]). *)
+Notation tmB := (⟪[] | 0 | []⟫ : scopes 0 0).
+Notation "t [ a ]" := (sub0 (na := 0) (nb := 0) (F := tm) tmB _ _ a t) (at level 1, left associativity, format "t [ a ]").
 
 (** Substitutions: scoped adjustments whose payloads are terms of any
     scope. *)
@@ -110,18 +61,18 @@ Proof. reflexivity. Qed.
 
 (** The laws, with terms of any scope in substitutions. *)
 Example subst_fuse {N M K} (a : sub M K) (b : sub N M) (t : tm N) : t [b] [a] = t [b ⨾ a].
-Proof. apply subst_compose. Qed.
+Proof. exact (subst_compose tmB a b t). Qed.
 
 Example subst_under {N M} (a : sub N M) (b : tm (S N)) : (tlam b) [a] = tlam (b [lift a]).
-Proof. cbn; rewrite kleisli_apply_under; reflexivity. Qed.
+Proof. exact (f_equal tlam (kl_apply_lift _ a here b)). Qed.
 
 Example subst_id {N} (t : tm N) : t [⟦⟧] = t.
-Proof. apply subst_identity. Qed.
+Proof. exact (subst_identity tmB t). Qed.
 
 (** Instantiating with an open term, as a law: the variable gets the term
     with the identity payload. *)
 Example inst_var {N} (u : tm N) : (tvar bvar0 : tm (S N)) [⟦ · := u ⟧] = u.
-Proof. rewrite subst_tvar_eval; exact (subst_identity u). Qed.
+Proof. transitivity (u [⟦⟧]); [reflexivity|exact (subst_identity tmB u)]. Qed.
 
 (** ** [names]
 
@@ -242,7 +193,7 @@ Proof. reflexivity. Qed.
 Notation trm := (tm 0).
 
 Example trm_identity (t : trm) : t [⟦⟧] = t.
-Proof. apply subst_identity. Qed.
+Proof. exact (subst_identity tmB t). Qed.
 
 Example trm_names (t u : trm) x :
   (tapp t (tvar (fvar x 0)) : trm) [⟦ x := u ⟧] = tapp (t [⟦ x := u ⟧]) u.

@@ -2248,20 +2248,36 @@ Ltac2 unfold_head (c : constr) : constr :=
                                         | _ => [] end) (f :: Array.to_list a) in
   match consts with [] => c | _ => Std.eval_unfold consts c end.
 
-Ltac2 var_heads (vr : constr) : constr list :=
+(** The heads a variable [vr K v] is written with: [vr] itself, the
+    head it unfolds to, and constructors a syntax library names
+    ([var_ctor_hook]: [Subst]'s, the sort's variable constructor),
+    written [c … v] whatever their other arguments, with [v]'s scope
+    read from its type. *)
+Ltac2 Type vheads := { vh_full : constr list; vh_bare : constr list }.
+
+Ltac2 mutable var_ctor_hook : constr -> constr list := fun _ => [].
+
+Ltac2 var_heads (vr : constr) : vheads :=
   let probe := app vr [constr:(O); constr:(@fvar O EmptyString O)] in
   let (f, _) := split_app (unfold_head probe) in
-  if Constr.equal f vr then [vr] else [vr; f].
+  { vh_full := (if Constr.equal f vr then [vr] else [vr; f]); vh_bare := var_ctor_hook vr }.
 
 (** [u] is [h K w] for one of [heads], which may be applications
     themselves (a class's projection at an instance). *)
-Ltac2 var_term (heads : constr list) (u : constr) : (constr * constr) option :=
+Ltac2 var_term (heads : vheads) (u : constr) : (constr * constr) option :=
   let (f, a) := split_app u in
   let n := Array.length a in
-  if Int.lt n 2 then None else
+  if Int.lt n 1 then None else
+  let bare () :=
+    if List.exist (Constr.equal f) (heads.(vh_bare)) then
+      let w := Array.get a (Int.sub n 1) in
+      let (_, ta) := split_app (Constr.type w) in
+      if Int.equal (Array.length ta) 1 then Some (Array.get ta 0, w) else None
+    else None in
+  if Int.lt n 2 then bare () else
   let hd := if Int.equal n 2 then f else app f (Array.to_list (Array.sub a 0 (Int.sub n 2))) in
-  if List.exist (Constr.equal hd) heads then Some (Array.get a (Int.sub n 2), Array.get a (Int.sub n 1))
-  else None.
+  if List.exist (Constr.equal hd) (heads.(vh_full)) then Some (Array.get a (Int.sub n 2), Array.get a (Int.sub n 1))
+  else bare ().
 
 (** ** Converting before normalising
 

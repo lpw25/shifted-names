@@ -13,7 +13,7 @@
 
 From Stdlib Require Import PArith NArith Arith Lia List Bool StrictProp.
 From ShiftedNames.Core Require Import Normalise HShow Braun HShowB Trie Label Var Counts Based Skew ATrie Repr Point
-  Deep Adjustment Laws Scoped Indexed Syntax Subst.
+  Deep Adjustment Laws Scoped Indexed Syntax Sorts Subst.
 Import ListNotations.
 
 (** ** Maps over the containers *)
@@ -509,61 +509,117 @@ Qed.
 
 End PMap.
 
-(** ** Maps between syntaxes
+(** ** Under a binder of another sort
 
-    A map [h] from the terms of [P] to those of [Q] that keeps variables
-    and commutes with the Kleisli extension, the morphism mapped
-    ([mmap]): substituting and then mapping is mapping and then
-    substituting along the mapped adjustment ([subst_pmap]).  Type
-    weakening, from the terms of System F with [N] type variables to
-    those with [S N], is one. *)
+    Rebased under a step along other sorts' binders only, a sort's
+    substitution is that of the adjustment whose payloads are weakened
+    along it (the class's [sweak]), by [pmap]. *)
+Section Other.
 
-Class SyntaxMap {P Q : nat -> Type} {kp : Kleisli P P} {sp : Syntax P} {kq : Kleisli Q Q} {sq : Syntax Q}
-    (h : forall K, P K -> Q K) : Prop := {
-  smap_var : forall K (v : var K), h K (Syntax.tvar v) = Syntax.tvar v;
-  smap_kleisli : forall N M (f : morph P N M) K L (e : ext N M K L) (u : P K),
-    h L (Syntax.kleisli f e u) = Syntax.kleisli (mmap h f) e (h K u) }.
+Context {na nb : nat} {F : arity (radd na (S nb))} {kp : SortKleisli na nb F} {sy : SortSyntax na nb F}.
 
-Section Apply.
+Local Notation kl f x t := (skleisli _ _ f x t).
+Local Notation tv := svar.
+Local Notation LW := (@slaws _ _ _ kp sy).
+Local Notation wn := (@sweak _ _ _ kp sy).
+Local Notation wk := (wk_with (F := F) (@wks _ _ _ _ _ wn)).
+Local Notation wkm B h := (wkm_with (F := F) (@wks _ _ _ _ _ wn) (B := B) h).
+Local Notation descent := (descent na nb).
 
-Context {P Q : nat -> Type} {kp : Kleisli P P} {sp : Syntax P} {kq : Kleisli Q Q} {sq : Syntax Q}.
-Context (h : forall K, P K -> Q K) {hm : SyntaxMap h}.
+(** ** Under a binder of another sort: the payloads weakened
 
-Lemma gapply0_nmap n : forall x, nnest x < n ->
-  forall Kx Mx s L0 HL Hx Hx' K L (e : ext Kx L0 K L) v,
-  @gapply0 Q kq sq (nmap (pmapf h) x) Kx Mx s L0 HL Hx' K L e v = h L (@gapply0 P kp sp x Kx Mx s L0 HL Hx K L e v).
+    A step along other sorts' binders only ([sother]), from the bases
+    [Bo] to [Bo']: rebased under it, the substitution is that of the
+    adjustment whose payloads are weakened along it ([wkb]). *)
+
+Context (Bo Bo' : scopes na nb) (wl : wit na (zleft Bo) (zleft Bo) (zleft Bo') (zleft Bo'))
+  (wr : wit nb (zright Bo) (zright Bo) (zright Bo') (zright Bo')).
+
+Definition wkb k (u : F @ refocus Bo k) : F @ refocus Bo' k := wks wn wl wr k u.
+
+Definition sother {n p} : step na nb (refocus Bo n) p (refocus Bo' n) p :=
+  pair wl (pair ext_here wr).
+
+Lemma depth_other {n p K L} (x : descent (refocus Bo' n) p K L) :
+  ext_depth (main (fapp (psnoc pnil (sother (n := n) (p := p))) x)) = ext_depth (main x).
+Proof. exact (eq_trans (depth_fapp (psnoc pnil (sother (n := n) (p := p))) x) (Nat.add_0_r _)). Qed.
+
+Lemma main_other {n p K L} (x : descent (refocus Bo' n) p K L) :
+  main (fapp (psnoc pnil (sother (n := n) (p := p))) x) = main x.
+Proof. rewrite main_fapp; apply ext_app_here_l. Qed.
+
+Lemma gapply0_other n : forall ρ, nnest ρ < n ->
+  forall Kx Mx s L0 HL Hx Hx' K L (x : descent (refocus Bo' Kx) L0 K L) v,
+  gapply0 Bo ρ Kx Mx s L0 HL Hx K L (fapp (psnoc pnil sother) x) v
+  = gapply0 Bo' (nmap (pmapf wkb) ρ) Kx Mx s L0 HL Hx' K L x v.
 Proof.
-  induction n as [|n IH]; intros x Hn Kx Mx s L0 HL Hx Hx' K L e v; [lia|].
-  destruct (inner_or_outer (ext_depth e) (var_raw v)) as [[El Hi]|Hout].
-  { rewrite (gapply0_inner _ _ _ _ _ _ _ e v (W_inner e _ El Hi) El Hi),
-            (gapply0_inner _ _ _ _ _ _ _ e v (W_inner e _ El Hi) El Hi), smap_var; reflexivity. }
-  pose proof (rvn_gapply0 x Kx Mx s L0 HL Hx e v (W_HL Mx s e HL) Hout) as R1.
-  pose proof (@rvn_gapply0 Q kq sq (nmap (pmapf h) x) Kx Mx s L0 HL Hx' K L e v (W_HL Mx s e HL) Hout) as R2.
-  rewrite napply_nmap in R2.
-  destruct (napply x (down (ext_depth e) (var_raw v))) as [w|[u ρ]] eqn:E; cbn [resmap rvn] in R1, R2.
-  - destruct R1 as [H1 ->], R2 as [H2 ->]; rewrite smap_var; reflexivity.
-  - destruct R1 as [H1 ->], R2 as [H2 ->]; rewrite smap_kleisli.
-    apply Syntax.kleisli_ext; intros K' L' e' v'; unfold mmap.
-    apply IH; pose proof (napply_depth_aok _ _ _ _ _ _ (Is_true_s_elim Hx) E); lia.
+  induction n as [|n IH]; intros ρ Hn Kx Mx s L0 HL Hx Hx' K L x v; [lia|].
+  pose proof (depth_other x) as Dd.
+  set (d := fapp (psnoc pnil (sother (n := Kx) (p := L0))) x) in *.
+  pose proof (Is_true_s_elim Hx) as Hx0.
+  destruct (option_cases (v_label (var_raw v))) as [[y El]|El];
+    [|destruct (lt_dec (v_index (var_raw v)) (ext_depth (main x))) as [Hi|Hi]].
+  2: { pose proof (W_inner (main x) _ El Hi) as H.
+       assert (Hi' : v_index (var_raw v) < ext_depth (main d)) by (rewrite Dd; exact Hi).
+       rewrite (gapply0_inner Bo ρ Kx Mx s L0 HL Hx d v H El Hi'), (gapply0_inner Bo' _ Kx Mx s L0 HL Hx' x v H El Hi).
+       reflexivity. }
+  all: assert (Hr : outer (ext_depth (main x)) (var_raw v)) by (unfold outer; intros; first [lia|congruence]).
+  all: assert (Hr' : outer (ext_depth (main d)) (var_raw v)) by (rewrite Dd; exact Hr).
+  all: pose proof (outer_down_wf (main x) v Hr) as Hv'.
+  all: pose proof (napply_nmap (pmapf wkb) ρ (down (ext_depth (main x)) (var_raw v))) as En.
+  all: destruct (napply ρ (down (ext_depth (main x)) (var_raw v))) as [w|[u ρ']] eqn:E; cbn [resmap] in En.
+  all: assert (E' := E); rewrite <- Dd in E'.
+  1,3: assert (H : Is_true_s (wf_var L (up (s + ext_depth (main x)) w)))
+         by (apply Is_true_s_intro, (pay_var_wf ρ Kx Mx s L0 (main x) (down (ext_depth (main x)) (var_raw v)) w Hx0);
+             [apply Nat.eqb_eq, Is_true_s_elim, HL|exact Hv'|exact E]);
+       assert (H' : Is_true_s (wf_var L (up (s + ext_depth (main d)) w))) by (rewrite Dd; exact H);
+       rewrite (gapply0_var Bo ρ Kx Mx s L0 HL Hx d v w H' Hr' E'), (gapply0_var Bo' _ Kx Mx s L0 HL Hx' x v w H Hr En);
+       f_equal; apply var_eq; exact (f_equal (fun q => up (s + q) w) Dd).
+  all: assert (Hρ : Is_true_s (aok (projT1 u) Mx ρ')) by (apply Is_true_s_intro, (pay_payload_ok ρ Kx Mx _ u ρ' Hx0 Hv' E)).
+  all: assert (Hρ'' : Is_true_s (aok (projT1 u) Mx (nmap (pmapf wkb) ρ')))
+         by (apply Is_true_s_intro; rewrite aok_nmap; exact (Is_true_s_elim Hρ)).
+  all: pose proof (W_HL Mx s (main x) HL) as HL1.
+  all: assert (HL2 : Is_true_s (Nat.eqb L ((s + ext_depth (main d)) + Mx))) by (rewrite Dd; exact HL1).
+  all: rewrite (gapply0_pay Bo ρ Kx Mx s L0 HL Hx d v u ρ' HL2 Hρ Hr' E').
+  all: rewrite (gapply0_pay Bo' _ Kx Mx s L0 HL Hx' x v (pmapf wkb u) (nmap (pmapf wkb) ρ') HL1 Hρ'' Hr En).
+  all: rewrite (kl_gapply0_s_eq Bo ρ' (projT1 u) Mx _ _ L HL2 HL1 Hρ (f_equal (fun q => s + q) Dd) (projT2 u)).
+  all: unfold d; rewrite wk_fapp; f_equal.
+  all: refine (eq_trans (f_equal (wks wn wl wr L)
+                           (kp_ext LW _ (wkm Bo (fun k l e v => gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ _ _ (dof e) v))
+                              (gapply0_wkm Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ) here (projT2 u))) _).
+  all: refine (eq_trans (wks_kleisli wn (zleft Bo) (zleft Bo') (zright Bo) (zright Bo')
+                           wl wr (projT1 u) L
+                           (fun k l e v => gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ _ _ (dof e) v)
+                           (projT2 u)) _).
+  all: change (kl (wkm Bo' (fun k2 l2 e v => wks wn wl wr l2 (gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ _ _ (dof e) v)))
+                   here (wkb _ (projT2 u))
+               = kl (gapply0 Bo' (nmap (pmapf wkb) ρ') (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ'') here (wkb _ (projT2 u))).
+  all: apply (kp_ext LW); intros K2 L2 x2 v2; symmetry.
+  all: assert (Hlt : nnest ρ' < n) by (pose proof (napply_depth_aok _ _ _ _ _ _ Hx0 E); lia).
+  all: refine (eq_trans (eq_sym (IH ρ' Hlt (projT1 u) Mx _ L HL1 Hρ Hρ'' K2 L2 x2 v2)) _).
+  all: rewrite (gapply0_natural Bo ρ' (projT1 u) Mx _ L HL1 Hρ (fapp (psnoc pnil sother) x2) v2), wk_fapp.
+  all: unfold wkm_with; f_equal; cbn [wk_with]; f_equal.
+  all: apply (f_equal (fun e => gapply0 Bo ρ' (projT1 u) Mx _ L HL1 Hρ _ _ (dof (B := Bo) e) v2)), main_other.
 Qed.
 
-Theorem apply_pmap {N M} (a : adj P N M) K L (e : ext N M K L) v :
-  apply (pmap h a) K L e v = h L (apply a K L e v).
+Theorem kl_apply_other {N M} (a : adj (fun k => F @ refocus Bo k) N M) K L (x : descent (refocus Bo' N) M K L) t :
+  skleisli _ _ (apply Bo a) (fapp (psnoc pnil sother) x) t = skleisli _ _ (apply Bo' (pmap wkb a)) x t.
 Proof.
-  rewrite (apply_gapply0 a top_HL (top_aok a)), (apply_gapply0 (pmap h a) top_HL (top_aok (pmap h a))).
-  apply (gapply0_nmap (S (nnest (radj_n (adj_raw a))))); lia.
+  rewrite <- (kp_rebase LW); apply (kp_ext LW); intros K' L' x' v; unfold rebase_m.
+  rewrite (apply_gapply0 Bo a top_HL (top_aok a)), (apply_gapply0 Bo' (pmap wkb a) top_HL (top_aok (pmap wkb a))).
+  apply (gapply0_other (S (nnest (radj_n (adj_raw a))))); lia.
 Qed.
 
-(** Going under a binder of another sort: what [cbn] leaves of the
-    Kleisli extension along a mapped [apply] ([names] rewrites with it). *)
-Theorem kleisli_mmap_apply {N M} (a : adj P N M) K L (e : ext N M K L) (t : Q K) :
-  Syntax.kleisli (mmap h (apply a)) e t = Syntax.kleisli (apply (pmap h a)) e t.
-Proof. apply Syntax.kleisli_ext; intros; unfold mmap; symmetry; apply apply_pmap. Qed.
+(** At a variable. *)
+Theorem apply_other {N M} (a : adj (fun k => F @ refocus Bo k) N M) K L (x : descent (refocus Bo' N) M K L) v :
+  apply Bo a K L (fapp (psnoc pnil sother) x) v = apply Bo' (pmap wkb a) K L x v.
+Proof.
+  rewrite (apply_gapply0 Bo a top_HL (top_aok a)), (apply_gapply0 Bo' (pmap wkb a) top_HL (top_aok (pmap wkb a))).
+  apply (gapply0_other (S (nnest (radj_n (adj_raw a))))); lia.
+Qed.
 
-Theorem subst_pmap {N M} (a : adj P N M) (t : P N) : h M (t [a]) = (h N t) [pmap h a].
-Proof. rewrite smap_kleisli; apply kleisli_mmap_apply. Qed.
+End Other.
 
-End Apply.
 
 
 (** ** [names] on [pmap]
@@ -627,9 +683,3 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
   else None.
 
 Ltac2 Set Names.reify_hook := reify_pmap.
-
-(** Before [names_pre]: [kleisli (mmap h (apply a))], what [cbn] leaves
-    under a binder of another sort, along [apply (pmap h a)]
-    ([kleisli_mmap_apply]), the map's instance found by resolution. *)
-Ltac2 Set Subst.mmap_hook := fun () =>
-  ltac1:(repeat (rewrite kleisli_mmap_apply by typeclasses eauto)).

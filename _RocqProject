@@ -38,8 +38,11 @@ theories/Core/MatShow.v
 theories/Core/Names.v
 theories/Core/Context.v
 theories/Core/Syntax.v
+theories/Core/Sorts.v
 theories/Core/Subst.v
 theories/Core/PMap.v
+theories/Core/Commute.v
+theories/Core/SubstNames.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
 theories/Examples/SystemF.v

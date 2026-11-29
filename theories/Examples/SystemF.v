@@ -1,16 +1,18 @@
-(** * System F: two scopes, two substitutions
+(** * System F: two sorts
 
     Types have type variables; terms have type variables and term
-    variables, in two scopes: [tm N K] is a term with [N] type variables
-    and [K] term variables.  Type substitution acts on types (a [Syntax])
-    and on terms, in their first scope (a [Family] over types, one for
-    each term scope); it is written [A [a]] on types and [t {{ a }}] on
-    terms ([kl_at]).  Term substitution acts on terms, in their second
-    scope (a [Syntax] for each type scope): under a type binder, the
-    payloads are weakened past it ([pmap tshift], [PMap]). *)
+    variables: [tm N K] is a term with [N] type variables and [K] term
+    variables.  The user writes three Kleisli functions, each a routine
+    recursion: types ([kl_ty]), terms along term variables ([kl_tm]) and
+    terms along type variables ([kl_tmty], calling [kl_ty] on the types
+    inside, [x‹+ -›]).  Their laws are one tactic each; the commuting law
+    of the pair (types past terms) is one more, and gives the weakening of
+    a term substitution's payloads past a type binder.  Type substitution
+    is [A [a]] on types and [t {{ a }}] on terms; term substitution is
+    [t [a]]. *)
 
 From Stdlib Require Import Arith List StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed Syntax Subst Names PMap.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed Syntax Sorts Subst PMap Commute Names SubstNames.
 
 (** ** The syntax *)
 
@@ -36,116 +38,80 @@ Arguments app {N K} t u.
 Arguments tlam {N K} b.
 Arguments tapp {N K} t A.
 
-(** ** Types: a syntax *)
+(** ** The user's Kleisli functions
 
-Module TySyntax.
+    Sorts: types 0, terms 1.  Each function is focused on one sort; under
+    a binder of sort [t], the descent is [under t x]. *)
 
-  Fixpoint kleisli {N M} (f : morph ty N M) {K L} (e : ext N M K L) (A : ty K) : ty L :=
-    match A with
-    | tyvar v => f K L e v
-    | tyarr A B => tyarr (kleisli f e A) (kleisli f e B)
-    | tyall B => tyall (kleisli f (ext_under e) B)
-    end.
+Fixpoint kl_ty {B M} (f : morph 0 0 ty B M) {K L} (x : descent 0 0 B M K L) (A : ty @ K) : ty @ out K L :=
+  match A with
+  | tyvar v => f K L x v
+  | tyarr A A' => tyarr (kl_ty f x A) (kl_ty f x A')
+  | tyall A => tyall (kl_ty f (under 0 x) A)
+  end.
 
-  Lemma kleisli_var N M (f : morph ty N M) K L (e : ext N M K L) (v : var K) :
-    kleisli f e (tyvar v) = f K L e v.
-  Proof. reflexivity. Qed.
+Fixpoint kl_tm {B M} (f : morph 1 0 tm B M) {K L} (x : descent 1 0 B M K L) (t : tm @ K) : tm @ out K L :=
+  match t with
+  | tmvar v => f K L x v
+  | lam A u => lam A (kl_tm f (under 1 x) u)
+  | app t u => app (kl_tm f x t) (kl_tm f x u)
+  | tlam u => tlam (kl_tm f (under 0 x) u)
+  | tapp t A => tapp (kl_tm f x t) A
+  end.
 
-  Lemma kleisli_ext N M (f g : morph ty N M) :
-    (forall K L (e : ext N M K L) v, f K L e v = g K L e v) ->
-    forall K L (e : ext N M K L) A, kleisli f e A = kleisli g e A.
-  Proof.
-    intros H K L e A; revert L e; induction A; intros L e; cbn;
-      try rewrite IHA1, IHA2; try rewrite IHA; auto.
-  Qed.
+(** Types are inside terms, over the first of their sorts ([x‹+ -›]). *)
+Fixpoint kl_tmty {B : scopes 0 1} {M} (f : morph 0 0 ty _ M)
+    {K L} (x : descent 0 1 B M K L) (t : tm @ K) : tm @ out K L :=
+  match t with
+  | tmvar v => tmvar v
+  | lam A u => lam (kl_ty f x‹+ -› A) (kl_tmty f (under 1 x) u)
+  | app t u => app (kl_tmty f x t) (kl_tmty f x u)
+  | tlam u => tlam (kl_tmty f (under 0 x) u)
+  | tapp t A => tapp (kl_tmty f x t) (kl_ty f x‹+ -› A)
+  end.
 
-  Lemma kleisli_rebase N M (f : morph ty N M) K L K' L' (e1 : ext N M K L) (e2 : ext K L K' L') A :
-    kleisli f (ext_app e1 e2) A = kleisli (rebase_m e1 f) e2 A.
-  Proof.
-    revert L' e2; induction A; intros L' e2; cbn;
-      try rewrite IHA1, IHA2; try rewrite <- IHA; reflexivity.
-  Qed.
+(** ** Their laws *)
 
-  Lemma kleisli_unit N K (e : ext N N K K) A :
-    kleisli (fun K L e v => tyvar (ext_var e v)) e A = A.
-  Proof.
-    induction A; cbn; try rewrite IHA1, IHA2; try rewrite IHA; reflexivity.
-  Qed.
+Definition ty_laws : sort_laws 0 0 ty (fun K v => tyvar v) (@kl_ty).
+Proof. kleisli_induction. Defined.
 
-  Lemma kleisli_assoc N M P (g : morph ty M P) (f : morph ty N M) K L (e : ext N P K L) A :
-    kleisli (fun K L e v => kleisli g (ext_right M e) (f K (ext_mid M e) (ext_left M e) v)) e A
-    = kleisli g (ext_right M e) (kleisli f (ext_left M e) A).
-  Proof.
-    revert L e; induction A; intros L e; cbn;
-      try rewrite IHA1, IHA2; try rewrite IHA; reflexivity.
-  Qed.
+Definition tm_laws : sort_laws 1 0 tm (fun K v => tmvar v) (@kl_tm).
+Proof. kleisli_induction. Defined.
 
-End TySyntax.
+Definition ty_in_tm : mask := true :: false :: nil.
+#[export] Typeclasses Transparent ty_in_tm.
 
-#[export] Instance ty_kleisli : Kleisli ty ty := {| Syntax.kleisli := @TySyntax.kleisli |}.
-#[export] Instance ty_syntax : Syntax ty := {|
-  Syntax.tvar := @tyvar;
-  Syntax.kleisli_var := TySyntax.kleisli_var;
-  Syntax.kleisli_ext := TySyntax.kleisli_ext;
-  Syntax.kleisli_rebase := TySyntax.kleisli_rebase;
-  Syntax.kleisli_unit_ := TySyntax.kleisli_unit;
-  Syntax.kleisli_assoc_ := TySyntax.kleisli_assoc |}.
-Canonical Structure ty_kleisli.
-Canonical Structure ty_syntax.
+Definition tmty_laws : fam_laws 0 1 ty_in_tm ty (fun K v => tyvar v) (@kl_ty) tm (@kl_tmty).
+Proof. kleisli_induction using ty_laws. Defined.
 
-(** ** Terms: a family over types, in their first scope
+(** ** The instances *)
 
-    The term scope [J] comes first, so that the instance for [J] is
-    [tkleisli J], keyed on [tkleisli] for unification. *)
+#[export] Instance ty_kl : SortKleisli 0 0 ty := @kl_ty.
+#[export] Instance ty_sy : SortSyntax 0 0 ty := {| svar K v := tyvar v; slaws := ty_laws; sweak := weak00 _ _ _ |}.
+#[export] Instance tmty_kl : FamKleisli 0 1 ty_in_tm ty tm := @kl_tmty.
+#[export] Instance tmty_sy : FamSyntax 0 1 ty_in_tm ty tm := tmty_laws.
+#[export] Instance tm_kl : SortKleisli 1 0 tm := @kl_tm.
 
-Module TmTy.
+(** Types past terms: the pair's commuting law. *)
+#[export] Instance tm_commute : Commute (fun K v => (tmvar v : tm @ K)).
+Proof. commute_instance. Qed.
 
-  Fixpoint tkleisli {J N M} (f : morph ty N M) {K L} (e : ext N M K L) (t : tm K J) : tm L J :=
-    match t with
-    | tmvar v => tmvar v
-    | lam A b => lam (TySyntax.kleisli f e A) (tkleisli f e b)
-    | app t u => app (tkleisli f e t) (tkleisli f e u)
-    | tlam b => tlam (tkleisli f (ext_under e) b)
-    | tapp t A => tapp (tkleisli f e t) (TySyntax.kleisli f e A)
-    end.
+(** Term substitution: its payloads weakened past type binders by the
+    commuting law. *)
+#[export] Instance tm_sy : SortSyntax 1 0 tm :=
+  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak_left1 (fun K v => (tmvar v : tm @ K)) |}.
 
-  Lemma tkleisli_ext J N M (f g : morph ty N M) :
-    (forall K L (e : ext N M K L) v, f K L e v = g K L e v) ->
-    forall K L (e : ext N M K L) (t : tm K J), tkleisli f e t = tkleisli g e t.
-  Proof.
-    intros H K L e t; revert L e; induction t; intros L e; cbn; f_equal; auto;
-      apply TySyntax.kleisli_ext; exact H.
-  Qed.
+(** ** Substitutions *)
 
-  Lemma tkleisli_rebase J N M (f : morph ty N M) K L K' L' (e1 : ext N M K L) (e2 : ext K L K' L') (t : tm K' J) :
-    tkleisli f (ext_app e1 e2) t = tkleisli (rebase_m e1 f) e2 t.
-  Proof.
-    revert L' e2; induction t; intros L' e2; cbn; f_equal; auto;
-      try apply TySyntax.kleisli_rebase; rewrite <- IHt; reflexivity.
-  Qed.
-
-  Lemma tkleisli_unit J N K (e : ext N N K K) (t : tm K J) : tkleisli unit_m e t = t.
-  Proof. induction t; cbn; f_equal; auto; apply TySyntax.kleisli_unit. Qed.
-
-  Lemma tkleisli_assoc J N M P (g : morph ty M P) (f : morph ty N M) K L (e : ext N P K L) (t : tm K J) :
-    tkleisli (comp_m g f) e t = tkleisli g (ext_right M e) (tkleisli f (ext_left M e) t).
-  Proof.
-    revert L e; induction t; intros L e; cbn; f_equal; auto;
-      try apply TySyntax.kleisli_assoc; rewrite IHt; reflexivity.
-  Qed.
-
-End TmTy.
-
-#[export] Instance tm_ty_kleisli J : Kleisli ty (fun K => tm K J) := {| Syntax.kleisli := @TmTy.tkleisli J |}.
-#[export] Instance tm_ty_family J : Family ty (fun K => tm K J) := {|
-  fkleisli_ext := TmTy.tkleisli_ext J;
-  fkleisli_rebase := TmTy.tkleisli_rebase J;
-  fkleisli_unit := TmTy.tkleisli_unit J;
-  fkleisli_assoc := TmTy.tkleisli_assoc J |}.
-Canonical Structure tm_ty_kleisli.
-
-(** Type substitutions. *)
 Notation tsub N M := (adj ty N M).
+Notation sub N K K' := (adj (fun k => tm N k) K K').
+
+Notation "A [ a ]" := (sub0 (na := 0) (nb := 0) (F := ty) ⟪[] | 0 | []⟫ _ _ a A)
+  (at level 1, left associativity, format "A [ a ]").
+Notation "t {{ a }}" := (fsub0 (aT := 0) (bT := 1) (s := ty_in_tm) (F := ty) (T := tm) ⟪[] | 0 | [_]⟫ _ _ a t)
+  (at level 1, left associativity, format "t {{ a }}").
+Notation "t [[ a ]]" := (sub0 (na := 1) (nb := 0) (F := tm) ⟪[_] | 0 | []⟫ _ _ a t)
+  (at level 1, left associativity, format "t [[ a ]]").
 
 (** ** Type substitution in terms *)
 
@@ -164,7 +130,6 @@ Example tsub_fuse {N M P K} (a : tsub M P) (b : tsub N M) (t : tm N K) :
   t {{ b }} {{ a }} = t {{ b ⨾ a }}.
 Proof. names; reflexivity. Qed.
 
-(** Opening a type binder with a name and closing it again. *)
 Theorem topen_close {N K} x (t : tm N K) : t {{ ⟦ x \ · ⟧ }} {{ ⟦ · \ x ⟧ }} = t.
 Proof. names; reflexivity. Qed.
 
@@ -172,7 +137,6 @@ Theorem tinst_subst_lift {N M K} (A : ty M) (a : tsub N M) (t : tm (S N) K) :
   t {{ lift a }} {{ ⟦ · := A ⟧ }} = t {{ ⟦ · := A | a ⟧ }}.
 Proof. names; reflexivity. Qed.
 
-(** Type application of a type abstraction, in the two scopes. *)
 Example tbeta {N K} (b : tm (S N) K) (A : ty N) x :
   (tapp (tlam b) A) {{ ⟦ x \ · ⟧ }} {{ ⟦ · \ x ⟧ }} = tapp (tlam b) A.
 Proof. names; reflexivity. Qed.
@@ -181,121 +145,26 @@ Example tsub_tapp {N M K} (a : tsub N M) (t : tm N K) (A : ty N) :
   (tapp t A) {{ a }} = tapp (t {{ a }}) (A [a]).
 Proof. cbn; names; reflexivity. Qed.
 
-(** Payloads are types, substituted like the λ-calculus's terms. *)
 Example tsub_mat x y (A B : ty 0) (s : tsub 0 0) (t : tm 0 0) :
   t {{ ⟦ x := A ⟧ }} {{ ⟦ y := B ⟧ }} {{ s }} = t {{ ⟦ x := (A [⟦ y := B ⟧ ⨾ s]); y := (B [s]) | s ⟧ }}.
 Proof. names; reflexivity. Qed.
 
-(** ** Terms: a syntax for each type scope
+(** ** Term substitution *)
 
-    Going under a type binder, the terms a substitution sends variables to
-    are weakened past it: the morphism is mapped by [tshift] ([mmap]).
-    Type substitution commutes with term substitution
-    ([TmSyntax.tsub_kleisli], by induction, [names] for the type binder),
-    which is the law that makes [tshift] a map of syntaxes. *)
-
-(** Weakening a term past a new type binder. *)
-Definition tshift {N K} (t : tm N K) : tm (S N) K := t {{ ⟦ \ · as _ ⟧ }}.
-Arguments tshift : simpl never.
-
-Module TmSyntax.
-
-  Fixpoint kleisli {N J J'} (f : morph (tm N) J J') {K L} (e : ext J J' K L) (t : tm N K) : tm N L :=
-    match t with
-    | tmvar v => f K L e v
-    | lam A b => lam A (kleisli f (ext_under e) b)
-    | app t u => app (kleisli f e t) (kleisli f e u)
-    | tlam b => tlam (kleisli (mmap (@tshift N) f) e b)
-    | tapp t A => tapp (kleisli f e t) A
-    end.
-
-  Lemma kleisli_var N J J' (f : morph (tm N) J J') K L (e : ext J J' K L) (v : var K) :
-    kleisli f e (tmvar v) = f K L e v.
-  Proof. reflexivity. Qed.
-
-  Lemma kleisli_ext N J J' (f g : morph (tm N) J J') :
-    (forall K L (e : ext J J' K L) v, f K L e v = g K L e v) ->
-    forall K L (e : ext J J' K L) t, kleisli f e t = kleisli g e t.
-  Proof.
-    intros H K L e t; revert f g H L e; induction t; intros f g H L e; cbn; f_equal; auto.
-    apply IHt; intros; unfold mmap; rewrite H; reflexivity.
-  Qed.
-
-  Lemma kleisli_rebase N J J' (f : morph (tm N) J J') K L K' L' (e1 : ext J J' K L) (e2 : ext K L K' L') t :
-    kleisli f (ext_app e1 e2) t = kleisli (rebase_m e1 f) e2 t.
-  Proof.
-    revert f L' e2; induction t; intros f L' e2; cbn; f_equal; auto;
-      first [rewrite <- IHt; reflexivity | rewrite IHt; reflexivity].
-  Qed.
-
-  Lemma kleisli_unit N J K (e : ext J J K K) (t : tm N K) :
-    kleisli (fun K L e v => tmvar (ext_var e v)) e t = t.
-  Proof.
-    induction t; cbn; f_equal; auto.
-  Qed.
-
-  (** Type substitution commutes with term substitution: the map's law. *)
-  Lemma tsub_kleisli N J J' (f : morph (tm N) J J') K L (e : ext J J' K L) (t : tm N K) :
-    forall N' (c : tsub N N'), (kleisli f e t) {{ c }} = kleisli (mmap (fun K u => u {{ c }}) f) e (t {{ c }}).
-  Proof.
-    revert f L e; induction t; intros f L e N' c; cbn.
-    - reflexivity.
-    - f_equal; apply IHt.
-    - f_equal; [apply IHt1|apply IHt2].
-    - f_equal.
-      rewrite !fkleisli_apply_under, !ext_shift_here.
-      etransitivity; [apply (IHt (mmap (@tshift N) f) L e (S N') (lift c))|].
-      apply kleisli_ext; intros K' L' e' v; unfold mmap, tshift.
-      names; reflexivity.
-    - f_equal; apply IHt.
-  Qed.
-
-  Lemma kleisli_assoc N J J' P (g : morph (tm N) J' P) (f : morph (tm N) J J') K L (e : ext J P K L) t :
-    kleisli (fun K L e v => kleisli g (ext_right J' e) (f K (ext_mid J' e) (ext_left J' e) v)) e t
-    = kleisli g (ext_right J' e) (kleisli f (ext_left J' e) t).
-  Proof.
-    revert f g L e; induction t; intros f g L e; cbn; f_equal; auto.
-    rewrite <- IHt; apply kleisli_ext; intros; unfold mmap, tshift; apply tsub_kleisli.
-  Qed.
-
-End TmSyntax.
-
-#[export] Instance tm_kleisli N : Kleisli (tm N) (tm N) := {| Syntax.kleisli := @TmSyntax.kleisli N |}.
-#[export] Instance tm_syntax N : Syntax (tm N) := {|
-  Syntax.tvar := @tmvar N;
-  Syntax.kleisli_var := TmSyntax.kleisli_var N;
-  Syntax.kleisli_ext := TmSyntax.kleisli_ext N;
-  Syntax.kleisli_rebase := TmSyntax.kleisli_rebase N;
-  Syntax.kleisli_unit_ := TmSyntax.kleisli_unit N;
-  Syntax.kleisli_assoc_ := TmSyntax.kleisli_assoc N |}.
-Canonical Structure tm_kleisli.
-Canonical Structure tm_syntax.
-
-#[export] Instance tshift_map N : SyntaxMap (@tshift N) := {|
-  smap_var := fun K v => eq_refl;
-  smap_kleisli := fun J J' f K L e u => TmSyntax.tsub_kleisli N J J' f K L e u (S N) ⟦ \ · as _ ⟧ |}.
-
-(** Term substitutions. *)
-Notation sub N K K' := (adj (tm N) K K').
-
-(** ** Term substitution under type binders *)
-
-Example sub_tlam {N K K'} (a : sub N K K') (b : tm (S N) K) : (tlam b) [a] = tlam (b [pmap (@tshift N) a]).
+Example sub_lam {N K K'} (a : sub N K K') (A : ty N) (b : tm N (S K)) :
+  (lam A b) [[a]] = lam A (b [[lift a]]).
 Proof. cbn; names; reflexivity. Qed.
 
-(** The payloads of a concrete substitution are weakened. *)
-Example sub_tlam_inst x (u : tm 0 0) (b : tm 1 0) : (tlam b) [⟦ x := u ⟧] = tlam (b [⟦ x := (tshift u) ⟧]).
-Proof. cbn; names; reflexivity. Qed.
+Example sub_fuse {N K K' K''} (a : sub N K' K'') (b : sub N K K') (t : tm N K) :
+  t [[b]] [[a]] = t [[b ⨾ a]].
+Proof. names; reflexivity. Qed.
 
-Example sub_tlam_compose {N K K' K''} (a1 : sub N K K') (a2 : sub N K' K'') (b : tm (S N) K) :
-  (tlam b) [a1] [a2] = tlam (b [pmap (@tshift N) (a1 ⨾ a2)]).
-Proof. cbn; names; reflexivity. Qed.
+From Stdlib Require Import String.
+Open Scope string_scope.
 
-Example sub_tlam_lam {N K K'} (a : sub N K K') (A : ty (S N)) (b : tm (S N) (S K)) :
-  (tlam (lam A b)) [a] = tlam (lam A (b [lift (pmap (@tshift N) a)])).
-Proof. cbn; names; reflexivity. Qed.
-
-(** Instantiating a term binder under a type binder. *)
-Example sub_tlam_inst_open x (u : tm 0 0) (b : tm 1 1) :
-  (tlam (lam (tyvar bvar0) b)) [⟦ x := u ⟧] = tlam (lam (tyvar bvar0) (b [lift ⟦ x := (tshift u) ⟧])).
-Proof. cbn; names; reflexivity. Qed.
+(** A named variable under a type binder: the payload's free type
+    variable is shifted past it, by computation. *)
+Example named_under_tlam :
+  (tlam (tmvar (fvar "x" 0)) : tm 1 0) [[ ⟦ "x" := (lam (tyvar bvar0) (tmvar bvar0) : tm 1 0) ⟧ ]]
+  = tlam (lam (tyvar (@mk_var 2 (mk_rvar None 1) stt)) (tmvar bvar0)).
+Proof. reflexivity. Qed.

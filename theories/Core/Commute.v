@@ -1,0 +1,409 @@
+(** * Moving a substitution of one sort past one of another
+
+    Two sorts of a family, [i] left of [j]: the scopes are a zipper with
+    two holes ([scopes2 a c d]: the [a] sorts left of [i], nearest first;
+    [i]'s scope; the [c] sorts between, in order; [j]'s scope; the [d]
+    sorts right of [j]).  Seen from either hole it is a one-hole zipper
+    ([zi], [zj]).  A step of the witness ([descent2]) has, for each hole,
+    its input and output scopes ([ext]), and for every other sort its
+    scope.  Each substitution sees the witness with the other hole at its
+    input or its output scope ([viL], [viR] from [i]; [vjL], [vjR] from
+    [j]): maps over the path.
+
+    The commuting law ([commute]): [i]'s substitution [g] moves past [j]'s
+    ([f], becoming [f']) on any term, whenever it does so at each
+    variable; and [g] keeps [j]'s variables.  A user registers their two
+    Kleisli functions ([register]); at concrete sorts the views plug to
+    the user's types by computation.  The law's proof is by induction on
+    the term ([commute_proof]).
+
+    A substitution's weakening along another sort's binders is the case
+    of a shift ([weak_left1], below): one commuting instance per pair of
+    sorts ([Commute]), used by the weakening and by [names]. *)
+
+From Stdlib Require Import Arith List StrictProp.
+From ShiftedNames.Core Require Import Strict Label Var Scoped Indexed.
+From ShiftedNames.Core Require Syntax.
+Import Syntax (ext, ext_here, ext_under, ext_depth, ext_app, ext_depth_K, ext_depth_L, ext_depth_app).
+From ShiftedNames.Core Require Import Sorts Subst.
+
+(** ** Two-hole zippers *)
+
+(** Appending (the sorts between, then [j] and the rest, seen from [i]). *)
+Fixpoint vapp (c b : nat) : vec c -> vec b -> vec (c + b) :=
+  match c as c0 return vec c0 -> vec b -> vec (c0 + b) with
+  | 0 => fun _ r => r
+  | S c => fun m r => pair (first m) (vapp c b (second m) r)
+  end.
+
+Fixpoint wvapp (c b : nat) : forall Bm Mm Km Lm B M K L, wit c Bm Mm Km Lm -> wit b B M K L ->
+    wit (c + b) (vapp c b Bm B) (vapp c b Mm M) (vapp c b Km K) (vapp c b Lm L) :=
+  match c with
+  | 0 => fun _ _ _ _ _ _ _ _ _ w => w
+  | S c => fun Bm Mm Km Lm B M K L wm w => pair (first wm) (wvapp c b _ _ _ _ _ _ _ _ (second wm) w)
+  end.
+
+Fixpoint wrev_app (c b : nat) {struct c} : forall Bm Mm Km Lm B M K L, wit c Bm Mm Km Lm -> wit b B M K L ->
+    wit (radd c b) (rev_app c b Bm B) (rev_app c b Mm M) (rev_app c b Km K) (rev_app c b Lm L) :=
+  match c as c0 return forall b Bm Mm Km Lm B M K L, wit c0 Bm Mm Km Lm -> wit b B M K L ->
+      wit (radd c0 b) (rev_app c0 b Bm B) (rev_app c0 b Mm M) (rev_app c0 b Km K) (rev_app c0 b Lm L) with
+  | 0 => fun _ _ _ _ _ _ _ _ _ _ w => w
+  | S c => fun b Bm Mm Km Lm B M K L wm w =>
+      wrev_app c (S b) _ _ _ _ (pair (first Bm) B) (pair (first Mm) M) (pair (first Km) K) (pair (first Lm) L) (second wm) (pair (first wm) w)
+  end b.
+
+Definition scopes2 (a c d : nat) : Type := both (vec a) (both nat (both (vec c) (both nat (vec d)))).
+
+(** A hole's [ext] read at its input scope, at its output scope. *)
+Fixpoint ext_inp {N M K L} (e : ext N M K L) : ext N N K K :=
+  match e in ext _ _ K0 L0 return ext N N K0 K0 with ext_here => ext_here | ext_under e => ext_under (ext_inp e) end.
+Fixpoint ext_out {N M K L} (e : ext N M K L) : ext M M L L :=
+  match e in ext _ _ K0 L0 return ext M M L0 L0 with ext_here => ext_here | ext_under e => ext_under (ext_out e) end.
+
+(** The holes' output scopes. *)
+Definition tg : Type := both nat nat.
+
+Section Holes.
+
+Context {a c d : nat}.
+
+Definition zl (Z : scopes2 a c d) : vec a := first Z.
+Definition zx (Z : scopes2 a c d) : nat := first (second Z).
+Definition zm (Z : scopes2 a c d) : vec c := first (second (second Z)).
+Definition zy (Z : scopes2 a c d) : nat := first (second (second (second Z))).
+Definition zr (Z : scopes2 a c d) : vec d := second (second (second (second Z))).
+
+Definition setx (Z : scopes2 a c d) (k : nat) : scopes2 a c d := pair (zl Z) (pair k (second (second Z))).
+Definition sety (Z : scopes2 a c d) (k : nat) : scopes2 a c d := pair (zl Z) (pair (zx Z) (pair (zm Z) (pair k (zr Z)))).
+
+Definition zi (Z : scopes2 a c d) : scopes a (c + S d) := pair (zl Z) (pair (zx Z) (vapp c (S d) (zm Z) (pair (zy Z) (zr Z)))).
+Definition zj (Z : scopes2 a c d) : scopes (radd c (S a)) d := pair (rev_app c (S a) (zm Z) (pair (zx Z) (zl Z))) (pair (zy Z) (zr Z)).
+
+(** One step: the holes' [ext]s, the other sorts' scopes. *)
+Definition step2 (B : scopes2 a c d) (M : tg) (K : scopes2 a c d) (L : tg) : Type :=
+  both (wit a (zl B) (zl B) (zl K) (zl K))
+    (both (ext (zx B) (first M) (zx K) (first L))
+       (both (wit c (zm B) (zm B) (zm K) (zm K))
+          (both (ext (zy B) (second M) (zy K) (second L)) (wit d (zr B) (zr B) (zr K) (zr K))))).
+
+Notation descent2 := (path step2).
+
+Section Step.
+
+Context {B : scopes2 a c d} {M : tg} {K : scopes2 a c d} {L : tg}.
+
+Definition ex (X : step2 B M K L) := first (second X).
+Definition ey (X : step2 B M K L) := first (second (second (second X))).
+
+(** Seen from [i], [j] at its input scope; at its output scope. *)
+Definition svi_in (X : step2 B M K L) : step a (c + S d) (zi B) (first M) (zi K) (first L) :=
+  pair (first X) (pair (ex X) (wvapp c (S d) _ _ _ _ (pair (zy B) (zr B)) (pair (zy B) (zr B)) (pair (zy K) (zr K)) (pair (zy K) (zr K))
+                                 (first (second (second X))) (pair (ext_inp (ey X)) (second (second (second (second X))))))).
+
+Definition svi_out (X : step2 B M K L) : step a (c + S d) (zi (sety B (second M))) (first M) (zi (sety K (second L))) (first L) :=
+  pair (first X) (pair (ex X) (wvapp c (S d) _ _ _ _ (pair (second M) (zr B)) (pair (second M) (zr B)) (pair (second L) (zr K)) (pair (second L) (zr K))
+                                 (first (second (second X))) (pair (ext_out (ey X)) (second (second (second (second X))))))).
+
+(** Seen from [j], [i] at its input scope; at its output scope. *)
+Definition svj_in (X : step2 B M K L) : step (radd c (S a)) d (zj B) (second M) (zj K) (second L) :=
+  pair (wrev_app c (S a) _ _ _ _ (pair (zx B) (zl B)) (pair (zx B) (zl B)) (pair (zx K) (zl K)) (pair (zx K) (zl K))
+          (first (second (second X))) (pair (ext_inp (ex X)) (first X)))
+       (pair (ey X) (second (second (second (second X))))).
+
+Definition svj_out (X : step2 B M K L) : step (radd c (S a)) d (zj (setx B (first M))) (second M) (zj (setx K (first L))) (second L) :=
+  pair (wrev_app c (S a) _ _ _ _ (pair (first M) (zl B)) (pair (first M) (zl B)) (pair (first L) (zl K)) (pair (first L) (zl K))
+          (first (second (second X))) (pair (ext_out (ex X)) (first X)))
+       (pair (ey X) (second (second (second (second X))))).
+
+End Step.
+
+Definition viL {B M K L} (X : descent2 B M K L) : descent a (c + S d) (zi B) (first M) (zi K) (first L) :=
+  pmap (fun K _ => zi K) (fun _ L => first L) (fun _ _ _ _ s => svi_in s) X.
+Definition viR {B M K L} (X : descent2 B M K L)
+    : descent a (c + S d) (zi (sety B (second M))) (first M) (zi (sety K (second L))) (first L) :=
+  pmap (fun K L => zi (sety K (second L))) (fun _ L => first L) (fun _ _ _ _ s => svi_out s) X.
+Definition vjL {B M K L} (X : descent2 B M K L) : descent (radd c (S a)) d (zj B) (second M) (zj K) (second L) :=
+  pmap (fun K _ => zj K) (fun _ L => second L) (fun _ _ _ _ s => svj_in s) X.
+Definition vjR {B M K L} (X : descent2 B M K L)
+    : descent (radd c (S a)) d (zj (setx B (first M))) (second M) (zj (setx K (first L))) (second L) :=
+  pmap (fun K L => zj (setx K (first L))) (fun _ L => second L) (fun _ _ _ _ s => svj_out s) X.
+
+(** Under a binder of [i]'s sort, of [j]'s, of another (for the proofs). *)
+Definition xstep {K : scopes2 a c d} {L : tg} : step2 K L (setx K (S (zx K))) (pair (S (first L)) (second L)) :=
+  pair (whome a _ _) (pair (ext_under ext_here) (pair (whome c _ _) (pair ext_here (whome d _ _)))).
+Definition ystep {K : scopes2 a c d} {L : tg} : step2 K L (sety K (S (zy K))) (pair (first L) (S (second L))) :=
+  pair (whome a _ _) (pair ext_here (pair (whome c _ _) (pair (ext_under ext_here) (whome d _ _)))).
+
+Definition xunder {B M K L} (X : descent2 B M K L) := psnoc X xstep.
+Definition yunder {B M K L} (X : descent2 B M K L) := psnoc X ystep.
+
+Definition setl (Z : scopes2 a c d) (l : vec a) : scopes2 a c d := pair l (second Z).
+Definition setm (Z : scopes2 a c d) (m : vec c) : scopes2 a c d := pair (zl Z) (pair (zx Z) (pair m (second (second (second Z))))).
+Definition setr (Z : scopes2 a c d) (r : vec d) : scopes2 a c d := pair (zl Z) (pair (zx Z) (pair (zm Z) (pair (zy Z) r))).
+
+Definition lstep p {K : scopes2 a c d} {L : tg} : step2 K L (setl K (upd a p (S (get a p (zl K))) (zl K))) L :=
+  pair (wunder a p _ _ _ _ (whome a (zl K) (zl K))) (pair ext_here (pair (whome c _ _) (pair ext_here (whome d _ _)))).
+Definition mstep p {K : scopes2 a c d} {L : tg} : step2 K L (setm K (upd c p (S (get c p (zm K))) (zm K))) L :=
+  pair (whome a _ _) (pair ext_here (pair (wunder c p _ _ _ _ (whome c (zm K) (zm K))) (pair ext_here (whome d _ _)))).
+Definition rstep p {K : scopes2 a c d} {L : tg} : step2 K L (setr K (upd d p (S (get d p (zr K))) (zr K))) L :=
+  pair (whome a _ _) (pair ext_here (pair (whome c _ _) (pair ext_here (wunder d p _ _ _ _ (whome d (zr K) (zr K)))))).
+
+Definition lunder p {B M K L} (X : descent2 B M K L) := psnoc X (lstep p).
+Definition munder p {B M K L} (X : descent2 B M K L) := psnoc X (mstep p).
+Definition runder p {B M K L} (X : descent2 B M K L) := psnoc X (rstep p).
+
+End Holes.
+
+Notation descent2 := (path step2).
+
+(** ** The commuting law *)
+
+Section Commute.
+
+Context {a c d : nat} (T2 : scopes2 a c d -> Type).
+
+(** The two substitutions, as the user's functions are seen from the
+    two-hole zipper: [i]'s along its morphisms ([xmorph], read off the
+    user's function), from a base whose [j] scope it does not see ([yb]);
+    [j]'s along its own ([ymorph]), with their application ([yapp]) and
+    [j]'s variables ([yvar]). *)
+Record two_sorts : Type := {
+  xmorph : scopes2 a c d -> nat -> Type;
+  kx : forall B mx (g : xmorph B mx) yb K L, descent a (c + S d) (zi (sety B yb)) mx (zi K) L -> T2 K -> T2 (setx K L);
+  ymorph : scopes2 a c d -> nat -> Type;
+  yapp : forall B my (f : ymorph B my) K L, descent (radd c (S a)) d (zj B) my (zj K) L -> var (zy K) -> T2 (sety K L);
+  ky : forall B my (f : ymorph B my) K L, descent (radd c (S a)) d (zj B) my (zj K) L -> T2 K -> T2 (sety K L);
+  yvar : forall K, var (zy K) -> T2 K }.
+
+Record commute (p : two_sorts) : Prop := {
+  c_var : forall B mx (g : xmorph p B mx) yb K L (x : descent a (c + S d) (zi (sety B yb)) mx (zi K) L) v,
+    kx p B mx g yb K L x (yvar p K v) = yvar p (setx K L) v;
+  c_move : forall B M (g : xmorph p B (first M)) (f : ymorph p B (second M)) (f' : ymorph p (setx B (first M)) (second M)),
+    (forall K L (X : descent2 B M K L) v,
+       kx p B (first M) g (second M) _ _ (viR X) (yapp p B (second M) f _ _ (vjL X) v) = yapp p _ _ f' _ _ (vjR X) v) ->
+    forall K L (X : descent2 B M K L) t,
+    kx p B (first M) g (second M) _ _ (viR X) (ky p B (second M) f _ _ (vjL X) t)
+    = ky p _ _ f' _ _ (vjR X) (kx p B (first M) g (zy B) _ _ (viL X) t) }.
+
+End Commute.
+
+Arguments commute {a c d T2} p.
+
+(** Registering the user's Kleisli functions for sorts [i] and [j] of [n]
+    ([kxu], [kyu]) and [j]'s variables ([tvy]); the morphisms are read
+    off the user's functions. *)
+Notation register n i j T kxu kyu tvy :=
+  (@Build_two_sorts i (j - S i) (n - S j) (fun Z => T (plug (zi Z)))
+     (fun B mx => ltac:(let ty := type of (kxu (zi (sety B 0)) mx) in
+                        lazymatch ty with forall _ : ?A, _ => let A' := eval cbn in A in exact A' end))
+     (fun B mx g yb K L x t => kxu (zi (sety B yb)) mx g (zi K) L x t)
+     (fun B my => ltac:(let ty := type of (kyu (zj B) my) in
+                        lazymatch ty with forall _ : ?A, _ => let A' := eval cbn in A in exact A' end))
+     (fun B my f K L x v => f (zj K) L x v)
+     (fun B my f K L x t => kyu (zj B) my f (zj K) L x t)
+     (fun K v => tvy (zj K) v)) (only parsing).
+
+(** Two restricted views, equal step by step. *)
+Ltac path_eq X :=
+  clear - X; unfold viL, viR, vjL, vjR, restrict, restrict_lr, restrict_map;
+  induction X as [|? ? ? ? X IHX s]; cbn [pmap]; [reflexivity|rewrite IHX; f_equal];
+  cbv [svi_in svi_out svj_in svj_out ex ey setx sety zi zj zl zx zm zy zr srestrict_lr];
+  cbn [first second wrev_app wvapp wrestr]; reflexivity.
+
+Ltac commute_ih IH X :=
+  first [ exact (IH _ _ X _) | exact (IH _ _ (xunder X) _) | exact (IH _ _ (yunder X) _)
+        | exact (IH _ _ (munder 0 X) _) | exact (IH _ _ (munder 1 X) _) | exact (IH _ _ (munder 2 X) _)
+        | exact (IH _ _ (lunder 0 X) _) | exact (IH _ _ (lunder 1 X) _) | exact (IH _ _ (lunder 2 X) _)
+        | exact (IH _ _ (runder 0 X) _) | exact (IH _ _ (runder 1 X) _) | exact (IH _ _ (runder 2 X) _) ].
+
+(** The law's proof: [g] keeps [j]'s variables by computation; the move by
+    recursion on the term.  At a variable the hypothesis; under a binder
+    the witness goes under; at a family inside, the two sides' restricted
+    witnesses are the same step by step. *)
+Ltac commute_proof :=
+  let IH := fresh "IH" in let X := fresh "X" in let t := fresh "t" in let Hf := fresh "Hf" in
+  constructor;
+  [ intros; reflexivity
+  | intros ? ? ? ? ? Hf; fix IH 4; intros ? ? X t; destruct t; cbn -[pmap];
+    first [ exact (Hf _ _ X _) | f_equal; first [ reflexivity | commute_ih IH X | path_eq X | f_equal; path_eq X ] ] ].
+
+(** ** A substitution's weakening, from the pair's commuting law
+
+    For a family [F] over two sorts, substituted in the second, the first
+    kept by the family's other Kleisli function ([kx], over the carrier
+    [C] of the first sort alone): payloads under the first sort's binders
+    are shifted by [kx] ([wks_tm]).  The weakening's facts are [kx]'s unit
+    law and the case of a shift of the pair's commuting law. *)
+
+Section Left1.
+
+(** The other sort's carrier [C] is the one of the family's other
+    Kleisli function ([kx], found first). *)
+Context {F : arity (radd 1 1)} {C : arity (radd 0 1)} {kx : FamKleisli 0 1 (cons true (cons false nil)) C F}
+  {kc : SortKleisli 0 0 C} {sc : SortSyntax 0 0 C} {fx : FamSyntax 0 1 (cons true (cons false nil)) C F}
+  {kp : SortKleisli 1 0 F} (tv : forall K, var (focus K) -> F @ K).
+
+Local Notation sx := (cons true (cons false nil)).
+Local Notation ctv := (@svar 0 0 C kc sc).
+Local Notation LC := (@slaws 0 0 C kc sc).
+
+(** Shifting the types of a term by [d] at the root. *)
+Definition tsh {n n' k} (d : nat) (E : n' = d + n) (u : F n k) : F n' k :=
+  fkleisli (⟪[] | n | [k]⟫) n' (shift_m C ctv (B := ⟪[] | n | []⟫) d E) here u.
+
+Definition wks_tm : forall Kl Kl' Kr Kr', wit 1 Kl Kl Kl' Kl' -> wit 0 Kr Kr Kr' Kr' ->
+    forall k, F @ zat Kl k Kr -> F @ zat Kl' k Kr' :=
+  fun Kl Kl' Kr Kr' wl wr k u => tsh (ext_depth (first wl)) (ext_depth_K (first wl)) u.
+
+Lemma tsh_0 {n k} (E : n = 0 + n) (u : F n k) : tsh 0 E u = u.
+Proof.
+  unfold tsh.
+  refine (eq_trans (fk_ext fx (B := ⟪[] | n | [k]⟫) (M := n) _ (unit_m 0 0 C ctv (B := ⟪[] | n | []⟫))
+                      (fun K L x v => shift_m_0 (a := 0) (b := 0) _ _ (B := ⟪[] | n | []⟫) E K L x v) here u) _).
+  exact (fk_unit fx (B := ⟪[] | n | [k]⟫) here u).
+Qed.
+
+Lemma wks_tm_here Kl Kr k u : wks_tm Kl Kl Kr Kr (whome 1 Kl Kl) (whome 0 Kr Kr) k u = u.
+Proof. apply tsh_0. Qed.
+
+
+
+(** Two shifts of types are one. *)
+Lemma tsh_tsh {n1 n2 n3 k} d1 d2 (E1 : n3 = d1 + n2) (E2 : n2 = d2 + n1) (E3 : n3 = (d1 + d2) + n1) (u : F n1 k) :
+  tsh d1 E1 (tsh d2 E2 u) = tsh (d1 + d2) E3 u.
+Proof.
+  unfold tsh.
+  refine (eq_trans (eq_sym (fk_assoc fx (B := ⟪[] | n1 | [k]⟫) (M := n3) n2 _ _ here u)) _).
+  apply (fk_ext fx); intros K L z v; unfold comp_m.
+  unfold shift_m; rewrite !(s_var _ _ _ _ _ LC); cbv beta; f_equal; apply var_eq; cbn [var_raw].
+  match goal with |- shc d1 ?a (shc d2 ?b ?w) = shc _ ?c ?w =>
+    replace a with c by exact (eq_sym (depth_fright n2 z)); replace b with c by exact (eq_sym (depth_fleft n2 z)) end.
+  apply shc_shc.
+Qed.
+
+Lemma main_restrict {a b aT bT} (tl : thin a aT) (tr : thin b bT) {B M K L} (y : descent aT bT B M K L) :
+  main (restrict_map tl tr y) = main y.
+Proof. unfold restrict_map; induction y; cbn [pmap main]; [reflexivity|rewrite IHy; reflexivity]. Qed.
+
+Lemma fk_rebase_tmty {B : scopes 0 1} {M} (f : morph_in (aT := 0) (bT := 1) sx B M C) {K1 L1} (x1 : descent 0 1 B M K1 L1) {K L} (x : descent 0 1 K1 L1 K L) t :
+  fkleisli _ _ (rebase_m 0 0 (restrict sx x1) f) x t = fkleisli _ _ f (fapp x1 x) t.
+Proof. exact (sall_elim _ (f_rebase _ _ _ _ _ _ _ _ fx B M f K1 L1 x1) K t L x). Qed.
+
+(** Along [y], a shift by [d] of the types of a term shifted by [y]'s
+    type binders [c]: the other order. *)
+Lemma tsh_y {n n' l nK nK' L} d (E : n' = d + n) (y : descent 0 1 ⟪[] | n | [l]⟫ n' ⟪[] | nK | [L]⟫ nK') (u : F n L) :
+  fkleisli (⟪[] | n | [l]⟫) n' (shift_m C ctv (B := ⟪[] | n | []⟫) d E) y (tsh (ext_depth (main y)) (ext_depth_K (main y)) u)
+  = tsh (ext_depth (main y)) (ext_depth_L (main y)) (tsh d E u).
+Proof.
+  set (c := ext_depth (main y)).
+  refine (eq_trans (eq_sym (fk_rebase_tmty _ y here _)) _).
+  unfold tsh; refine (eq_trans (eq_sym (fk_assoc fx (B := ⟪[] | n | [L]⟫) (M := nK') nK _ _ here u)) _).
+  refine (eq_trans _ (fk_assoc fx (B := ⟪[] | n | [L]⟫) (M := nK') n' _ _ here u)).
+  apply (fk_ext fx); intros K2 L2 z v; unfold comp_m, rebase_m.
+  unfold shift_m; rewrite !(s_var _ _ _ _ _ LC); cbv beta; f_equal; apply var_eq; cbn [var_raw].
+  match goal with |- shc d ?a (shc c ?b ?w) = shc c ?a' (shc d ?b' ?w) =>
+    replace a with (c + ext_depth (main z))
+      by (symmetry; refine (eq_trans (depth_fapp _ _) _);
+          refine (eq_trans (f_equal2 Nat.add (depth_fright nK z) (f_equal (@ext_depth _ _ _ _) (main_restrict tid (tskip tid) y))) _);
+          apply Nat.add_comm);
+    replace b with (ext_depth (main z)) by exact (eq_sym (depth_fleft nK z));
+    replace a' with (ext_depth (main z)) by exact (eq_sym (depth_fright n' z));
+    replace b' with (ext_depth (main z)) by exact (eq_sym (depth_fleft n' z)) end.
+  apply shc_comm.
+Qed.
+
+(** ** The commuting class: one per pair of sorts
+
+    The pair's law ([Commute.v]): the first sort's substitution moves past
+    the second's whenever it does so at each variable.  The weakening takes
+    the case of a shift; [names] will take the case of a substitution. *)
+Class Commute : Prop :=
+  commute_ok : commute (register 2 0 1 (uncurry 2 F) (@fkleisli 0 1 sx C F kx) (@skleisli 1 0 F kp) tv).
+
+Lemma depth_inp {N M K L} (e : ext N M K L) : ext_depth (ext_inp e) = ext_depth e.
+Proof. induction e; cbn; [reflexivity|rewrite IHe; reflexivity]. Qed.
+
+Lemma depth_out {N M K L} (e : ext N M K L) : ext_depth (ext_out e) = ext_depth e.
+Proof. induction e; cbn; [reflexivity|rewrite IHe; reflexivity]. Qed.
+
+Lemma tsh_d {n n' k} d d' (E : n' = d + n) (E' : n' = d' + n) (u : F n k) : d = d' -> tsh d E u = tsh d' E' u.
+Proof. intros ->; reflexivity. Qed.
+
+(** The views see the same binders of each sort. *)
+Lemma main_vj {B : scopes2 0 0 0} {M K L} (X : descent2 B M K L) : main (vjR X) = main (vjL X).
+Proof. unfold vjL, vjR; induction X; cbn [pmap main]; [reflexivity|rewrite IHX; reflexivity]. Qed.
+
+Lemma main_vi {B : scopes2 0 0 0} {M K L} (X : descent2 B M K L) : main (viR X) = main (viL X).
+Proof. unfold viL, viR; induction X; cbn [pmap main]; [reflexivity|rewrite IHX; reflexivity]. Qed.
+
+(** Along [j]'s view, a payload's types are shifted by the first sort's
+    binders crossed. *)
+Lemma wk_vjL {B : scopes2 0 0 0} {M K L} (X : descent2 B M K L) k' (u : F (zx B) k') (E : zx K = ext_depth (main (viR X)) + zx B) :
+  wk_with wks_tm (vjL X) k' u = tsh (ext_depth (main (viR X))) E u.
+Proof.
+  revert k' u E; induction X as [|K0 L0 K1 L1 X IH s]; intros k' u E; [symmetry; apply tsh_0|].
+  cbn [wk_with vjL pmap]; unfold wks_tm at 1.
+  refine (eq_trans (f_equal (tsh _ _) (IH k' u (ext_depth_K (main (viR X))))) _).
+  assert (Dd : ext_depth (first (first (svj_in s))) + ext_depth (main (viR X)) = ext_depth (main (viR (psnoc X s)))).
+  { unfold svj_in; cbn [first wrev_app main viR pmap]; rewrite depth_inp, ext_depth_app; reflexivity. }
+  refine (eq_trans (tsh_tsh _ _ _ _ (eq_trans E (f_equal (fun q => q + zx B) (eq_sym Dd))) u) _).
+  apply tsh_d; exact Dd.
+Qed.
+
+Lemma wk_vjR {B : scopes2 0 0 0} {M K L} (X : descent2 B M K L) k' (u : F (first M) k') (E : first L = ext_depth (main (viR X)) + first M) :
+  wk_with wks_tm (vjR X) k' u = tsh (ext_depth (main (viR X))) E u.
+Proof.
+  revert k' u E; induction X as [|K0 L0 K1 L1 X IH s]; intros k' u E; [symmetry; apply tsh_0|].
+  cbn [wk_with vjR pmap]; unfold wks_tm at 1.
+  refine (eq_trans (f_equal (tsh _ _) (IH k' u (ext_depth_L (main (viR X))))) _).
+  assert (Dd : ext_depth (first (first (svj_out s))) + ext_depth (main (viR X)) = ext_depth (main (viR (psnoc X s)))).
+  { unfold svj_out; cbn [first wrev_app main viR pmap]; rewrite depth_out, ext_depth_app; reflexivity. }
+  refine (eq_trans (tsh_tsh _ _ _ _ (eq_trans E (f_equal (fun q => q + first M) (eq_sym Dd))) u) _).
+  apply tsh_d; exact Dd.
+Qed.
+
+(** The case of a shift, at each variable: the payload's shifts commute. *)
+Lemma commute_var {n k : nat} {M K L} d (E : first M = d + n)
+    (h : forall k2 l2, ext k (second M) k2 l2 -> var k2 -> F n l2)
+    (X : descent2 (pair tt (pair n (pair tt (pair k tt))) : scopes2 0 0 0) M K L) v :
+  fkleisli ⟪[] | n | [second M]⟫ (first M) (shift_m C ctv (B := ⟪[] | n | []⟫) d E) (viR X)
+    (wkm_with (na := 1) (nb := 0) (F := F) wks_tm (B := ⟪[n] | k | []⟫) h (zj K) (second L) (vjL X) v)
+  = wkm_with (na := 1) (nb := 0) (F := F) wks_tm (B := ⟪[first M] | k | []⟫) (fun k2 l2 e v => tsh d E (h k2 l2 e v))
+      (zj (setx K (first L))) (second L) (vjR X) v.
+Proof.
+  destruct K as [[] [nK [[] [kK []]]]].
+  cbv beta delta [wkm_with].
+  match goal with |- _ = wk_with _ _ _ (tsh d E (h ?a ?b ?e ?w)) =>
+    replace e with (main (vjL X)) by exact (eq_sym (main_vj X)) end.
+  refine (eq_trans (f_equal _ (wk_vjL X _ _ (ext_depth_K (main (viR X))))) _).
+  refine (eq_trans _ (eq_sym (wk_vjR X _ _ (ext_depth_L (main (viR X)))))).
+  exact (tsh_y d E (viR X) _).
+Qed.
+
+Context {cm : Commute}.
+
+Lemma wks_tm_var (Kl Kl' : vec 1) (Kr Kr' : vec 0) (wl : wit 1 Kl Kl Kl' Kl') (wr : wit 0 Kr Kr Kr' Kr') k (v : var k) :
+  wks_tm Kl Kl' Kr Kr' wl wr k (tv (zat Kl k Kr) v) = tv (zat Kl' k Kr') v.
+Proof.
+  destruct Kl as [n []], Kl' as [n' []], Kr, Kr', wl as [e []].
+  exact (@c_var _ _ _ _ _ commute_ok (pair tt (pair n (pair tt (pair k tt)))) n' _ k _ _ pnil v).
+Qed.
+
+Lemma wks_tm_kleisli (Kl Kl' : vec 1) (Kr Kr' : vec 0) wl wr k l (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat Kl l2 Kr) T :
+  wks_tm Kl Kl' Kr Kr' wl wr l (skleisli (zat Kl k Kr) l (wkm_with (na := 1) (nb := 0) wks_tm (B := zat Kl k Kr) h) here T)
+  = skleisli (zat Kl' k Kr') l
+      (wkm_with (na := 1) (nb := 0) wks_tm (B := zat Kl' k Kr') (fun k2 l2 e v => wks_tm Kl Kl' Kr Kr' wl wr l2 (h k2 l2 e v))) here
+      (wks_tm Kl Kl' Kr Kr' wl wr k T).
+Proof.
+  destruct Kl as [n []], Kl' as [n' []], Kr, Kr', wl as [e []], wr.
+  exact (@c_move _ _ _ _ _ commute_ok (pair tt (pair n (pair tt (pair k tt)))) (pair n' l) _ _ _
+           (fun K L X v => @commute_var n k (pair n' l) K L (ext_depth e) (ext_depth_K e) h X v) _ _ pnil T).
+Qed.
+
+Definition weak_left1 : weakening 1 0 F tv kp :=
+  {| wks := wks_tm; wks_here := wks_tm_here; wks_var := wks_tm_var; wks_kleisli := wks_tm_kleisli |}.
+
+End Left1.
+
+(** A pair's commuting instance, by [Commute.v]'s tactic. *)
+Ltac commute_instance := unfold Commute; commute_proof.

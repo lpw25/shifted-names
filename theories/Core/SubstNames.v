@@ -1,0 +1,350 @@
+(** * [names] on the sorts' substitutions
+
+    What [cbn] leaves of a substitution [sub0 Bo N M a t] is the sort's
+    Kleisli function along [apply Bo a], pushed through the term's
+    constructors: at each binder gone under, the descent is one [under]
+    longer, and at a variable it is [apply Bo a] itself on the descent.
+    Before [names] normalises, this file's hooks write that back as
+    substitutions:
+    1. ([names_fold_hook]) the user's function, as [cbn] unfolds it, is
+       written as the class's [skleisli], by conversion;
+    2. the descents are emptied, the root binder first: under one of the
+       sort's own binders, the adjustment is lifted ([kl_apply_lift],
+       [apply_lift_rebase]); under one of another sort's, its payloads
+       are weakened along it ([kl_apply_other], [apply_other]), by the
+       sort's [sweak], with the scopes of the other sorts one up;
+    3. ([names_node_hook]) what is left at the root is a node of the
+       substitution law, by conversion: [sub0 Bo N M a t], the Kleisli
+       function at [here], and [apply Bo a] at [here] on a variable [v],
+       whose term is [svar_at Bo N v];
+    4. ([names_post_hook]) after [names], the sort's variables are
+       written with the user's constructor again.
+    Variables written with the user's constructor are read as the
+    sort's variables ([Names.var_ctor_hook]). *)
+
+From Stdlib Require Import Arith StrictProp.
+From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Sorts Subst PMap Names.
+From Ltac2 Require Import Ltac2.
+
+(** ** Reading the goal *)
+
+(** A descent [under tₖ (… (under t₁ here))]: the binders [t₁ … tₖ],
+    the root's first. *)
+Ltac2 rec unders (x : constr) (acc : constr list) : constr list option :=
+  let (h, a) := Names.split_app x in
+  if Constr.equal h constr:(@under) then
+    if Int.equal (Array.length a) 8 then unders (Array.get a 7) (Array.get a 2 :: acc) else None
+  else if Constr.equal h constr:(@here) then Some acc else None.
+
+(** [under tₖ (… (under t₂ here))] from bases [B M]. *)
+Ltac2 rebuild (na : constr) (nb : constr) (b : constr) (m : constr) (ts : constr list) : constr :=
+  let (x, _, _) :=
+    List.fold_left (fun (x, k, l) t =>
+      (Names.app constr:(@under) [na; nb; t; b; m; k; l; x],
+       Names.app constr:(@zup) [na; nb; t; k],
+       Names.app constr:(@lup) [na; t; l]))
+      (Names.app constr:(@here) [na; nb; b; m], b, m) ts in
+  x.
+
+(** [v] (a vector written out) with its [p]th scope one up. *)
+Ltac2 rec vbump (p : int) (v : constr) : constr option :=
+  let (h, a) := Names.split_app v in
+  if (if Constr.equal h constr:(@pair) then Int.equal (Array.length a) 4 else false) then
+    if Int.equal p 0 then Some (Names.app h [Array.get a 0; Array.get a 1; Names.app constr:(S) [Array.get a 2]; Array.get a 3])
+    else match vbump (Int.sub p 1) (Array.get a 3) with
+         | Some y => Some (Names.app h [Array.get a 0; Array.get a 1; Array.get a 2; y])
+         | None => None
+         end
+  else None.
+
+(** [zup t Bo], computed when [Bo] is written out. *)
+Ltac2 zup_of (na : constr) (nb : constr) (t : constr) (bo : constr) : constr :=
+  let (ia, it) := (Names.int_of_nat na, Names.int_of_nat t) in
+  let dflt := Names.app constr:(@zup) [na; nb; t; bo] in
+  let (h, a) := Names.split_app bo in
+  if (if Constr.equal h constr:(@pair) then Int.equal (Array.length a) 4 else false) then
+    let (l, kr) := (Array.get a 2, Array.get a 3) in
+    if Int.equal it ia then
+      match vbump 0 kr with
+      | Some kr' => Names.app h [Array.get a 0; Array.get a 1; l; kr']
+      | None => dflt
+      end
+    else if Int.lt it ia then
+      match vbump (Int.sub ia (Int.add it 1)) l with
+      | Some l' => Names.app h [Array.get a 0; Array.get a 1; l'; kr]
+      | None => dflt
+      end
+    else
+      let (h2, a2) := Names.split_app kr in
+      if (if Constr.equal h2 constr:(@pair) then Int.equal (Array.length a2) 4 else false) then
+        match vbump (Int.sub it (Int.add ia 1)) (Array.get a2 3) with
+        | Some r' => Names.app h [Array.get a 0; Array.get a 1; l; Names.app h2 [Array.get a2 0; Array.get a2 1; Array.get a2 2; r']]
+        | None => dflt
+        end
+      else dflt
+  else dflt.
+
+(** Whether the mask [s] keeps sort [p]. *)
+Ltac2 mask_keeps (s : constr) (p : int) : bool option :=
+  let rec go l p :=
+    let (h, a) := Names.split_app l in
+    if Constr.equal h constr:(@cons) then
+      if Int.equal p 0 then
+        let b := Array.get a 1 in
+        if Constr.equal b constr:(true) then Some true else if Constr.equal b constr:(false) then Some false else None
+      else go (Array.get a 2) (Int.sub p 1)
+    else if Constr.equal h constr:(@nil) then Some false
+    else None in
+  match go s p with
+  | Some b => Some b
+  | None => go (Names.unfold_head s) p
+  end.
+
+(** [B] with focus [0], when written out. *)
+Ltac2 focus0 (b : constr) : constr :=
+  let (h, a) := Names.split_app b in
+  if (if Constr.equal h constr:(@pair) then Int.equal (Array.length a) 4 else false) then
+    let (h2, a2) := Names.split_app (Array.get a 3) in
+    if (if Constr.equal h2 constr:(@pair) then Int.equal (Array.length a2) 4 else false) then
+      Names.app h [Array.get a 0; Array.get a 1; Array.get a 2;
+                   Names.app h2 [Array.get a2 0; Array.get a2 1; constr:(O); Array.get a2 3]]
+    else b
+  else b.
+
+(** ** Step 2: emptying the descents *)
+
+(** [c], the Kleisli function along [apply Bo a] (or [apply Bo a] on a
+    variable) at a descent with binders, rewritten one binder down:
+    [(c', pf)] with [pf : c = c']. *)
+Ltac2 peel (c : constr) : (constr * constr) option :=
+  let (h, a) := Names.split_app c in
+  let n := Array.length a in
+  let kl := if Constr.equal h constr:(@skleisli) then Int.equal n 11 else false in
+  let ap := if Constr.equal h constr:(@Subst.apply) then Int.equal n 13 else false in
+  if Bool.neg (Bool.or kl ap) then None else
+  let (f, x, last) :=
+    if kl then (Array.get a 6, Array.get a 9, Array.get a 10)
+    else (Names.app h (Array.to_list (Array.sub a 0 9)), Array.get a 11, Array.get a 12) in
+  let (fh, fa) := Names.split_app f in
+  if Bool.neg (if Constr.equal fh constr:(@Subst.apply) then Int.equal (Array.length fa) 9 else false) then None else
+  let (na, nb, fF, kp, sy, bo, nn, m, ad) :=
+    (Array.get fa 0, Array.get fa 1, Array.get fa 2, Array.get fa 3, Array.get fa 4, Array.get fa 5,
+     Array.get fa 6, Array.get fa 7, Array.get fa 8) in
+  match unders x [] with
+  | Some (t1 :: ts) =>
+      let pf :=
+        if Int.equal (Names.int_of_nat t1) (Names.int_of_nat na) then
+          let x2 := rebuild na nb constr:(refocus $bo (S $nn)) constr:(S $m) ts in
+          if kl then constr:(@kl_apply_lift $na $nb $fF $kp $sy $bo $nn $m _ _ $ad $x2 $last)
+          else constr:(@apply_lift_rebase $na $nb $fF $kp $sy $bo $nn $m _ _ $ad $x2 $last)
+        else
+          let bo' := zup_of na nb t1 bo in
+          let b0 := constr:(refocus $bo $nn) in
+          let s := constr:(@sunder $na $nb $t1 $b0 $m $b0 $m (@shere $na $nb $b0 $m)) in
+          let x2 := rebuild na nb constr:(refocus $bo' $nn) m ts in
+          if kl then constr:(@kl_apply_other $na $nb $fF $kp $sy $bo $bo' (first $s) (second (second $s)) $nn $m $ad _ _ $x2 $last)
+          else constr:(@apply_other $na $nb $fF $kp $sy $bo $bo' (first $s) (second (second $s)) $nn $m $ad _ _ $x2 $last) in
+      lazy_match! Constr.type pf with
+      | @eq _ _ ?rhs => Some (rhs, pf)
+      end
+  | _ => None
+  end.
+
+(** A family's function along its carrier's [apply], at a descent with
+    binders: rebased one binder down ([fk_rebase_apply]), the carrier's
+    [apply] lifted under the family's focus, left alone under a sort the
+    carrier does not have. *)
+Ltac2 peel_fam (c : constr) : (constr * constr) option :=
+  let (h, a) := Names.split_app c in
+  if Bool.neg (if Constr.equal h constr:(@fkleisli) then Int.equal (Array.length a) 12 else false) then None else
+  let (aT, bT, s, fF, tT, kt, b, m0, f, x, t) :=
+    (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5,
+     Array.get a 6, Array.get a 7, Array.get a 8, Array.get a 10, Array.get a 11) in
+  let (fh, fa) := Names.split_app f in
+  if Bool.neg (if Constr.equal fh constr:(@Subst.apply) then Int.equal (Array.length fa) 9 else false) then None else
+  let (na, nb, cF, kp, sy, bo, nn, m, ad) :=
+    (Array.get fa 0, Array.get fa 1, Array.get fa 2, Array.get fa 3, Array.get fa 4, Array.get fa 5,
+     Array.get fa 6, Array.get fa 7, Array.get fa 8) in
+  match unders x [] with
+  | Some (t1 :: ts) =>
+      let it := Names.int_of_nat t1 in
+      let own := Int.equal it (Names.int_of_nat aT) in
+      let gE :=
+        if own then
+          Some (constr:(@Subst.apply $na $nb $cF $kp $sy $bo (S $nn) (S $m) (lift $ad)),
+                constr:(fun K L y v => @apply_lift_rebase $na $nb $cF $kp $sy $bo $nn $m K L $ad y v))
+        else match mask_keeps s it with
+             | Some false => Some (f, constr:(fun K L y v => @apply_shere $na $nb $cF $kp $sy $bo $nn $m K L $ad y v))
+             | _ => None
+             end in
+      match gE with
+      | Some (g, e) =>
+          let x1 := Names.app constr:(@under) [aT; bT; t1; b; m0; b; m0; Names.app constr:(@here) [aT; bT; b; m0]] in
+          let b1 := zup_of aT bT t1 b in
+          let m1 := if own then constr:(S $m0) else m0 in
+          let x2 := rebuild aT bT b1 m1 ts in
+          let pf := constr:(@fk_rebase_apply $aT $bT $s $cF $kp $sy $tT $kt _ $b $m0 $b1 $m1 $x1 $f $g $e _ _ $x2 $t) in
+          lazy_match! Constr.type pf with
+          | @eq _ _ ?rhs => Some (rhs, pf)
+          end
+      | None => None
+      end
+  | _ => None
+  end.
+
+(** Each round, every such term one binder down, in one rewrite. *)
+Ltac2 rec push_descents () : unit :=
+  let cs := Names.apps_of (Names.lit_inds ()) constr:(@skleisli) constr:(@Subst.apply) (Control.goal ()) [] in
+  let fs := Names.apps_of (Names.lit_inds ()) constr:(@fkleisli) constr:(@fkleisli) (Control.goal ()) [] in
+  let bt := Names.new_rb () in
+  List.iter (fun c => match peel_fam c with
+                      | Some (r, pf) => Names.rb_push bt c r pf
+                      | None => () end) fs;
+  List.iter (fun c => match peel c with
+                      | Some (r, pf) => Names.rb_push bt c r pf
+                      | None => () end) cs;
+  match bt.(Names.rb_eqs) with
+  | [] => ()
+  | _ => Names.rb_flush bt; push_descents ()
+  end.
+
+(** ** Conversions *)
+
+(** The goal with [f] applied at each subterm it rewrites (and not inside
+    the result), changed to it by conversion. *)
+Ltac2 rec map_terms (li : inductive list) (f : constr -> constr option) (c : constr) : constr :=
+  if Names.is_lit li c then c else
+  match f c with
+  | Some c' => c'
+  | None => Constr.Unsafe.map_with_binders (fun d _ => d) (fun _ x => map_terms li f x) 0 c
+  end.
+
+Ltac2 change_terms (f : constr -> constr option) : unit :=
+  let g := Control.goal () in
+  let g' := map_terms (Names.lit_inds ()) f g in
+  if Constr.equal g g' then () else Std.change None (fun _ => g') (Names.concl ()).
+
+(** The user's [svar] of the sort's class instance [sy], as a function
+    of the scopes and the variable (a closed body under two binders),
+    when the instance is a constant written out. *)
+Ltac2 svar_body (sy : constr) : constr option :=
+  let (h, _) := Names.split_app sy in
+  match Constr.Unsafe.kind h with
+  | Constr.Unsafe.Constant _ _ =>
+      let r := Names.unfold_head sy in
+      let (_, ra) := Names.split_app r in
+      if Int.lt (Array.length ra) 5 then None else
+      match Constr.Unsafe.kind (Array.get ra 4) with
+      | Constr.Unsafe.Lambda _ b1 =>
+          match Constr.Unsafe.kind b1 with
+          | Constr.Unsafe.Lambda _ b2 => Some b2
+          | _ => None
+          end
+      | _ => None
+      end
+  | _ => None
+  end.
+
+(** The user's variable constructor, for the law's [svar_at Bo]. *)
+Ltac2 var_ctor (vr : constr) : constr list :=
+  let (h, a) := Names.split_app vr in
+  if (if Constr.equal h constr:(@svar_at) then Int.equal (Array.length a) 6 else false) then
+    match svar_body (Array.get a 4) with
+    | Some b => let (f, _) := Names.split_app b in if Constr.Unsafe.is_closed f then [f] else []
+    | None => []
+    end
+  else [].
+
+Ltac2 Set Names.var_ctor_hook := var_ctor.
+
+(** Step 1: the user's Kleisli function, as [cbn] unfolds the class's,
+    written as the class's, for each sort substituted in the goal. *)
+Ltac2 fold_kleisli () : unit :=
+  let seen := { contents := [] } in
+  let _ := Control.case (fun () =>
+    multi_match! goal with
+    | [ |- context [ @Subst.apply ?na ?nb ?f ?kp _ _ _ _ _ ] ] =>
+        let g := constr:(@skleisli $na $nb $f $kp) in
+        (if List.exist (Constr.equal g) (seen.(contents)) then () else seen.(contents) := g :: seen.(contents));
+        Control.zero Not_found
+    end) in
+  List.iter (fun g =>
+    let sk := Names.unfold_head g in
+    if Constr.equal sk g then () else
+    Names.attempt (fun () => ltac1:(sk gk |- change sk with gk) (Ltac1.of_constr sk) (Ltac1.of_constr g)) (fun _ => ()))
+    (seen.(contents)).
+
+(** Step 3: the substitutions at the root, as nodes. *)
+Ltac2 node_of (na : constr) (nb : constr) (fF : constr) (kp : constr) (sy : constr) (bo : constr)
+    (n : constr) (m : constr) (ad : constr) (t : constr) : constr :=
+  let lw := Names.app constr:(@subst_law) [na; nb; fF; kp; sy; bo] in
+  let (_, ta) := Names.split_app (Constr.type lw) in
+  Names.app constr:(@csubst) [Array.get ta 0; Array.get ta 1; Array.get ta 2; lw; n; m; ad; t].
+
+Ltac2 rec as_node (li : inductive list) (c : constr) : constr option :=
+  if Bool.neg (Constr.Unsafe.is_closed c) then None else
+  let (h, a) := Names.split_app c in
+  let n := Array.length a in
+  let at_here x := let (xh, _) := Names.split_app x in Constr.equal xh constr:(@here) in
+  let inner t := map_terms li (as_node li) t in
+  if (if Constr.equal h constr:(@sub0) then Int.equal n 10 else false) then
+    Some (node_of (Array.get a 0) (Array.get a 1) (Array.get a 2) (Array.get a 3) (Array.get a 4) (Array.get a 5)
+            (Array.get a 6) (Array.get a 7) (Array.get a 8) (inner (Array.get a 9)))
+  else if (if Constr.equal h constr:(@skleisli) then Int.equal n 11 else false) then
+    let (fh, fa) := Names.split_app (Array.get a 6) in
+    if (if Constr.equal fh constr:(@Subst.apply) then (if Int.equal (Array.length fa) 9 then at_here (Array.get a 9) else false) else false)
+    then Some (node_of (Array.get fa 0) (Array.get fa 1) (Array.get fa 2) (Array.get fa 3) (Array.get fa 4) (Array.get fa 5)
+                 (Array.get fa 6) (Array.get fa 7) (Array.get fa 8) (inner (Array.get a 10)))
+    else None
+  else if (if Constr.equal h constr:(@fkleisli) then Int.equal n 12 else false) then
+    let (fh, fa) := Names.split_app (Array.get a 8) in
+    if (if Constr.equal fh constr:(@Subst.apply) then (if Int.equal (Array.length fa) 9 then at_here (Array.get a 10) else false) else false)
+    then
+      let (aT, bT, s, tT, kt, bt) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 4, Array.get a 5, focus0 (Array.get a 6)) in
+      let (cF, kp, sy) := (Array.get fa 2, Array.get fa 3, Array.get fa 4) in
+      let lw := constr:(@fam_law $aT $bT $s $cF $kp $sy $tT $kt _ $bt) in
+      let (_, ta) := Names.split_app (Constr.type lw) in
+      Some (Names.app constr:(@fsubst)
+              [Array.get ta 0; Array.get ta 1; Array.get ta 2; Array.get ta 3; Array.get ta 4; Array.get ta 5; lw;
+               Array.get fa 6; Array.get fa 7; Array.get fa 8; inner (Array.get a 11)])
+    else None
+  else if (if Constr.equal h constr:(@fsub0) then Int.equal n 14 else false) then
+    let lw := Names.app constr:(@fam_law) (Array.to_list (Array.sub a 0 10)) in
+    let (_, ta) := Names.split_app (Constr.type lw) in
+    Some (Names.app constr:(@fsubst)
+            [Array.get ta 0; Array.get ta 1; Array.get ta 2; Array.get ta 3; Array.get ta 4; Array.get ta 5; lw;
+             Array.get a 10; Array.get a 11; Array.get a 12; inner (Array.get a 13)])
+  else if (if Constr.equal h constr:(@Subst.apply) then (if Int.equal n 13 then at_here (Array.get a 11) else false) else false) then
+    let (na, nb, fF, kp, sy, bo, nn) :=
+      (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5, Array.get a 6) in
+    Some (node_of na nb fF kp sy bo nn (Array.get a 7) (Array.get a 8)
+            (Names.app constr:(@svar_at) [na; nb; fF; kp; sy; bo; nn; Array.get a 12]))
+  else None.
+
+Ltac2 subst_nodes () : unit :=
+  push_descents ();
+  let li := Names.lit_inds () in
+  change_terms (as_node li).
+
+(** Step 4: [svar_at Bo k v] with the user's constructor. *)
+Ltac2 unfold_vars () : unit :=
+  let cache := { contents := [] } in
+  let body sy :=
+    match List.find_opt (fun (s, _) => Constr.equal s sy) (cache.(contents)) with
+    | Some (_, b) => b
+    | None => let b := svar_body sy in cache.(contents) := (sy, b) :: cache.(contents); b
+    end in
+  change_terms (fun c =>
+    let (h, a) := Names.split_app c in
+    if (if Constr.equal h constr:(@svar_at) then Int.equal (Array.length a) 8 else false) then
+      match body (Array.get a 4) with
+      | Some b =>
+          let k := Names.app constr:(@refocus) [Array.get a 0; Array.get a 1; Array.get a 5; Array.get a 6] in
+          Some (Constr.Unsafe.substnl [Array.get a 7; k] 0 b)
+      | None => None
+      end
+    else None).
+
+Ltac2 Set Names.names_fold_hook := fold_kleisli.
+Ltac2 Set Names.names_node_hook := subst_nodes.
+Ltac2 Set Names.names_post_hook := unfold_vars.
