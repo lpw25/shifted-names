@@ -872,49 +872,46 @@ Proof. induction e3; cbn; [reflexivity|rewrite IHe3; reflexivity]. Qed.
 
 Lemma main_fapp {B M K L K' L'} (x1 : descent B M K L) (x2 : descent K L K' L') :
   main (fapp x1 x2) = ext_app (main x1) (main x2).
-Proof. induction x2; cbn; [reflexivity|]. unfold fapp in IHx2; rewrite IHx2, ext_app_assoc; reflexivity. Qed.
+Proof. reflexivity. Qed.
 
 Lemma depth_fapp {B M K L K' L'} (x1 : descent B M K L) (x2 : descent K L K' L') :
   ext_depth (main (fapp x1 x2)) = ext_depth (main x2) + ext_depth (main x1).
 Proof. rewrite main_fapp, ext_depth_app; reflexivity. Qed.
 
 Lemma depth_fleft {B M K L} Mi (x : descent B M K L) : ext_depth (main (fleft Mi x)) = ext_depth (main x).
-Proof.
-  induction x as [|K L K' L' x IH s]; cbn [fleft main]; [reflexivity|].
-  rewrite !ext_depth_app, IH; f_equal; apply ext_depth_left.
-Qed.
+Proof. apply ext_depth_left. Qed.
 
 Lemma depth_fright {B M K L} Mi (x : descent B M K L) : ext_depth (main (fright Mi x)) = ext_depth (main x).
-Proof.
-  induction x as [|K L K' L' x IH s]; cbn [fright main]; [reflexivity|].
-  rewrite !ext_depth_app, IH; f_equal; apply ext_depth_right.
-Qed.
+Proof. apply ext_depth_right. Qed.
 
 Lemma wk_fapp {B M K L K' L'} (x1 : descent B M K L) (x2 : descent K L K' L') k u :
   wk (fapp x1 x2) k u = wk x2 k (wk x1 k u).
-Proof. induction x2; cbn; [reflexivity|]. unfold fapp in IHx2; rewrite IHx2; reflexivity. Qed.
+Proof. apply (wks_app wn). Qed.
 
 (** Weakening sees only the other sorts: through a middle base it is the
     same. *)
 Lemma wk_fleft {B M K L} Mi (x : descent B M K L) k u : wk (fleft Mi x) k u = wk x k u.
-Proof. induction x; cbn [fleft wk_with]; [reflexivity|rewrite IHx; reflexivity]. Qed.
+Proof. reflexivity. Qed.
 
 Lemma wk_fright {B M K L} Mi (x : descent B M K L) k u : wk (fright Mi x) k u = wk x k u.
-Proof. induction x; cbn [fright wk_with]; [reflexivity|rewrite IHx; reflexivity]. Qed.
+Proof. reflexivity. Qed.
+
+Lemma wk_here {B M} k u : wk (here (B := B) (M := M)) k u = u.
+Proof. apply (wks_here wn). Qed.
 
 Lemma wk_var {B M K L} (x : descent B M K L) k v : wk x k (tv (refocus B k) v) = tv (refocus K k) v.
-Proof. induction x; cbn [wk_with]; [reflexivity|rewrite IHx; apply (wks_var wn)]. Qed.
+Proof. apply (wks_var wn). Qed.
 
 (** A descent along the sort's own binders only. *)
 Definition dof {B : scopes na nb} {n p k l} (e : ext n p k l) : descent (refocus B n) p (refocus B k) l :=
-  psnoc pnil (pair (whome na (zleft B) (zleft B)) (pair e (whome nb (zright B) (zright B)))
-              : step na nb (refocus B n) p (refocus B k) l).
+  pair (whome na (zleft B) (zleft B)) (pair e (whome nb (zright B) (zright B))).
+
 
 Lemma wk_dof {B n p k0 l0} (e : ext n p k0 l0) k u : wk (dof (B := B) e) k u = u.
 Proof. apply (wks_here wn). Qed.
 
 Lemma depth_dof {B n p k l} (e : ext n p k l) : ext_depth (main (dof (B := B) e)) = ext_depth e.
-Proof. cbn [main dof]; rewrite ext_depth_app; cbn; lia. Qed.
+Proof. reflexivity. Qed.
 
 (** A morphism along the sort's own binders, rebased. *)
 Definition rebase1 {G : nat -> Type} {n p k0 l0} (e : ext n p k0 l0) (h : forall k l, ext n p k l -> var k -> G l)
@@ -927,13 +924,7 @@ Definition rebase1 {G : nat -> Type} {n p k0 l0} (e : ext n p k0 l0) (h : forall
 Lemma wk_kleisli {B M K L} (y : descent B M K L) k l (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ refocus B l2) T :
   kl (wkm K (fun k2 l2 e v => wk y l2 (h k2 l2 e v))) here (wk y k T)
   = wk y l (kl (wkm B h) here T).
-Proof.
-  revert h T; induction y as [|K1 L1 K L y IH s]; intros h T; [reflexivity|].
-  cbn [wk_with].
-  refine (eq_trans (eq_sym (wks_kleisli wn _ _ _ _ (first s) (second (second s)) k l
-                              (fun k2 l2 e v => wk y l2 (h k2 l2 e v)) (wk y k T))) _).
-  exact (f_equal (wks wn (first s) (second (second s)) l) (IH h T)).
-Qed.
+Proof. exact (eq_sym (wks_kleisli wn _ _ _ _ (first y) (second (second y)) k l h T)). Qed.
 
 (** Along a descent, a natural morphism on a weakened term is the
     weakening of the rebased one at the root. *)
@@ -942,6 +933,7 @@ Lemma kl_wk {B n p K L} (h : forall k l, ext n p k l -> var k -> F @ refocus B l
   kl (wkm B h) y (wk y (focus K) T)
   = wk y L (kl (wkm B (rebase1 (main y) h)) here T).
 Proof.
+  transitivity (kl (wkm B h) (fapp y here) (wk y (focus K) T)); [rewrite fapp_here_r; reflexivity|].
   transitivity (kl (rebase_m _ _ y (wkm B h)) here (wk y (focus K) T)); [symmetry; exact (kp_rebase LW _ y here _)|].
   etransitivity; [|exact (wk_kleisli y (focus K) L (rebase1 (main y) h) T)].
   apply (kp_ext LW); intros K2 L2 x v; unfold rebase_m, wkm_with, rebase1.
@@ -1125,7 +1117,7 @@ Qed.
 
 (** A descent rebased under one binder of the sort at the root. *)
 Definition dlift {N M K L} (x : descent (refocus Bo (S N)) (S M) K L) : descent (refocus Bo N) M K L :=
-  fapp (psnoc pnil (sfocus (K := refocus Bo N) (L := M))) x.
+  fapp (sfocus (K := refocus Bo N) (L := M)) x.
 
 Lemma main_dlift {N M K L} (x : descent (refocus Bo (S N)) (S M) K L) :
   main (dlift x) = ext_app (ext_under ext_here) (main x).
@@ -1153,16 +1145,16 @@ Qed.
 (** *** Along a step under no binder: nothing changes *)
 
 Lemma apply_shere {N M K L} (a : adj term N M) (x : descent (refocus Bo N) M K L) v :
-  apply a K L (fapp (psnoc pnil shere) x) v = apply a K L x v.
+  apply a K L (fapp shere x) v = apply a K L x v.
 Proof.
-  assert (Em : main (fapp (psnoc pnil (shere (B := refocus Bo N) (M := M))) x) = main x)
+  assert (Em : main (fapp (shere (B := refocus Bo N) (M := M)) x) = main x)
     by (rewrite main_fapp; exact (ext_app_here_l (main x))).
   rewrite (apply_natural a (fapp _ x) v), (apply_natural a x v), wk_fapp, Em.
   f_equal; cbn [wk_with]; apply (wks_here wn).
 Qed.
 
 Theorem kl_apply_shere {N M K L} (a : adj term N M) (x : descent (refocus Bo N) M K L) t :
-  kl (apply a) (fapp (psnoc pnil shere) x) t = kl (apply a) x t.
+  kl (apply a) (fapp shere x) t = kl (apply a) x t.
 Proof.
   rewrite <- (kp_rebase LW); apply (kp_ext LW); intros K' L' x' v; unfold rebase_m.
   exact (apply_shere a x' v).
@@ -1174,7 +1166,7 @@ Ltac sqa := apply Is_true_s_intro.
 
 (** [lia] over a depth and a scope that appears in its type: both
     generalised first. *)
-Ltac glia x := lazymatch type of x with path _ _ _ _ ?L => generalize (ext_depth (main x)); generalize L; intros; lia end.
+Ltac glia x := lazymatch type of x with step _ _ _ _ _ ?L => generalize (ext_depth (main x)); generalize L; intros; lia end.
 
 (** [a] along the sort's own binders. *)
 Definition ha {M P'} (a : adj term M P') : forall k l, ext M P' k l -> var k -> F @ refocus Bo l :=
@@ -1702,7 +1694,7 @@ Proof.
     intros Hs; apply scoped_spec in Hs as [_ Hv]; apply Hv, Is_true_s_elim, var_ok.
   - unfold rv, rvn; cbn [lower projT1 projT2]; intros d L HL t [Hρ ->].
     unfold svar_at; rewrite (s_var _ _ _ _ _ LW), lower_rapply.
-    rewrite (gapply0_natural (radj_n W) K M d L HL _ here w).
+    rewrite (gapply0_natural (radj_n W) K M d L HL _ here w), wk_here.
     assert (Hout : outer (ext_depth (@ext_here K L)) (var_raw w)) by (unfold outer; cbn; lia).
     pose proof (rvn_gapply0 _ _ _ _ _ HL (Is_true_s_intro Hρ) ext_here w (W_HL M d ext_here HL) Hout) as R.
     cbn [ext_depth] in R; rewrite down0 in R.
@@ -1731,7 +1723,7 @@ Theorem subst_res {N N' M} (a : adj term N M) (v : var N) (a' : adj term N' M) (
   sub0 N M a (tvb N v) = sub0 N' M a' (tvb N' v').
 Proof.
   intros H; destruct (drel_rv M _ _ H) as [_ Hrv].
-  unfold sub0, svar_at; rewrite !(s_var _ _ _ _ _ LW), (apply_natural a here v), (apply_natural a' here v').
+  unfold sub0, svar_at; rewrite !(s_var _ _ _ _ _ LW), (apply_natural a here v), (apply_natural a' here v'), !wk_here.
   assert (Hout : forall K (w : var K), outer (ext_depth (@ext_here K M)) (var_raw w)) by (intros; unfold outer; cbn; lia).
   pose proof (rvn_gapply0 _ _ _ _ _ top_HL (top_aok a) ext_here v (W_tHL ext_here) (Hout _ v)) as R1.
   pose proof (rvn_gapply0 _ _ _ _ _ top_HL (top_aok a') ext_here v' (W_tHL ext_here) (Hout _ v')) as R2.
@@ -1747,17 +1739,17 @@ Theorem apply_here_eval {N M} (a : adj term N M) (v : var N) :
 Proof.
   unfold Indexed.eval, Indexed.apply_var.
   generalize (apply_wf a v); unfold Indexed.apply, rapply.
-  assert (Hout : outer (ext_depth (main (here (B := refocus Bo N) (M := M)))) (var_raw v)) by (unfold outer; cbn; lia).
+  assert (Hout : outer (ext_depth (main (here (B := refocus Bo N) (M := M)))) (var_raw v)) by (intros _; apply Nat.le_0_l).
   assert (Hd : down (ext_depth (main (here (B := refocus Bo N) (M := M)))) (var_raw v) = var_raw v) by apply down0.
   destruct (napply (radj_n (adj_raw a)) (var_raw v)) as [w|[u x]] eqn:E; intros H; cbn [rpack].
   - assert (H' : Is_true_s (wf_var M (up (ext_depth (main (here (B := refocus Bo N) (M := M)))) w)))
-      by (cbn; rewrite up0; exact (Is_true_s_intro H)).
+      by (change (Is_true_s (wf_var M (up 0 w))); rewrite up0; exact (Is_true_s_intro H)).
     rewrite (apply_var a here v w H' Hout) by (rewrite Hd; exact E).
     unfold svar_at; f_equal; apply var_eq; apply up0.
   - assert (Hx : nwf x) by exact (nwf_payload _ _ u x (radj_wf (adj_raw a)) E).
     assert (Hρ : aok (projT1 u) M x = true) by (apply (top_payload_ok a (var_raw v) u x); [apply Is_true_s_elim, var_ok|exact E]).
     rewrite (apply_pay a here v u x (W_tHL ext_here) (Is_true_s_intro Hρ) Hout) by (rewrite Hd; exact E).
-    cbn [wk_with projT1 projT2]; unfold sub0.
+    rewrite wk_here; cbn [projT1 projT2]; unfold sub0.
     apply kl_ext_root; intros K L e w.
     rewrite (apply_gapply0 _ top_HL (top_aok _)); cbn [adj_raw].
     assert (PE : forall y (Ey : x = y) Hy, gapply0 x (projT1 u) M 0 M top_HL (Is_true_s_intro Hρ) K L e w

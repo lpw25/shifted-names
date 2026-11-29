@@ -67,28 +67,28 @@ to the left of `i` (nearest first), `i`'s scope (the focus), and the `b`
 sorts to the right; the family is at the zipper plugged back (`plug`,
 putting the left part back onto the right one sort at a time).
 
-The witness (`descent a b B M K L`) is a path of steps, in the order the
-binders were gone under, from the scopes `B` (all sorts) and the focus's
-output scope `M` (a number) to `K` and `L`. A step is the focus's `ext`
-(input and output scopes), and for each other sort the `ext` of its one
-scope: the other sorts are not substituted, so they have no other side.
-`under t x` adds a step with one binder of sort `t`. A Kleisli function
+The witness (`descent a b B M K L`) is a step, from the scopes `B` (all
+sorts) and the focus's output scope `M` (a number) to `K` and `L`: the
+focus's `ext` (input and output scopes), and for each other sort the `ext`
+of its one scope (the other sorts are not substituted, so they have no
+other side). In the extracted code it is a number for each sort, the
+binders of that sort gone under. `under t x` is one more binder of sort
+`t`. A Kleisli function
 goes from `K` to `out K L`, `K` with the focus's output scope: the other
 sorts are the same on both sides, so nothing containing only them is
 visited.
 
-The order of binders of different sorts is kept, so nothing relies on
-binders of different sorts commuting (weakening a payload in `apply`
-follows it, below).
+The order of binders of different sorts is not kept: weakening a payload
+in `apply` is along the whole step at once, and the weakening's laws say
+that along two steps it is along one then the other (`wks_app`, below).
 
 The focus is at a fixed place in each step, read by a projection, so
 nothing is cut out of a vector or put back, and there are no casts:
 
-* composing witnesses (rebase) is appending paths; splitting through a
-  middle scope (assoc) is on the focus alone, step by step;
+* composing witnesses (rebase) is composing each sort's `ext`; splitting
+  through a middle scope (assoc) is on the focus alone;
 * a family inside another is focused on the same sort, over thinnings of
-  each side; its witness is the restriction of each step (a `pmap` over
-  the path);
+  each side; its witness is the step restricted;
 * moving the focus one sort along leaves the plugged vector the same by
   computation (`plug_right1`, `reflexivity` for any number of sorts).
 
@@ -137,8 +137,7 @@ A family's laws also use its carrier's where it calls the carrier's
 Kleisli function, from the carrier's record: ext and unit directly
 (`kp_ext ty_laws`, `kp_unit ty_laws`), rebase and assoc through the
 restriction (`rebase_restrict ty_laws`, `assoc_restrict ty_laws`;
-restricting a path commutes with appending and splitting it, by induction
-on the path). Each such case is one `simple apply` of one of them:
+restricting a step commutes with composing and splitting it). Each such case is one `simple apply` of one of them:
 
 ```coq
 Lemma kl_tmty_rebase {B : scopes 0 1} {M} (f : morph_in ty_in_tm B M ty) {K1 L1} (x1 : descent 0 1 B M K1 L1) :
@@ -245,8 +244,8 @@ the `d` sorts right of `j`). Seen from either hole it is a one-hole zipper
 (`zi`, `zj`). A step of the witness (`descent2`) has, for each hole, its
 input and output scopes, and for every other sort its scope. Each
 substitution sees the witness with the other hole at its input or at its
-output scope (`viL`, `viR` from `i`; `vjL`, `vjR` from `j`): maps over the
-path.
+output scope (`viL`, `viR` from `i`; `vjL`, `vjR` from `j`): maps of the
+step.
 
 The law: `i`'s substitution `g` moves past `j`'s (`f`, becoming `f'`) on any
 term whenever it does so at each variable; and `g` keeps `j`'s variables:
@@ -285,8 +284,10 @@ the other sorts' binders crossed, step by step in the descent's order
 
 Weakening is part of the substitution's class: `SortSyntax a b F` holds the
 sort's variables, its laws, and `sweak`, a record: the weakening along one
-step, by the other sorts' parts of it, with three facts: along no binders it
-is nothing (`wks_here`); it keeps the focused sort's variables
+step, by the other sorts' parts of it, with four facts: along no binders it
+is nothing (`wks_here`); along two steps it is along one then the other
+(`wks_app`; for System F's terms, two shifts are one); it keeps the focused
+sort's variables
 (`wks_var`); and it is a syntax map for the focused sort's substitution at
 the root (`wks_kleisli`, the law `SyntaxMap` states today). With no other
 sorts it is the identity (`weak00`). A sort with others builds it from
@@ -297,8 +298,7 @@ layer. The device is the *natural* morphism: one whose result along a
 descent is the result along the sort's own binders, weakened along the
 others (`wkm h`). `apply` is one (`gapply0_natural`); for natural
 morphisms a substitution along a descent of a weakened term is the
-weakening of one at the root (`kl_wk`, from `wks_kleisli` by induction on
-the path). Proved:
+weakening of one at the root (`kl_wk`, from `wks_kleisli`). Proved:
 
 * the identity adjustment is the unit (`apply_identity`, `subst_identity`);
 * under a binder of the sort, the lifted adjustment (`kl_apply_lift`);
@@ -380,15 +380,11 @@ for adjustments find their instances.
 
 ## Extracted code
 
-The extracted substitution works (`tests/extraction/run.sh`), and
-composing adjustments costs what it did. Going under binders does not:
-the old witness `ext` extracted to an integer, but a descent is a list of
-steps, each holding the scopes, and `apply` recomputes the depth of the
-focus's binders (`main`) by walking it, at every variable. Opening and
-closing every binder of λ⁴⁰⁰ (`tests/bench/run.sh`) takes 2.1 s, against
-0.14 s before (100 binders: 0.05 s; 200: 0.25 s: one factor of the depth
-more). A descent that carries its focus's `ext` alongside its steps would
-give it back.
+A descent is a step, so in the extracted code a number for each sort:
+going under a binder adds one to its sort's, composing adds them, and the
+focus's is read by a projection. (When descents were paths of steps,
+`apply` walked the path at every variable: opening and closing every
+binder of λ⁴⁰⁰ took 2.1 s, against 0.14 s with the one-sorted witness.)
 
 ## Still to do
 
@@ -401,5 +397,4 @@ give it back.
 3. `names` moving a substitution past another sort's when a commuting law
    exists; displaying a weakened adjustment (`pmap (wkb …) a`) with a name
    the user chose.
-4. Descents carrying their focus's `ext` (above), for the extracted code.
-5. `names`' remaining slowdowns (NS's and PN's `Qed`, PC; `docs/names.md`).
+4. `names`' remaining slowdowns (NS's and PN's `Qed`, PC; `docs/names.md`).

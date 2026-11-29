@@ -541,21 +541,21 @@ Definition sother {n p} : step na nb (refocus Bo n) p (refocus Bo' n) p :=
   pair wl (pair ext_here wr).
 
 Lemma depth_other {n p K L} (x : descent (refocus Bo' n) p K L) :
-  ext_depth (main (fapp (psnoc pnil (sother (n := n) (p := p))) x)) = ext_depth (main x).
-Proof. exact (eq_trans (depth_fapp (psnoc pnil (sother (n := n) (p := p))) x) (Nat.add_0_r _)). Qed.
+  ext_depth (main (fapp (sother (n := n) (p := p)) x)) = ext_depth (main x).
+Proof. exact (eq_trans (depth_fapp (sother (n := n) (p := p)) x) (Nat.add_0_r _)). Qed.
 
 Lemma main_other {n p K L} (x : descent (refocus Bo' n) p K L) :
-  main (fapp (psnoc pnil (sother (n := n) (p := p))) x) = main x.
+  main (fapp (sother (n := n) (p := p)) x) = main x.
 Proof. rewrite main_fapp; apply ext_app_here_l. Qed.
 
 Lemma gapply0_other n : forall ρ, nnest ρ < n ->
   forall Kx Mx s L0 HL Hx Hx' K L (x : descent (refocus Bo' Kx) L0 K L) v,
-  gapply0 Bo ρ Kx Mx s L0 HL Hx K L (fapp (psnoc pnil sother) x) v
+  gapply0 Bo ρ Kx Mx s L0 HL Hx K L (fapp sother x) v
   = gapply0 Bo' (nmap (pmapf wkb) ρ) Kx Mx s L0 HL Hx' K L x v.
 Proof.
   induction n as [|n IH]; intros ρ Hn Kx Mx s L0 HL Hx Hx' K L x v; [lia|].
   pose proof (depth_other x) as Dd.
-  set (d := fapp (psnoc pnil (sother (n := Kx) (p := L0))) x) in *.
+  set (d := fapp (sother (n := Kx) (p := L0)) x) in *.
   pose proof (Is_true_s_elim Hx) as Hx0.
   destruct (option_cases (v_label (var_raw v))) as [[y El]|El];
     [|destruct (lt_dec (v_index (var_raw v)) (ext_depth (main x))) as [Hi|Hi]].
@@ -597,13 +597,13 @@ Proof.
   all: apply (kp_ext LW); intros K2 L2 x2 v2; symmetry.
   all: assert (Hlt : nnest ρ' < n) by (pose proof (napply_depth_aok _ _ _ _ _ _ Hx0 E); lia).
   all: refine (eq_trans (eq_sym (IH ρ' Hlt (projT1 u) Mx _ L HL1 Hρ Hρ'' K2 L2 x2 v2)) _).
-  all: rewrite (gapply0_natural Bo ρ' (projT1 u) Mx _ L HL1 Hρ (fapp (psnoc pnil sother) x2) v2), wk_fapp.
-  all: unfold wkm_with; f_equal; cbn [wk_with]; f_equal.
+  all: rewrite (gapply0_natural Bo ρ' (projT1 u) Mx _ L HL1 Hρ (fapp sother x2) v2), wk_fapp.
+  all: unfold wkm_with; f_equal; unfold wk_with, sother; cbn [first second]; f_equal.
   all: apply (f_equal (fun e => gapply0 Bo ρ' (projT1 u) Mx _ L HL1 Hρ _ _ (dof (B := Bo) e) v2)), main_other.
 Qed.
 
 Theorem kl_apply_other {N M} (a : adj (sterm Bo) N M) K L (x : descent (refocus Bo' N) M K L) t :
-  skleisli _ _ (apply Bo a) (fapp (psnoc pnil sother) x) t = skleisli _ _ (apply Bo' (pmap wkb a)) x t.
+  skleisli _ _ (apply Bo a) (fapp sother x) t = skleisli _ _ (apply Bo' (pmap wkb a)) x t.
 Proof.
   rewrite <- (kp_rebase LW); apply (kp_ext LW); intros K' L' x' v; unfold rebase_m.
   rewrite (apply_gapply0 Bo a top_HL (top_aok a)), (apply_gapply0 Bo' (pmap wkb a) top_HL (top_aok (pmap wkb a))).
@@ -612,7 +612,7 @@ Qed.
 
 (** At a variable. *)
 Theorem apply_other {N M} (a : adj (sterm Bo) N M) K L (x : descent (refocus Bo' N) M K L) v :
-  apply Bo a K L (fapp (psnoc pnil sother) x) v = apply Bo' (pmap wkb a) K L x v.
+  apply Bo a K L (fapp sother x) v = apply Bo' (pmap wkb a) K L x v.
 Proof.
   rewrite (apply_gapply0 Bo a top_HL (top_aok a)), (apply_gapply0 Bo' (pmap wkb a) top_HL (top_aok (pmap wkb a))).
   apply (gapply0_other (S (nnest (radj_n (adj_raw a))))); lia.

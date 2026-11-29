@@ -8,7 +8,7 @@
     its input and output scopes ([ext]), and for every other sort its
     scope.  Each substitution sees the witness with the other hole at its
     input or its output scope ([viL], [viR] from [i]; [vjL], [vjR] from
-    [j]): maps over the path.
+    [j]): maps of the step.
 
     The commuting law ([commute]): [i]'s substitution [g] moves past [j]'s
     ([f], becoming [f']) on any term, whenever it does so at each
@@ -86,7 +86,20 @@ Definition step2 (B : scopes2 a c d) (M : tg) (K : scopes2 a c d) (L : tg) : Typ
        (both (wit c (zm B) (zm B) (zm K) (zm K))
           (both (ext (zy B) (second M) (zy K) (second L)) (wit d (zr B) (zr B) (zr K) (zr K))))).
 
-Notation descent2 := (path step2).
+(** A two-hole descent: one step, every sort's binders gone under. *)
+Notation descent2 := step2.
+
+(** Steps compose, sort by sort. *)
+Definition s2app {B M K L K' L'} (X1 : step2 B M K L) (X2 : step2 K L K' L') : step2 B M K' L' :=
+  pair (wapp a _ _ _ _ _ _ (first X1) (first X2))
+    (pair (ext_app (first (second X1)) (first (second X2)))
+       (pair (wapp c _ _ _ _ _ _ (first (second (second X1))) (first (second (second X2))))
+          (pair (ext_app (first (second (second (second X1)))) (first (second (second (second X2)))))
+             (wapp d _ _ _ _ _ _ (second (second (second (second X1)))) (second (second (second (second X2)))))))).
+
+(** At the root. *)
+Definition shere2 {B : scopes2 a c d} {M : tg} : step2 B M B M :=
+  pair (whome a _ _) (pair ext_here (pair (whome c _ _) (pair ext_here (whome d _ _)))).
 
 Section Step.
 
@@ -118,15 +131,15 @@ Definition svj_out (X : step2 B M K L) : step (radd c (S a)) d (zj (setx B (firs
 End Step.
 
 Definition viL {B M K L} (X : descent2 B M K L) : descent a (c + S d) (zi B) (first M) (zi K) (first L) :=
-  pmap (fun K _ => zi K) (fun _ L => first L) (fun _ _ _ _ s => svi_in s) X.
+  svi_in X.
 Definition viR {B M K L} (X : descent2 B M K L)
     : descent a (c + S d) (zi (sety B (second M))) (first M) (zi (sety K (second L))) (first L) :=
-  pmap (fun K L => zi (sety K (second L))) (fun _ L => first L) (fun _ _ _ _ s => svi_out s) X.
+  svi_out X.
 Definition vjL {B M K L} (X : descent2 B M K L) : descent (radd c (S a)) d (zj B) (second M) (zj K) (second L) :=
-  pmap (fun K _ => zj K) (fun _ L => second L) (fun _ _ _ _ s => svj_in s) X.
+  svj_in X.
 Definition vjR {B M K L} (X : descent2 B M K L)
     : descent (radd c (S a)) d (zj (setx B (first M))) (second M) (zj (setx K (first L))) (second L) :=
-  pmap (fun K L => zj (setx K (first L))) (fun _ L => second L) (fun _ _ _ _ s => svj_out s) X.
+  svj_out X.
 
 (** Under a binder of [i]'s sort, of [j]'s, of another (for the proofs). *)
 Definition xstep {K : scopes2 a c d} {L : tg} : step2 K L (setx K (S (zx K))) (pair (S (first L)) (second L)) :=
@@ -134,8 +147,8 @@ Definition xstep {K : scopes2 a c d} {L : tg} : step2 K L (setx K (S (zx K))) (p
 Definition ystep {K : scopes2 a c d} {L : tg} : step2 K L (sety K (S (zy K))) (pair (first L) (S (second L))) :=
   pair (whome a _ _) (pair ext_here (pair (whome c _ _) (pair (ext_under ext_here) (whome d _ _)))).
 
-Definition xunder {B M K L} (X : descent2 B M K L) := psnoc X xstep.
-Definition yunder {B M K L} (X : descent2 B M K L) := psnoc X ystep.
+Definition xunder {B M K L} (X : descent2 B M K L) := s2app X xstep.
+Definition yunder {B M K L} (X : descent2 B M K L) := s2app X ystep.
 
 Definition setl (Z : scopes2 a c d) (l : vec a) : scopes2 a c d := pair l (second Z).
 Definition setm (Z : scopes2 a c d) (m : vec c) : scopes2 a c d := pair (zl Z) (pair (zx Z) (pair m (second (second (second Z))))).
@@ -148,13 +161,19 @@ Definition mstep p {K : scopes2 a c d} {L : tg} : step2 K L (setm K (upd c p (S 
 Definition rstep p {K : scopes2 a c d} {L : tg} : step2 K L (setr K (upd d p (S (get d p (zr K))) (zr K))) L :=
   pair (whome a _ _) (pair ext_here (pair (whome c _ _) (pair ext_here (wunder d p _ _ _ _ (whome d (zr K) (zr K)))))).
 
-Definition lunder p {B M K L} (X : descent2 B M K L) := psnoc X (lstep p).
-Definition munder p {B M K L} (X : descent2 B M K L) := psnoc X (mstep p).
-Definition runder p {B M K L} (X : descent2 B M K L) := psnoc X (rstep p).
+Definition lunder p {B M K L} (X : descent2 B M K L) := s2app X (lstep p).
+Definition munder p {B M K L} (X : descent2 B M K L) := s2app X (mstep p).
+Definition runder p {B M K L} (X : descent2 B M K L) := s2app X (rstep p).
 
 End Holes.
 
-Notation descent2 := (path step2).
+Notation descent2 := step2.
+
+(** [cbn] leaves the views as they are (the law's proof compares them). *)
+Arguments viL : simpl never.
+Arguments viR : simpl never.
+Arguments vjL : simpl never.
+Arguments vjR : simpl never.
 
 (** ** The commuting law *)
 
@@ -203,10 +222,9 @@ Notation register n i j T kxu kyu tvy :=
      (fun B my f K L x t => kyu (zj B) my f (zj K) L x t)
      (fun K v => tvy (zj K) v)) (only parsing).
 
-(** Two restricted views, equal step by step. *)
+(** Two restricted views, equal by computation. *)
 Ltac path_eq X :=
-  clear - X; unfold viL, viR, vjL, vjR, restrict, restrict_lr, restrict_map;
-  induction X as [|? ? ? ? X IHX s]; cbn [pmap]; [reflexivity|rewrite IHX; f_equal];
+  clear - X; unfold viL, viR, vjL, vjR, restrict, restrict_lr;
   cbv [svi_in svi_out svj_in svj_out ex ey setx sety zi zj zl zx zm zy zr srestrict_lr];
   cbn [first second wrev_app wvapp wrestr]; reflexivity.
 
@@ -224,7 +242,7 @@ Ltac commute_proof :=
   let IH := fresh "IH" in let X := fresh "X" in let t := fresh "t" in let Hf := fresh "Hf" in
   constructor;
   [ intros; reflexivity
-  | intros ? ? ? ? ? Hf; fix IH 4; intros ? ? X t; destruct t; cbn -[pmap];
+  | intros ? ? ? ? ? Hf; fix IH 4; intros ? ? X t; destruct t; cbn;
     first [ exact (Hf _ _ X _) | f_equal; first [ reflexivity | commute_ih IH X | path_eq X | f_equal; path_eq X ] ] ].
 
 (** ** A substitution's weakening, from the pair's commuting law
@@ -282,8 +300,8 @@ Proof.
 Qed.
 
 Lemma main_restrict {a b aT bT} (tl : thin a aT) (tr : thin b bT) {B M K L} (y : descent aT bT B M K L) :
-  main (restrict_map tl tr y) = main y.
-Proof. unfold restrict_map; induction y; cbn [pmap main]; [reflexivity|rewrite IHy; reflexivity]. Qed.
+  main (restrict_lr tl tr y) = main y.
+Proof. reflexivity. Qed.
 
 Lemma fk_rebase_tmty {B : scopes 0 1} {M} (f : morph_in (aT := 0) (bT := 1) sx B M C) {K1 L1} (x1 : descent 0 1 B M K1 L1) {K L} (x : descent 0 1 K1 L1 K L) t :
   fkleisli _ _ (rebase_m 0 0 (restrict sx x1) f) x t = fkleisli _ _ f (fapp x1 x) t.
@@ -296,6 +314,7 @@ Lemma tsh_y {n n' l nK nK' L} d (E : n' = d + n) (y : descent 0 1 ⟪[] | n | [l
   = tsh (ext_depth (main y)) (ext_depth_L (main y)) (tsh d E u).
 Proof.
   set (c := ext_depth (main y)).
+  rewrite <- (fapp_here_r y) at 1.
   refine (eq_trans (eq_sym (fk_rebase_tmty _ y here _)) _).
   unfold tsh; refine (eq_trans (eq_sym (fk_assoc fx (B := ⟪[] | n | [L]⟫) (M := nK') nK _ _ here u)) _).
   refine (eq_trans _ (fk_assoc fx (B := ⟪[] | n | [L]⟫) (M := nK') n' _ _ here u)).
@@ -331,36 +350,20 @@ Proof. intros ->; reflexivity. Qed.
 
 (** The views see the same binders of each sort. *)
 Lemma main_vj {B : scopes2 0 0 0} {M K L} (X : descent2 B M K L) : main (vjR X) = main (vjL X).
-Proof. unfold vjL, vjR; induction X; cbn [pmap main]; [reflexivity|rewrite IHX; reflexivity]. Qed.
+Proof. reflexivity. Qed.
 
 Lemma main_vi {B : scopes2 0 0 0} {M K L} (X : descent2 B M K L) : main (viR X) = main (viL X).
-Proof. unfold viL, viR; induction X; cbn [pmap main]; [reflexivity|rewrite IHX; reflexivity]. Qed.
+Proof. reflexivity. Qed.
 
 (** Along [j]'s view, a payload's types are shifted by the first sort's
     binders crossed. *)
 Lemma wk_vjL {B : scopes2 0 0 0} {M K L} (X : descent2 B M K L) k' (u : F (zx B) k') (E : zx K = ext_depth (main (viR X)) + zx B) :
   wk_with wks_tm (vjL X) k' u = tsh (ext_depth (main (viR X))) E u.
-Proof.
-  revert k' u E; induction X as [|K0 L0 K1 L1 X IH s]; intros k' u E; [symmetry; apply tsh_0|].
-  cbn [wk_with vjL pmap]; unfold wks_tm at 1.
-  refine (eq_trans (f_equal (tsh _ _) (IH k' u (ext_depth_K (main (viR X))))) _).
-  assert (Dd : ext_depth (first (first (svj_in s))) + ext_depth (main (viR X)) = ext_depth (main (viR (psnoc X s)))).
-  { unfold svj_in; cbn [first wrev_app main viR pmap]; rewrite depth_inp, ext_depth_app; reflexivity. }
-  refine (eq_trans (tsh_tsh _ _ _ _ (eq_trans E (f_equal (fun q => q + zx B) (eq_sym Dd))) u) _).
-  apply tsh_d; exact Dd.
-Qed.
+Proof. unfold wk_with, wks_tm; apply tsh_d; exact (depth_inp _). Qed.
 
 Lemma wk_vjR {B : scopes2 0 0 0} {M K L} (X : descent2 B M K L) k' (u : F (first M) k') (E : first L = ext_depth (main (viR X)) + first M) :
   wk_with wks_tm (vjR X) k' u = tsh (ext_depth (main (viR X))) E u.
-Proof.
-  revert k' u E; induction X as [|K0 L0 K1 L1 X IH s]; intros k' u E; [symmetry; apply tsh_0|].
-  cbn [wk_with vjR pmap]; unfold wks_tm at 1.
-  refine (eq_trans (f_equal (tsh _ _) (IH k' u (ext_depth_L (main (viR X))))) _).
-  assert (Dd : ext_depth (first (first (svj_out s))) + ext_depth (main (viR X)) = ext_depth (main (viR (psnoc X s)))).
-  { unfold svj_out; cbn [first wrev_app main viR pmap]; rewrite depth_out, ext_depth_app; reflexivity. }
-  refine (eq_trans (tsh_tsh _ _ _ _ (eq_trans E (f_equal (fun q => q + first M) (eq_sym Dd))) u) _).
-  apply tsh_d; exact Dd.
-Qed.
+Proof. unfold wk_with, wks_tm; apply tsh_d; exact (depth_out _). Qed.
 
 (** The case of a shift, at each variable: the payload's shifts commute. *)
 Lemma commute_var {n k : nat} {M K L} d (E : first M = d + n)
@@ -386,7 +389,7 @@ Lemma wks_tm_var (Kl Kl' : vec 1) (Kr Kr' : vec 0) (wl : wit 1 Kl Kl Kl' Kl') (w
   wks_tm Kl Kl' Kr Kr' wl wr k (tv (zat Kl k Kr) v) = tv (zat Kl' k Kr') v.
 Proof.
   destruct Kl as [n []], Kl' as [n' []], Kr, Kr', wl as [e []].
-  exact (@c_var _ _ _ _ _ commute_ok (pair tt (pair n (pair tt (pair k tt)))) n' _ k _ _ pnil v).
+  exact (@c_var _ _ _ _ _ commute_ok (pair tt (pair n (pair tt (pair k tt)))) n' _ k _ _ here v).
 Qed.
 
 Lemma wks_tm_kleisli (Kl Kl' : vec 1) (Kr Kr' : vec 0) wl wr k l (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat Kl l2 Kr) T :
@@ -397,11 +400,23 @@ Lemma wks_tm_kleisli (Kl Kl' : vec 1) (Kr Kr' : vec 0) wl wr k l (h : forall k2 
 Proof.
   destruct Kl as [n []], Kl' as [n' []], Kr, Kr', wl as [e []], wr.
   exact (@c_move _ _ _ _ _ commute_ok (pair tt (pair n (pair tt (pair k tt)))) (pair n' l) _ _ _
-           (fun K L X v => @commute_var n k (pair n' l) K L (ext_depth e) (ext_depth_K e) h X v) _ _ pnil T).
+           (fun K L X v => @commute_var n k (pair n' l) K L (ext_depth e) (ext_depth_K e) h X v) _ _ shere2 T).
+Qed.
+
+(** Along two steps, the shifts add up. *)
+Lemma wks_tm_app (Kl Kl' Kl'' : vec 1) (Kr Kr' Kr'' : vec 0) wl1 wl2 wr1 wr2 k u :
+  wks_tm Kl Kl'' Kr Kr'' (wapp 1 _ _ _ _ _ _ wl1 wl2) (wapp 0 _ _ _ _ _ _ wr1 wr2) k u
+  = wks_tm Kl' Kl'' Kr' Kr'' wl2 wr2 k (wks_tm Kl Kl' Kr Kr' wl1 wr1 k u).
+Proof.
+  destruct Kl as [n []], Kl' as [n' []], Kl'' as [n'' []], wl1 as [e1 []], wl2 as [e2 []].
+  unfold wks_tm; cbn [wapp first].
+  refine (eq_trans _ (eq_sym (tsh_tsh (ext_depth e2) (ext_depth e1) _ _
+             (eq_trans (ext_depth_K (ext_app e1 e2)) (f_equal (fun q => q + n) (ext_depth_app e1 e2))) u))).
+  apply tsh_d; apply ext_depth_app.
 Qed.
 
 Definition weak_left1 : weakening 1 0 F tv kp :=
-  {| wks := wks_tm; wks_here := wks_tm_here; wks_var := wks_tm_var; wks_kleisli := wks_tm_kleisli |}.
+  {| wks := wks_tm; wks_here := wks_tm_here; wks_app := wks_tm_app; wks_var := wks_tm_var; wks_kleisli := wks_tm_kleisli |}.
 
 End Left1.
 
