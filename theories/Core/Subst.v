@@ -1693,7 +1693,7 @@ Proof.
   - change (scoped K M W = true -> result_wf M (rapply W (var_raw w)) = true).
     intros Hs; apply scoped_spec in Hs as [_ Hv]; apply Hv, Is_true_s_elim, var_ok.
   - unfold rv, rvn; cbn [lower projT1 projT2]; intros d L HL t [Hρ ->].
-    rewrite (s_var _ _ _ _ _ LW), lower_rapply.
+    unfold svar_at; rewrite (s_var _ _ _ _ _ LW), lower_rapply.
     rewrite (gapply0_natural (radj_n W) K M d L HL (Is_true_s_intro Hρ) here w).
     assert (Hout : outer (ext_depth (@ext_here K L)) (var_raw w)) by (unfold outer; cbn; lia).
     pose proof (rvn_gapply0 _ _ _ _ _ HL (Is_true_s_intro Hρ) ext_here w (W_HL M d ext_here HL) Hout) as R.
@@ -1723,7 +1723,7 @@ Theorem subst_res {N N' M} (a : adj term N M) (v : var N) (a' : adj term N' M) (
   sub0 N M a (tvb N v) = sub0 N' M a' (tvb N' v').
 Proof.
   intros H; destruct (drel_rv M _ _ H) as [_ Hrv].
-  unfold sub0; rewrite !(s_var _ _ _ _ _ LW), (apply_natural a here v), (apply_natural a' here v').
+  unfold sub0, svar_at; rewrite !(s_var _ _ _ _ _ LW), (apply_natural a here v), (apply_natural a' here v').
   assert (Hout : forall K (w : var K), outer (ext_depth (@ext_here K M)) (var_raw w)) by (intros; unfold outer; cbn; lia).
   pose proof (rvn_gapply0 _ _ _ _ _ top_HL (top_aok a) ext_here v (W_tHL ext_here) (Hout _ v)) as R1.
   pose proof (rvn_gapply0 _ _ _ _ _ top_HL (top_aok a') ext_here v' (W_tHL ext_here) (Hout _ v')) as R2.
@@ -1760,7 +1760,7 @@ Qed.
 
 Theorem subst_tvar_eval {N M} (a : adj term N M) (v : var N) :
   sub0 N M a (tvb N v) = Indexed.eval (tvb M) (fun K ρ u => sub0 K M ρ u) a v.
-Proof. unfold sub0; rewrite (s_var _ _ _ _ _ LW); exact (apply_here_eval a v). Qed.
+Proof. unfold sub0, svar_at; rewrite (s_var _ _ _ _ _ LW); exact (apply_here_eval a v). Qed.
 
 (** Substitution as the node [names] works on. *)
 Definition subst_law : SubstLaw term tvb sub0 :=
