@@ -68,9 +68,6 @@ Definition zright {a b} (z : scopes a b) : vec b := second (second z).
 
 Definition plug {a b} (z : scopes a b) : vec (radd a (S b)) := rev_app a (S b) (zleft z) (second z).
 
-(** The zipper [K] with [L]'s focus. *)
-Definition out {a b} (K L : scopes a b) : scopes a b := pair (zleft K) (pair (focus L) (zright K)).
-
 (** The zipper [z] with focus [k]. *)
 Definition refocus {a b} (z : scopes a b) (k : nat) : scopes a b := pair (zleft z) (pair k (zright z)).
 
@@ -219,20 +216,24 @@ Fixpoint wrestr {m n} (th : thin m n) : forall B M K L, wit n B M K L ->
   | tskip th => fun B M K L w => wrestr th _ _ _ _ (second w)
   end.
 
-(** One step of a descent: a zipper of [ext]s, one per sort. *)
-Definition step (a b : nat) (B M K L : scopes a b) : Type :=
-  both (wit a (zleft B) (zleft M) (zleft K) (zleft L))
-       (both (ext (focus B) (focus M) (focus K) (focus L)) (wit b (zright B) (zright M) (zright K) (zright L))).
+(** One step of a descent, from [K] (the scopes, all sorts) and [L] (the
+    focus's output scope): the focus's [ext], and for each other sort the
+    [ext] of its scope (its other side is the same: it is not
+    substituted). *)
+Definition step (a b : nat) (B : scopes a b) (M : nat) (K : scopes a b) (L : nat) : Type :=
+  both (wit a (zleft B) (zleft B) (zleft K) (zleft K))
+       (both (ext (focus B) M (focus K) L) (wit b (zright B) (zright B) (zright K) (zright K))).
 
-Definition smain {a b B M K L} (x : step a b B M K L) : ext (focus B) (focus M) (focus K) (focus L) := first (second x).
+Definition smain {a b B M K L} (x : step a b B M K L) : ext (focus B) M (focus K) L := first (second x).
 
 Definition swith_main {a b B M K L} Bi Mi Ki Li (x : step a b B M K L) (e : ext Bi Mi Ki Li)
-    : step a b (refocus B Bi) (refocus M Mi) (refocus K Ki) (refocus L Li) :=
+    : step a b (refocus B Bi) Mi (refocus K Ki) Li :=
   pair (first x) (pair e (second (second x))).
 
-Definition shere {a b} {B M : scopes a b} : step a b B M B M := pair (whome a _ _) (pair ext_here (whome b _ _)).
+Definition shere {a b} {B : scopes a b} {M} : step a b B M B M := pair (whome a _ _) (pair ext_here (whome b _ _)).
 
-(** Sort [t]'s scope one up (counted from the left). *)
+(** Sort [t]'s scope one up (counted from the left); the focus's output
+    scope, one up if [t] is the focus. *)
 Definition zup {a b} (t : nat) (z : scopes a b) : scopes a b :=
   match Nat.compare t a with
   | Lt => pair (upd a (a - S t) (S (get a (a - S t) (zleft z))) (zleft z)) (second z)
@@ -240,8 +241,10 @@ Definition zup {a b} (t : nat) (z : scopes a b) : scopes a b :=
   | Gt => pair (zleft z) (pair (focus z) (upd b (t - S a) (S (get b (t - S a) (zright z))) (zright z)))
   end.
 
+Definition lup (a t l : nat) : nat := match Nat.compare t a with Eq => S l | _ => l end.
+
 (** A step under a binder of sort [t]. *)
-Definition sunder {a b} (t : nat) {B M K L} (x : step a b B M K L) : step a b B M (zup t K) (zup t L) :=
+Definition sunder {a b} (t : nat) {B M K L} (x : step a b B M K L) : step a b B M (zup t K) (lup a t L) :=
   match Nat.compare t a as c return
     step a b B M
       (match c with
@@ -249,11 +252,7 @@ Definition sunder {a b} (t : nat) {B M K L} (x : step a b B M K L) : step a b B 
        | Eq => pair (zleft K) (pair (S (focus K)) (zright K))
        | Gt => pair (zleft K) (pair (focus K) (upd b (t - S a) (S (get b (t - S a) (zright K))) (zright K)))
        end)
-      (match c with
-       | Lt => pair (upd a (a - S t) (S (get a (a - S t) (zleft L))) (zleft L)) (second L)
-       | Eq => pair (zleft L) (pair (S (focus L)) (zright L))
-       | Gt => pair (zleft L) (pair (focus L) (upd b (t - S a) (S (get b (t - S a) (zright L))) (zright L)))
-       end)
+      (match c with Eq => S L | _ => L end)
   with
   | Lt => pair (wunder a (a - S t) _ _ _ _ (first x)) (second x)
   | Eq => pair (first x) (pair (ext_under (smain x)) (second (second x)))
@@ -261,35 +260,35 @@ Definition sunder {a b} (t : nat) {B M K L} (x : step a b B M K L) : step a b B 
   end.
 
 Definition srestrict_lr {a b aT bT} (tl : thin a aT) (tr : thin b bT) {B M K L} (x : step aT bT B M K L)
-    : step a b (zrestr tl tr B) (zrestr tl tr M) (zrestr tl tr K) (zrestr tl tr L) :=
+    : step a b (zrestr tl tr B) M (zrestr tl tr K) L :=
   pair (wrestr tl _ _ _ _ (first x)) (pair (smain x) (wrestr tr _ _ _ _ (second (second x)))).
 
 (** Through a middle base [Mi] of the focus (assoc). *)
 Definition smid {a b B M K L} Mi (x : step a b B M K L) : nat := ext_mid Mi (smain x).
 
-Definition sleft {a b B M K L} Mi (x : step a b B M K L) : step a b B (refocus M Mi) K (refocus L (smid Mi x)) :=
-  swith_main _ _ _ _ x (ext_left Mi (smain x)).
+Definition sleft {a b B M K L} Mi (x : step a b B M K L) : step a b B Mi K (smid Mi x) :=
+  swith_main (focus B) Mi (focus K) _ x (ext_left Mi (smain x)).
 
 Definition sright {a b B M K L} Mi (x : step a b B M K L) : step a b (refocus B Mi) M (refocus K (smid Mi x)) L :=
   swith_main _ _ _ _ x (ext_right Mi (smain x)).
 
 (** A path of steps, in order. *)
-Inductive path {Z : Type} (St : Z -> Z -> Z -> Z -> Type) (B M : Z) : Z -> Z -> Type :=
+Inductive path {Z W : Type} (St : Z -> W -> Z -> W -> Type) (B : Z) (M : W) : Z -> W -> Type :=
 | pnil : path St B M B M
 | psnoc {K L K' L'} : path St B M K L -> St K L K' L' -> path St B M K' L'.
 
-Arguments pnil {Z St B M}.
-Arguments psnoc {Z St B M K L K' L'} x s.
+Arguments pnil {Z W St B M}.
+Arguments psnoc {Z W St B M K L K' L'} x s.
 
 (** One path after another. *)
-Fixpoint papp {Z St} {B M K L K' L' : Z} (x1 : path St B M K L) (x2 : path St K L K' L') : path St B M K' L' :=
+Fixpoint papp {Z W St} {B : Z} {M : W} {K L K' L'} (x1 : path St B M K L) (x2 : path St K L K' L') : path St B M K' L' :=
   match x2 in path _ _ _ K0 L0 return path St B M K0 L0 with
   | pnil => x1
   | psnoc x2 s => psnoc (papp x1 x2) s
   end.
 
 (** Step by step, the scopes mapped. *)
-Fixpoint pmap {Z Z' St St'} (gK gL : Z -> Z -> Z')
+Fixpoint pmap {Z W Z' W' St St'} (gK : Z -> W -> Z') (gL : Z -> W -> W')
     (h : forall K L K' L', St K L K' L' -> St' (gK K L) (gL K L) (gK K' L') (gL K' L')) {B M K L}
     (x : path St B M K L) : path St' (gK B M) (gL B M) (gK K L) (gL K L) :=
   match x in path _ _ _ K0 L0 return path St' (gK B M) (gL B M) (gK K0 L0) (gL K0 L0) with
@@ -297,8 +296,8 @@ Fixpoint pmap {Z Z' St St'} (gK gL : Z -> Z -> Z')
   | psnoc x s => psnoc (pmap gK gL h x) (h _ _ _ _ s)
   end.
 
-Lemma pmap_papp {Z Z' : Type} {St : Z -> Z -> Z -> Z -> Type} {St' : Z' -> Z' -> Z' -> Z' -> Type} gK gL h
-    {B M K L K' L' : Z} (x1 : path St B M K L) (x2 : path St K L K' L') :
+Lemma pmap_papp {Z W Z' W' : Type} {St : Z -> W -> Z -> W -> Type} {St' : Z' -> W' -> Z' -> W' -> Type} gK gL h
+    {B M K L K' L'} (x1 : path St B M K L) (x2 : path St K L K' L') :
   pmap (St' := St') gK gL h (papp x1 x2) = papp (pmap gK gL h x1) (pmap gK gL h x2).
 Proof. induction x2; cbn; [reflexivity|rewrite IHx2; reflexivity]. Qed.
 
@@ -306,41 +305,44 @@ Proof. induction x2; cbn; [reflexivity|rewrite IHx2; reflexivity]. Qed.
 Notation descent a b := (path (step a b)).
 
 (** The focused sort's [ext] over the whole descent. *)
-Fixpoint main {a b B M K L} (x : descent a b B M K L) : ext (focus B) (focus M) (focus K) (focus L) :=
-  match x in path _ _ _ K0 L0 return ext (focus B) (focus M) (focus K0) (focus L0) with
+Fixpoint main {a b B M K L} (x : descent a b B M K L) : ext (focus B) M (focus K) L :=
+  match x in path _ _ _ K0 L0 return ext (focus B) M (focus K0) L0 with
   | pnil => ext_here
   | psnoc x s => ext_app (main x) (smain s)
   end.
 
 (** ** What the user writes *)
 
+(** The scopes of a result: [K]'s, with the focus's output scope [L]. *)
+Notation out K L := (refocus K L) (only parsing).
+
 (** At the root: nothing gone under. *)
-Definition here {a b} {B M : scopes a b} : descent a b B M B M := pnil.
+Definition here {a b} {B : scopes a b} {M} : descent a b B M B M := pnil.
 
 (** Under a binder of sort [t]. *)
-Definition under {a b} (t : nat) {B M K L} (x : descent a b B M K L) : descent a b B M (zup t K) (zup t L) :=
+Definition under {a b} (t : nat) {B M K L} (x : descent a b B M K L) : descent a b B M (zup t K) (lup a t L) :=
   psnoc x (sunder t shere).
 
 (** The part for a family inside another, over some of the sorts on each
     side ([tl] on the left, nearest first; [tr] on the right): step by
     step. *)
 Definition restrict_map {a b aT bT} (tl : thin a aT) (tr : thin b bT) {B M K L} (x : descent aT bT B M K L)
-    : descent a b (zrestr tl tr B) (zrestr tl tr M) (zrestr tl tr K) (zrestr tl tr L) :=
-  pmap (fun K _ => zrestr tl tr K) (fun _ L => zrestr tl tr L) (fun _ _ _ _ s => srestrict_lr tl tr s) x.
+    : descent a b (zrestr tl tr B) M (zrestr tl tr K) L :=
+  pmap (fun K _ => zrestr tl tr K) (fun _ L => L) (fun _ _ _ _ s => srestrict_lr tl tr s) x.
 
 (** Keeping every sort, the descent itself. *)
 Definition restrict_lr {a b aT bT} (tl : thin a aT) (tr : thin b bT) {B M K L} (x : descent aT bT B M K L)
-    : descent a b (zrestr tl tr B) (zrestr tl tr M) (zrestr tl tr K) (zrestr tl tr L) :=
-  match tl as tl0 in thin a0 aT0 return forall B M K L, descent aT0 bT B M K L ->
-      descent a0 b (zrestr tl0 tr B) (zrestr tl0 tr M) (zrestr tl0 tr K) (zrestr tl0 tr L) with
+    : descent a b (zrestr tl tr B) M (zrestr tl tr K) L :=
+  match tl as tl0 in thin a0 aT0 return forall B K, descent aT0 bT B M K L ->
+      descent a0 b (zrestr tl0 tr B) M (zrestr tl0 tr K) L with
   | tid =>
-      match tr as tr0 in thin b0 bT0 return forall B M K L, descent _ bT0 B M K L ->
-          descent _ b0 (zrestr tid tr0 B) (zrestr tid tr0 M) (zrestr tid tr0 K) (zrestr tid tr0 L) with
-      | tid => fun _ _ _ _ x => x
-      | tr0 => fun _ _ _ _ x => restrict_map tid tr0 x
+      match tr as tr0 in thin b0 bT0 return forall B K, descent _ bT0 B M K L ->
+          descent _ b0 (zrestr tid tr0 B) M (zrestr tid tr0 K) L with
+      | tid => fun _ _ x => x
+      | tr0 => fun _ _ x => restrict_map tid tr0 x
       end
-  | tl0 => fun _ _ _ _ x => restrict_map tl0 tr x
-  end B M K L x.
+  | tl0 => fun _ _ x => restrict_map tl0 tr x
+  end B K x.
 
 Lemma restrict_lr_map {a b aT bT} (tl : thin a aT) (tr : thin b bT) {B M K L} (x : descent aT bT B M K L) :
   restrict_lr tl tr x = restrict_map tl tr x.
@@ -352,7 +354,7 @@ Qed.
 
 (** The witness for a family inside another, over the sorts [s] keeps. *)
 Definition restrict {a b} (s : mask) {B M K L} (x : descent a b B M K L)
-    : descent (lkept s a) (rkept s a b) (zsub s B) (zsub s M) (zsub s K) (zsub s L) :=
+    : descent (lkept s a) (rkept s a b) (zsub s B) M (zsub s K) L :=
   restrict_lr (tl_of s a) (tr_of s a b) x.
 Arguments restrict {a b} s {B M K L} x /.
 
@@ -363,7 +365,7 @@ Notation "x ‹ m" := (restrict m x) (at level 1, left associativity, m custom s
 (** ** Operations of the library *)
 
 (** Composing (rebase): one descent after another. *)
-Definition fapp {a b} {B M K L K' L' : scopes a b} (x1 : descent a b B M K L) (x2 : descent a b K L K' L') : descent a b B M K' L' :=
+Definition fapp {a b} {B : scopes a b} {M} {K L K' L'} (x1 : descent a b B M K L) (x2 : descent a b K L K' L') : descent a b B M K' L' :=
   papp x1 x2.
 
 (** Through a middle base [Mi] of the focus (assoc): step by step. *)
@@ -373,8 +375,8 @@ Fixpoint fmid {a b B M K L} Mi (x : descent a b B M K L) : nat :=
   | psnoc x s => smid (fmid Mi x) s
   end.
 
-Fixpoint fleft {a b B M K L} Mi (x : descent a b B M K L) : descent a b B (refocus M Mi) K (refocus L (fmid Mi x)) :=
-  match x in path _ _ _ K0 L0 return descent a b B (refocus M Mi) K0 (refocus L0 (fmid Mi x)) with
+Fixpoint fleft {a b B M K L} Mi (x : descent a b B M K L) : descent a b B Mi K (fmid Mi x) :=
+  match x in path _ _ _ K0 L0 return descent a b B Mi K0 (fmid Mi x) with
   | pnil => pnil
   | psnoc x s => psnoc (fleft Mi x) (sleft (fmid Mi x) s)
   end.
@@ -394,18 +396,18 @@ Proof. rewrite !restrict_lr_map; exact (pmap_papp _ _ _ x1 x2). Qed.
 (** Restricting commutes with splitting: the two halves and their middle
     scope, as a dependent pair. *)
 Lemma restrict_lr_split {a b aT bT} (tl : thin a aT) (tr : thin b bT) {B M K L} Mi (x : descent aT bT B M K L) :
-  existT (fun m => (descent a b (zrestr tl tr B) (refocus (zrestr tl tr M) Mi) (zrestr tl tr K) (refocus (zrestr tl tr L) m)
-                    * descent a b (refocus (zrestr tl tr B) Mi) (zrestr tl tr M) (refocus (zrestr tl tr K) m) (zrestr tl tr L))%type)
+  existT (fun m => (descent a b (zrestr tl tr B) Mi (zrestr tl tr K) m
+                    * descent a b (refocus (zrestr tl tr B) Mi) M (refocus (zrestr tl tr K) m) L)%type)
     (fmid Mi x) (restrict_lr tl tr (fleft Mi x), restrict_lr tl tr (fright Mi x))
   = existT _ (fmid Mi (restrict_lr tl tr x)) (fleft Mi (restrict_lr tl tr x), fright Mi (restrict_lr tl tr x)).
 Proof.
   rewrite !restrict_lr_map; unfold restrict_map.
   induction x as [|K L K' L' x IH s]; cbn; [reflexivity|].
-  exact (f_equal (fun p : {m & (descent a b (zrestr tl tr B) (refocus (zrestr tl tr M) Mi) (zrestr tl tr K) (refocus (zrestr tl tr L) m)
-                               * descent a b (refocus (zrestr tl tr B) Mi) (zrestr tl tr M) (refocus (zrestr tl tr K) m) (zrestr tl tr L))%type} =>
+  exact (f_equal (fun p : {m & (descent a b (zrestr tl tr B) Mi (zrestr tl tr K) m
+                               * descent a b (refocus (zrestr tl tr B) Mi) M (refocus (zrestr tl tr K) m) L)%type} =>
                     let (m, pr) := p in
-                    existT (fun m => (descent a b (zrestr tl tr B) (refocus (zrestr tl tr M) Mi) (zrestr tl tr K') (refocus (zrestr tl tr L') m)
-                                      * descent a b (refocus (zrestr tl tr B) Mi) (zrestr tl tr M) (refocus (zrestr tl tr K') m) (zrestr tl tr L'))%type)
+                    existT (fun m => (descent a b (zrestr tl tr B) Mi (zrestr tl tr K') m
+                                      * descent a b (refocus (zrestr tl tr B) Mi) M (refocus (zrestr tl tr K') m) L')%type)
                       (smid m s) (psnoc (fst pr) (srestrict_lr tl tr (sleft m s)), psnoc (snd pr) (srestrict_lr tl tr (sright m s)))) IH).
 Qed.
 
@@ -453,8 +455,8 @@ Context (a b : nat).
 Notation n := (radd a (S b)).
 
 (** A morphism of the focused sort into its carrier [F], from the bases
-    [B] (the other side [M]; the focus goes from [B]'s to [M]'s). *)
-Definition morph (F : arity n) (B M : scopes a b) : Type :=
+    [B] to the focus's scope [M] on the other side. *)
+Definition morph (F : arity n) (B : scopes a b) (M : nat) : Type :=
   forall K L, descent a b B M K L -> var (focus K) -> F @ out K L.
 
 Definition rebase_m {F B M K1 L1} (x1 : descent a b B M K1 L1) (f : morph F B M) : morph F K1 L1 :=
@@ -465,15 +467,15 @@ Definition sort_kl (F : arity n) : Type :=
 
 (** A family over more sorts, focused on the same sort. *)
 Definition fam_kl (F : arity n) {aT bT} (tl : thin a aT) (tr : thin b bT) (T : arity (radd aT (S bT))) : Type :=
-  forall B M (f : morph F (zrestr tl tr B) (zrestr tl tr M)) K L, descent aT bT B M K L -> T @ K -> T @ out K L.
+  forall B M (f : morph F (zrestr tl tr B) M) K L, descent aT bT B M K L -> T @ K -> T @ out K L.
 
 Section Laws.
 
 Context (F : arity n) (tv : forall K, var (focus K) -> F @ K) (kp : sort_kl F).
 
-Definition unit_m {B M} : morph F B (refocus M (focus B)) := fun K L x v => tv (out K L) (ext_var (main x) v).
+Definition unit_m {B} : morph F B (focus B) := fun K L x v => tv (out K L) (ext_var (main x) v).
 
-Definition comp_m {B M} Mi (g : morph F (refocus B Mi) M) (f : morph F B (refocus M Mi)) : morph F B M :=
+Definition comp_m {B M} Mi (g : morph F (refocus B Mi) M) (f : morph F B Mi) : morph F B M :=
   fun K L x v => kp _ _ g _ _ (fright Mi x) (f K _ (fleft Mi x) v).
 
 (** The laws, each over the term's scope, the term, then the output scope
@@ -482,17 +484,17 @@ Definition comp_m {B M} Mi (g : morph F (refocus B Mi) M) (f : morph F B (refocu
 Record sort_laws : Prop := {
   s_var : forall B M (f : morph F B M) K L (x : descent a b B M K L) v, kp _ _ f _ _ x (tv K v) = f K L x v;
   s_ext : forall B M (f g : morph F B M), (forall K L x v, f K L x v = g K L x v) ->
-    sall (fun K => forall t : F @ K, sall (fun L => forall x : descent a b B M K L,
-      kp _ _ f _ _ x t = kp _ _ g _ _ x t));
+    sall (fun K => forall t : F @ K, forall L (x : descent a b B M K L),
+      kp _ _ f _ _ x t = kp _ _ g _ _ x t);
   s_rebase : forall B M (f : morph F B M) K1 L1 (x1 : descent a b B M K1 L1),
-    sall (fun K => forall t : F @ K, sall (fun L => forall x : descent a b K1 L1 K L,
-      kp _ _ (rebase_m x1 f) _ _ x t = kp _ _ f _ _ (fapp x1 x) t));
+    sall (fun K => forall t : F @ K, forall L (x : descent a b K1 L1 K L),
+      kp _ _ (rebase_m x1 f) _ _ x t = kp _ _ f _ _ (fapp x1 x) t);
   s_unit : forall B,
-    sall (fun K => forall t : F @ K, forall x : descent a b B B K K,
-      kp B B (unit_m (B := B) (M := B)) K K x t = t);
-  s_assoc : forall B M Mi (g : morph F (refocus B Mi) M) (f : morph F B (refocus M Mi)),
-    sall (fun K => forall t : F @ K, sall (fun L => forall x : descent a b B M K L,
-      kp _ _ (comp_m Mi g f) _ _ x t = kp _ _ g _ _ (fright Mi x) (kp _ _ f _ _ (fleft Mi x) t))) }.
+    sall (fun K => forall t : F @ K, forall x : descent a b B (focus B) K (focus K),
+      kp B (focus B) (unit_m (B := B)) K (focus K) x t = t);
+  s_assoc : forall B M Mi (g : morph F (refocus B Mi) M) (f : morph F B Mi),
+    sall (fun K => forall t : F @ K, forall L (x : descent a b B M K L),
+      kp _ _ (comp_m Mi g f) _ _ x t = kp _ _ g _ _ (fright Mi x) (kp _ _ f _ _ (fleft Mi x) t)) }.
 
 (** The laws at any scopes. *)
 Section Use.
@@ -501,37 +503,41 @@ Context (H : sort_laws).
 
 Lemma kp_ext {B M} (f g : morph F B M) (E : forall K L x v, f K L x v = g K L x v) {K L} (x : descent a b B M K L) t :
   kp _ _ f _ _ x t = kp _ _ g _ _ x t.
-Proof. exact (sall_elim _ (sall_elim _ (s_ext H B M f g E) K t) L x). Qed.
+Proof. exact (sall_elim _ (s_ext H B M f g E) K t L x). Qed.
 
 Lemma kp_rebase {B M} (f : morph F B M) {K1 L1} (x1 : descent a b B M K1 L1) {K L} (x : descent a b K1 L1 K L) t :
   kp _ _ (rebase_m x1 f) _ _ x t = kp _ _ f _ _ (fapp x1 x) t.
-Proof. exact (sall_elim _ (sall_elim _ (s_rebase H B M f K1 L1 x1) K t) L x). Qed.
+Proof. exact (sall_elim _ (s_rebase H B M f K1 L1 x1) K t L x). Qed.
 
-Lemma kp_unit {B K} (x : descent a b B B K K) t : kp B B (unit_m (B := B) (M := B)) K K x t = t.
+Lemma kp_unit {B K} (x : descent a b B (focus B) K (focus K)) t : kp B (focus B) (unit_m (B := B)) K (focus K) x t = t.
 Proof. exact (sall_elim _ (s_unit H B) K t x). Qed.
 
-Lemma kp_assoc {B M} Mi (g : morph F (refocus B Mi) M) (f : morph F B (refocus M Mi)) {K L} (x : descent a b B M K L) t :
+Lemma kp_assoc {B M} Mi (g : morph F (refocus B Mi) M) (f : morph F B Mi) {K L} (x : descent a b B M K L) t :
   kp _ _ (comp_m Mi g f) _ _ x t = kp _ _ g _ _ (fright Mi x) (kp _ _ f _ _ (fleft Mi x) t).
-Proof. exact (sall_elim _ (sall_elim _ (s_assoc H B M Mi g f) K t) L x). Qed.
+Proof. exact (sall_elim _ (s_assoc H B M Mi g f) K t L x). Qed.
 
 (** Through a restriction (a family's Kleisli function passes its
     restricted witness to its carrier's): rebase and assoc. *)
-Lemma rebase_restrict {aT bT} (tl : thin a aT) (tr : thin b bT) {B M : scopes aT bT}
-    (f : morph F (zrestr tl tr B) (zrestr tl tr M)) {K1 L1 K2 L2}
+Lemma rebase_restrict {aT bT} (tl : thin a aT) (tr : thin b bT) {B : scopes aT bT} {M}
+    (f : morph F (zrestr tl tr B) M) {K1 L1 K2 L2}
     (x1 : descent aT bT B M K1 L1) (x2 : descent aT bT K1 L1 K2 L2) t :
   kp _ _ (rebase_m (restrict_map tl tr x1) f) _ _ (restrict_map tl tr x2) t = kp _ _ f _ _ (restrict_map tl tr (fapp x1 x2)) t.
 Proof. rewrite <- !restrict_lr_map, restrict_lr_fapp; apply kp_rebase. Qed.
 
-Lemma assoc_restrict {aT bT} (tl : thin a aT) (tr : thin b bT) {B M : scopes aT bT} Mi
-    (g : morph F (zrestr tl tr (refocus B Mi)) (zrestr tl tr M)) (f : morph F (zrestr tl tr B) (zrestr tl tr (refocus M Mi)))
+Lemma unit_restrict {aT bT} (tl : thin a aT) (tr : thin b bT) {B K : scopes aT bT} (x : descent aT bT B (focus B) K (focus K)) t :
+  kp (zrestr tl tr B) (focus B) (unit_m (B := zrestr tl tr B)) (zrestr tl tr K) (focus K) (restrict_map tl tr x) t = t.
+Proof. exact (kp_unit (restrict_map tl tr x) t). Qed.
+
+Lemma assoc_restrict {aT bT} (tl : thin a aT) (tr : thin b bT) {B : scopes aT bT} {M} Mi
+    (g : morph F (zrestr tl tr (refocus B Mi)) M) (f : morph F (zrestr tl tr B) Mi)
     {K L} (x : descent aT bT B M K L) t :
-  kp _ _ (comp_m (B := zrestr tl tr B) (M := zrestr tl tr M) Mi g f) _ _ (restrict_map tl tr x) t
+  kp _ _ (comp_m (B := zrestr tl tr B) (M := M) Mi g f) _ _ (restrict_map tl tr x) t
   = kp _ _ g _ _ (restrict_map tl tr (fright Mi x)) (kp _ _ f _ _ (restrict_map tl tr (fleft Mi x)) t).
 Proof.
   rewrite <- !restrict_lr_map, kp_assoc.
-  exact (f_equal (fun p : {m & (descent a b (zrestr tl tr B) (refocus (zrestr tl tr M) Mi) (zrestr tl tr K) (refocus (zrestr tl tr L) m)
-                               * descent a b (refocus (zrestr tl tr B) Mi) (zrestr tl tr M) (refocus (zrestr tl tr K) m) (zrestr tl tr L))%type} =>
-                    let (m, pr) := p in (kp _ _ g _ _ (snd pr) (kp _ _ f _ _ (fst pr) t) : F @ out (zrestr tl tr K) (zrestr tl tr L)))
+  exact (f_equal (fun p : {m & (descent a b (zrestr tl tr B) Mi (zrestr tl tr K) m
+                               * descent a b (refocus (zrestr tl tr B) Mi) M (refocus (zrestr tl tr K) m) L)%type} =>
+                    let (m, pr) := p in (kp _ _ g _ _ (snd pr) (kp _ _ f _ _ (fst pr) t) : F @ out (zrestr tl tr K) L))
                  (eq_sym (restrict_lr_split tl tr Mi x))).
 Qed.
 
@@ -546,13 +552,14 @@ Arguments kp_rebase {a b F tv kp} H {B M} f {K1 L1} x1 {K L} x t.
 Arguments kp_unit {a b F tv kp} H {B K} x t.
 Arguments kp_assoc {a b F tv kp} H {B M} Mi g f {K L} x t.
 Arguments rebase_restrict {a b F tv kp} H {aT bT} tl tr {B M} f {K1 L1 K2 L2} x1 x2 t.
+Arguments unit_restrict {a b F tv kp} H {aT bT} tl tr {B K} x t.
 Arguments assoc_restrict {a b F tv kp} H {aT bT} tl tr {B M} Mi g f {K L} x t.
 
 (** For a family over sorts [aT], [bT] around the focus, containing a family
     over the sorts [s] keeps: that family's morphisms and the family's
     Kleisli function along them. *)
-Definition morph_in {aT bT} (s : mask) (B M : scopes aT bT) (F : arity (radd (lkept s aT) (S (rkept s aT bT)))) : Type :=
-  morph (lkept s aT) (rkept s aT bT) F (zsub s B) (zsub s M).
+Definition morph_in {aT bT} (s : mask) (B : scopes aT bT) (M : nat) (F : arity (radd (lkept s aT) (S (rkept s aT bT)))) : Type :=
+  morph (lkept s aT) (rkept s aT bT) F (zsub s B) M.
 
 Definition fam_kl_in (aT bT : nat) (s : mask) (F : arity (radd (lkept s aT) (S (rkept s aT bT)))) (T : arity (radd aT (S bT))) : Type :=
   fam_kl (lkept s aT) (rkept s aT bT) F (tl_of s aT) (tr_of s aT bT) T.
@@ -568,17 +575,17 @@ Context (F : arity (radd a (S b))) (tv : forall K, var (focus K) -> F @ K) (kp :
 
 Record fam_laws (T : arity (radd aT (S bT))) (k : fam_kl_in aT bT s F T) : Prop := {
   f_ext : forall B M (f g : morph_in s B M F), (forall K L x v, f K L x v = g K L x v) ->
-    sall (fun K => forall t : T @ K, sall (fun L => forall x : descent aT bT B M K L,
-      k _ _ f _ _ x t = k _ _ g _ _ x t));
+    sall (fun K => forall t : T @ K, forall L (x : descent aT bT B M K L),
+      k _ _ f _ _ x t = k _ _ g _ _ x t);
   f_rebase : forall B M (f : morph_in s B M F) K1 L1 (x1 : descent aT bT B M K1 L1),
-    sall (fun K => forall t : T @ K, sall (fun L => forall x : descent aT bT K1 L1 K L,
-      k _ _ (rebase_m a b (restrict s x1) f) _ _ x t = k _ _ f _ _ (fapp x1 x) t));
+    sall (fun K => forall t : T @ K, forall L (x : descent aT bT K1 L1 K L),
+      k _ _ (rebase_m a b (restrict s x1) f) _ _ x t = k _ _ f _ _ (fapp x1 x) t);
   f_unit : forall B,
-    sall (fun K => forall t : T @ K, forall x : descent aT bT B B K K,
-      k B B (unit_m a b F tv (B := zsub s B) (M := zsub s B)) _ _ x t = t);
-  f_assoc : forall B M Mi (g : morph_in s (refocus B Mi) M F) (f : morph_in s B (refocus M Mi) F),
-    sall (fun K => forall t : T @ K, sall (fun L => forall x : descent aT bT B M K L,
-      k B M (comp_m a b F kp (B := zsub s B) (M := zsub s M) Mi g f) _ _ x t = k _ _ g _ _ (fright Mi x) (k _ _ f _ _ (fleft Mi x) t))) }.
+    sall (fun K => forall t : T @ K, forall x : descent aT bT B (focus B) K (focus K),
+      k B (focus B) (unit_m a b F tv (B := zsub s B)) _ _ x t = t);
+  f_assoc : forall B M Mi (g : morph_in s (refocus B Mi) M F) (f : morph_in s B Mi F),
+    sall (fun K => forall t : T @ K, forall L (x : descent aT bT B M K L),
+      k B M (comp_m a b F kp (B := zsub s B) (M := M) Mi g f) _ _ x t = k _ _ g _ _ (fright Mi x) (k _ _ f _ _ (fleft Mi x) t)) }.
 
 End Fam.
 
@@ -591,11 +598,15 @@ Context {aT bT : nat} {s : mask} {F : arity (radd (lkept s aT) (S (rkept s aT bT
 
 Lemma fk_ext {B M} (f g : morph_in s B M F) (E : forall K L x v, f K L x v = g K L x v) {K L} (x : descent aT bT B M K L) t :
   k _ _ f _ _ x t = k _ _ g _ _ x t.
-Proof. exact (sall_elim _ (sall_elim _ (f_ext _ _ _ _ _ _ _ _ H B M f g E) K t) L x). Qed.
+Proof. exact (sall_elim _ (f_ext _ _ _ _ _ _ _ _ H B M f g E) K t L x). Qed.
 
-Lemma fk_unit {B K} (x : descent aT bT B B K K) t :
-  k B B (unit_m _ _ F tv (B := zsub s B) (M := zsub s B)) _ _ x t = t.
+Lemma fk_unit {B K} (x : descent aT bT B (focus B) K (focus K)) t :
+  k B (focus B) (unit_m _ _ F tv (B := zsub s B)) _ _ x t = t.
 Proof. exact (sall_elim _ (f_unit _ _ _ _ _ _ _ _ H B) K t x). Qed.
+
+Lemma fk_assoc {B M} Mi (g : morph_in s (refocus B Mi) M F) (f : morph_in s B Mi F) {K L} (x : descent aT bT B M K L) t :
+  k B M (comp_m _ _ F kp (B := zsub s B) (M := M) Mi g f) _ _ x t = k _ _ g _ _ (fright Mi x) (k _ _ f _ _ (fleft Mi x) t).
+Proof. exact (sall_elim _ (f_assoc _ _ _ _ _ _ _ _ H B M Mi g f) K t L x). Qed.
 
 End FamUse.
 
@@ -680,6 +691,7 @@ Ltac kleisli_close_carrier Lc :=
         | solve [simple apply (kp_rebase Lc)]
         | solve [simple apply (kp_assoc Lc)]
         | solve [simple apply (rebase_restrict Lc)]
+        | solve [simple apply (unit_restrict Lc)]
         | solve [simple apply (assoc_restrict Lc)] ].
 
 Ltac kleisli_not_laws :=
@@ -758,12 +770,12 @@ Ltac kleisli_together scheme close na nb :=
   let e := fresh "e" in let r := fresh "r" in let u := fresh "u" in let a := fresh "a" in
   (* the joint laws (shelved), then the records from them *)
   unshelve (refine (
-    let e : forall (B M : scopes na nb) (f g : morph na nb _ B M), (forall K L x v, f K L x v = g K L x v) ->
+    let e : forall (B : scopes na nb) (M : nat) (f g : morph na nb _ B M), (forall K L x v, f K L x v = g K L x v) ->
               sall (fun K : scopes na nb => _) := _ in
-    let r : forall (B M : scopes na nb) (f : morph na nb _ B M) K1 L1 (x1 : descent na nb B M K1 L1),
+    let r : forall (B : scopes na nb) (M : nat) (f : morph na nb _ B M) K1 L1 (x1 : descent na nb B M K1 L1),
               sall (fun K : scopes na nb => _) := _ in
     let u : forall B : scopes na nb, sall (fun K : scopes na nb => _) := _ in
-    let a : forall (B M : scopes na nb) Mi (g : morph na nb _ (refocus B Mi) M) (f : morph na nb _ B (refocus M Mi)),
+    let a : forall (B : scopes na nb) (M : nat) Mi (g : morph na nb _ (refocus B Mi) M) (f : morph na nb _ B Mi),
               sall (fun K : scopes na nb => _) := _ in
     _);
     kleisli_build e r u a);
@@ -833,7 +845,7 @@ Fixpoint kl_tm {B M} (f : morph 1 0 tm B M) {K L} (x : descent 1 0 B M K L) (t :
 
 (** Terms, focused on type variables.  Types are inside terms, over the
     first of their sorts ([x‹+ -›]). *)
-Fixpoint kl_tmty {B M : scopes 0 1} (f : morph 0 0 ty _ _)
+Fixpoint kl_tmty {B : scopes 0 1} {M} (f : morph 0 0 ty _ M)
     {K L} (x : descent 0 1 B M K L) (t : tm @ K) : tm @ out K L :=
   match t with
   | tmvar v => tmvar v
@@ -857,21 +869,21 @@ Notation "⟪ l | k | r ⟫" := (pair l (pair k r)) (at level 0, l custom vec at
     hypothesis at the witness one binder down. *)
 
 Lemma kl_ty_ext {B M} (f g : morph 0 0 ty B M) (H : forall K L x v, f K L x v = g K L x v) :
-  forall n (A : ty n) l (x : descent 0 0 B M ⟪[] | n | []⟫ ⟪[] | l | []⟫), kl_ty f x A = kl_ty g x A.
+  forall n (A : ty n) l (x : descent 0 0 B M ⟪[] | n | []⟫ l), kl_ty f x A = kl_ty g x A.
 Proof. intros n A; induction A; intros; cbn; f_equal; easy. Qed.
 
 Lemma kl_ty_rebase {B M} (f : morph 0 0 ty B M) {K1 L1} (x1 : descent 0 0 B M K1 L1) :
-  forall n (A : ty n) l (x : descent 0 0 K1 L1 ⟪[] | n | []⟫ ⟪[] | l | []⟫),
+  forall n (A : ty n) l (x : descent 0 0 K1 L1 ⟪[] | n | []⟫ l),
   kl_ty (rebase_m 0 0 x1 f) x A = kl_ty f (fapp x1 x) A.
 Proof. intros n A; induction A; intros; cbn; f_equal; easy. Qed.
 
 Lemma kl_ty_unit B :
-  forall n (A : ty n) (x : descent 0 0 B B ⟪[] | n | []⟫ ⟪[] | n | []⟫),
-  kl_ty (unit_m 0 0 ty (fun K v => tyvar v) (B := B) (M := B)) x A = A.
+  forall n (A : ty n) (x : descent 0 0 B (focus B) ⟪[] | n | []⟫ n),
+  kl_ty (unit_m 0 0 ty (fun K v => tyvar v) (B := B)) x A = A.
 Proof. intros n A; induction A; intros; cbn; f_equal; easy. Qed.
 
-Lemma kl_ty_assoc {B M} Mi (g : morph 0 0 ty (refocus B Mi) M) (f : morph 0 0 ty B (refocus M Mi)) :
-  forall n (A : ty n) l (x : descent 0 0 B M ⟪[] | n | []⟫ ⟪[] | l | []⟫),
+Lemma kl_ty_assoc {B M} Mi (g : morph 0 0 ty (refocus B Mi) M) (f : morph 0 0 ty B Mi) :
+  forall n (A : ty n) l (x : descent 0 0 B M ⟪[] | n | []⟫ l),
   kl_ty (comp_m 0 0 ty (@kl_ty) Mi g f) x A = kl_ty g (fright Mi x) (kl_ty f (fleft Mi x) A).
 Proof. intros n A; induction A; intros; cbn; f_equal; easy. Qed.
 
@@ -918,7 +930,7 @@ Definition subst_tm {B M} (f : morph 1 0 tm B M) (t : tm @ B) : tm @ out B M := 
     Three sorts, the inner family having the first and third: focused on
     any of them, the left part (nearest first) and the right part are read
     off by computation. *)
-Let keep13 : mask := true :: false :: true :: nil.
+Definition keep13 : mask := true :: false :: true :: nil.
 
 Example mask_at_0 : tl_of keep13 0 = tid /\ tr_of keep13 0 2 = tskip tid.
 Proof. split; reflexivity. Qed.

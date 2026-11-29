@@ -270,8 +270,8 @@ Local Notation nadj := (@nadj P).
 Local Notation entry := (@entry P).
 Local Notation target := (@target P).
 
-Context {Ix : Type} (kin lout : Ix -> nat) (D : nat -> nat -> Ix -> Ix -> Type)
-  (dext : forall Kx L0 K L, D Kx L0 K L -> ext Kx L0 (kin K) (lout L)) (Res : Ix -> Ix -> Type).
+Context {IxK IxL : Type} (kin : IxK -> nat) (lout : IxL -> nat) (D : nat -> nat -> IxK -> IxL -> Type)
+  (dext : forall Kx L0 K L, D Kx L0 K L -> ext Kx L0 (kin K) (lout L)) (Res : IxK -> IxL -> Type).
 
 Definition gmorph (Kx L0 : nat) : Type := forall K L, D Kx L0 K L -> var (kin K) -> Res K L.
 
@@ -767,7 +767,7 @@ Local Notation one f := (f (fun K : nat => K) (fun L : nat => L) (fun Kx L0 K L 
     to [Mx], its root read through [rt] (adding the base it is stored
     over), used under [s] outer binders, into [L0]. *)
 Definition gapply (rt : counts -> lbase) (x : nadj) (Kx Mx s L0 : nat) (HL : Is_true_s (Nat.eqb L0 (s + Mx)))
-  (Hx : Is_true_s (aok Kx Mx (absn rt x))) : morph Kx L0 := one (@ggapply term nat) rt x Kx Mx s L0 HL Hx.
+  (Hx : Is_true_s (aok Kx Mx (absn rt x))) : morph Kx L0 := one (@ggapply term nat nat) rt x Kx Mx s L0 HL Hx.
 
 Lemma adj_aok {N M} (a : adj term N M) : Is_true_s (aok N M (absn LAbs (radj_n (adj_raw a)))).
 Proof.
@@ -824,17 +824,17 @@ Lemma gapply_result rt x Kx Mx s L0 HL Hx {K L} (e : ext Kx L0 K L) v :
                                      = kleisli (gapply (LAdd Bt) ρ0 (projT1 u) Mx (s + ext_depth e) L HL' Hρ0)
                                                ext_here (projT2 u)
   end.
-Proof. exact (one (@ggapply_result term nat) rt x Kx Mx s L0 HL Hx e v). Qed.
+Proof. exact (one (@ggapply_result term nat nat) rt x Kx Mx s L0 HL Hx e v). Qed.
 
 (** Inside the binders crossed so far, a variable stays. *)
 Lemma gapply_inner rt x Kx Mx s L0 HL Hx {K L} (e : ext Kx L0 K L) v H :
   v_label (var_raw v) = None -> v_index (var_raw v) < ext_depth e ->
   gapply rt x Kx Mx s L0 HL Hx K L e v = tvar (mk_var (var_raw v) H).
-Proof. exact (one (@ggapply_inner term nat) rt x Kx Mx s L0 HL Hx e v H). Qed.
+Proof. exact (one (@ggapply_inner term nat nat) rt x Kx Mx s L0 HL Hx e v H). Qed.
 
 (** With the root read directly. *)
 Definition gapply0 (x : nadj) (Kx Mx s L0 : nat) (HL : Is_true_s (Nat.eqb L0 (s + Mx)))
-  (Hx : Is_true_s (aok Kx Mx x)) : morph Kx L0 := one (@ggapply0 term nat) x Kx Mx s L0 HL Hx.
+  (Hx : Is_true_s (aok Kx Mx x)) : morph Kx L0 := one (@ggapply0 term nat nat) x Kx Mx s L0 HL Hx.
 
 Lemma apply_gapply0 {N M} (a : adj term N M) HL Hx : apply a = gapply0 (radj_n (adj_raw a)) N M 0 M HL Hx.
 Proof. unfold apply, gapply0, ggapply0; reflexivity. Qed.
@@ -843,7 +843,7 @@ Proof. unfold apply, gapply0, ggapply0; reflexivity. Qed.
 Lemma gapply_abs n : forall rt x Kx Mx s L0 HL Hx, nnest x < n ->
   forall K L (e : ext Kx L0 K L) v,
   gapply rt x Kx Mx s L0 HL Hx K L e v = gapply0 (absn rt x) Kx Mx s L0 HL Hx K L e v.
-Proof. exact (one (@ggapply_abs term nat) one_pres_ext n). Qed.
+Proof. exact (one (@ggapply_abs term nat nat) one_pres_ext n). Qed.
 
 (** What [gapply0] computes on an input outside the binders crossed. *)
 Lemma gapply0_result x Kx Mx s L0 HL Hx {K L} (e : ext Kx L0 K L) v :
@@ -853,22 +853,22 @@ Lemma gapply0_result x Kx Mx s L0 HL Hx {K L} (e : ext Kx L0 K L) v :
   | inr (u, ρ) => forall HL' Hρ, gapply0 x Kx Mx s L0 HL Hx K L e v
                                  = kleisli (gapply0 ρ (projT1 u) Mx (s + ext_depth e) L HL' Hρ) ext_here (projT2 u)
   end.
-Proof. exact (one (@ggapply0_result term nat) one_pres_ext x Kx Mx s L0 HL Hx e v). Qed.
+Proof. exact (one (@ggapply0_result term nat nat) one_pres_ext x Kx Mx s L0 HL Hx e v). Qed.
 
 Lemma gapply0_inner x Kx Mx s L0 HL Hx {K L} (e : ext Kx L0 K L) v H :
   v_label (var_raw v) = None -> v_index (var_raw v) < ext_depth e ->
   gapply0 x Kx Mx s L0 HL Hx K L e v = tvar (mk_var (var_raw v) H).
-Proof. exact (one (@ggapply0_inner term nat) x Kx Mx s L0 HL Hx e v H). Qed.
+Proof. exact (one (@ggapply0_inner term nat nat) x Kx Mx s L0 HL Hx e v H). Qed.
 
 Lemma gapply0_var x Kx Mx s L0 HL Hx {K L} (e : ext Kx L0 K L) v w H :
   outer (ext_depth e) (var_raw v) -> napply x (down (ext_depth e) (var_raw v)) = inl w ->
   gapply0 x Kx Mx s L0 HL Hx K L e v = tvar (mk_var (up (s + ext_depth e) w) H).
-Proof. exact (one (@ggapply0_var term nat) one_pres_ext x Kx Mx s L0 HL Hx e v w H). Qed.
+Proof. exact (one (@ggapply0_var term nat nat) one_pres_ext x Kx Mx s L0 HL Hx e v w H). Qed.
 
 Lemma gapply0_pay x Kx Mx s L0 HL Hx {K L} (e : ext Kx L0 K L) v u ρ HL' Hρ :
   outer (ext_depth e) (var_raw v) -> napply x (down (ext_depth e) (var_raw v)) = inr (u, ρ) ->
   gapply0 x Kx Mx s L0 HL Hx K L e v = kleisli (gapply0 ρ (projT1 u) Mx (s + ext_depth e) L HL' Hρ) ext_here (projT2 u).
-Proof. exact (one (@ggapply0_pay term nat) one_pres_ext x Kx Mx s L0 HL Hx e v u ρ HL' Hρ). Qed.
+Proof. exact (one (@ggapply0_pay term nat nat) one_pres_ext x Kx Mx s L0 HL Hx e v u ρ HL' Hρ). Qed.
 
 (** The SProp arguments are irrelevant; the scope arguments only through
     their value. *)
@@ -913,12 +913,12 @@ Proof. intros H; apply kleisli_ext, H. Qed.
 Lemma gapply0_weaken n :
   forall ρ, nnest ρ < n -> forall Kx Mx d L HL HL' Hx Hx' K L' (e : ext Kx L K L') v,
   gapply0 ρ Kx Mx (S d) L HL Hx K L' e v = gapply0 (Point.weaken None ρ) Kx (S Mx) d L HL' Hx' K L' e v.
-Proof. exact (one (@ggapply0_weaken term nat) one_pres_ext' n). Qed.
+Proof. exact (one (@ggapply0_weaken term nat nat) one_pres_ext' n). Qed.
 
 Lemma apply_lift_rebase {N M K L} (a : adj term N M) (e : ext (S N) (S M) K L) v :
   apply a K L (ext_app (ext_under ext_here) e) v = apply (lift a) K L e v.
 Proof.
-  exact (one (@gtop_lift_rebase term nat) one_pres_ext' (fun N M K L e => ext_app (ext_under ext_here) e)
+  exact (one (@gtop_lift_rebase term nat nat) one_pres_ext' (fun N M K L e => ext_app (ext_under ext_here) e)
            (fun N M K L e => eq_refl) (fun N M K L e u m => eq_refl) a e v).
 Qed.
 

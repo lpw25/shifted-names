@@ -62,28 +62,28 @@ with kl_comp {B M} (f : morph 0 0 val B M) {K L} (x : descent 0 0 B M K L) (c : 
 (** ** The laws by hand: each for both families, by mutual induction *)
 
 Lemma kl_vc_ext {B M} (f g : morph 0 0 val B M) (H : forall K L x v, f K L x v = g K L x v) :
-  forall n, (forall (v : val n) l (x : descent 0 0 B M ⟪[] | n | []⟫ ⟪[] | l | []⟫), kl_val f x v = kl_val g x v)
-  /\ (forall (c : comp n) l (x : descent 0 0 B M ⟪[] | n | []⟫ ⟪[] | l | []⟫), kl_comp f x c = kl_comp g x c).
+  forall n, (forall (v : val n) l (x : descent 0 0 B M ⟪[] | n | []⟫ l), kl_val f x v = kl_val g x v)
+  /\ (forall (c : comp n) l (x : descent 0 0 B M ⟪[] | n | []⟫ l), kl_comp f x c = kl_comp g x c).
 Proof. apply val_comp_mut; intros; cbn; f_equal; easy. Qed.
 
 Lemma kl_vc_rebase {B M} (f : morph 0 0 val B M) {K1 L1} (x1 : descent 0 0 B M K1 L1) :
-  forall n, (forall (v : val n) l (x : descent 0 0 K1 L1 ⟪[] | n | []⟫ ⟪[] | l | []⟫),
+  forall n, (forall (v : val n) l (x : descent 0 0 K1 L1 ⟪[] | n | []⟫ l),
      kl_val (rebase_m 0 0 x1 f) x v = kl_val f (fapp x1 x) v)
-  /\ (forall (c : comp n) l (x : descent 0 0 K1 L1 ⟪[] | n | []⟫ ⟪[] | l | []⟫),
+  /\ (forall (c : comp n) l (x : descent 0 0 K1 L1 ⟪[] | n | []⟫ l),
      kl_comp (rebase_m 0 0 x1 f) x c = kl_comp f (fapp x1 x) c).
 Proof. apply val_comp_mut; intros; cbn; f_equal; easy. Qed.
 
 Lemma kl_vc_unit B :
-  forall n, (forall (v : val n) (x : descent 0 0 B B ⟪[] | n | []⟫ ⟪[] | n | []⟫),
-     kl_val (unit_m 0 0 val (fun K v => vvar v) (B := B) (M := B)) x v = v)
-  /\ (forall (c : comp n) (x : descent 0 0 B B ⟪[] | n | []⟫ ⟪[] | n | []⟫),
-     kl_comp (unit_m 0 0 val (fun K v => vvar v) (B := B) (M := B)) x c = c).
+  forall n, (forall (v : val n) (x : descent 0 0 B (focus B) ⟪[] | n | []⟫ n),
+     kl_val (unit_m 0 0 val (fun K v => vvar v) (B := B)) x v = v)
+  /\ (forall (c : comp n) (x : descent 0 0 B (focus B) ⟪[] | n | []⟫ n),
+     kl_comp (unit_m 0 0 val (fun K v => vvar v) (B := B)) x c = c).
 Proof. apply val_comp_mut; intros; cbn; f_equal; easy. Qed.
 
-Lemma kl_vc_assoc {B M} Mi (g : morph 0 0 val (refocus B Mi) M) (f : morph 0 0 val B (refocus M Mi)) :
-  forall n, (forall (v : val n) l (x : descent 0 0 B M ⟪[] | n | []⟫ ⟪[] | l | []⟫),
+Lemma kl_vc_assoc {B M} Mi (g : morph 0 0 val (refocus B Mi) M) (f : morph 0 0 val B Mi) :
+  forall n, (forall (v : val n) l (x : descent 0 0 B M ⟪[] | n | []⟫ l),
      kl_val (comp_m 0 0 val (@kl_val) Mi g f) x v = kl_val g (fright Mi x) (kl_val f (fleft Mi x) v))
-  /\ (forall (c : comp n) l (x : descent 0 0 B M ⟪[] | n | []⟫ ⟪[] | l | []⟫),
+  /\ (forall (c : comp n) l (x : descent 0 0 B M ⟪[] | n | []⟫ l),
      kl_comp (comp_m 0 0 val (@kl_val) Mi g f) x c = kl_comp g (fright Mi x) (kl_comp f (fleft Mi x) c)).
 Proof. apply val_comp_mut; intros; cbn; f_equal; easy. Qed.
 
