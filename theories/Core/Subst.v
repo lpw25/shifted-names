@@ -1747,7 +1747,7 @@ Proof.
   - assert (H' : Is_true_s (wf_var M (up (ext_depth (main (here (B := refocus Bo N) (M := M)))) w)))
       by (cbn; rewrite up0; exact (Is_true_s_intro H)).
     rewrite (apply_var a here v w H' Hout) by (rewrite Hd; exact E).
-    f_equal; apply var_eq; apply up0.
+    unfold svar_at; f_equal; apply var_eq; apply up0.
   - assert (Hx : nwf x) by exact (nwf_payload _ _ u x (radj_wf (adj_raw a)) E).
     assert (Hρ : aok (projT1 u) M x = true) by (apply (top_payload_ok a (var_raw v) u x); [apply Is_true_s_elim, var_ok|exact E]).
     rewrite (apply_pay a here v u x (W_tHL ext_here) (Is_true_s_intro Hρ) Hout) by (rewrite Hd; exact E).
