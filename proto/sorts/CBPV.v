@@ -107,7 +107,7 @@ Definition comp_laws : fam_laws 0 0 all_sorts val (fun K v => vvar v) (@kl_val) 
 
 (** The instances. *)
 #[export] Instance val_kl : SortKleisli 0 0 val := @kl_val.
-#[export] Instance val_sy : SortSyntax 0 0 val := {| svar K v := vvar v; slaws := val_laws |}.
+#[export] Instance val_sy : SortSyntax 0 0 val := {| svar K v := vvar v; slaws := val_laws; sweak := weak00 _ _ _ |}.
 #[export] Instance comp_kl : FamKleisli 0 0 all_sorts val comp := @kl_comp.
 #[export] Instance comp_sy : FamSyntax 0 0 all_sorts val comp := comp_laws.
 

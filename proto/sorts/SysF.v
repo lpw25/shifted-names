@@ -37,8 +37,8 @@ Qed.
 Lemma wks_tm_here Kl Kr k u : wks_tm Kl Kl Kr Kr (whome 1 Kl Kl) (whome 0 Kr Kr) k u = u.
 Proof. apply tsh_0. Qed.
 
-Lemma wks_tm_var Kl Kl' Kr Kr' wl wr k v :
-  wks_tm Kl Kl' Kr Kr' wl wr k (svar (zat Kl k Kr) v) = svar (zat Kl' k Kr') v.
+Lemma wks_tm_var (Kl Kl' : vec 1) (Kr Kr' : vec 0) wl wr k (v : var k) :
+  wks_tm Kl Kl' Kr Kr' wl wr k (tmvar v : tm @ zat Kl k Kr) = (tmvar v : tm @ zat Kl' k Kr').
 Proof. reflexivity. Qed.
 
 (** ** Related descents
@@ -175,8 +175,11 @@ Proof.
   exact (w3_gen n n' k l (ext_depth e) (ext_depth_K e) h n k T n' l here here here here (rel_here n n' k l)).
 Qed.
 
-#[export] Instance tm_wk : SortWeaken 1 0 tm :=
+Definition tm_weak : weakening 1 0 tm (fun K v => tmvar v) (@kl_tm) :=
   {| wks := wks_tm; wks_here := wks_tm_here; wks_var := wks_tm_var; wks_kleisli := wks_tm_kleisli |}.
+
+(** Term substitution: its weakening is part of its class. *)
+#[export] Instance tm_sy : SortSyntax 1 0 tm := {| svar K v := tmvar v; slaws := tm_laws; sweak := tm_weak |}.
 
 (** ** Checks *)
 
