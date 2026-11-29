@@ -64,12 +64,14 @@ sorts to the right; the family is at the zipper plugged back (`plug`,
 putting the left part back onto the right one sort at a time).
 
 The witness (`descent a b B M K L`) is a path of steps, in the order the
-binders were gone under; a step is a zipper of `ext`s (`step a b B M K L`):
-the focus's input and output scopes, and for each other sort its scope and
-the one on the other side of a substitution of it. `under t x` adds a step
-with one binder of sort `t`. A Kleisli function goes from `K` to `out K L`,
-`K` with the focus's output scope: the other sorts are the same on both
-sides, so nothing containing only them is visited.
+binders were gone under, from the scopes `B` (all sorts) and the focus's
+output scope `M` (a number) to `K` and `L`. A step is the focus's `ext`
+(input and output scopes), and for each other sort the `ext` of its one
+scope: the other sorts are not substituted, so they have no other side.
+`under t x` adds a step with one binder of sort `t`. A Kleisli function
+goes from `K` to `out K L`, `K` with the focus's output scope: the other
+sorts are the same on both sides, so nothing containing only them is
+visited.
 
 The order of binders of different sorts is kept, so nothing relies on
 binders of different sorts commuting (weakening a payload in `apply`
@@ -91,7 +93,7 @@ nothing is cut out of a vector or put back, and there are no casts:
 ```coq
 morph a b F B M := forall K L, descent a b B M K L -> var (focus K) -> F @ out K L
 sort_kl a b F := … (f : morph a b F B M) … (x : descent a b B M K L), F @ K -> F @ out K L
-fam_kl a b F tl tr T := … (f : morph a b F (zrestr tl tr B) (zrestr tl tr M)) … (x : descent aT bT B M K L),
+fam_kl a b F tl tr T := … (f : morph a b F (zrestr tl tr B) M) … (x : descent aT bT B M K L),
   T @ K -> T @ out K L
 ```
 
@@ -104,15 +106,15 @@ scopes as numbers (`⟪ l | k | r ⟫`: the sorts left of the focus, nearest
 first, the focus, the sorts right of it), and by plain induction:
 
 ```coq
-Lemma kl_ty_assoc {B M} Mi (g : morph 0 0 ty (refocus B Mi) M) (f : morph 0 0 ty B (refocus M Mi)) :
-  forall n (A : ty n) l (x : descent 0 0 B M ⟪[] | n | []⟫ ⟪[] | l | []⟫),
+Lemma kl_ty_assoc {B M} Mi (g : morph 0 0 ty (refocus B Mi) M) (f : morph 0 0 ty B Mi) :
+  forall n (A : ty n) l (x : descent 0 0 B M ⟪[] | n | []⟫ l),
   kl_ty (comp_m 0 0 ty (@kl_ty) Mi g f) x A = kl_ty g (fright Mi x) (kl_ty f (fleft Mi x) A).
 Proof. intros n A; induction A; intros; cbn; f_equal; easy. Qed.
 ```
 
 The term comes before the output scope and the witness, which vary under
-a binder, so `induction` generalises them. Unit is over `descent B B K K`
-(the other sorts the same on both sides); rebase is
+a binder, so `induction` generalises them. Unit is over
+`descent B (focus B) K (focus K)`; rebase is
 `kp (rebase_m x1 f) x t = kp f (fapp x1 x) t`. The lemmas are then packed
 into the law record, by conversion alone:
 
@@ -135,8 +137,8 @@ restricting a path commutes with appending and splitting it, by induction
 on the path). Each such case is one `simple apply` of one of them:
 
 ```coq
-Lemma kl_tmty_rebase {B M : scopes 0 1} (f : morph_in ty_in_tm B M ty) {K1 L1} (x1 : descent 0 1 B M K1 L1) :
-  forall n k (t : tm n k) n' l (x : descent 0 1 K1 L1 ⟪[] | n | [k]⟫ ⟪[] | n' | [l]⟫),
+Lemma kl_tmty_rebase {B : scopes 0 1} {M} (f : morph_in ty_in_tm B M ty) {K1 L1} (x1 : descent 0 1 B M K1 L1) :
+  forall n k (t : tm n k) n' (x : descent 0 1 K1 L1 ⟪[] | n | [k]⟫ n'),
   kl_tmty (rebase_m 0 0 (restrict ty_in_tm x1) f) x t = kl_tmty f (fapp x1 x) t.
 Proof. intros n k t; induction t; intros; cbn; f_equal; first [easy | simple apply (rebase_restrict ty_laws)]. Qed.
 ```
@@ -233,6 +235,9 @@ hypotheses, closed as for one family.
 
 ## Moving a substitution of one sort past one of another (`proto/sorts/Commute.v`)
 
+*(Written for the earlier descents, whose other sorts had two sides; to be
+reworked for the one-sided ones. It does not build at present.)*
+
 Two sorts `i` left of `j` are two foci at once: a zipper with two holes
 (`scopes2 a c d`: the `a` sorts left of `i`, `i`, the `c` sorts between, `j`,
 the `d` sorts right of `j`). Seen from either hole it is a one-hole zipper
@@ -275,44 +280,63 @@ result is the same zipper by computation.
 Checked on System F (types past terms) and on a family with a sort between
 (types past terms, regions between: `tm3_commute`).
 
-## `apply` (`proto/sorts/Apply.v`)
+## Substitution over descents (`proto/sorts/MSubst.v`)
 
-The morphism of an adjustment of one sort: its payloads are terms of the
-family at the other sorts' base scopes. It is the library's `ggapply`
-(`gapply` over any descent and results, characterised once in `Subst.v`)
-with: the depth is that of the sort's own `ext` in the descent (`main`,
-folded over the steps); a variable result is built at the output scopes
-directly; a payload result is weakened along the other sorts' binders
-crossed, step by step in the descent's order (`wk`, a fold of `wks`).
+`apply Bo a` is the morphism of an adjustment `a` of the focused sort,
+its payloads terms at `Bo`'s other scopes (`F @ refocus Bo k`), along any
+descent. It is the library's `ggapply` (characterised once in `Subst.v`,
+now over separate index types for a descent's start and target) with: the
+depth is that of the sort's own `ext` in the descent (`main`); a variable
+result is built at the output scopes; a payload result is weakened along
+the other sorts' binders crossed, step by step in the descent's order
+(`wk`, a fold of the class's `wks`).
 
-Weakening along one step is a substitution of the other sort by a shift.
-Both pieces come from what the user already wrote: the shift is a
-morphism built from that sort's `tvar` (`shift_m`), and the substitution
-is the user's own Kleisli function for it, taken from the registration of
-the two sorts (`weaken_x`):
+Weakening is a class, `SortWeaken a b F`: along one step, by the other
+sorts' parts of it, with three laws: along no binders it is nothing
+(`wks_here`); it keeps the focused sort's variables (`wks_var`); and it is a
+syntax map for the focused sort's substitution at the root
+(`wks_kleisli`, the law `SyntaxMap` states today). With no other sorts it is
+the identity (`weaken00`, an instance for every `0 0` family).
 
-```coq
-Definition wks_tm : forall K L K' L' (s : step 1 0 K L K' L') k, tm @ refocus K k -> tm @ refocus K' k :=
-  weaken_x tm_types_terms ty (fun K v => tyvar v).
-```
+`Subst.v`'s laws are proved directly over descents, with no one-sorted
+layer. The device is the *natural* morphism: one whose result along a
+descent is the result along the sort's own binders, weakened along the
+others (`wkm h`). `apply` is one (`gapply0_natural`); for natural
+morphisms a substitution along a descent of a weakened term is the
+weakening of one at the root (`kl_wk`, from `wks_kleisli` by induction on
+the path). Proved:
 
-Type substitution has nothing to weaken. Checked by computation:
-instantiating under a type binder shifts the payload's types, and type
-substitution in terms under term and type binders. Proved from the generic
-characterisation: the identity adjustment is the identity morphism, and
-substituting by it is the identity (`apply2_identity`, `subst2_identity`);
-going under a binder of the sort at the root is substituting by the lifted
-adjustment (`kp_apply2_lift`, given that weakening along a step with only
-the sort's own binder is the identity, `wks_focus`; for System F
-`tm_apply_lift`, whose `wks_focus` is the unit law of `kl_tmty` since a
-shift by none is the unit, `shift_m_0`).
+* the identity adjustment is the unit (`apply_identity`, `subst_identity`);
+* under a binder of the sort, the lifted adjustment (`kl_apply_lift`);
+* under another sort's binder, the adjustment with its payloads weakened
+  (`kl_apply_other`, by `pmap`);
+* composition (`apply_compose`, `subst_compose`);
+* related results substitute alike (`subst_rel`, `subst_res`), and a
+  substitution into a variable evaluates (`subst_tvar_eval`): together
+  `names`' `SubstLaw` (`subst_law Bo`);
+* a family's substitution and its `FamLaw` (`fam_law Bt`).
+
+## System F's terms (`proto/sorts/SysF.v`)
+
+Substituting terms, a payload under type binders has its types shifted:
+`wks_tm` is the user's `kl_tmty` with a shift of the type sort (`shift_m`,
+from the type sort's variables). Two of its laws hold by computation or by
+the unit law of `kl_tmty`. The third is by induction on the term, along
+four related descents built by the same `under`s (`rel`): the term
+substitution at the two type scopes, and the shift in the result and in the
+term. At a variable it is the commuting of two shifts of the type sort,
+from `kl_tmty`'s laws and arithmetic (`shc_comm`). With the instance
+`tm_wk`, `subst_law` holds for System F's terms, and a named variable
+substituted under a type binder has its payload's types shifted, by
+computation.
 
 ## Still to do
 
-1. The other laws of `apply`: going under a binder of another sort
-   (payloads weakened; `PMap`'s lemma generalised to `ggapply`), and
-   composition (`Subst.v`'s composition section generalised likewise).
-2. Weakening along a step for families with more than two sorts: one
-   `weaken_x` per other sort, in turn (`weaken_x` updates only its own
-   sort's scope).
-3. `names` on the multi-sorted machinery.
+1. Derive the weakening instance from the user's Kleisli functions by a
+   tactic (as `kleisli_induction` does for the laws), rather than the
+   proof by hand in `SysF.v`; rework `Commute.v` for the one-sided
+   descents.
+2. Move the machinery into `theories/Core`, replacing `Syntax.v`, the
+   one-sorted part of `Subst.v` and `SyntaxMap`; port the examples.
+3. `names` on the multi-sorted machinery: its hooks, and moving a
+   substitution past another sort's when a commuting law exists.
