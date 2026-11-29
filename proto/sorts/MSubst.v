@@ -26,10 +26,10 @@
 From Stdlib Require Import PArith Arith List Lia Bool StrictProp.
 From ShiftedNames.Core Require Import Trie Label Var Counts Based Skew ATrie Repr Point Deep Compose
   Lookup Adjustment Laws Scoped Indexed Normalise Conv Names.
-From ShiftedNames.Core Require Syntax Subst.
+From ShiftedNames.Core Require Syntax Subst PMap.
 Import Syntax (ext, ext_here, ext_under, ext_depth, ext_var, ext_app, ext_left, ext_right, ext_mid,
   ext_depth_K, ext_depth_L, ext_depth_app, ext_depth_left, ext_depth_right).
-Import Subst (up, down, aok, absn, adj_aok, outer, option_cases, W_inner, W_down, W_HL, W_tHL, outer_down_wf,
+Import Subst (up, down, aok, aok_scoped, absn, adj_aok, outer, option_cases, W_inner, W_down, W_HL, W_tHL, outer_down_wf,
   pay_var_wf, pay_payload_ok, top_HL, top_aok, top_var_wf, top_payload_ok, res_wf, napply_depth_aok,
   up_down, down_up, up_shift, down0, up0, napply_rcompose, napply_rlift, napply_nweaken).
 From Proto Require Import Focus.
@@ -116,6 +116,11 @@ Local Notation LW := (@slaws _ _ _ kp sy).
 Local Notation wk := (wk_with (F := F) (@wks _ _ _ _ _ wn)).
 Local Notation wkm B M h := (wkm_with (F := F) (@wks _ _ _ _ _ wn) (B := B) (M := M) h).
 Local Notation descent := (descent na nb).
+
+(** [kp_ext] as the class's function. *)
+Lemma kl_ext {B M} (f g : morph na nb F B M) (E : forall K L x v, f K L x v = g K L x v) {K L} (x : descent B M K L) t :
+  kl f x t = kl g x t.
+Proof. exact (kp_ext LW f g E x t). Qed.
 
 Lemma ext_app_here_l {N M K L} (e : ext N M K L) : ext_app ext_here e = e.
 Proof. induction e; cbn; [reflexivity|rewrite IHe; reflexivity]. Qed.
@@ -617,6 +622,486 @@ Proof.
   apply (kp_ext LW); intros; apply apply_compose.
 Qed.
 
+
+(** *** Related results give the same substitution ([names]'s law) *)
+
+Definition sub0 : forall N M, adj term N M -> F @ refocus Bo N -> F @ refocus Bo M :=
+  fun N M a t => kl (apply a) here t.
+
+Local Notation tvb := (fun k (v : var k) => tv (refocus Bo k) v).
+
+(** A result read at the output scope [M], used under [d] binders, at
+    the root. *)
+Definition rvn (M : nat) (r : result) (d L : nat) (HL : Is_true_s (Nat.eqb L (d + M))) (t : F @ refocus Bo L) : Prop :=
+  match r with
+  | inl w => exists H : wf_var L (up d w) = true, t = tv (refocus Bo L) (mk_var (up d w) (Is_true_s_intro H))
+  | inr (u, ρ) => exists Hρ : aok (projT1 u) M ρ = true,
+      t = kl (gapply0 ρ (projT1 u) M d L HL (Is_true_s_intro Hρ)) here (projT2 u)
+  end.
+
+Definition rv (M : nat) (r : rresult P) := rvn M (lower r).
+
+(** [kp_ext] at the root, at the type a result is read at. *)
+Lemma kl_ext_root {k l} (f g : morph na nb F (refocus Bo k) (refocus Bo l)) (E : forall K L x v, f K L x v = g K L x v) t :
+  @eq (F @ refocus Bo l) (kl f here t) (kl g here t).
+Proof. exact (kp_ext LW f g E here t). Qed.
+
+Lemma rvn_det M r d L HL HL' t t' : rvn M r d L HL t -> rvn M r d L HL' t' -> t = t'.
+Proof. unfold rvn; destruct r as [w|[u ρ]]; intros [H1 ->] [H2 ->]; reflexivity. Qed.
+
+Lemma rvn_cast M r d d' L HL HL' t : d = d' -> rvn M r d L HL t -> rvn M r d' L HL' t.
+Proof. intros <-; exact (fun H => H). Qed.
+
+Lemma rvn_conv M r d L HL t t' : t = t' -> rvn M r d L HL t -> rvn M r d L HL t'.
+Proof. intros <-; exact (fun H => H). Qed.
+
+Lemma rvn_arg M (W : nadj) a b d L HL t : a = b -> rvn M (napply W a) d L HL t -> rvn M (napply W b) d L HL t.
+Proof. intros <-; exact (fun H => H). Qed.
+
+Lemma inner_or_outer d rv : (v_label rv = None /\ v_index rv < d) \/ outer d rv.
+Proof.
+  destruct rv as [[y|] i]; unfold outer; cbn; [right; discriminate|].
+  destruct (lt_dec i d); [left; auto|right; intros _; lia].
+Qed.
+
+(** What [gapply0] gives along the sort's own binders [e], on an input
+    outside them. *)
+Lemma rvn_gapply0 x Kx Mx s L0 HL Hx {k l} (e : ext Kx L0 k l) v HL' :
+  outer (ext_depth e) (var_raw v) ->
+  rvn Mx (napply x (down (ext_depth e) (var_raw v))) (s + ext_depth e) l HL' (gapply0 x Kx Mx s L0 HL Hx _ _ (dof (B := Bo) e) v).
+Proof.
+  intros Hout; pose proof (depth_dof (B := Bo) e) as D.
+  assert (Hout' : outer (ext_depth (main (dof (B := Bo) e))) (var_raw v)) by (rewrite D; exact Hout).
+  pose proof (Is_true_s_elim Hx) as Hx0.
+  pose proof (outer_down_wf e v Hout) as Hv'.
+  unfold rvn; destruct (napply x _) as [w|[u ρ]] eqn:E; assert (E' := E); rewrite <- D in E'.
+  - pose proof (pay_var_wf x Kx Mx s L0 e _ w Hx0 (proj1 (Nat.eqb_eq _ _) (Is_true_s_elim HL)) Hv' E) as Hw.
+    exists Hw.
+    assert (H' : Is_true_s (wf_var l (up (s + ext_depth (main (dof (B := Bo) e))) w))) by (rewrite D; exact (Is_true_s_intro Hw)).
+    rewrite (gapply0_var x Kx Mx s L0 HL Hx (dof (B := Bo) e) v w H' Hout' E').
+    f_equal; apply var_eq; exact (f_equal (fun q => up (s + q) w) D).
+  - pose proof (pay_payload_ok x Kx Mx _ u ρ Hx0 Hv' E) as Hρ; exists Hρ.
+    assert (HL2 : Is_true_s (Nat.eqb l ((s + ext_depth (main (dof (B := Bo) e))) + Mx))) by (rewrite D; exact HL').
+    rewrite (gapply0_pay x Kx Mx s L0 HL Hx (dof (B := Bo) e) v u ρ HL2 (Is_true_s_intro Hρ) Hout' E').
+    refine (eq_trans (wks_here _ _ _ _ _ _) _).
+    exact (kl_gapply0_s_eq ρ (projT1 u) Mx _ _ l HL2 HL' (Is_true_s_intro Hρ) (f_equal (fun q => s + q) D) (projT2 u)).
+Qed.
+
+(** The same along a descent's own binders, stated over the descent. *)
+Lemma rvn_gapply0_main x Kx Mx s L0 HL Hx {K L} (d : descent (refocus Bo Kx) (refocus Bo L0) K L) v HL' :
+  outer (ext_depth (main d)) (var_raw v) ->
+  rvn Mx (napply x (down (ext_depth (main d)) (var_raw v))) (s + ext_depth (main d)) (focus L) HL'
+    (gapply0 x Kx Mx s L0 HL Hx _ _ (dof (B := Bo) (main d)) v).
+Proof. exact (rvn_gapply0 x Kx Mx s L0 HL Hx (main d) v HL'). Qed.
+
+Lemma rvn_gapply0d x Kx Mx s L0 HL Hx {k l} (e : ext Kx L0 k l) v dd (Ed : ext_depth e = dd) HL' :
+  outer dd (var_raw v) ->
+  rvn Mx (napply x (down dd (var_raw v))) (s + dd) l HL' (gapply0 x Kx Mx s L0 HL Hx _ _ (dof (B := Bo) e) v).
+Proof. intros; subst dd; apply rvn_gapply0; assumption. Qed.
+
+(** A morphism along the sort's own binders that sends the variables
+    outside [s] binders where [W] does, used under [d0] binders. *)
+Definition hrel (W : nadj) (M s d0 : nat) {m L1} (h : forall k l, ext m L1 k l -> var k -> F @ refocus Bo l) : Prop :=
+  forall k l (e : ext m L1 k l) v,
+    (v_label (var_raw v) = None -> v_index (var_raw v) < s + ext_depth e ->
+       exists H : wf_var l (var_raw v) = true, h k l e v = tv (refocus Bo l) (mk_var (var_raw v) (Is_true_s_intro H)))
+    /\ (outer (s + ext_depth e) (var_raw v) -> forall HL,
+          rvn M (napply W (down (s + ext_depth e) (var_raw v))) (d0 + ext_depth e) l HL (h k l e v)).
+
+Lemma hrel_gapply0 W Mid Mout d0 L1 HL1 Hw :
+  hrel W Mout 0 d0 (fun k l e v => gapply0 W Mid Mout d0 L1 HL1 Hw _ _ (dof (B := Bo) e) v).
+Proof.
+  intros k l e v; split.
+  - intros Hl Hi; pose proof (W_inner e _ Hl Hi) as H.
+    exists (Is_true_s_elim H).
+    assert (Hi' : v_index (var_raw v) < ext_depth (main (dof (B := Bo) e))) by (rewrite depth_dof; exact Hi).
+    exact (gapply0_inner W Mid Mout d0 L1 HL1 Hw (dof (B := Bo) e) v _ Hl Hi').
+  - intros Hout HL; apply (rvn_gapply0 W Mid Mout d0 L1 HL1 Hw e v HL Hout).
+Qed.
+
+Lemma hrel_rebase W M s d0 {m L1 k0 l0} (e0 : ext m L1 k0 l0) h :
+  hrel W M s d0 h -> hrel W M (s + ext_depth e0) (d0 + ext_depth e0) (rebase1 e0 h).
+Proof.
+  intros Hh k l e v; destruct (Hh k l (ext_app e0 e) v) as [H1 H2].
+  rewrite ext_depth_app in H1, H2; unfold rebase1; split.
+  - intros Hl Hi; apply H1; [exact Hl|lia].
+  - intros Hout HL.
+    assert (E1 : s + (ext_depth e + ext_depth e0) = s + ext_depth e0 + ext_depth e) by lia.
+    assert (E2 : d0 + (ext_depth e + ext_depth e0) = d0 + ext_depth e0 + ext_depth e) by lia.
+    assert (HL2 : Is_true_s (Nat.eqb l ((d0 + (ext_depth e + ext_depth e0)) + M)))
+      by (apply Is_true_s_intro, Nat.eqb_eq; apply Is_true_s_elim, Nat.eqb_eq in HL; lia).
+    rewrite <- E1 in Hout |- *.
+    exact (rvn_cast _ _ _ _ l HL2 HL _ E2 (H2 Hout HL2)).
+Qed.
+
+(** Substituting with a morphism that sends the variables where [W] does
+    after applying [y] to a payload term is applying [W ∘ y]. *)
+Lemma comp_gapply (W : radj P) M n : forall y, nnest y < n ->
+  forall Kx Mid s m HLm Hy d0 L1 HL1 Hz (h : forall k l, ext m L1 k l -> var k -> F @ refocus Bo l),
+  hrel (radj_n W) M s d0 h ->
+  forall u : F @ refocus Bo Kx,
+  kl (wkm Bo Bo h) here (kl (gapply0 y Kx Mid s m HLm Hy) here u)
+  = kl (gapply0 (Compose.compose (radj_n W) y) Kx M d0 L1 HL1 Hz) here u.
+Proof.
+  induction n as [|n IH]; intros y Hn Kx Mid s m HLm Hy d0 L1 HL1 Hz h Hh u; [lia|].
+  refine (eq_trans (eq_sym (kp_assoc LW (B := refocus Bo Kx) (M := refocus Bo L1) m (wkm Bo Bo h) (gapply0 y Kx Mid s m HLm Hy) here u)) _).
+  apply (kp_ext LW); intros K L x v; unfold comp_m.
+  pose proof (depth_fleft m x) as DL; pose proof (depth_fright m x) as DR.
+  set (el := fleft m x) in *; set (er := fright m x) in *.
+  pose proof (Is_true_s_elim Hy) as Hy0; pose proof (Is_true_s_elim Hz) as Hz0.
+  assert (Hwy : nwf y) by apply (Subst.aok_wf _ _ _ Hy0).
+  destruct (inner_or_outer (ext_depth (main x)) (var_raw v)) as [[El Hi]|Hr].
+  { assert (Hi1 : v_index (var_raw v) < ext_depth (main el)) by lia.
+    pose proof (W_inner (main el) _ El Hi1) as H0.
+    rewrite (gapply0_inner _ _ _ _ _ _ _ el v H0 El Hi1), (s_var _ _ _ _ _ LW).
+    unfold wkm_with.
+    match goal with |- context [h ?k ?l ?e ?q] =>
+      destruct (proj1 (Hh k l e q) El ltac:(change (v_index (var_raw v) < s + ext_depth (main er)); rewrite DR; lia)) as [H3 ->] end.
+    rewrite (wk_var er (focus L)).
+    rewrite (gapply0_inner _ _ _ _ _ _ _ x v (W_inner (main x) _ El Hi) El Hi).
+    f_equal; apply var_eq; reflexivity. }
+  assert (Hrl : outer (ext_depth (main el)) (var_raw v)) by (rewrite DL; exact Hr).
+  pose proof (W_HL M d0 (main x) HL1) as HLR.
+  rewrite (gapply0_natural (Compose.compose (radj_n W) y) Kx M d0 L1 HL1 Hz x v).
+  assert (HLl : Is_true_s (Nat.eqb (fmid m x) ((s + ext_depth (main x)) + Mid)))
+    by (rewrite <- DL; exact (W_HL Mid s (main el) HLm)).
+  rewrite (gapply0_natural y Kx Mid s m HLm Hy el v).
+  pose proof (rvn_gapply0d _ _ _ _ _ HLm Hy (main el) v (ext_depth (main x)) DL HLl Hr) as RL0.
+  match goal with |- context [gapply0 y Kx Mid s m HLm Hy ?K' ?L' ?d v] =>
+    pose proof (rvn_conv _ _ _ _ _ _ (gapply0 y Kx Mid s m HLm Hy K' L' d v) eq_refl RL0) as RL end; clear RL0.
+  pose proof (rvn_gapply0_main _ _ _ _ _ HL1 Hz x v HLR Hr) as RR.
+  rewrite napply_ncompose in RR by exact Hwy.
+  destruct (napply y (down (ext_depth (main x)) (var_raw v))) as [w|[u' y']] eqn:E.
+  - (* a variable *)
+    destruct RL as [H1 RL]; rewrite RL, (wk_var el), (s_var _ _ _ _ _ LW).
+    unfold wkm_with.
+    match goal with |- context [h ?k ?l ?e ?q] =>
+      assert (Hup : outer (s + ext_depth e) (var_raw q))
+        by (change (outer (s + ext_depth (main er)) (up (s + ext_depth (main x)) w)); rewrite DR; apply Subst.outer_up);
+      pose proof (W_HL M d0 e HL1) as HLR';
+      pose proof (proj2 (Hh k l e q) Hup HLR') as H3;
+      assert (Ew : down (s + ext_depth e) (var_raw q) = w)
+        by (change (down (s + ext_depth (main er)) (up (s + ext_depth (main x)) w) = w); rewrite DR; apply down_up);
+      pose proof (rvn_arg _ _ _ _ _ _ _ _ Ew H3) as H4;
+      rewrite (rvn_det _ _ _ _ _ _ _ _ (rvn_cast _ _ _ (d0 + ext_depth (main x)) _ HLR' HLR _ ltac:(exact (f_equal (Nat.add d0) DR)) H4) RR)
+    end.
+    rewrite (wk_fright m x); reflexivity.
+  - (* a payload *)
+    destruct RL as [Hρ' RL]; destruct RR as [Hz' RR].
+    rewrite RL, (wk_fleft m x), <- (wk_fright m x); fold er.
+    rewrite (kl_wk h er), RR, (wk_fright m x); f_equal.
+    pose proof (hrel_rebase _ M s d0 (main er) h Hh) as Hh'; rewrite DR in Hh'.
+    exact (IH y' ltac:(pose proof (napply_depth_aok _ _ _ _ _ _ Hy0 E); lia) (projT1 u') Mid (s + ext_depth (main x)) (fmid m x) HLl
+             (Is_true_s_intro Hρ') (d0 + ext_depth (main x)) (focus L) HLR (Is_true_s_intro Hz') (rebase1 (main er) h) Hh' (projT2 u')).
+Qed.
+
+(** ** Related results *)
+
+Definition rv_le (M : nat) (r r' : rresult P) : Prop :=
+  (rwf M r = true -> rwf M r' = true) /\ (forall d L HL t, rv M r d L HL t -> rv M r' d L HL t).
+
+Lemma rv_le_refl M r : rv_le M r r.
+Proof. split; auto. Qed.
+
+Lemma rv_le_trans M r r' r'' : rv_le M r r' -> rv_le M r' r'' -> rv_le M r r''.
+Proof. intros [W1 V1] [W2 V2]; split; auto. Qed.
+
+Lemma apply_rv {N M} (a a' : adj term N M) :
+  (forall v : var N, rv_le M (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
+  forall K L (x : descent (refocus Bo N) (refocus Bo M) K L) v, apply a K L x v = apply a' K L x v.
+Proof.
+  intros H K L x v; rewrite (apply_natural a x v), (apply_natural a' x v); f_equal.
+  set (e := main x).
+  destruct (inner_or_outer (ext_depth e) (var_raw v)) as [[El Hi]|Hr].
+  { assert (Hi' : v_index (var_raw v) < ext_depth (main (dof (B := Bo) e))) by (rewrite depth_dof; exact Hi).
+    rewrite (apply_inner a (dof (B := Bo) e) v (W_inner e _ El Hi) El Hi'), (apply_inner a' (dof (B := Bo) e) v (W_inner e _ El Hi) El Hi').
+    reflexivity. }
+  pose proof (outer_down_wf e v Hr) as Hv'.
+  pose proof (rvn_conv _ _ _ _ _ _ (apply a _ _ (dof (B := Bo) e) v) eq_refl
+                (rvn_gapply0 _ _ _ _ _ top_HL (top_aok a) e v (W_tHL e) Hr)) as R1.
+  pose proof (rvn_conv _ _ _ _ _ _ (apply a' _ _ (dof (B := Bo) e) v) eq_refl
+                (rvn_gapply0 _ _ _ _ _ top_HL (top_aok a') e v (W_tHL e) Hr)) as R2.
+  rewrite <- lower_rapply in R1, R2.
+  destruct (H (mk_var (down (ext_depth e) (var_raw v)) (Is_true_s_intro Hv'))) as [_ Hrv].
+  exact (rvn_det _ _ _ _ _ _ _ _ (Hrv _ _ _ _ R1) R2).
+Qed.
+
+Theorem subst_rv {N M} (a a' : adj term N M) :
+  (forall v : var N, rv_le M (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
+  forall t, sub0 N M a t = sub0 N M a' t.
+Proof. intros H t; exact (kp_ext LW (apply a) (apply a') (apply_rv a a' H) here t). Qed.
+
+Lemma lawbase_not_inl w r' : ~ lawbase tvb sub0 (inl w) r'.
+Proof.
+  intros [[K [M [u [c [E _]]]]]|[[K [M [u [c [W [E _]]]]]]|[K [w' [W [E _]]]]]]; discriminate.
+Qed.
+
+Lemma drel_inl r r' : drel (lawbase tvb sub0) r r' -> forall w, r = inl w -> r' = inl w.
+Proof.
+  induction 1 as [r|r r' Hb|u W W' ρ _ _|r r' r'' _ IH1 _ IH2]; intros w E.
+  - exact E.
+  - subst; destruct (lawbase_not_inl _ _ Hb).
+  - discriminate.
+  - apply IH2, IH1, E.
+Qed.
+
+Lemma rv_le_pay M (W W' : radj P) :
+  (forall v, drel (lawbase tvb sub0) (rapply W v) (rapply W' v)) -> (forall v, rv_le M (rapply W v) (rapply W' v)) ->
+  forall n ρ u, rdepth ρ < n -> rv_le M (inr (u, rcompose W ρ)) (inr (u, rcompose W' ρ)).
+Proof.
+  intros HW IHW n; induction n as [|n IH]; intros ρ u Hn; [lia|].
+  assert (Wf : rwf M (inr (u, rcompose W ρ)) = true -> rwf M (inr (u, rcompose W' ρ)) = true).
+  { change (scoped (projT1 u) M (rcompose W ρ) = true -> scoped (projT1 u) M (rcompose W' ρ) = true).
+    intros Hs; apply scoped_spec in Hs as [Ht Hv]; apply scoped_spec; split.
+    - intros i Hi; specialize (Ht i Hi); rewrite rapply_compose in Ht |- *.
+      destruct (rapply ρ (mk_rvar None i)) as [w|[u' ρ']] eqn:E; [|discriminate].
+      exact (drel_inl _ _ (HW w) _ Ht).
+    - intros v Hv0; specialize (Hv v Hv0); rewrite rapply_compose in Hv |- *.
+      destruct (rapply ρ v) as [w|[u' ρ']] eqn:E; [apply (proj1 (IHW w)), Hv|].
+      apply (proj1 (IH ρ' u' ltac:(pose proof (rdepth_payload ρ v u' ρ' E); lia))), Hv. }
+  split; [exact Wf|].
+  unfold rv, rvn; cbn [lower]; intros d L HL t [Hρ ->].
+  assert (Hρ' : aok (projT1 u) M (radj_n (rcompose W' ρ)) = true)
+    by (rewrite aok_scoped; apply Wf; change (aok (projT1 u) M (radj_n (rcompose W ρ)) = true) in Hρ;
+        rewrite aok_scoped in Hρ; exact Hρ).
+  exists Hρ'.
+  apply kl_ext_root; intros K' L' x v.
+  rewrite (gapply0_natural (radj_n (rcompose W ρ)) (projT1 u) M d L HL (Is_true_s_intro Hρ) x v), (gapply0_natural (radj_n (rcompose W' ρ)) (projT1 u) M d L HL (Is_true_s_intro Hρ') x v); f_equal.
+  set (e := main x).
+  destruct (inner_or_outer (ext_depth e) (var_raw v)) as [[El Hi]|Hr].
+  { assert (Hi' : v_index (var_raw v) < ext_depth (main (dof (B := Bo) e))) by (rewrite depth_dof; exact Hi).
+    rewrite !(gapply0_inner _ _ _ _ _ _ _ (dof (B := Bo) e) v (W_inner e _ El Hi) El Hi'); reflexivity. }
+  all: pose proof (W_HL M d e HL) as HL2.
+  all: pose proof (rvn_gapply0d _ _ _ _ _ HL (Is_true_s_intro Hρ) e v (ext_depth e) eq_refl HL2 Hr) as R1.
+  all: pose proof (rvn_gapply0d _ _ _ _ _ HL (Is_true_s_intro Hρ') e v (ext_depth e) eq_refl HL2 Hr) as R2.
+  all: rewrite <- lower_rapply, rapply_compose in R1, R2.
+  all: destruct (rapply ρ (down (ext_depth e) (var_raw v))) as [w|[u' ρ']] eqn:E.
+  1: exact (rvn_det _ _ _ _ _ _ _ _ (proj2 (IHW w) _ _ _ _ R1) R2).
+  all: exact (rvn_det _ _ _ _ _ _ _ _
+                (proj2 (IH ρ' u' ltac:(pose proof (rdepth_payload ρ _ u' ρ' E); lia)) _ _ _ _ R1) R2).
+Qed.
+
+Lemma scoped_unique K M M' (a : radj P) : scoped K M a = true -> scoped K M' a = true -> M = M'.
+Proof.
+  intros H1 H2; apply scoped_spec in H1 as [T1 _]; apply scoped_spec in H2 as [T2 _].
+  specialize (T1 K (le_n K)); specialize (T2 K (le_n K)); rewrite T1 in T2.
+  injection T2; lia.
+Qed.
+
+Lemma aok_identity M : aok M M (radj_n (@ridentity P)) = true.
+Proof. rewrite aok_scoped; apply scoped_identity. Qed.
+
+(** [apply c] at the root, as [gapply0] along the sort's own binders. *)
+Lemma sub0_gapply0 {K M} (c : adj term K M) (u : F @ refocus Bo K) :
+  sub0 K M c u = kl (gapply0 (radj_n (adj_raw c)) K M 0 M top_HL (top_aok c)) here u.
+Proof. reflexivity. Qed.
+
+Lemma matbase_rv M r r' : matbase sub0 r r' -> rv_le M r r'.
+Proof.
+  intros [K [M' [u [c [-> ->]]]]].
+  assert (Hc := adj_scoped c).
+  split.
+  - change (scoped K M (adj_raw c) = true -> scoped M' M (@ridentity P) = true).
+    intros Hs; rewrite (scoped_unique K M' M _ Hc Hs); apply scoped_identity.
+  - unfold rv, rvn; cbn [lower projT1 projT2]; intros d L HL t [Hρ ->].
+    assert (Hs : scoped K M (adj_raw c) = true) by (rewrite <- aok_scoped; exact Hρ).
+    assert (EM := scoped_unique K M' M _ Hc Hs); subst M'.
+    exists (aok_identity M); rewrite sub0_gapply0.
+    assert (Ec : Compose.compose (radj_n (@ridentity P)) (radj_n (adj_raw c)) = radj_n (adj_raw c))
+      by exact (f_equal radj_n (rcompose_identity_l (adj_raw c))).
+    assert (Hz : Is_true_s (aok K M (Compose.compose (radj_n (@ridentity P)) (radj_n (adj_raw c)))))
+      by (apply Is_true_s_intro; rewrite Ec; exact Hρ).
+    symmetry.
+    refine (eq_trans (kl_ext_root _ _ (gapply0_wkm (radj_n (@ridentity P)) M M d L HL (Is_true_s_intro (aok_identity M))) _) _).
+    refine (eq_trans (comp_gapply ridentity M (S (nnest (radj_n (adj_raw c)))) (radj_n (adj_raw c)) ltac:(lia) K M 0 M top_HL (top_aok c) d L HL
+               Hz _ (hrel_gapply0 _ M M d L HL (Is_true_s_intro (aok_identity M))) u) _).
+    exact (f_equal (fun f => kl f here u) (gapply0_pe _ _ Ec _ _ _ _ _ _ _)).
+Qed.
+
+Lemma nbase_rv M r r' : nbase sub0 r r' -> rv_le M r r'.
+Proof.
+  intros [K [M' [u [c [W [-> ->]]]]]].
+  assert (Hc := adj_scoped c).
+  split.
+  - change (scoped M' M W = true -> scoped K M (rcompose W (adj_raw c)) = true).
+    intros Hs; exact (scoped_compose K M' M W _ Hs Hc).
+  - unfold rv, rvn; cbn [lower projT1 projT2]; intros d L HL t [Hρ ->].
+    assert (Hs : scoped M' M W = true) by (rewrite <- aok_scoped; exact Hρ).
+    assert (Hz : aok K M (radj_n (rcompose W (adj_raw c))) = true)
+      by (rewrite aok_scoped; exact (scoped_compose K M' M W _ Hs Hc)).
+    exists Hz; rewrite sub0_gapply0.
+    refine (eq_trans (kl_ext_root _ _ (gapply0_wkm (radj_n W) M' M d L HL (Is_true_s_intro Hρ)) _) _).
+    exact (comp_gapply W M (S (nnest (radj_n (adj_raw c)))) (radj_n (adj_raw c)) ltac:(lia) K M' 0 M' top_HL (top_aok c) d L HL
+             (Is_true_s_intro Hz) _ (hrel_gapply0 _ M' M d L HL (Is_true_s_intro Hρ)) u).
+Qed.
+
+Lemma vbase_rv M r r' : vbase tvb r r' -> rv_le M r r'.
+Proof.
+  intros [K [w [W [-> ->]]]].
+  split.
+  - change (scoped K M W = true -> result_wf M (rapply W (var_raw w)) = true).
+    intros Hs; apply scoped_spec in Hs as [_ Hv]; apply Hv, Is_true_s_elim, var_ok.
+  - unfold rv, rvn; cbn [lower projT1 projT2]; intros d L HL t [Hρ ->].
+    rewrite (s_var _ _ _ _ _ LW), lower_rapply.
+    rewrite (gapply0_natural (radj_n W) K M d L HL (Is_true_s_intro Hρ) here w).
+    assert (Hout : outer (ext_depth (@ext_here K L)) (var_raw w)) by (unfold outer; cbn; lia).
+    pose proof (rvn_gapply0 _ _ _ _ _ HL (Is_true_s_intro Hρ) ext_here w (W_HL M d ext_here HL) Hout) as R.
+    cbn [ext_depth] in R; rewrite down0 in R.
+    exact (rvn_cast _ _ _ _ L _ HL _ (Nat.add_0_r d) R).
+Qed.
+
+Lemma lawbase_rv M r r' : lawbase tvb sub0 r r' -> rv_le M r r'.
+Proof. intros [H|[H|H]]; [apply matbase_rv|apply nbase_rv|apply vbase_rv]; exact H. Qed.
+
+Lemma drel_rv M r r' : drel (lawbase tvb sub0) r r' -> rv_le M r r'.
+Proof.
+  induction 1 as [r|r r' Hb|u W W' ρ HW IH|r r' r'' _ IH1 _ IH2].
+  - apply rv_le_refl.
+  - apply lawbase_rv, Hb.
+  - apply (rv_le_pay M W W' HW IH (S (rdepth ρ))); lia.
+  - exact (rv_le_trans M _ _ _ IH1 IH2).
+Qed.
+
+Theorem subst_rel {N M} (a a' : adj term N M) :
+  (forall v : var N, drel (lawbase tvb sub0) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
+  forall t, sub0 N M a t = sub0 N M a' t.
+Proof. intros H; apply subst_rv; intros v; apply drel_rv, H. Qed.
+
+Theorem subst_res {N N' M} (a : adj term N M) (v : var N) (a' : adj term N' M) (v' : var N') :
+  drel (lawbase tvb sub0) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v')) ->
+  sub0 N M a (tvb N v) = sub0 N' M a' (tvb N' v').
+Proof.
+  intros H; destruct (drel_rv M _ _ H) as [_ Hrv].
+  unfold sub0; rewrite !(s_var _ _ _ _ _ LW), (apply_natural a here v), (apply_natural a' here v').
+  assert (Hout : forall K (w : var K), outer (ext_depth (@ext_here K M)) (var_raw w)) by (intros; unfold outer; cbn; lia).
+  pose proof (rvn_gapply0 _ _ _ _ _ top_HL (top_aok a) ext_here v (W_tHL ext_here) (Hout _ v)) as R1.
+  pose proof (rvn_gapply0 _ _ _ _ _ top_HL (top_aok a') ext_here v' (W_tHL ext_here) (Hout _ v')) as R2.
+  cbn [ext_depth] in R1, R2; rewrite down0 in R1, R2.
+  rewrite <- lower_rapply in R1, R2.
+  exact (rvn_det _ _ _ _ _ _ _ _ (Hrv _ _ _ _ R1) R2).
+Qed.
+
+(** *** Evaluating on a variable *)
+
+Theorem apply_here_eval {N M} (a : adj term N M) (v : var N) :
+  apply a _ _ here v = Indexed.eval (tvb M) (fun K ρ u => sub0 K M ρ u) a v.
+Proof.
+  unfold Indexed.eval, Indexed.apply_var.
+  generalize (apply_wf a v); unfold Indexed.apply, rapply.
+  assert (Hout : outer (ext_depth (main (here (B := refocus Bo N) (M := refocus Bo M)))) (var_raw v)) by (unfold outer; cbn; lia).
+  assert (Hd : down (ext_depth (main (here (B := refocus Bo N) (M := refocus Bo M)))) (var_raw v) = var_raw v) by apply down0.
+  destruct (napply (radj_n (adj_raw a)) (var_raw v)) as [w|[u x]] eqn:E; intros H; cbn [rpack].
+  - assert (H' : Is_true_s (wf_var M (up (ext_depth (main (here (B := refocus Bo N) (M := refocus Bo M)))) w)))
+      by (cbn; rewrite up0; exact (Is_true_s_intro H)).
+    rewrite (apply_var a here v w H' Hout) by (rewrite Hd; exact E).
+    f_equal; apply var_eq; apply up0.
+  - assert (Hx : nwf x) by exact (nwf_payload _ _ u x (radj_wf (adj_raw a)) E).
+    assert (Hρ : aok (projT1 u) M x = true) by (apply (top_payload_ok a (var_raw v) u x); [apply Is_true_s_elim, var_ok|exact E]).
+    rewrite (apply_pay a here v u x (W_tHL ext_here) (Is_true_s_intro Hρ) Hout) by (rewrite Hd; exact E).
+    cbn [wk_with projT1 projT2]; unfold sub0.
+    apply kl_ext_root; intros K L e w.
+    rewrite (apply_gapply0 _ top_HL (top_aok _)); cbn [adj_raw].
+    assert (PE : forall y (Ey : x = y) Hy, gapply0 x (projT1 u) M 0 M top_HL (Is_true_s_intro Hρ) K L e w
+                                          = gapply0 y (projT1 u) M 0 M top_HL Hy K L e w)
+      by (intros y <- Hy; reflexivity).
+    apply PE; symmetry; apply radj_n_to_adj, Hx.
+Qed.
+
+Theorem subst_tvar_eval {N M} (a : adj term N M) (v : var N) :
+  sub0 N M a (tvb N v) = Indexed.eval (tvb M) (fun K ρ u => sub0 K M ρ u) a v.
+Proof. unfold sub0; rewrite (s_var _ _ _ _ _ LW); exact (apply_here_eval a v). Qed.
+
+(** Substitution as the node [names] works on. *)
+Definition subst_law : SubstLaw term tvb sub0 :=
+  {| sl_var := @subst_tvar_eval; sl_rel := @subst_rel; sl_res := @subst_res; sl_id := @subst_identity; sl_comp := @subst_compose |}.
+
 End Base.
+
+(** ** Under a binder of another sort: the payloads weakened
+
+    A step along other sorts' binders only ([sother]), from the bases
+    [Bo] to [Bo']: rebased under it, the substitution is that of the
+    adjustment whose payloads are weakened along it ([wkb]). *)
+Section Other.
+
+Context (Bo Bo' : scopes na nb) (wl : wit na (zleft Bo) (zleft Bo) (zleft Bo') (zleft Bo'))
+  (wr : wit nb (zright Bo) (zright Bo) (zright Bo') (zright Bo')).
+
+Definition wkb k (u : F @ refocus Bo k) : F @ refocus Bo' k := wks wl wr k u.
+
+Definition sother {n p} : step na nb (refocus Bo n) (refocus Bo p) (refocus Bo' n) (refocus Bo' p) :=
+  pair wl (pair ext_here wr).
+
+Lemma depth_other {n p K L} (x : descent (refocus Bo' n) (refocus Bo' p) K L) :
+  ext_depth (main (fapp (psnoc pnil (sother (n := n) (p := p))) x)) = ext_depth (main x).
+Proof. exact (eq_trans (depth_fapp (psnoc pnil (sother (n := n) (p := p))) x) (Nat.add_0_r _)). Qed.
+
+Lemma main_other {n p K L} (x : descent (refocus Bo' n) (refocus Bo' p) K L) :
+  main (fapp (psnoc pnil (sother (n := n) (p := p))) x) = main x.
+Proof. rewrite main_fapp; apply ext_app_here_l. Qed.
+
+Lemma gapply0_other n : forall ρ, nnest ρ < n ->
+  forall Kx Mx s L0 HL Hx Hx' K L (x : descent (refocus Bo' Kx) (refocus Bo' L0) K L) v,
+  gapply0 Bo ρ Kx Mx s L0 HL Hx K L (fapp (psnoc pnil sother) x) v
+  = gapply0 Bo' (PMap.nmap (PMap.pmapf wkb) ρ) Kx Mx s L0 HL Hx' K L x v.
+Proof.
+  induction n as [|n IH]; intros ρ Hn Kx Mx s L0 HL Hx Hx' K L x v; [lia|].
+  pose proof (depth_other x) as Dd.
+  set (d := fapp (psnoc pnil (sother (n := Kx) (p := L0))) x) in *.
+  pose proof (Is_true_s_elim Hx) as Hx0.
+  destruct (option_cases (v_label (var_raw v))) as [[y El]|El];
+    [|destruct (lt_dec (v_index (var_raw v)) (ext_depth (main x))) as [Hi|Hi]].
+  2: { pose proof (W_inner (main x) _ El Hi) as H.
+       assert (Hi' : v_index (var_raw v) < ext_depth (main d)) by (rewrite Dd; exact Hi).
+       rewrite (gapply0_inner Bo ρ Kx Mx s L0 HL Hx d v H El Hi'), (gapply0_inner Bo' _ Kx Mx s L0 HL Hx' x v H El Hi).
+       reflexivity. }
+  all: assert (Hr : outer (ext_depth (main x)) (var_raw v)) by (unfold outer; intros; first [lia|congruence]).
+  all: assert (Hr' : outer (ext_depth (main d)) (var_raw v)) by (rewrite Dd; exact Hr).
+  all: pose proof (outer_down_wf (main x) v Hr) as Hv'.
+  all: pose proof (PMap.napply_nmap (PMap.pmapf wkb) ρ (down (ext_depth (main x)) (var_raw v))) as En.
+  all: destruct (napply ρ (down (ext_depth (main x)) (var_raw v))) as [w|[u ρ']] eqn:E; cbn [PMap.resmap] in En.
+  all: assert (E' := E); rewrite <- Dd in E'.
+  1,3: assert (H : Is_true_s (wf_var (focus L) (up (s + ext_depth (main x)) w)))
+         by (apply Is_true_s_intro, (pay_var_wf ρ Kx Mx s L0 (main x) (down (ext_depth (main x)) (var_raw v)) w Hx0);
+             [apply Nat.eqb_eq, Is_true_s_elim, HL|exact Hv'|exact E]);
+       assert (H' : Is_true_s (wf_var (focus L) (up (s + ext_depth (main d)) w))) by (rewrite Dd; exact H);
+       rewrite (gapply0_var Bo ρ Kx Mx s L0 HL Hx d v w H' Hr' E'), (gapply0_var Bo' _ Kx Mx s L0 HL Hx' x v w H Hr En);
+       f_equal; apply var_eq; exact (f_equal (fun q => up (s + q) w) Dd).
+  all: assert (Hρ : Is_true_s (aok (projT1 u) Mx ρ')) by (apply Is_true_s_intro, (pay_payload_ok ρ Kx Mx _ u ρ' Hx0 Hv' E)).
+  all: assert (Hρ'' : Is_true_s (aok (projT1 u) Mx (PMap.nmap (PMap.pmapf wkb) ρ')))
+         by (apply Is_true_s_intro; rewrite PMap.aok_nmap; exact (Is_true_s_elim Hρ)).
+  all: pose proof (W_HL Mx s (main x) HL) as HL1.
+  all: assert (HL2 : Is_true_s (Nat.eqb (focus L) ((s + ext_depth (main d)) + Mx))) by (rewrite Dd; exact HL1).
+  all: rewrite (gapply0_pay Bo ρ Kx Mx s L0 HL Hx d v u ρ' HL2 Hρ Hr' E').
+  all: rewrite (gapply0_pay Bo' _ Kx Mx s L0 HL Hx' x v (PMap.pmapf wkb u) (PMap.nmap (PMap.pmapf wkb) ρ') HL1 Hρ'' Hr En).
+  all: rewrite (kl_gapply0_s_eq Bo ρ' (projT1 u) Mx _ _ (focus L) HL2 HL1 Hρ (f_equal (fun q => s + q) Dd) (projT2 u)).
+  all: unfold d; rewrite wk_fapp; f_equal.
+  all: refine (eq_trans (f_equal (wks wl wr (focus L))
+                           (kp_ext LW _ (wkm Bo Bo (fun k l e v => gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) (focus L) HL1 Hρ _ _ (dof e) v))
+                              (gapply0_wkm Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) (focus L) HL1 Hρ) here (projT2 u))) _).
+  all: refine (eq_trans (wks_kleisli (zleft Bo) (zleft Bo) (zleft Bo') (zleft Bo') (zright Bo) (zright Bo) (zright Bo') (zright Bo')
+                           wl wr (projT1 u) (focus L)
+                           (fun k l e v => gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) (focus L) HL1 Hρ _ _ (dof e) v)
+                           (projT2 u)) _).
+  all: change (kl (wkm Bo' Bo' (fun k2 l2 e v => wks wl wr l2 (gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) (focus L) HL1 Hρ _ _ (dof e) v)))
+                   here (wkb _ (projT2 u))
+               = kl (gapply0 Bo' (PMap.nmap (PMap.pmapf wkb) ρ') (projT1 u) Mx (s + ext_depth (main x)) (focus L) HL1 Hρ'') here (wkb _ (projT2 u))).
+  all: apply (kp_ext LW); intros K2 L2 x2 v2; symmetry.
+  all: assert (Hlt : nnest ρ' < n) by (pose proof (napply_depth_aok _ _ _ _ _ _ Hx0 E); lia).
+  all: refine (eq_trans (eq_sym (IH ρ' Hlt (projT1 u) Mx _ (focus L) HL1 Hρ Hρ'' K2 L2 x2 v2)) _).
+  all: rewrite (gapply0_natural Bo ρ' (projT1 u) Mx _ (focus L) HL1 Hρ (fapp (psnoc pnil sother) x2) v2), wk_fapp.
+  all: unfold wkm_with; f_equal; cbn [wk_with]; f_equal.
+  all: apply (f_equal (fun e => gapply0 Bo ρ' (projT1 u) Mx _ (focus L) HL1 Hρ _ _ (dof (B := Bo) e) v2)), main_other.
+Qed.
+
+Theorem kl_apply_other {N M} (a : adj (fun k => F @ refocus Bo k) N M) K L (x : descent (refocus Bo' N) (refocus Bo' M) K L) t :
+  skleisli _ _ (apply Bo a) (fapp (psnoc pnil sother) x) t = skleisli _ _ (apply Bo' (PMap.pmap wkb a)) x t.
+Proof.
+  rewrite <- (kp_rebase LW); apply (kp_ext LW); intros K' L' x' v; unfold rebase_m.
+  rewrite (apply_gapply0 Bo a top_HL (top_aok a)), (apply_gapply0 Bo' (PMap.pmap wkb a) top_HL (top_aok (PMap.pmap wkb a))).
+  apply (gapply0_other (S (nnest (radj_n (adj_raw a))))); lia.
+Qed.
+
+End Other.
 
 End MSubst.
