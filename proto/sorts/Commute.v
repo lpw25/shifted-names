@@ -15,8 +15,8 @@
     variable; and [g] keeps [j]'s variables.  A user registers their two
     Kleisli functions ([register]); at concrete sorts the views plug to
     the user's types by computation.  The law's proof is by induction on
-    the term ([commute_proof]).  Checked on System F and on a syntax with
-    a sort between.  Build with
+    the term ([commute_proof]).  Checked on a syntax with a sort between
+    here, and on System F in [SysF.v].  Build with
       rocq compile -R theories ShiftedNames -Q proto/sorts Proto proto/sorts/Focus.v
       rocq compile -R theories ShiftedNames -Q proto/sorts Proto proto/sorts/Commute.v *)
 
@@ -225,13 +225,6 @@ Ltac commute_proof :=
   [ intros; reflexivity
   | intros ? ? ? ? ? Hf; fix IH 4; intros ? ? X t; destruct t; cbn -[pmap];
     first [ exact (Hf _ _ X _) | f_equal; first [ reflexivity | commute_ih IH X | path_eq X | f_equal; path_eq X ] ] ].
-
-(** ** System F: types (sort 0) past terms (sort 1) *)
-
-Definition tm_types_terms := register 2 0 1 (uncurry 2 tm) (@kl_tmty) (@kl_tm) (fun (K : scopes 1 0) (v : var (focus K)) => (tmvar v : tm @ K)).
-
-Theorem tm_commute : commute tm_types_terms.
-Proof. commute_proof. Qed.
 
 (** ** A sort in between: types (0) past terms (2), regions (1) between *)
 

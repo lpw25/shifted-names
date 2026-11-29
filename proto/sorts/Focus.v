@@ -968,6 +968,7 @@ Proof. kleisli_induction. Defined.
 (** Types inside terms, over the first of their sorts: where [kl_tmty]
     calls [kl_ty], the laws of [kl_ty] (through the restriction). *)
 Definition ty_in_tm : mask := true :: false :: nil.
+#[export] Typeclasses Transparent ty_in_tm.
 
 Definition tmty_laws : fam_laws 0 1 ty_in_tm ty (fun K v => tyvar v) (@kl_ty) tm (@kl_tmty).
 Proof. kleisli_induction using ty_laws. Defined.

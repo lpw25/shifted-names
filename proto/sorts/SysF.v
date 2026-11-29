@@ -12,15 +12,15 @@
 
 From Stdlib Require Import Arith Lia StrictProp.
 From ShiftedNames.Core Require Import Strict Label Var Scoped Indexed.
-From Proto Require Import Focus MSubst Weak.
+From Proto Require Import Focus MSubst Commute Weak.
 
 (** Types past terms: the one commuting law of the pair. *)
-#[export] Instance tm_commute : Commute (fun K v => tmvar v).
-Proof. commute_proof. Qed.
+#[export] Instance tm_commute : Commute (fun K v => (tmvar v : tm @ K)).
+Proof. commute_instance. Qed.
 
 (** Term substitution: its weakening is part of its class. *)
 #[export] Instance tm_sy : SortSyntax 1 0 tm :=
-  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak_left1 _ |}.
+  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak_left1 (fun K v => (tmvar v : tm @ K)) |}.
 
 (** ** Checks *)
 

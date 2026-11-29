@@ -306,44 +306,45 @@ the path). Proved:
   `names`' `SubstLaw` (`subst_law Bo`);
 * a family's substitution and its `FamLaw` (`fam_law Bt`).
 
-## A substitution's weakening, from the other sort's (`proto/sorts/Weak.v`)
+## A substitution's weakening, from the pair's commuting law (`proto/sorts/Weak.v`)
 
 For a family over two sorts substituted in the second, the first kept by
 the family's other Kleisli function (`kl_tmty` on System F's terms, over
 the carrier of the first sort alone): payloads under the first sort's
 binders are shifted by it (`wks_tm`, with a shift built from the carrier's
 variables). The weakening's first fact is that function's unit law; the
-other two come from the pair's commuting law, a class with one instance per
-pair of sorts (`Commute`): the other sort's substitution `g` (along `y` in
-the result, `y'` in the term) moves past this sort's (`f` along `x`, `f'`
-along `x'`) whenever it does so at each variable, for four related descents
-built by the same `under`s (`rel`); and `g` keeps this sort's variables.
-`weak_left1` takes the case of a shift, discharging the variable case itself
-(`commute_var`: the payload's shifts commute); `names` will take the case
-of a substitution. The user proves the instance by `commute_proof`, an
-induction on the term: at a variable the hypothesis; under a binder the
-induction hypothesis one binder down; at the carrier, the restricted
-descents are the same. For System F (`proto/sorts/SysF.v`):
+other two are the case of a shift of the pair's commuting law
+(`Commute.v`), one class instance per pair (`Commute`):
+
+* the shift keeps the second sort's variables: the law's `c_var`, at the
+  root;
+* the shift moves past a substitution of the second sort at the root: the
+  law's `c_move` at the empty witness, whose hypothesis at each variable the
+  library proves for natural morphisms (`commute_var`: along the views of
+  any witness, a payload's shifts commute).
+
+For System F (`proto/sorts/SysF.v`):
 
 ```coq
-#[export] Instance tm_commute : Commute (fun K v => tmvar v).
-Proof. commute_proof. Qed.
+#[export] Instance tm_commute : Commute (fun K v => (tmvar v : tm @ K)).
+Proof. commute_instance. Qed.
 
 #[export] Instance tm_sy : SortSyntax 1 0 tm :=
-  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak_left1 _ |}.
+  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak_left1 (fun K v => (tmvar v : tm @ K)) |}.
 ```
 
 With it `subst_law` holds for System F's terms, and a named variable
 substituted under a type binder has its payload's types shifted, by
-computation.
+computation. `names` will use the same instance, with a substitution in
+place of the shift.
 
 ## Still to do
 
 1. `Weak.v` covers one other sort, to the left, whose carrier does not
    have the substituted sort; generalise to other shapes and to several
-   other sorts (one piece each, in turn). Derive `Weak.v`'s weakening from
-   `Commute.v`'s law (the case of a shift), so each pair of sorts has one
-   commuting instance, used by the weakening and by `names`.
+   other sorts (one piece each, in turn). `Commute`'s
+   instance is stated through `register` at the shape of `Weak.v`; other
+   shapes register at theirs.
 2. Move the machinery into `theories/Core`, replacing `Syntax.v`, the
    one-sorted part of `Subst.v` and `SyntaxMap`; port the examples.
 3. `names` on the multi-sorted machinery: its hooks, and moving a
