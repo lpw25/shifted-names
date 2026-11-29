@@ -325,21 +325,24 @@ the family's other Kleisli function (`kl_tmty` on System F's terms, over
 the carrier of the first sort alone): payloads under the first sort's
 binders are shifted by it (`wks_tm`, with a shift built from the carrier's
 variables). The weakening's first fact is that function's unit law; the
-other two are the commuting law (`commuting`), stated along four related
-descents built by the same `under`s (`rel`): the substitution at the other
-sort's two scopes, and the shift in the result and in the term. The user
-proves it by `commute_proof`, an induction on the term: at a variable the
-library's `commute_var` (the payload's shifts commute, from the carrier
-function's laws and arithmetic); under a binder the induction hypothesis one
-binder down; at the carrier, the restricted descents are the same. For
-System F (`proto/sorts/SysF.v`):
+other two come from the pair's commuting law, a class with one instance per
+pair of sorts (`Commute`): the other sort's substitution `g` (along `y` in
+the result, `y'` in the term) moves past this sort's (`f` along `x`, `f'`
+along `x'`) whenever it does so at each variable, for four related descents
+built by the same `under`s (`rel`); and `g` keeps this sort's variables.
+`weak_left1` takes the case of a shift, discharging the variable case itself
+(`commute_var`: the payload's shifts commute); `names` will take the case
+of a substitution. The user proves the instance by `commute_proof`, an
+induction on the term: at a variable the hypothesis; under a binder the
+induction hypothesis one binder down; at the carrier, the restricted
+descents are the same. For System F (`proto/sorts/SysF.v`):
 
 ```coq
-Lemma tm_commuting : commuting (fun K v => tmvar v).
+#[export] Instance tm_commute : Commute (fun K v => tmvar v).
 Proof. commute_proof. Qed.
 
 #[export] Instance tm_sy : SortSyntax 1 0 tm :=
-  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak_left1 _ tm_commuting |}.
+  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak_left1 _ |}.
 ```
 
 With it `subst_law` holds for System F's terms, and a named variable
@@ -352,7 +355,7 @@ computation.
    have the substituted sort; generalise to other shapes and to several
    other sorts (one piece each, in turn). Rework `Commute.v` (the general
    law, for `names` to move substitutions of different sorts past each
-   other) on the one-sided descents, in the form of `commuting`.
+   other) on the one-sided descents, in the form of `Commute`.
 2. Move the machinery into `theories/Core`, replacing `Syntax.v`, the
    one-sorted part of `Subst.v` and `SyntaxMap`; port the examples.
 3. `names` on the multi-sorted machinery: its hooks, and moving a

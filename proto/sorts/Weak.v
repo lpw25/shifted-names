@@ -148,26 +148,25 @@ Proof. exact (rel_restrict H). Qed.
 
 
 
-(** ** What the user proves: the commuting law, along related descents
+(** ** The commuting class: one per pair of sorts
 
-    A shift of the other sort, in the result of a substitution of this
-    one along [x], is the substitution of the shifted payloads along
-    [x'] in the shifted term; and the shift keeps this sort's variables.
-    Both by [commute_proof]. *)
-Definition shifts_commute : Prop :=
-  forall n n' k l d (E : n' = d + n) (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F n l2)
-    nK kK (T : F nK kK) nK' L x x' y y', rel n n' k l nK nK' kK L x x' y y' ->
-  fkleisli (⟪[] | n | [l]⟫) n' (shift_m C ctv (B := ⟪[] | n | []⟫) d E) y
-    (skleisli (⟪[n] | k | []⟫) l (wkm_with (na := 1) (nb := 0) (F := F) wks_tm (B := ⟪[n] | k | []⟫) h) x T)
-  = skleisli (⟪[n'] | k | []⟫) l (wkm_with (na := 1) (nb := 0) (F := F) wks_tm (B := ⟪[n'] | k | []⟫) (fun k2 l2 e v => tsh d E (h k2 l2 e v))) x'
-      (fkleisli (⟪[] | n | [k]⟫) n' (shift_m C ctv (B := ⟪[] | n | []⟫) d E) y' T).
+    The other sort's substitution [g] (along [y] in the result, [y'] in
+    the term) moves past this sort's ([f] along [x], [f'] along [x'])
+    whenever it does so at each variable; and [g] keeps this sort's
+    variables.  Proved once for the pair by [commute_proof]; the
+    weakening takes the case of a shift ([weak_left1]), and [names] the
+    case of a substitution. *)
+Class Commute : Prop := {
+  c_var : forall n n' k (g : morph 0 0 C ⟪[] | n | []⟫ n') nK nK' kK
+      (y : descent 0 1 ⟪[] | n | [k]⟫ n' ⟪[] | nK | [kK]⟫ nK') (v : var kK),
+    fkleisli (⟪[] | n | [k]⟫) n' g y (tv ⟪[nK] | kK | []⟫ v) = tv ⟪[nK'] | kK | []⟫ v;
+  c_move : forall n n' k l (g : morph 0 0 C ⟪[] | n | []⟫ n') (f : morph 1 0 F ⟪[n] | k | []⟫ l) (f' : morph 1 0 F ⟪[n'] | k | []⟫ l),
+    (forall nK nK' kK L x x' y y', rel n n' k l nK nK' kK L x x' y y' -> forall v,
+       fkleisli (⟪[] | n | [l]⟫) n' g y (f _ _ x v) = f' _ _ x' v) ->
+    forall nK kK (T : F nK kK) nK' L x x' y y', rel n n' k l nK nK' kK L x x' y y' ->
+    fkleisli (⟪[] | n | [l]⟫) n' g y (skleisli (⟪[n] | k | []⟫) l f x T)
+    = skleisli (⟪[n'] | k | []⟫) l f' x' (fkleisli (⟪[] | n | [k]⟫) n' g y' T) }.
 
-Definition shift_keeps_var : Prop :=
-  forall (Kl Kl' : vec 1) (Kr Kr' : vec 0) (wl : wit 1 Kl Kl Kl' Kl') (wr : wit 0 Kr Kr Kr' Kr') k (v : var k),
-  wks_tm Kl Kl' Kr Kr' wl wr k (tv (zat Kl k Kr) v) = tv (zat Kl' k Kr') v.
-
-(** At a variable, the law holds whatever the family: the payload's
-    shifts commute. *)
 Lemma commute_var {n n' k l} d (E : n' = d + n) (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F n l2)
     {nK nK' kK L x x' y y'} (H : rel n n' k l nK nK' kK L x x' y y') v :
   fkleisli (⟪[] | n | [l]⟫) n' (shift_m C ctv (B := ⟪[] | n | []⟫) d E) y
@@ -182,9 +181,11 @@ Proof.
   apply tsh_y.
 Qed.
 
-Record commuting : Prop := { c_var : shift_keeps_var; c_move : shifts_commute }.
+Context {cm : Commute}.
 
-Context (HC : commuting).
+Lemma wks_tm_var (Kl Kl' : vec 1) (Kr Kr' : vec 0) (wl : wit 1 Kl Kl Kl' Kl') (wr : wit 0 Kr Kr Kr' Kr') k (v : var k) :
+  wks_tm Kl Kl' Kr Kr' wl wr k (tv (zat Kl k Kr) v) = tv (zat Kl' k Kr') v.
+Proof. destruct Kl as [n []], Kl' as [n' []], Kr, Kr'; exact (c_var _ _ _ _ _ _ _ here v). Qed.
 
 Lemma wks_tm_kleisli (Kl Kl' : vec 1) (Kr Kr' : vec 0) wl wr k l (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat Kl l2 Kr) T :
   wks_tm Kl Kl' Kr Kr' wl wr l (skleisli (zat Kl k Kr) l (wkm_with (na := 1) (nb := 0) wks_tm (B := zat Kl k Kr) h) here T)
@@ -193,12 +194,13 @@ Lemma wks_tm_kleisli (Kl Kl' : vec 1) (Kr Kr' : vec 0) wl wr k l (h : forall k2 
       (wks_tm Kl Kl' Kr Kr' wl wr k T).
 Proof.
   destruct Kl as [n []], Kl' as [n' []], Kr, Kr', wl as [e []], wr.
-  exact (c_move HC n n' k l (ext_depth e) (ext_depth_K e) h n k T n' l here here here here (rel_here n n' k l)).
+  exact (c_move n n' k l _ _ _ (fun _ _ _ _ _ _ _ _ H v => commute_var (ext_depth e) (ext_depth_K e) h H v)
+           n k T n' l here here here here (rel_here n n' k l)).
 Qed.
 
 
 Definition weak_left1 : weakening 1 0 F tv kp :=
-  {| wks := wks_tm; wks_here := wks_tm_here; wks_var := c_var HC; wks_kleisli := wks_tm_kleisli |}.
+  {| wks := wks_tm; wks_here := wks_tm_here; wks_var := wks_tm_var; wks_kleisli := wks_tm_kleisli |}.
 
 End Left1.
 
@@ -212,9 +214,9 @@ Ltac commute_close H :=
 
 Ltac commute_proof :=
   split;
-  [ intros ? ? ? ? ? ? ? ?; reflexivity
-  | let H := fresh "H" in
-    intros ? ? ? ? ? ? ? ? ? T; induction T; intros ? ? ? ? ? ? H;
-    cbn -[under here restrict wkm_with wk_with shift_m wks_tm tsh svar];
-    first [ apply (commute_var _ _ _ H)
+  [ intros; reflexivity
+  | let Hf := fresh "Hf" in let H := fresh "H" in
+    intros ? ? ? ? ? ? ? Hf ? ? T; induction T; intros ? ? ? ? ? ? H;
+    cbn -[under here restrict svar];
+    first [ exact (Hf _ _ _ _ _ _ _ _ H _)
           | rewrite ?(rel_restrict' H); f_equal; commute_close H ] ].
