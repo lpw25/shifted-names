@@ -378,6 +378,18 @@ leaves (two notations in different scopes, as in the examples): parsed, the
 result is given the user's type (`: tm _`), so that the context notations
 for adjustments find their instances.
 
+## Extracted code
+
+The extracted substitution works (`tests/extraction/run.sh`), and
+composing adjustments costs what it did. Going under binders does not:
+the old witness `ext` extracted to an integer, but a descent is a list of
+steps, each holding the scopes, and `apply` recomputes the depth of the
+focus's binders (`main`) by walking it, at every variable. Opening and
+closing every binder of λ⁴⁰⁰ (`tests/bench/run.sh`) takes 2.1 s, against
+0.14 s before (100 binders: 0.05 s; 200: 0.25 s: one factor of the depth
+more). A descent that carries its focus's `ext` alongside its steps would
+give it back.
+
 ## Still to do
 
 1. `weak_left1` covers one other sort, to the left, whose carrier does not
@@ -389,3 +401,5 @@ for adjustments find their instances.
 3. `names` moving a substitution past another sort's when a commuting law
    exists; displaying a weakened adjustment (`pmap (wkb …) a`) with a name
    the user chose.
+4. Descents carrying their focus's `ext` (above), for the extracted code.
+5. `names`' remaining slowdowns (NS's and PN's `Qed`, PC; `docs/names.md`).
