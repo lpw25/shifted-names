@@ -47,7 +47,12 @@ Proof. kleisli_induction. Defined.
 (** Substitution: at the root, along the morphism of an adjustment (no
     other sorts, so their scopes are none: [tmB]). *)
 Notation tmB := (⟪[] | 0 | []⟫ : scopes 0 0).
-Notation "t [ a ]" := (sub0 (na := 0) (nb := 0) (F := tm) tmB _ _ a t) (at level 1, left associativity, format "t [ a ]").
+Declare Scope tm_scope.
+Notation "t [ a ]" := ((sub0 (na := 0) (nb := 0) (F := tm) tmB _ _ a t : tm _))
+  (at level 1, left associativity, only parsing) : tm_scope.
+Open Scope tm_scope.
+Notation "t [ a ]" := (skleisli _ _ (apply (na := 0) (nb := 0) (F := tm) _ a) here t)
+  (at level 1, left associativity, format "t [ a ]", only printing).
 
 (** Substitutions: scoped adjustments whose payloads are terms of any
     scope. *)

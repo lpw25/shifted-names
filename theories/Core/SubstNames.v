@@ -134,14 +134,14 @@ Ltac2 peel (c : constr) : (constr * constr) option :=
   | Some (t1 :: ts) =>
       let pf :=
         if Int.equal (Names.int_of_nat t1) (Names.int_of_nat na) then
-          let x2 := rebuild na nb constr:(refocus $bo (S $nn)) constr:(S $m) ts in
+          let x2 := rebuild na nb constr:(@refocus $na $nb $bo (S $nn)) constr:(S $m) ts in
           if kl then constr:(@kl_apply_lift $na $nb $fF $kp $sy $bo $nn $m _ _ $ad $x2 $last)
           else constr:(@apply_lift_rebase $na $nb $fF $kp $sy $bo $nn $m _ _ $ad $x2 $last)
         else
           let bo' := zup_of na nb t1 bo in
-          let b0 := constr:(refocus $bo $nn) in
+          let b0 := constr:(@refocus $na $nb $bo $nn) in
           let s := constr:(@sunder $na $nb $t1 $b0 $m $b0 $m (@shere $na $nb $b0 $m)) in
-          let x2 := rebuild na nb constr:(refocus $bo' $nn) m ts in
+          let x2 := rebuild na nb constr:(@refocus $na $nb $bo' $nn) m ts in
           if kl then constr:(@kl_apply_other $na $nb $fF $kp $sy $bo $bo' (first $s) (second (second $s)) $nn $m $ad _ _ $x2 $last)
           else constr:(@apply_other $na $nb $fF $kp $sy $bo $bo' (first $s) (second (second $s)) $nn $m $ad _ _ $x2 $last) in
       lazy_match! Constr.type pf with
@@ -289,12 +289,12 @@ Ltac2 rec as_node (li : inductive list) (c : constr) : constr option :=
   let inner t := map_terms li (as_node li) t in
   if (if Constr.equal h constr:(@sub0) then Int.equal n 10 else false) then
     Some (node_of (Array.get a 0) (Array.get a 1) (Array.get a 2) (Array.get a 3) (Array.get a 4) (Array.get a 5)
-            (Array.get a 6) (Array.get a 7) (Array.get a 8) (inner (Array.get a 9)))
+            (Array.get a 6) (Array.get a 7) (inner (Array.get a 8)) (inner (Array.get a 9)))
   else if (if Constr.equal h constr:(@skleisli) then Int.equal n 11 else false) then
     let (fh, fa) := Names.split_app (Array.get a 6) in
     if (if Constr.equal fh constr:(@Subst.apply) then (if Int.equal (Array.length fa) 9 then at_here (Array.get a 9) else false) else false)
     then Some (node_of (Array.get fa 0) (Array.get fa 1) (Array.get fa 2) (Array.get fa 3) (Array.get fa 4) (Array.get fa 5)
-                 (Array.get fa 6) (Array.get fa 7) (Array.get fa 8) (inner (Array.get a 10)))
+                 (Array.get fa 6) (Array.get fa 7) (inner (Array.get fa 8)) (inner (Array.get a 10)))
     else None
   else if (if Constr.equal h constr:(@fkleisli) then Int.equal n 12 else false) then
     let (fh, fa) := Names.split_app (Array.get a 8) in
@@ -306,18 +306,18 @@ Ltac2 rec as_node (li : inductive list) (c : constr) : constr option :=
       let (_, ta) := Names.split_app (Constr.type lw) in
       Some (Names.app constr:(@fsubst)
               [Array.get ta 0; Array.get ta 1; Array.get ta 2; Array.get ta 3; Array.get ta 4; Array.get ta 5; lw;
-               Array.get fa 6; Array.get fa 7; Array.get fa 8; inner (Array.get a 11)])
+               Array.get fa 6; Array.get fa 7; inner (Array.get fa 8); inner (Array.get a 11)])
     else None
   else if (if Constr.equal h constr:(@fsub0) then Int.equal n 14 else false) then
     let lw := Names.app constr:(@fam_law) (Array.to_list (Array.sub a 0 10)) in
     let (_, ta) := Names.split_app (Constr.type lw) in
     Some (Names.app constr:(@fsubst)
             [Array.get ta 0; Array.get ta 1; Array.get ta 2; Array.get ta 3; Array.get ta 4; Array.get ta 5; lw;
-             Array.get a 10; Array.get a 11; Array.get a 12; inner (Array.get a 13)])
+             Array.get a 10; Array.get a 11; inner (Array.get a 12); inner (Array.get a 13)])
   else if (if Constr.equal h constr:(@Subst.apply) then (if Int.equal n 13 then at_here (Array.get a 11) else false) else false) then
     let (na, nb, fF, kp, sy, bo, nn) :=
       (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5, Array.get a 6) in
-    Some (node_of na nb fF kp sy bo nn (Array.get a 7) (Array.get a 8)
+    Some (node_of na nb fF kp sy bo nn (Array.get a 7) (inner (Array.get a 8))
             (Names.app constr:(@svar_at) [na; nb; fF; kp; sy; bo; nn; Array.get a 12]))
   else None.
 
