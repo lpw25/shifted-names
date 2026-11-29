@@ -1717,7 +1717,7 @@ Proof.
   induction 1 as [r|r r' Hb|u W W' ρ HW IH|r r' r'' _ IH1 _ IH2].
   - apply rv_le_refl.
   - apply lawbase_rv, Hb.
-  - apply (rv_le_pay M W W' HW IH (S (rdepth ρ))); lia.
+  - apply (rv_le_pay M W W' HW IH (S (rdepth ρ))); exact (Nat.lt_succ_diag_r _).
   - exact (rv_le_trans M _ _ _ IH1 IH2).
 Qed.
 
