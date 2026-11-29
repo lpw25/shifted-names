@@ -446,12 +446,31 @@ Ltac2 fold_kleisli () : unit :=
     (seen.(contents)).
 
 (** Step 3: the substitutions at the root, as nodes. *)
+(** The sort's family at bases [bo] written out, as the user's family:
+    [F @ refocus bo k] is [F l… k r…] ([plug]: the left sorts reversed),
+    so [F l…] when the focus is last. *)
+Ltac2 user_family (fF : constr) (bo : constr) : constr option :=
+  match scopes_parts bo with
+  | Some (l, _, r) =>
+      let pre := Names.app fF (List.rev l) in
+      match r with
+      | [] => Some pre
+      | _ => Some (Names.lam @k constr:(nat) (Names.app pre (Names.rel 1 :: r)))
+      end
+  | None => None
+  end.
+
+(** A node's term family: the user's, when it can be written so (by
+    conversion), as the user's terms and adjustments have it. *)
+Ltac2 law_term (fF : constr) (bo : constr) (dflt : constr) : constr :=
+  match user_family fF bo with Some t => t | None => dflt end.
+
 Ltac2 node_of (na : constr) (nb : constr) (fF : constr) (kp : constr) (sy : constr) (bo : constr)
     (n : constr) (m : constr) (ad : constr) (t : constr) : constr :=
   let bo := canon_scopes bo in
   let lw := Names.app constr:(@subst_law) [na; nb; fF; kp; sy; bo] in
   let (_, ta) := Names.split_app (Constr.type lw) in
-  Names.app constr:(@csubst) [Array.get ta 0; Array.get ta 1; Array.get ta 2; lw; n; m; ad; t].
+  Names.app constr:(@csubst) [law_term fF bo (Array.get ta 0); Array.get ta 1; Array.get ta 2; lw; n; m; ad; t].
 
 (** The universe constraints [names]'s lemmas on family nodes need, for
     the family [T] (as [Names.univs_node] does for the substituted
@@ -476,7 +495,7 @@ Ltac2 fam_node (aT : constr) (bT : constr) (s : constr) (cF : constr) (kp : cons
     | Some (l, _, r) =>
         let lc := Names.app constr:(@subst_law) [nat_of_int (List.length l); nat_of_int (List.length r); cF; kp; sy; bc] in
         let (_, la) := Names.split_app (Constr.type lc) in
-        (Array.get la 0, Array.get la 1, Array.get la 2, lc)
+        (law_term cF bc (Array.get la 0), Array.get la 1, Array.get la 2, lc)
     | None => (Array.get ta 0, Array.get ta 1, Array.get ta 2, Array.get ta 3)
     end in
   let args := [ta0; ta1; ta2; ta3; Array.get ta 4; Array.get ta 5] in

@@ -82,9 +82,9 @@ Proof. kleisli_induction with val_comp_mut. Defined.
 Notation vsub N M := (adj val N M).
 
 Declare Scope cbpv_scope.
-Notation "v [ a ]" := ((sub0 (na := 0) (nb := 0) (F := val) ⟪[] | 0 | []⟫ _ _ a v : val _))
+Notation "v [ a ]" := ((sub0 (na := 0) (nb := 0) (F := val) ⟪[] | 0 | []⟫ _ _ (a : adj val _ _) v : val _))
   (at level 1, left associativity, only parsing) : cbpv_scope.
-Notation "c {{ a }}" := ((fsub0 (aT := 0) (bT := 0) (s := all_sorts) (F := val) (T := comp) ⟪[] | 0 | []⟫ _ _ a c : comp _))
+Notation "c {{ a }}" := ((fsub0 (aT := 0) (bT := 0) (s := all_sorts) (F := val) (T := comp) ⟪[] | 0 | []⟫ _ _ (a : adj val _ _) c : comp _))
   (at level 1, left associativity, only parsing) : cbpv_scope.
 Open Scope cbpv_scope.
 Notation "v [ a ]" := (skleisli _ _ (apply (na := 0) (nb := 0) (F := val) _ a) here v)

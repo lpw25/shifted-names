@@ -48,7 +48,7 @@ Proof. kleisli_induction. Defined.
     other sorts, so their scopes are none: [tmB]). *)
 Notation tmB := (⟪[] | 0 | []⟫ : scopes 0 0).
 Declare Scope tm_scope.
-Notation "t [ a ]" := ((sub0 (na := 0) (nb := 0) (F := tm) tmB _ _ a t : tm _))
+Notation "t [ a ]" := ((sub0 (na := 0) (nb := 0) (F := tm) tmB _ _ (a : adj tm _ _) t : tm _))
   (at level 1, left associativity, only parsing) : tm_scope.
 Open Scope tm_scope.
 Notation "t [ a ]" := (skleisli _ _ (apply (na := 0) (nb := 0) (F := tm) _ a) here t)

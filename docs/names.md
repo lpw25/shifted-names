@@ -479,6 +479,18 @@ machine vary by about 10% between runs.
 | MO: n opaque subterms under one n-entry substitution | 10 / 20 | 0.81 + 0.08 / 3.2 + 0.33 s | 1.4 + 0.20 / 8.0 + 1.1 s | n = 7: > 150 s |
 | MV: n variables under one n-entry substitution | 10 / 20 | 0.64 + 0.13 / 3.6 + 0.47 s | 1.5 + 0.31 / 8.5 + 1.4 s | n = 7: > 150 s |
 
+**With the sorts' classes** (`SubstNames.v`, the examples on `Sorts`):
+D 100 0.18 + 0.17 s, PC 50 1.15 + 0.80 s, VT 100 0.28 + 0.14 s, NS 30
+0.66 + 0.83 s, SN 100 0.64 + 0.18 s, MO 20 0.77 + 0.07 s, MV 20 0.98 +
+0.39 s, VR 300 0.30 + 0.12 s, PN 30 0.69 + 0.69 s. The hooks match the
+substitutions in OCaml (pattern rounds, a chain at once) and skip the
+pass through descents when nothing has gone under a binder; the nodes'
+term family is the user's (`tm`, `ty`, `tm N`), as their terms and
+adjustments have it, so that the goal and the proofs stay small. What is
+still slower than above (NS's and PN's `Qed`, PC) is, it seems, the kernel
+converting the user's family to the law's (`sterm Bo`) where a lemma takes
+the law.
+
 Step 2 was `autorewrite` with the syntax's hints, and most of SN, MO and
 MV (SN 100 2.8 of 3.2 s, MO 20 2.4 of 3.2 s, MV 20 2.5 of 3.6 s). With
 the law read from the syntax's instances, step 2 is `change` (see

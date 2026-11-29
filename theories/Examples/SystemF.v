@@ -109,11 +109,11 @@ Notation sub N K K' := (adj (tm N) K K').
 (** Parsed as the substitution ([sub0], [fsub0]); printed as what [cbn]
     and [names] leave, the Kleisli function along [apply] at the root. *)
 Declare Scope sysf_scope.
-Notation "A [ a ]" := ((sub0 (na := 0) (nb := 0) (F := ty) ⟪[] | 0 | []⟫ _ _ a A : ty _))
+Notation "A [ a ]" := ((sub0 (na := 0) (nb := 0) (F := ty) ⟪[] | 0 | []⟫ _ _ (a : adj ty _ _) A : ty _))
   (at level 1, left associativity, only parsing) : sysf_scope.
-Notation "t {{ a }}" := ((fsub0 (aT := 0) (bT := 1) (s := ty_in_tm) (F := ty) (T := tm) ⟪[] | 0 | [_]⟫ _ _ a t : tm _ _))
+Notation "t {{ a }}" := ((fsub0 (aT := 0) (bT := 1) (s := ty_in_tm) (F := ty) (T := tm) ⟪[] | 0 | [_]⟫ _ _ (a : adj ty _ _) t : tm _ _))
   (at level 1, left associativity, only parsing) : sysf_scope.
-Notation "t [[ a ]]" := ((sub0 (na := 1) (nb := 0) (F := tm) ⟪[_] | 0 | []⟫ _ _ a t : tm _ _))
+Notation "t [[ a ]]" := ((sub0 (na := 1) (nb := 0) (F := tm) ⟪[_] | 0 | []⟫ _ _ (a : adj (tm _) _ _) t : tm _ _))
   (at level 1, left associativity, only parsing) : sysf_scope.
 Open Scope sysf_scope.
 Notation "A [ a ]" := (skleisli _ _ (apply (na := 0) (nb := 0) (F := ty) _ a) here A)

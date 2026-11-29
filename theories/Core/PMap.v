@@ -535,7 +535,7 @@ Local Notation descent := (descent na nb).
 Context (Bo Bo' : scopes na nb) (wl : wit na (zleft Bo) (zleft Bo) (zleft Bo') (zleft Bo'))
   (wr : wit nb (zright Bo) (zright Bo) (zright Bo') (zright Bo')).
 
-Definition wkb k (u : F @ refocus Bo k) : F @ refocus Bo' k := wks wn wl wr k u.
+Definition wkb k (u : sterm Bo k) : sterm Bo' k := wks wn wl wr k u.
 
 Definition sother {n p} : step na nb (refocus Bo n) p (refocus Bo' n) p :=
   pair wl (pair ext_here wr).
