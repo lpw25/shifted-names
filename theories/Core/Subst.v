@@ -1149,8 +1149,10 @@ Qed.
 Lemma apply_shere {N M K L} (a : adj term N M) (x : descent (refocus Bo N) M K L) v :
   apply a K L (fapp (psnoc pnil shere) x) v = apply a K L x v.
 Proof.
-  rewrite (apply_natural a (fapp _ x) v), (apply_natural a x v), wk_fapp, main_fapp; cbn [main ext_app smain shere].
-  rewrite ext_app_here_l; f_equal; cbn [wk_with shere]; apply (wks_here wn).
+  assert (Em : main (fapp (psnoc pnil (shere (B := refocus Bo N) (M := M))) x) = main x)
+    by (rewrite main_fapp; exact (ext_app_here_l (main x))).
+  rewrite (apply_natural a (fapp _ x) v), (apply_natural a x v), wk_fapp, Em.
+  f_equal; cbn [wk_with]; apply (wks_here wn).
 Qed.
 
 Theorem kl_apply_shere {N M K L} (a : adj term N M) (x : descent (refocus Bo N) M K L) t :
