@@ -382,7 +382,9 @@ for adjustments find their instances.
 
 A descent is a step, so in the extracted code a number for each sort:
 going under a binder adds one to its sort's, composing adds them, and the
-focus's is read by a projection. (When descents were paths of steps,
+focus's is read by a projection: opening and closing every binder of
+λ⁴⁰⁰ (`tests/bench/run.sh`) takes 0.12 s (100 binders: 0.016 s; 200:
+0.033 s). (When descents were paths of steps,
 `apply` walked the path at every variable: opening and closing every
 binder of λ⁴⁰⁰ took 2.1 s, against 0.14 s with the one-sorted witness.)
 
