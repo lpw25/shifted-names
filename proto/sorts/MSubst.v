@@ -37,6 +37,63 @@ From Proto Require Import Focus.
 (** A zipper from its parts. *)
 Definition zat {a b} (l : vec a) (k : nat) (r : vec b) : scopes a b := pair l (pair k r).
 
+(** ** Shifting: a morphism from the sort's variables *)
+
+(** Shifting bound variables at or past the cut [dd] by [k]. *)
+Definition shc (k dd : nat) (w : rvar) : rvar :=
+  match v_label w with
+  | None => if Nat.ltb (v_index w) dd then w else mk_rvar None (k + v_index w)
+  | Some _ => w
+  end.
+
+Lemma shc_wf k G H dd w : H = k + G -> wf_var (dd + G) w = true -> wf_var (dd + H) (shc k dd w) = true.
+Proof.
+  intros ->; destruct w as [[x|] j]; unfold shc, wf_var; cbn [v_label v_index]; [reflexivity|].
+  intros Hj; apply Nat.ltb_lt in Hj.
+  destruct (Nat.ltb_spec j dd); cbn [v_label v_index]; apply Nat.ltb_lt; lia.
+Qed.
+
+Lemma shc_0 dd w : shc 0 dd w = w.
+Proof. destruct w as [[x|] j]; unfold shc; cbn [v_label v_index]; [reflexivity|]. destruct (Nat.ltb j dd); reflexivity. Qed.
+
+(** Two shifts at the same cut are one. *)
+Lemma shc_shc k1 k2 dd w : shc k1 dd (shc k2 dd w) = shc (k1 + k2) dd w.
+Proof.
+  destruct w as [[x|] j]; unfold shc; cbn [v_label v_index]; [reflexivity|].
+  destruct (Nat.ltb_spec j dd); cbn [v_label v_index].
+  - apply Nat.ltb_lt in H; rewrite H; reflexivity.
+  - destruct (Nat.ltb_spec (k2 + j) dd); [lia|]; f_equal; lia.
+Qed.
+
+(** A shift past [c] more binders after one by [c] at the cut. *)
+Lemma shc_comm k c dd w : shc k (c + dd) (shc c dd w) = shc c dd (shc k dd w).
+Proof.
+  destruct w as [[x|] j]; unfold shc; cbn [v_label v_index]; [reflexivity|].
+  destruct (Nat.ltb_spec j dd); cbn [v_label v_index].
+  - destruct (Nat.ltb_spec j (c + dd)); [|lia].
+    apply Nat.ltb_lt in H; rewrite H; reflexivity.
+  - destruct (Nat.ltb_spec (c + j) (c + dd)); [lia|].
+    destruct (Nat.ltb_spec (k + j) dd); [lia|]; f_equal; lia.
+Qed.
+
+(** Weakening by [k] binders of the focused sort, at the root. *)
+Definition shift_m {a b} (F : arity (radd a (S b))) (tv : forall K, var (focus K) -> F @ K)
+    {B : scopes a b} {M} (k : nat) (E : M = k + focus B) : morph a b F B M :=
+  fun K L x v =>
+    tv (out K L) (mk_var (shc k (ext_depth (main x)) (var_raw v))
+             (Is_true_s_intro
+                (match eq_sym (ext_depth_L (main x)) in _ = l return wf_var l _ = true with
+                 | eq_refl => shc_wf k _ _ _ _ E
+                                (match ext_depth_K (main x) in _ = l return wf_var l _ = true with
+                                 | eq_refl => Is_true_s_elim (var_ok v) end) end))).
+
+Arguments shift_m {a b} & F tv {B M} k E.
+
+(** By none, it is the unit. *)
+Lemma shift_m_0 {a b} F tv {B : scopes a b} (E : focus B = 0 + focus B) K L x v :
+  shift_m (B := B) (M := focus B) F tv 0 E K L x v = unit_m a b F tv (B := B) K L x v.
+Proof. unfold shift_m, unit_m; f_equal; apply var_eq; cbn; apply shc_0. Qed.
+
 (** ** Weakening along the other sorts *)
 
 Section Wk.
