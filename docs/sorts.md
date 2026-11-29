@@ -1,9 +1,13 @@
 # Several sorts of variable (design)
 
-A design for syntaxes with any number of sorts of variable (types and terms
-in System F, regions, values and computations, …), checked on System F in
-`proto/sorts/Focus.v` (`rocq compile -R theories ShiftedNames -Q proto/sorts
-Proto proto/sorts/Focus.v`). Nothing in the library uses it yet.
+The library's design for syntaxes with any number of sorts of variable
+(types and terms in System F, regions, values and computations, …):
+`theories/Core/Sorts.v` (zippers, descents, the classes and their laws),
+`Subst.v` (substitution over descents), `PMap.v` (under another sort's
+binder), `Commute.v` (the commuting law of a pair of sorts, and the
+weakening it gives) and `SubstNames.v` (`names` on all of it). The examples
+are `Lambda.v`, `STLC.v`, `SystemF.v` and `CBPV.v`; `Tests/SortsTests.v`
+has the shapes they do not.
 
 ## What the user writes
 
@@ -182,7 +186,7 @@ Two `Arguments` declarations make `cbn` leave a family's goals over
 (`restrict` and `zsub` unfold), so that `simple apply` matches them
 syntactically.
 
-### Mutually inductive families (`proto/sorts/CBPV.v`)
+### Mutually inductive families (`Examples/CBPV.v`)
 
 Call-by-push-value: values and computations are mutually inductive, with
 one sort of variable (value variables). Values are that sort's family;
@@ -233,7 +237,7 @@ conjunction by `sall_proj1`, `sall_proj2`), and proves each joint law by
 one `apply` of the scheme, whose cases have every family's induction
 hypotheses, closed as for one family.
 
-## Moving a substitution of one sort past one of another (`proto/sorts/Commute.v`)
+## Moving a substitution of one sort past one of another (`Core/Commute.v`)
 
 Two sorts `i` left of `j` are two foci at once: a zipper with two holes
 (`scopes2 a c d`: the `a` sorts left of `i`, `i`, the `c` sorts between, `j`,
@@ -266,9 +270,9 @@ Proof. commute_proof. Qed.
 ```
 
 Checked on System F (types past terms) and on a family with a sort between
-(types past terms, regions between: `tm3_commute`).
+(types past terms, regions between: `tm3_commute`, in `Tests/SortsTests.v`).
 
-## Substitution over descents (`proto/sorts/MSubst.v`)
+## Substitution over descents (`Core/Subst.v`, `Core/PMap.v`)
 
 `apply Bo a` is the morphism of an adjustment `a` of the focused sort,
 its payloads terms at `Bo`'s other scopes (`F @ refocus Bo k`), along any
@@ -286,7 +290,7 @@ is nothing (`wks_here`); it keeps the focused sort's variables
 (`wks_var`); and it is a syntax map for the focused sort's substitution at
 the root (`wks_kleisli`, the law `SyntaxMap` states today). With no other
 sorts it is the identity (`weak00`). A sort with others builds it from
-their Kleisli functions on its family (`proto/sorts/Weak.v`, below).
+their Kleisli functions on its family (`Core/Commute.v`, below).
 
 `Subst.v`'s laws are proved directly over descents, with no one-sorted
 layer. The device is the *natural* morphism: one whose result along a
@@ -306,7 +310,7 @@ the path). Proved:
   `names`' `SubstLaw` (`subst_law Bo`);
 * a family's substitution and its `FamLaw` (`fam_law Bt`).
 
-## A substitution's weakening, from the pair's commuting law (`proto/sorts/Weak.v`)
+## A substitution's weakening, from the pair's commuting law (`Core/Commute.v`)
 
 For a family over two sorts substituted in the second, the first kept by
 the family's other Kleisli function (`kl_tmty` on System F's terms, over
@@ -323,7 +327,7 @@ other two are the case of a shift of the pair's commuting law
   library proves for natural morphisms (`commute_var`: along the views of
   any witness, a payload's shifts commute).
 
-For System F (`proto/sorts/SysF.v`):
+For System F (`Examples/SystemF.v`):
 
 ```coq
 #[export] Instance tm_commute : Commute (fun K v => (tmvar v : tm @ K)).
@@ -338,14 +342,50 @@ substituted under a type binder has its payload's types shifted, by
 computation. `names` will use the same instance, with a substitution in
 place of the shift.
 
+## `names` on the sorts (`Core/SubstNames.v`)
+
+What `cbn` leaves of a substitution `sub0 Bo N M a t` is the sort's Kleisli
+function along `apply Bo a`, pushed through the term's constructors: under
+each binder the descent is one `under` longer, and at a variable it is
+`apply Bo a` itself on the descent. `SubstNames.v` sets `names`' hooks:
+
+1. the user's Kleisli function, as `cbn` unfolds it, is written as the
+   class's `skleisli` (by conversion);
+2. the descents are emptied, the root binder first, each round in one
+   rewrite: under one of the sort's own binders the adjustment is lifted
+   (`kl_apply_lift`, `apply_lift_rebase`); under another sort's binder its
+   payloads are weakened along it (`kl_apply_other`, `apply_other`, by
+   `pmap` of the class's weakening); a family's function is rebased along
+   its carrier's (`fk_rebase_apply`), the carrier's `apply` lifted under the
+   family's focus and left alone under a sort the carrier does not have
+   (`apply_shere`);
+3. what is left at the root is a node of the substitution law, by
+   conversion: `sub0`, the Kleisli function at `here`, `apply` at `here` on
+   a variable (whose term is `svar_at Bo N v`), and their family forms
+   (`fsub0`, `fkleisli`, nodes of `fam_law`, with the carrier's own law);
+4. after `names`, the sort's variables are written with the user's
+   constructor.
+
+`names` compares laws syntactically, so the bases in the laws the hook
+builds are written one way (`⟪l | k | r⟫` with `vec n` types), whatever
+`cbn` or the user wrote (`refocus`, `zup`, `zsub`, `zrestr` of written-out
+bases are computed). A variable written with the user's constructor is read
+as the sort's (`Names.var_ctor_hook`). The hooks are set `#[global]`, so
+requiring a syntax installs them.
+
+A syntax's notation parses as the substitution and prints as what `names`
+leaves (two notations in different scopes, as in the examples): parsed, the
+result is given the user's type (`: tm _`), so that the context notations
+for adjustments find their instances.
+
 ## Still to do
 
-1. `Weak.v` covers one other sort, to the left, whose carrier does not
+1. `weak_left1` covers one other sort, to the left, whose carrier does not
    have the substituted sort; generalise to other shapes and to several
-   other sorts (one piece each, in turn). `Commute`'s
-   instance is stated through `register` at the shape of `Weak.v`; other
-   shapes register at theirs.
-2. Move the machinery into `theories/Core`, replacing `Syntax.v`, the
-   one-sorted part of `Subst.v` and `SyntaxMap`; port the examples.
-3. `names` on the multi-sorted machinery: its hooks, and moving a
-   substitution past another sort's when a commuting law exists.
+   other sorts (one piece each, in turn). `Commute`'s instance is stated
+   through `register` at that shape; other shapes register at theirs.
+2. In the family hook, a sort the carrier keeps other than its focus (no
+   example has one yet).
+3. `names` moving a substitution past another sort's when a commuting law
+   exists; displaying a weakened adjustment (`pmap (wkb …) a`) with a name
+   the user chose.
