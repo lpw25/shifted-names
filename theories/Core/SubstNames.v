@@ -255,7 +255,7 @@ Ltac2 var_ctor (vr : constr) : constr list :=
     end
   else [].
 
-Ltac2 Set Names.var_ctor_hook := var_ctor.
+#[global] Ltac2 Set Names.var_ctor_hook := var_ctor.
 
 (** Step 1: the user's Kleisli function, as [cbn] unfolds the class's,
     written as the class's, for each sort substituted in the goal. *)
@@ -345,6 +345,6 @@ Ltac2 unfold_vars () : unit :=
       end
     else None).
 
-Ltac2 Set Names.names_fold_hook := fold_kleisli.
-Ltac2 Set Names.names_node_hook := subst_nodes.
-Ltac2 Set Names.names_post_hook := unfold_vars.
+#[global] Ltac2 Set Names.names_fold_hook := fold_kleisli.
+#[global] Ltac2 Set Names.names_node_hook := subst_nodes.
+#[global] Ltac2 Set Names.names_post_hook := unfold_vars.

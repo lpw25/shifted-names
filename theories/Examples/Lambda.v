@@ -58,6 +58,15 @@ Notation "t [ a ]" := (skleisli _ _ (apply (na := 0) (nb := 0) (F := tm) _ a) he
     scope. *)
 Notation sub N M := (adj tm N M).
 
+(** A substitution on a variable: what the adjustment sends it to. *)
+Lemma subst_tvar_eval {N M} (a : sub N M) (v : var N) :
+  (tvar v) [a] = Indexed.eval (fun v => tvar v) (fun K ρ u => u [ρ]) a v.
+Proof. exact (Subst.subst_tvar_eval tmB a v). Qed.
+
+Lemma subst_tvar_rename {N M} (a : sub N M) (v : var N) (w : var M) :
+  Indexed.apply_var a v = Rename w -> (tvar v) [a] = tvar w.
+Proof. intros H; rewrite subst_tvar_eval; exact (eval_rename _ _ a v w H). Qed.
+
 (** Instantiating a binder with an open term. *)
 Example inst_open :
   (tlam (tapp (tvar (@bvar 3 1 stt)) (tvar bvar0)) : tm 2) [⟦ · := (tapp (tvar bvar0) (tconst 1)) ⟧]

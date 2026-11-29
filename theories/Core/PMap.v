@@ -682,4 +682,4 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
       Some (Names.app constr:(NAtom) [Names.n_lit k])) (fun _ => None)
   else None.
 
-Ltac2 Set Names.reify_hook := reify_pmap.
+#[global] Ltac2 Set Names.reify_hook := reify_pmap.
