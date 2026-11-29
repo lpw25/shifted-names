@@ -46,6 +46,21 @@ Ltac2 rebuild (na : constr) (nb : constr) (b : constr) (m : constr) (ts : constr
       (Names.app constr:(@here) [na; nb; b; m], b, m) ts in
   x.
 
+(** [refocus Z k] with [Z] written out, written out. *)
+Ltac2 rec norm_scopes (b : constr) : constr :=
+  let (h, a) := Names.split_app b in
+  if (if Constr.equal h constr:(@refocus) then Int.equal (Array.length a) 4 else false) then
+    let z := norm_scopes (Array.get a 2) in
+    let (zh, za) := Names.split_app z in
+    if (if Constr.equal zh constr:(@pair) then Int.equal (Array.length za) 4 else false) then
+      let (h2, a2) := Names.split_app (Array.get za 3) in
+      if (if Constr.equal h2 constr:(@pair) then Int.equal (Array.length a2) 4 else false) then
+        Names.app zh [Array.get za 0; Array.get za 1; Array.get za 2;
+                      Names.app h2 [Array.get a2 0; Array.get a2 1; Array.get a 3; Array.get a2 3]]
+      else b
+    else b
+  else b.
+
 (** [v] (a vector written out) with its [p]th scope one up. *)
 Ltac2 rec vbump (p : int) (v : constr) : constr option :=
   let (h, a) := Names.split_app v in
@@ -59,6 +74,7 @@ Ltac2 rec vbump (p : int) (v : constr) : constr option :=
 
 (** [zup t Bo], computed when [Bo] is written out. *)
 Ltac2 zup_of (na : constr) (nb : constr) (t : constr) (bo : constr) : constr :=
+  let bo := norm_scopes bo in
   let (ia, it) := (Names.int_of_nat na, Names.int_of_nat t) in
   let dflt := Names.app constr:(@zup) [na; nb; t; bo] in
   let (h, a) := Names.split_app bo in
@@ -102,6 +118,7 @@ Ltac2 mask_keeps (s : constr) (p : int) : bool option :=
 
 (** [B] with focus [0], when written out. *)
 Ltac2 focus0 (b : constr) : constr :=
+  let b := norm_scopes b in
   let (h, a) := Names.split_app b in
   if (if Constr.equal h constr:(@pair) then Int.equal (Array.length a) 4 else false) then
     let (h2, a2) := Names.split_app (Array.get a 3) in
@@ -110,6 +127,131 @@ Ltac2 focus0 (b : constr) : constr :=
                    Names.app h2 [Array.get a2 0; Array.get a2 1; constr:(O); Array.get a2 3]]
     else b
   else b.
+
+(** ** Bases in one written form
+
+    [names] compares substitution laws syntactically, so the bases in the
+    laws it is given are written one way: [⟪l | k | r⟫] with the vectors
+    written out and their types [vec n], whatever [cbn] or the user wrote
+    ([refocus], [zup], [zsub], [zrestr] of written-out bases computed). *)
+
+Ltac2 is_app (h : constr) (n : int) (c : constr) : constr array option :=
+  let (f, a) := Names.split_app c in
+  if (if Constr.equal f h then Int.equal (Array.length a) n else false) then Some a else None.
+
+Ltac2 rec vec_list (v : constr) : constr list option :=
+  match is_app constr:(@pair) 4 v with
+  | Some a => match vec_list (Array.get a 3) with Some r => Some (Array.get a 2 :: r) | None => None end
+  | None => if Constr.equal v constr:(tt) then Some [] else None
+  end.
+
+Ltac2 rec thin_list (th : constr) (xs : constr list) : constr list option :=
+  match is_app constr:(@tid) 1 th with
+  | Some _ => Some xs
+  | None =>
+  let keep a := match xs with
+                | x :: r => match thin_list (Array.get a 2) r with Some r' => Some (x :: r') | None => None end
+                | [] => None end in
+  match is_app constr:(@tkeep) 3 th with
+  | Some a => keep a
+  | None =>
+  match is_app constr:(@tkeep') 3 th with
+  | Some a => keep a
+  | None =>
+  match is_app constr:(@tskip) 3 th with
+  | Some a => match xs with _ :: r => thin_list (Array.get a 2) r | [] => None end
+  | None => None
+  end end end end.
+
+Ltac2 rec bump_at (p : int) (xs : constr list) : constr list :=
+  match xs with
+  | [] => []
+  | x :: r => if Int.equal p 0 then Names.app constr:(S) [x] :: r else x :: bump_at (Int.sub p 1) r
+  end.
+
+Ltac2 rec mask_list (s : constr) (base : int) (xs : constr list) : constr list option :=
+  match xs with
+  | [] => Some []
+  | x :: r =>
+      match (mask_keeps s base, mask_list s (Int.add base 1) r) with
+      | (Some true, Some r') => Some (x :: r')
+      | (Some false, Some r') => Some r'
+      | _ => None
+      end
+  end.
+
+(** The parts of a base: the left sorts (nearest first), the focus, the
+    right sorts. *)
+Ltac2 rec scopes_parts (z : constr) : (constr list * constr * constr list) option :=
+  match is_app constr:(@pair) 4 z with
+  | Some a =>
+      match is_app constr:(@pair) 4 (Array.get a 3) with
+      | Some a2 =>
+          match (vec_list (Array.get a 2), vec_list (Array.get a2 3)) with
+          | (Some l, Some r) => Some (l, Array.get a2 2, r)
+          | _ => None
+          end
+      | None => None
+      end
+  | None =>
+  match is_app constr:(@refocus) 4 z with
+  | Some a => match scopes_parts (Array.get a 2) with Some (l, _, r) => Some (l, Array.get a 3, r) | None => None end
+  | None =>
+  match is_app constr:(@zup) 4 z with
+  | Some a =>
+      match scopes_parts (Array.get a 3) with
+      | Some (l, k, r) =>
+          let (ia, it) := (Names.int_of_nat (Array.get a 0), Names.int_of_nat (Array.get a 2)) in
+          if Int.equal it ia then Some (l, Names.app constr:(S) [k], r)
+          else if Int.lt it ia then Some (bump_at (Int.sub ia (Int.add it 1)) l, k, r)
+          else Some (l, k, bump_at (Int.sub it (Int.add ia 1)) r)
+      | None => None
+      end
+  | None =>
+  match is_app constr:(@zsub) 4 z with
+  | Some a =>
+      match scopes_parts (Array.get a 3) with
+      | Some (l, k, r) =>
+          let ia := Names.int_of_nat (Array.get a 0) in
+          (* left: nearest first, sort [a-1-i] *)
+          match (mask_list (Array.get a 2) 0 (List.rev l), mask_list (Array.get a 2) (Int.add ia 1) r) with
+          | (Some l', Some r') => Some (List.rev l', k, r')
+          | _ => None
+          end
+      | None => None
+      end
+  | None =>
+  match is_app constr:(@zrestr) 7 z with
+  | Some a =>
+      match scopes_parts (Array.get a 6) with
+      | Some (l, k, r) =>
+          match (thin_list (Array.get a 4) l, thin_list (Array.get a 5) r) with
+          | (Some l', Some r') => Some (l', k, r')
+          | _ => None
+          end
+      | None => None
+      end
+  | None => None
+  end end end end end.
+
+Ltac2 rec nat_of_int (n : int) : constr :=
+  if Int.equal n 0 then constr:(O) else Names.app constr:(S) [nat_of_int (Int.sub n 1)].
+
+Ltac2 rec build_vec (xs : constr list) : constr :=
+  match xs with
+  | [] => constr:(tt)
+  | x :: r => Names.app constr:(@pair) [constr:(nat); Names.app constr:(vec) [nat_of_int (List.length r)]; x; build_vec r]
+  end.
+
+(** [z] written out, when it can be. *)
+Ltac2 canon_scopes (z : constr) : constr :=
+  match scopes_parts z with
+  | Some (l, k, r) =>
+      let (va, vb) := (Names.app constr:(vec) [nat_of_int (List.length l)], Names.app constr:(vec) [nat_of_int (List.length r)]) in
+      Names.app constr:(@pair) [va; Names.app constr:(both) [constr:(nat); vb]; build_vec l;
+                               Names.app constr:(@pair) [constr:(nat); vb; k; build_vec r]]
+  | None => z
+  end.
 
 (** ** Step 2: emptying the descents *)
 
@@ -156,10 +298,10 @@ Ltac2 peel (c : constr) : (constr * constr) option :=
     carrier does not have. *)
 Ltac2 peel_fam (c : constr) : (constr * constr) option :=
   let (h, a) := Names.split_app c in
-  if Bool.neg (if Constr.equal h constr:(@fkleisli) then Int.equal (Array.length a) 12 else false) then None else
+  if Bool.neg (if Constr.equal h constr:(@fkleisli) then Int.equal (Array.length a) 13 else false) then None else
   let (aT, bT, s, fF, tT, kt, b, m0, f, x, t) :=
     (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5,
-     Array.get a 6, Array.get a 7, Array.get a 8, Array.get a 10, Array.get a 11) in
+     Array.get a 6, Array.get a 7, Array.get a 8, Array.get a 11, Array.get a 12) in
   let (fh, fa) := Names.split_app f in
   if Bool.neg (if Constr.equal fh constr:(@Subst.apply) then Int.equal (Array.length fa) 9 else false) then None else
   let (na, nb, cF, kp, sy, bo, nn, m, ad) :=
@@ -277,9 +419,39 @@ Ltac2 fold_kleisli () : unit :=
 (** Step 3: the substitutions at the root, as nodes. *)
 Ltac2 node_of (na : constr) (nb : constr) (fF : constr) (kp : constr) (sy : constr) (bo : constr)
     (n : constr) (m : constr) (ad : constr) (t : constr) : constr :=
-  let lw := Names.app constr:(@subst_law) [na; nb; fF; kp; sy; bo] in
+  let lw := Names.app constr:(@subst_law) [na; nb; fF; kp; sy; canon_scopes bo] in
   let (_, ta) := Names.split_app (Constr.type lw) in
   Names.app constr:(@csubst) [Array.get ta 0; Array.get ta 1; Array.get ta 2; lw; n; m; ad; t].
+
+(** The universe constraints [names]'s lemmas on family nodes need, for
+    the family [T] (as [Names.univs_node] does for the substituted
+    sort). *)
+Ltac2 univs_fam (ta : constr array) : unit :=
+  let (a0, a1, a2, a3, a4, a5) := (Array.get ta 0, Array.get ta 1, Array.get ta 2, Array.get ta 3, Array.get ta 4, Array.get ta 5) in
+  let _ := constr:(@fsubst $a0 $a1 $a2 $a3 $a4 $a5) in let _ := constr:(@fsubst_rel $a0 $a1 $a2 $a3 $a4 $a5) in
+  let _ := constr:(@fnode_id $a0 $a1 $a2 $a3 $a4 $a5) in let _ := constr:(@ffch_apply $a0 $a1 $a2 $a3 $a4 $a5) in
+  let _ := constr:(@ffch_fuse $a0 $a1 $a2 $a3 $a4 $a5) in
+  ().
+
+(** A family node: its carrier's law at the carrier's bases written out,
+    as the carrier's own nodes have it. *)
+Ltac2 fam_node (aT : constr) (bT : constr) (s : constr) (cF : constr) (kp : constr) (sy : constr) (tT : constr) (kt : constr)
+    (bt : constr) (n : constr) (m : constr) (ad : constr) (t : constr) : constr :=
+  let bt := focus0 (canon_scopes bt) in
+  let lw := constr:(@fam_law $aT $bT $s $cF $kp $sy $tT $kt _ $bt) in
+  let (_, ta) := Names.split_app (Constr.type lw) in
+  let bc := canon_scopes (Names.app constr:(@zsub) [aT; bT; s; bt]) in
+  let (ta0, ta1, ta2, ta3) :=
+    match scopes_parts bc with
+    | Some (l, _, r) =>
+        let lc := Names.app constr:(@subst_law) [nat_of_int (List.length l); nat_of_int (List.length r); cF; kp; sy; bc] in
+        let (_, la) := Names.split_app (Constr.type lc) in
+        (Array.get la 0, Array.get la 1, Array.get la 2, lc)
+    | None => (Array.get ta 0, Array.get ta 1, Array.get ta 2, Array.get ta 3)
+    end in
+  let args := [ta0; ta1; ta2; ta3; Array.get ta 4; Array.get ta 5] in
+  univs_fam (Array.of_list args);
+  Names.app constr:(@fsubst) (List.append args [lw; n; m; ad; t]).
 
 Ltac2 rec as_node (li : inductive list) (c : constr) : constr option :=
   if Bool.neg (Constr.Unsafe.is_closed c) then None else
@@ -296,29 +468,23 @@ Ltac2 rec as_node (li : inductive list) (c : constr) : constr option :=
     then Some (node_of (Array.get fa 0) (Array.get fa 1) (Array.get fa 2) (Array.get fa 3) (Array.get fa 4) (Array.get fa 5)
                  (Array.get fa 6) (Array.get fa 7) (inner (Array.get fa 8)) (inner (Array.get a 10)))
     else None
-  else if (if Constr.equal h constr:(@fkleisli) then Int.equal n 12 else false) then
+  else if (if Constr.equal h constr:(@fkleisli) then Int.equal n 13 else false) then
     let (fh, fa) := Names.split_app (Array.get a 8) in
-    if (if Constr.equal fh constr:(@Subst.apply) then (if Int.equal (Array.length fa) 9 then at_here (Array.get a 10) else false) else false)
+    if (if Constr.equal fh constr:(@Subst.apply) then (if Int.equal (Array.length fa) 9 then at_here (Array.get a 11) else false) else false)
     then
-      let (aT, bT, s, tT, kt, bt) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 4, Array.get a 5, focus0 (Array.get a 6)) in
-      let (cF, kp, sy) := (Array.get fa 2, Array.get fa 3, Array.get fa 4) in
-      let lw := constr:(@fam_law $aT $bT $s $cF $kp $sy $tT $kt _ $bt) in
-      let (_, ta) := Names.split_app (Constr.type lw) in
-      Some (Names.app constr:(@fsubst)
-              [Array.get ta 0; Array.get ta 1; Array.get ta 2; Array.get ta 3; Array.get ta 4; Array.get ta 5; lw;
-               Array.get fa 6; Array.get fa 7; inner (Array.get fa 8); inner (Array.get a 11)])
+      Some (fam_node (Array.get a 0) (Array.get a 1) (Array.get a 2) (Array.get fa 2) (Array.get fa 3) (Array.get fa 4)
+              (Array.get a 4) (Array.get a 5) (Array.get a 6)
+              (Array.get fa 6) (Array.get fa 7) (inner (Array.get fa 8)) (inner (Array.get a 12)))
     else None
-  else if (if Constr.equal h constr:(@fsub0) then Int.equal n 14 else false) then
-    let lw := Names.app constr:(@fam_law) (Array.to_list (Array.sub a 0 10)) in
-    let (_, ta) := Names.split_app (Constr.type lw) in
-    Some (Names.app constr:(@fsubst)
-            [Array.get ta 0; Array.get ta 1; Array.get ta 2; Array.get ta 3; Array.get ta 4; Array.get ta 5; lw;
-             Array.get a 10; Array.get a 11; inner (Array.get a 12); inner (Array.get a 13)])
+  else if (if Constr.equal h constr:(@fsub0) then Int.equal n 13 else false) then
+    Some (fam_node (Array.get a 0) (Array.get a 1) (Array.get a 2) (Array.get a 3) (Array.get a 4) (Array.get a 5)
+            (Array.get a 6) (Array.get a 7) (Array.get a 8)
+            (Array.get a 9) (Array.get a 10) (inner (Array.get a 11)) (inner (Array.get a 12)))
   else if (if Constr.equal h constr:(@Subst.apply) then (if Int.equal n 13 then at_here (Array.get a 11) else false) else false) then
     let (na, nb, fF, kp, sy, bo, nn) :=
       (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5, Array.get a 6) in
     Some (node_of na nb fF kp sy bo nn (Array.get a 7) (inner (Array.get a 8))
-            (Names.app constr:(@svar_at) [na; nb; fF; kp; sy; bo; nn; Array.get a 12]))
+            (Names.app constr:(@svar_at) [na; nb; fF; kp; sy; canon_scopes bo; nn; Array.get a 12]))
   else None.
 
 Ltac2 subst_nodes () : unit :=

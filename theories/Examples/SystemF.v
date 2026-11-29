@@ -106,12 +106,22 @@ Proof. commute_instance. Qed.
 Notation tsub N M := (adj ty N M).
 Notation sub N K K' := (adj (fun k => tm N k) K K').
 
-Notation "A [ a ]" := (sub0 (na := 0) (nb := 0) (F := ty) ⟪[] | 0 | []⟫ _ _ a A)
-  (at level 1, left associativity, format "A [ a ]").
-Notation "t {{ a }}" := (fsub0 (aT := 0) (bT := 1) (s := ty_in_tm) (F := ty) (T := tm) ⟪[] | 0 | [_]⟫ _ _ a t)
-  (at level 1, left associativity, format "t {{ a }}").
-Notation "t [[ a ]]" := (sub0 (na := 1) (nb := 0) (F := tm) ⟪[_] | 0 | []⟫ _ _ a t)
-  (at level 1, left associativity, format "t [[ a ]]").
+(** Parsed as the substitution ([sub0], [fsub0]); printed as what [cbn]
+    and [names] leave, the Kleisli function along [apply] at the root. *)
+Declare Scope sysf_scope.
+Notation "A [ a ]" := ((sub0 (na := 0) (nb := 0) (F := ty) ⟪[] | 0 | []⟫ _ _ a A : ty _))
+  (at level 1, left associativity, only parsing) : sysf_scope.
+Notation "t {{ a }}" := ((fsub0 (aT := 0) (bT := 1) (s := ty_in_tm) (F := ty) (T := tm) ⟪[] | 0 | [_]⟫ _ _ a t : tm _ _))
+  (at level 1, left associativity, only parsing) : sysf_scope.
+Notation "t [[ a ]]" := ((sub0 (na := 1) (nb := 0) (F := tm) ⟪[_] | 0 | []⟫ _ _ a t : tm _ _))
+  (at level 1, left associativity, only parsing) : sysf_scope.
+Open Scope sysf_scope.
+Notation "A [ a ]" := (skleisli _ _ (apply (na := 0) (nb := 0) (F := ty) _ a) here A)
+  (at level 1, left associativity, format "A [ a ]", only printing).
+Notation "t {{ a }}" := (fkleisli (T := tm) _ _ (apply (na := 0) (nb := 0) (F := ty) _ a) here t)
+  (at level 1, left associativity, format "t {{ a }}", only printing).
+Notation "t [[ a ]]" := (skleisli _ _ (apply (na := 1) (nb := 0) (F := tm) _ a) here t)
+  (at level 1, left associativity, format "t [[ a ]]", only printing).
 
 (** ** Type substitution in terms *)
 
