@@ -561,6 +561,27 @@ Lemma fk_assoc {B M} Mi (g : morph_in s (refocus B Mi) M F) (f : morph_in s B Mi
   k B M (comp_m _ _ F kp (B := zsub s B) (M := M) Mi g f) _ _ x t = k _ _ g _ _ (fright Mi x) (k _ _ f _ _ (fleft Mi x) t).
 Proof. exact (sall_elim _ (f_assoc _ _ _ _ _ _ _ _ H B M Mi g f) K t L x). Qed.
 
+(** Through a restriction (a family inside a family calls it with its
+    restricted witness): rebase, unit and assoc. *)
+Lemma frebase_restrict {aO bO} (tl : thin aT aO) (tr : thin bT bO) {B : scopes aO bO} {M}
+    (f : morph_in s (zrestr tl tr B) M F) {K1 L1 K2 L2}
+    (x1 : descent aO bO B M K1 L1) (x2 : descent aO bO K1 L1 K2 L2) t :
+  k _ _ (rebase_m (lkept s aT) (rkept s aT bT) (restrict s (restrict_lr tl tr x1)) f) _ _ (restrict_lr tl tr x2) t
+  = k _ _ f _ _ (restrict_lr tl tr (fapp x1 x2)) t.
+Proof. rewrite restrict_lr_fapp; apply fk_rebase. Qed.
+
+Lemma funit_restrict {aO bO} (tl : thin aT aO) (tr : thin bT bO) {B K : scopes aO bO}
+    (x : descent aO bO B (focus B) K (focus K)) t :
+  k (zrestr tl tr B) (focus B) (unit_m _ _ F tv (B := zsub s (zrestr tl tr B))) _ _ (restrict_lr tl tr x) t = t.
+Proof. exact (fk_unit (restrict_lr tl tr x) t). Qed.
+
+Lemma fassoc_restrict {aO bO} (tl : thin aT aO) (tr : thin bT bO) {B : scopes aO bO} {M} Mi
+    (g : morph_in s (zrestr tl tr (refocus B Mi)) M F) (f : morph_in s (zrestr tl tr B) Mi F)
+    {K L} (x : descent aO bO B M K L) t :
+  k (zrestr tl tr B) M (comp_m _ _ F kp (B := zsub s (zrestr tl tr B)) (M := M) Mi g f) _ _ (restrict_lr tl tr x) t
+  = k _ _ g _ _ (restrict_lr tl tr (fright Mi x)) (k _ _ f _ _ (restrict_lr tl tr (fleft Mi x)) t).
+Proof. exact (fk_assoc (B := zrestr tl tr B) (M := M) Mi g f (restrict_lr tl tr x) t). Qed.
+
 End FamUse.
 
 (** ** Weakening along the other sorts
@@ -818,6 +839,22 @@ Ltac kleisli_one_sort :=
 
 Tactic Notation "kleisli_induction" := kleisli_split ltac:(kleisli_one_sort).
 Tactic Notation "kleisli_induction" "using" constr(Lc) := kleisli_split ltac:(kleisli_one ltac:(kleisli_close_carrier Lc)).
+(** A family calling another family of the same carrier ([Lf], its laws). *)
+Ltac kleisli_close_fam Lc Lf :=
+  first [ kleisli_close_carrier Lc
+        | solve [simple apply (fk_ext Lf); assumption]
+        | lazymatch goal with
+          | |- _ = _ ?f _ _ (restrict_lr ?tl ?tr (fapp ?x1 ?x)) ?t =>
+              exact (frebase_restrict Lf tl tr f x1 x t)
+          end
+        | solve [simple apply (funit_restrict Lf)]
+        | lazymatch goal with |- _ _ _ (restrict_lr ?tl ?tr ?x) ?t = _ => exact (unit_restrict Lc tl tr x t) end
+        | lazymatch goal with |- _ _ _ (restrict_lr ?tl ?tr ?x) ?t = _ => exact (funit_restrict Lf tl tr x t) end
+        | lazymatch goal with |- _ (@comp_m _ _ _ _ _ _ ?Mi ?g ?f) _ _ (restrict_lr ?tl ?tr ?x) ?t = _ =>
+            first [ exact (assoc_restrict Lc tl tr Mi g f x t) | exact (fassoc_restrict Lf tl tr Mi g f x t) ] end
+        | solve [simple apply (fassoc_restrict Lf)] ].
+Tactic Notation "kleisli_induction" "using" constr(Lc) "and" constr(Lf) :=
+  kleisli_split ltac:(kleisli_one ltac:(kleisli_close_fam Lc Lf)).
 Tactic Notation "kleisli_induction" "with" constr(scheme) :=
   lazymatch goal with |- ?G => kleisli_check G; kleisli_sorts G ltac:(fun na nb => kleisli_together scheme easy na nb) end.
 Tactic Notation "kleisli_induction" "with" constr(scheme) "using" constr(Lc) :=

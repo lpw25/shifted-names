@@ -48,6 +48,7 @@ theories/Core/SubstNames.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
 theories/Examples/SystemF.v
+theories/Examples/Regions.v
 theories/Examples/CBPV.v
 theories/Extraction/Extraction.v
 theories/Tests/CoreTests.v

@@ -381,3 +381,72 @@ Ltac ikl_laws_from_fam :=
 
 #[export] Hint Extern 1 (IKl _ _ _ _) => ikl_from_fam : typeclass_instances.
 #[export] Hint Extern 1 (IKlLaws _ _) => ikl_laws_from_fam : typeclass_instances.
+
+(** ** The law of a pair on a family that is neither sort's own
+
+    The second sort's function on [T] is a family's ([kt], its carrier
+    [Cy] over the sorts [sy] keeps), next to the first sort (for now).
+    The hypothesis is the pair's law on that carrier, at the views
+    restricted to it: [FHyp], written at the user's sorts (by search),
+    where the restrictions compute; the first sort leaves the carrier
+    alone when the carrier does not have it. *)
+Section LawF.
+
+Context {a b : nat} {s : mask} {C : arity (radd (lkept s a) (S (rkept s a b)))} {T : arity (radd a (S (S b)))}.
+Context (kx : ikl 0 s C T) {sy : mask} {Cy : arity (radd (lkept sy (S a)) (S (rkept sy (S a) b)))} (kt : FamKleisli (S a) b sy Cy T).
+
+(** The second sort's function, seen from the first. *)
+Definition kyF (B : two a b) Mq (f : morph_in sy (zj0 B) Mq Cy) (K : two a b) L (y : jstep 0 B Mq K L) (t : T @ zi 0 K)
+    : T @ zi 0 (sety K L) :=
+  fkleisli (kt := kt) (zj0 B) Mq f (jto0 y) t.
+
+Definition fhyp_ty : Type :=
+  forall (B : two a b) (M : tg), morph_in s (first B) (first M) C -> morph_in sy (zj0 B) (second M) Cy ->
+    morph_in sy (zj0 (setx B (first M))) (second M) Cy -> Prop.
+
+Definition commute_fam (H : fhyp_ty) : Prop :=
+  forall B M g f f', H B M g f f' ->
+    forall K L (X : step2 0 B M K L) t,
+      kx (sety B (second M)) (first M) g _ _ (viR 0 X) (kyF B (second M) f _ _ (vjL 0 X) t)
+      = kyF (setx B (first M)) (second M) f' (setx K (first L)) (second L) (vjR 0 X) (kx B (first M) g _ _ (viL 0 X) t).
+
+End LawF.
+
+Class FHyp {a b : nat} {s C T} (kx : IKl (a := a) (b := b) 0 s C T) {sy Cy} (kt : FamKleisli (S a) b sy Cy T) :=
+  fhyp : @fhyp_ty a b s C sy Cy.
+
+Class CommuteF {a b : nat} {s C T} {kx : IKl (a := a) (b := b) 0 s C T} {sy Cy} (kt : FamKleisli (S a) b sy Cy T)
+    {fh : FHyp kx kt} : Prop :=
+  commuteF_ok : commute_fam kx kt fh.
+
+(** The hypothesis, at the user's sorts: the first sort's function on
+    the carrier, if it has one (else the carrier is left alone), and the
+    carrier's own Kleisli function, along the views restricted to the
+    carrier. *)
+Ltac fhyp_build :=
+  lazymatch goal with |- @FHyp ?a ?b ?s ?C ?T ?kx ?sy ?Cy ?kt =>
+    first
+      [ let la := eval compute in (lkept sy a) in let lb := eval compute in (rkept sy a (S b)) in
+        let ya := eval compute in (lkept sy (S a)) in let yb := eval compute in (rkept sy (S a) b) in
+        let kc := constr:(_ : FamKleisli la lb _ _ Cy) in
+        let kp := constr:(_ : SortKleisli ya yb Cy) in
+        exact (fun B M g f f' => forall K L (X : step2 0 B M K L) A,
+                 fkleisli (kt := kc) (zsub sy (zi 0 (sety B (second M)))) (first M) g (restrict sy (viR 0 X))
+                   (skleisli (kp := kp) (zsub sy (zj0 B)) (second M) f (restrict sy (jto0 (vjL 0 X))) A)
+                 = skleisli (kp := kp) (zsub sy (zj0 (setx B (first M)))) (second M) f' (restrict sy (jto0 (vjR 0 X)))
+                     (fkleisli (kt := kc) (zsub sy (zi 0 B)) (first M) g (restrict sy (viL 0 X)) A))
+      | let ya := eval compute in (lkept sy (S a)) in let yb := eval compute in (rkept sy (S a) b) in
+        let kp := constr:(_ : SortKleisli ya yb Cy) in
+        exact (fun B M g f f' => forall K L (X : step2 0 B M K L) A,
+                 skleisli (kp := kp) (zsub sy (zj0 B)) (second M) f (restrict sy (jto0 (vjL 0 X))) A
+                 = skleisli (kp := kp) (zsub sy (zj0 (setx B (first M)))) (second M) f' (restrict sy (jto0 (vjR 0 X))) A) ]
+  end.
+
+#[export] Hint Extern 1 (FHyp _ _) => fhyp_build : typeclass_instances.
+
+(** The law's proof: by recursion on the term; at the carrier inside, the
+    hypothesis; under a binder, the witness goes under it. *)
+Ltac commuteF_proof :=
+  let IH := fresh "IH" in let X := fresh "X" in let t := fresh "t" in let Hf := fresh "Hf" in
+  unfold CommuteF, commute_fam; intros ? ? ? ? ? Hf; fix IH 4; intros ? ? X t; destruct t; cbn;
+  first [ reflexivity | f_equal; first [ reflexivity | exact (Hf _ _ X _) | commute_ih IH X | path_eq X | f_equal; path_eq X ] ].

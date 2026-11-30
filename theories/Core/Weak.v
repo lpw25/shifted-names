@@ -141,6 +141,28 @@ Qed.
 
 End AlongOwn.
 
+
+(** The shift by [k] past a cut [c] binders further: under [c] binders
+    of the sort, the shift lifted. *)
+Lemma shc_wf' k c G H dd w : H = k + G -> wf_var (dd + G) w = true -> wf_var (dd + H) (shc k (c + dd) w) = true.
+Proof.
+  intros ->; destruct w as [[x|] j]; unfold shc, wf_var; cbn [v_label v_index]; [reflexivity|].
+  intros Hj; apply Nat.ltb_lt in Hj.
+  destruct (Nat.ltb_spec j (c + dd)); cbn [v_label v_index]; apply Nat.ltb_lt; lia.
+Qed.
+
+Definition shift_mc {a b} (F : arity (radd a (S b))) (tv : forall K, var (focus K) -> F @ K)
+    {B : scopes a b} {M} (c k : nat) (E : M = k + focus B) : morph a b F B M :=
+  fun K L x v =>
+    tv (out K L) (mk_var (shc k (c + ext_depth (main x)) (var_raw v))
+             (Is_true_s_intro
+                (match eq_sym (ext_depth_L (main x)) in _ = l return wf_var l _ = true with
+                 | eq_refl => shc_wf' k c _ _ _ _ E
+                                (match ext_depth_K (main x) in _ = l return wf_var l _ = true with
+                                 | eq_refl => Is_true_s_elim (var_ok v) end) end))).
+
+Arguments shift_mc {a b} & F tv {B M} c k E.
+
 (** ** One other sort's shifts, at any two-hole zipper
 
     The other sort is the focus of a two-hole zipper ([q]: where the
@@ -217,6 +239,48 @@ Proof.
           refine (eq_trans (f_equal2 Nat.add (depth_fright nK z) eq_refl) _);
           apply Nat.add_comm);
     replace b with (ext_depth (main z)) by exact (eq_sym (depth_fleft nK z));
+    replace a' with (ext_depth (main z)) by exact (eq_sym (depth_fright n' z));
+    replace b' with (ext_depth (main z)) by exact (eq_sym (depth_fleft n' z)) end.
+  apply shc_comm.
+Qed.
+
+
+(** The other sort's shift by [d], lifted under [c] of its binders, at the
+    root. *)
+Definition xshc (Z : two a b) {N K} (c d : nat) (E : K = d + N) (t : T @ zi q (setx Z N)) : T @ zi q (setx Z K) :=
+  kx (setx Z N) K (shift_mc C ctv (B := zsub s (first (setx Z N))) c d E) (setx Z N) K here t.
+
+(** Lifted under no binders, the shift. *)
+Lemma xshc_0 (Z : two a b) {N K} d (E : K = d + N) (t : T @ zi q (setx Z N)) : xshc Z 0 d E t = xsh Z d E t.
+Proof. reflexivity. Qed.
+
+(** Along a descent, a shift is the shift lifted under the descent's
+    binders of the sort, at its end. *)
+Lemma xsh_along (B K : two a b) {n' nK nK'} d (E : n' = d + focus (first B))
+    (y : descent a (S b) (zi q B) n' (zi q (setx K nK)) nK') (E' : nK' = d + nK) (t : T @ zi q (setx K nK)) :
+  kx B n' (shift_m C ctv (B := zsub s (first B)) d E) (setx K nK) nK' y t = xshc K (ext_depth (main y)) d E' t.
+Proof.
+  rewrite <- (fapp_here_r y) at 1.
+  refine (eq_trans (eq_sym (il_rebase _ _ LX B n' _ (setx K nK) nK' y (setx K nK) nK' here t)) _).
+  unfold xshc.
+  apply (il_ext _ _ LX); intros K2 L2 z v; unfold rebase_m, shift_m, shift_mc.
+  f_equal; apply var_eq; cbn [var_raw]; f_equal.
+  refine (eq_trans (depth_fapp _ _) _); apply Nat.add_comm.
+Qed.
+
+(** The lifted shift after the shift by its cut: the other order. *)
+Lemma xshc_xsh (K : two a b) {n n' m m'} c d (Ec : m = c + n) (Ed : n' = d + n) (Ed' : m' = d + m) (Ec' : m' = c + n')
+    (u : T @ zi q (setx K n)) :
+  xshc K c d Ed' (xsh K c Ec u) = xsh K c Ec' (xsh K d Ed u).
+Proof.
+  unfold xshc, xsh.
+  refine (eq_trans (eq_sym (il_assoc _ _ LX (setx K n) m' m _ _ (setx K n) m' here u)) _).
+  refine (eq_trans _ (il_assoc _ _ LX (setx K n) m' n' _ _ (setx K n) m' here u)).
+  apply (il_ext _ _ LX); intros K2 L2 z v; unfold comp_m.
+  unfold shift_m, shift_mc; rewrite !(s_var _ _ _ _ _ LC); cbv beta; f_equal; apply var_eq; cbn [var_raw].
+  match goal with |- shc d (c + ?a) (shc c ?b ?w) = shc c ?a' (shc d ?b' ?w) =>
+    replace a with (ext_depth (main z)) by exact (eq_sym (depth_fright m z));
+    replace b with (ext_depth (main z)) by exact (eq_sym (depth_fleft m z));
     replace a' with (ext_depth (main z)) by exact (eq_sym (depth_fright n' z));
     replace b' with (ext_depth (main z)) by exact (eq_sym (depth_fleft n' z)) end.
   apply shc_comm.
