@@ -363,7 +363,15 @@ each binder the descent is one `under` longer, and at a variable it is
    conversion: `sub0`, the Kleisli function at `here`, `apply` at `here` on
    a variable (whose term is `svar_at Bo N v`), and their family forms
    (`fsub0`, `fkleisli`, nodes of `fam_law`, with the carrier's own law);
-4. after `names`, the sort's variables are written with the user's
+4. a substitution of another sort outside a term substitution is pushed
+   inside it when the pair has a commuting instance: `comm_kl`, `t [[a]]
+   {{b}} = t {{b}} [[(fun k u => u {{b}}) <$> a]]` (`Commute.v`, from the
+   instance's law with a substitution where the weakening takes a shift).
+   The term sort's class names the law (its weakening is `weak_left1`); the
+   payload map is written with the user's family and the other sort's
+   Kleisli function, so it prints with the user's notations. One rewrite
+   per round, a round per nesting;
+5. after `names`, the sort's variables are written with the user's
    constructor.
 
 `names` compares laws syntactically, so the bases in the laws the hook
@@ -376,7 +384,8 @@ requiring a syntax installs them.
 A syntax's notation parses as the substitution and prints as what `names`
 leaves (two notations in different scopes, as in the examples): parsed, the
 result is given the user's type (`: tm _`), so that the context notations
-for adjustments find their instances.
+for adjustments find their instances. In a `format`, a single space is not
+printed: `"t  {{ a }}"` prints `t {{a}}`.
 
 ## Extracted code
 
@@ -396,7 +405,5 @@ binder of λ⁴⁰⁰ took 2.1 s, against 0.14 s with the one-sorted witness.)
    through `register` at that shape; other shapes register at theirs.
 2. In the family hook, a sort the carrier keeps other than its focus (no
    example has one yet).
-3. `names` moving a substitution past another sort's when a commuting law
-   exists; displaying a weakened adjustment (`pmap (wkb …) a`) with a name
-   the user chose.
+3. `names`' commuting covers the shape `weak_left1` covers (item 1).
 4. `names`' remaining slowdowns (NS's and PN's `Qed`, PC; `docs/names.md`).
