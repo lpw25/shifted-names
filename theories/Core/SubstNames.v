@@ -389,15 +389,45 @@ Ltac2 with_weak_fun (c : constr) (h : constr) : constr :=
   | None => c
   end.
 
-(** The class's weakening, when it is [weak20]: its arguments. *)
-Ltac2 weak20_args (sy : constr) : constr list option :=
+(** The class's weakening, when it is [weak20], or the mirror's
+    [weak20] ([Rev.v], its two other sorts to the right): its arguments,
+    and whether mirrored. *)
+Ltac2 rec uncast (c : constr) : constr :=
+  match Constr.Unsafe.kind c with Constr.Unsafe.Cast c' _ _ => uncast c' | _ => c end.
+
+(** The first closed application of [h] in [c]. *)
+Ltac2 rec find_app (h : constr) (c : constr) : constr option :=
+  let here :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App f _ => if Constr.equal f h then (if Constr.Unsafe.is_closed c then Some c else None) else None
+    | _ => None
+    end in
+  match here with
+  | Some x => Some x
+  | None =>
+      let r := Ref.ref None in
+      Constr.Unsafe.iter (fun x => match Ref.get r with None => Ref.set r (find_app h x) | Some _ => () end) c;
+      Ref.get r
+  end.
+
+Ltac2 weak20_args (sy : constr) : (constr list * bool) option :=
   let syb := match Constr.Unsafe.kind (fst (Names.split_app sy)) with
              | Constr.Unsafe.Constant _ _ => Names.unfold_head sy
              | _ => sy end in
   let (_, ys) := Names.split_app syb in
   if Int.equal (Array.length ys) 7 then
-    let (hw, ws) := Names.split_app (Array.get ys 6) in
-    if Constr.equal hw constr:(@weak20) then Some (Array.to_list ws) else None
+    let w := uncast (Array.get ys 6) in
+    let (hw, ws) := Names.split_app w in
+    let w := match Constr.Unsafe.kind hw with
+             | Constr.Unsafe.Constant _ _ => if Constr.equal hw constr:(@weak20) then w else Names.unfold_head w
+             | _ => w end in
+    if Constr.equal hw constr:(@weak20) then Some (Array.to_list ws, false)
+    else
+      (* the mirror's: a record whose weakening is [weak20]'s, sides swapped *)
+      match find_app constr:(@weak20) w with
+      | Some w' => let (_, ws') := Names.split_app w' in Some (Array.to_list ws', true)
+      | None => None
+      end
   else None.
 
 (** [pf : c0 = c], [c] along the class's weakening of an [apply]'s
@@ -408,9 +438,10 @@ Ltac2 weak20_args (sy : constr) : constr list option :=
 Ltac2 weak_eq (sy : constr) (na : int) (t : int) (pf : constr) (hu : constr) : constr :=
   match weak20_args sy with
   | None => pf
-  | Some ws =>
-      let lemo := if Int.equal t (Int.sub na 1) then Some constr:(@wks20_near1)
-                  else if Int.equal t (Int.sub na 2) then Some constr:(@wks20_far1) else None in
+  | Some (ws, mirrored) =>
+      let (near, far) := if mirrored then (Int.add na 1, Int.add na 2) else (Int.sub na 1, Int.sub na 2) in
+      let lemo := if Int.equal t near then Some constr:(@wks20_near1)
+                  else if Int.equal t far then Some constr:(@wks20_far1) else None in
       match lemo with
       | None => pf
       | Some lem =>
@@ -424,7 +455,8 @@ Ltac2 weak_eq (sy : constr) (na : int) (t : int) (pf : constr) (hu : constr) : c
               let (tT, tU, h, nN, mM, a) :=
                 (Array.get pa 0, Array.get pa 1, Array.get pa 2, Array.get pa 3, Array.get pa 4, Array.get pa 5) in
               let (_, hargs) := Names.split_app h in
-              let kl := Array.get hargs 6 in
+              (* the weakening's own side: the mirror's left is the right *)
+              let kl := Array.get hargs (if mirrored then 8 else 6) in
               let lem := Names.app lem (List.append ws [constr:(first $kl); constr:(first (second $kl))]) in
               let e := constr:(fun K u => $lem K u) in
               let peq := constr:(@pmap_ext $tT $tU $h $hu $e $nN $mM $a) in

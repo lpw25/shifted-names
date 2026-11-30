@@ -785,7 +785,7 @@ End W20.
     the pair ([Commute]) if the carrier keeps the farther sort, and holds
     by computation if not.  The nearer sort's shift is a renaming, so the
     law's hypothesis on the carrier's variables holds by computation. *)
-Ltac swap20_build :=
+Ltac swap20_build0 :=
   lazymatch goal with |- @Swap20 ?F ?sn ?Cn ?kn ?kcn ?scn ?sf ?Cf ?kf ?kcf ?scf =>
     let n := fresh "n" in let n' := fresh "n'" in let f := fresh "f" in let f' := fresh "f'" in
     let k := fresh "k" in let Kr := fresh "Kr" in let c := fresh "c" in let d := fresh "d" in
@@ -804,7 +804,7 @@ Ltac swap20_build :=
               (shift_mc Cn ctv (B := zsub ky (zj0 (pair ⟪[] | f | [k]⟫ n : two 0 1))) c d E)
               (shift_mc Cn ctv (B := zsub ky (zj0 (setx (pair ⟪[] | f | [k]⟫ n : two 0 1) f'))) c d E)
               _ (pair ⟪[] | f | [k]⟫ n) (pair f' n') (shere2 0) u);
-    intros K L X A; destruct K as [[[] [fK [kK []]]] nK];
+    intros K L X A;
     first
       [ let Hc := constr:(@commute_ok 0 0 0 _ _ Cn _ _ ctv _) in
         refine (c_move _ _ _ _ Hc (pair ⟪[] | f | []⟫ n : two 0 0) (pair f' n') (apply (zsub (mdrop 1 kfx) (⟪[] | f | [k]⟫ : scopes 0 1)) (wkext φ))
@@ -812,11 +812,13 @@ Ltac swap20_build :=
                                     : Cn @ refocus (zj0 K2) L2)
                   (fun K2 L2 y v => shift_mc Cn ctv (B := zsub ky (zj0 (setx (pair ⟪[] | f | [k]⟫ n : two 0 1) f'))) c d E (zj0 K2) L2 (jto0 y) v
                                     : Cn @ refocus (zj0 K2) L2)
-                  _ (pair ⟪[] | fK | []⟫ nK : two 0 0) L
+                  _ (pair (pair (zleft (first K)) (pair (focus (first K)) (second (zright (first K))))) (second K) : two 0 0) L
                   (pair (first X) (pair (first (second X)) (pair (first (second (second X))) (second (second (second (second X)))))))
                   A);
         intros; reflexivity
-      | reflexivity ]
+      | destruct K as [[[] [fK [kK []]]] nK]; reflexivity ]
   end.
+
+Ltac swap20_build := abstract swap20_build0.
 
 #[export] Hint Extern 1 (@Swap20 _ _ _ _ _ _ _ _ _ _ _) => swap20_build : typeclass_instances.

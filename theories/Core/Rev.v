@@ -181,7 +181,7 @@ Ltac weak_right :=
     let tv' := eval cbv beta in (fun K v => tv (zswap K) v) in
     let kp' := constr:(_ : SortKleisli b a (mirror F)) in
     let w := constr:(_ : weakening b a (mirror F) tv' kp') in
-    mirror_weak w
+    transparent_abstract (mirror_weak w)
   end.
 
 #[export] Hint Extern 3 (weakening 0 (S _) _ _ _) => weak_right : typeclass_instances.
