@@ -12,7 +12,7 @@
     [t [a]]. *)
 
 From Stdlib Require Import Arith List StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed Syntax Sorts Subst PMap Commute Names SubstNames.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed Syntax Sorts Subst PMap Pair Weak Names SubstNames.
 
 (** ** The syntax *)
 
@@ -93,13 +93,13 @@ Proof. kleisli_induction using ty_laws. Defined.
 #[export] Instance tm_kl : SortKleisli 1 0 tm := @kl_tm.
 
 (** Types past terms: the pair's commuting law. *)
-#[export] Instance tm_commute : Commute (fun K v => (tmvar v : tm @ K)).
-Proof. commute_instance. Qed.
+#[export] Instance tm_commute : Commute (a := 0) (b := 0) 0 tm (fun K v => (tmvar v : tm @ K)).
+Proof. commute_proof. Qed.
 
 (** Term substitution: its payloads weakened past type binders by the
     commuting law. *)
 #[export] Instance tm_sy : SortSyntax 1 0 tm :=
-  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak_left1 (fun K v => (tmvar v : tm @ K)) |}.
+  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak10 (fun K v => (tmvar v : tm @ K)) |}.
 
 (** ** Substitutions *)
 

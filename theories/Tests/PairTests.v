@@ -9,8 +9,7 @@ From ShiftedNames.Core Require Import Pair.
 Module F.
 Import SystemF.
 
-#[local] Instance tmty_ikl : IKl (a := 0) (b := 0) 0 (cons true nil) ty tm :=
-  fun B mx g K L x t => @kl_tmty (zi 0 B) mx g _ _ x t.
+Example tm_ikl_laws : IKlLaws (a := 0) (b := 0) 0 (_ : IKl (a := 0) (b := 0) 0 _ _ tm) := _.
 
 Example tm_commute : Pair.Commute (a := 0) (b := 0) 0 tm (fun K v => (tmvar v : tm @ K)).
 Proof. commute_proof. Qed.

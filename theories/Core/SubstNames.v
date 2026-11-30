@@ -23,7 +23,7 @@
     sort's variables ([Names.var_ctor_hook]). *)
 
 From Stdlib Require Import Arith StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Sorts Subst PMap Commute Names.
+From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Sorts Subst PMap Pair Weak Names.
 From Ltac2 Require Import Ltac2.
 
 (** The sorts' families are in [fam]'s universe: the constraints the
@@ -188,6 +188,11 @@ Ltac2 rec mask_list (s : constr) (base : int) (xs : constr list) : constr list o
       end
   end.
 
+(** [y] at position [q] of [r] (at its end when past it). *)
+Ltac2 rec ins_at (q : int) (y : constr) (r : constr list) : constr list :=
+  if Int.equal q 0 then y :: r else
+  match r with [] => [y] | x :: r' => x :: ins_at (Int.sub q 1) y r' end.
+
 (** The parts of a base: the left sorts (nearest first), the focus, the
     right sorts. *)
 Ltac2 rec scopes_parts (z : constr) : (constr list * constr * constr list) option :=
@@ -216,6 +221,19 @@ Ltac2 rec scopes_parts (z : constr) : (constr list * constr * constr list) optio
       | None => None
       end
   | None =>
+  match is_app constr:(@Pair.zi) 4 z with
+  | Some a =>
+      (* the first sort's view of a two-hole zipper: the second sort's
+         scope inserted at [q] of the right part *)
+      match is_app constr:(@pair) 4 (Array.get a 3) with
+      | Some p =>
+          match scopes_parts (Array.get p 2) with
+          | Some (l, k, r) => Some (l, k, ins_at (Names.int_of_nat (Array.get a 2)) (Array.get p 3) r)
+          | None => None
+          end
+      | None => None
+      end
+  | None =>
   match is_app constr:(@zsub) 4 z with
   | Some a =>
       match scopes_parts (Array.get a 3) with
@@ -240,7 +258,7 @@ Ltac2 rec scopes_parts (z : constr) : (constr list * constr * constr list) optio
       | None => None
       end
   | None => None
-  end end end end end.
+  end end end end end end.
 
 Ltac2 rec nat_of_int (n : int) : constr :=
   if Int.equal n 0 then constr:(O) else Names.app constr:(S) [nat_of_int (Int.sub n 1)].
@@ -795,9 +813,46 @@ Ltac2 rec sterm_as_user (c : constr) : constr :=
     end
   else Constr.Unsafe.map sterm_as_user c.
 
+(** Beta-reduction of the redexes [names] builds (on a built term, not
+    the goal). *)
+Ltac2 rec beta_head (f : constr) (args : constr list) : constr :=
+  match args with
+  | [] => f
+  | x :: rest =>
+      match Constr.Unsafe.kind f with
+      | Constr.Unsafe.Lambda _ b => beta_head (Constr.Unsafe.substnl [x] 0 b) rest
+      | _ => Names.app f args
+      end
+  end.
+
+Ltac2 rec beta_all (c : constr) : constr :=
+  let c := Constr.Unsafe.map beta_all c in
+  match Constr.Unsafe.kind c with
+  | Constr.Unsafe.App f args => beta_head f (Array.to_list args)
+  | _ => c
+  end.
+
+Ltac2 hb_ref () : Std.reference :=
+  match Constr.Unsafe.kind constr:(@Weak.hb) with
+  | Constr.Unsafe.Constant k _ => Std.ConstRef k
+  | _ => Control.throw Not_found
+  end.
+
+(** The first sort's function without the second ([IKl], found from the
+    user's [FamKleisli] [kt]): whether it is [kt]'s. *)
+Ltac2 rec ikl_has_kt (k : constr) (kt : constr) : bool :=
+  match Constr.Unsafe.kind k with
+  | Constr.Unsafe.Lambda _ b => ikl_has_kt b kt
+  | _ =>
+      let (h, a) := Names.split_app k in
+      if Constr.equal h constr:(@fkleisli) then
+        (if Int.ge (Array.length a) 6 then Constr.equal (Array.get a 5) kt else false)
+      else false
+  end.
+
 (** ** Commuting: a substitution of another sort outside a term
     substitution, pushed inside it by the pair's commuting law, the term
-    substitution's payloads mapped by it ([comm_kl]).  The term sort's
+    substitution's payloads mapped by it ([comm10_sub0]).  The term sort's
     class names the law: its weakening is the one the law gives. *)
 Ltac2 comm_of (c : constr) : (constr * constr) option :=
   match fam_sub_of c with
@@ -812,15 +867,18 @@ Ltac2 comm_of (c : constr) : (constr * constr) option :=
           let (_, ys) := Names.split_app syb in
           if Int.equal (Array.length ys) 7 then
             let (hw, ws) := Names.split_app (Array.get ys 6) in
-            if (if Constr.equal hw constr:(@weak_left1) then Int.equal (Array.length ws) 9 else false) then
+            if (if Constr.equal hw constr:(@weak10) then Int.equal (Array.length ws) 10 else false) then
               (* the outer substitution's carrier and Kleisli function: the law's *)
-              if (if Constr.equal cC (Array.get ws 1) then Constr.equal kx (Array.get ws 2) else false) then
-                let pf := Names.app constr:(@comm_kl)
+              if (if Constr.equal cC (Array.get ws 4) then ikl_has_kt (Array.get ws 5) kx else false) then
+                let pf := Names.app constr:(@comm10_sub0)
                             (List.append (Array.to_list ws) [Array.get ys 5; n; n'; k; k'; b; a; t]) in
                 let (_, ea) := Names.split_app (Constr.type pf) in
-                (* the law's class is the user's, by conversion *)
-                let sy0 := Names.app constr:(@Commute.sy0) (List.append (Array.to_list ws) [Array.get ys 5]) in
-                Some (strip_casts (sterm_as_user (replace_c sy0 sy (Array.get ea 2))), pf)
+                (* the law's class is the user's, by conversion; the other
+                   sort's substitution as the user's Kleisli function *)
+                let sy10 := Names.app constr:(@Weak.sy10) (List.append (Array.to_list ws) [Array.get ys 5]) in
+                let r := replace_c sy10 sy (Array.get ea 2) in
+                let r := beta_all (Std.eval_unfold [(hb_ref (), Std.AllOccurrences)] r) in
+                Some (strip_casts (sterm_as_user r), pf)
               else None
             else None
           else None

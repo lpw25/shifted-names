@@ -348,3 +348,36 @@ End IklLaws.
 Class IKlLaws {a b : nat} (q : nat) {s : mask} {C : arity (radd (lkept s a) (S (rkept s a b)))} {T : arity (radd a (S (S b)))}
     (kx : IKl q s C T) {kc : SortKleisli (lkept s a) (rkept s a b) C} {sc : SortSyntax (lkept s a) (rkept s a b) C} : Prop :=
   ikl_ok : ikl_laws q kx.
+
+(** ** Found from the user's instances
+
+    The first sort's function without the second sort, and its laws, are
+    the user's [FamKleisli] and [FamSyntax] at the user's sorts, by
+    conversion: the mask without the second sort's entry ([mdrop]). *)
+Fixpoint mdrop (p : nat) (s : mask) : mask :=
+  match s with nil => nil | cons c s' => match p with 0 => s' | S p => cons c (mdrop p s') end end.
+
+Ltac ikl_from_fam :=
+  lazymatch goal with |- @IKl ?a ?b ?q ?s ?C ?T =>
+    let k := constr:(_ : FamKleisli a (S b) _ _ T) in
+    lazymatch type of k with FamKleisli _ _ ?sf ?Cf _ =>
+      unify s (mdrop (a + S q) sf); unify C Cf;
+      exact (fun B mx g K L x t => @fkleisli a (S b) sf Cf T k (zi q B) mx g (zi q K) L x t)
+    end
+  end.
+
+Ltac ikl_laws_from_fam :=
+  lazymatch goal with |- @IKlLaws ?a ?b ?q ?s ?C ?T ?kx ?kc ?sc =>
+    let k := constr:(_ : FamKleisli a (S b) _ _ T) in
+    lazymatch type of k with FamKleisli _ _ ?sf ?Cf _ =>
+    let fx := constr:(_ : FamSyntax a (S b) sf Cf T) in
+    unfold IKlLaws; constructor;
+    [ intros B M f g E K L x t; exact (fk_ext fx (B := zi q B) (M := M) f g E x t)
+    | intros B M f K1 L1 x1 K L x t; exact (fk_rebase fx (B := zi q B) (M := M) f x1 x t)
+    | intros B K x t; exact (fk_unit fx (B := zi q B) x t)
+    | intros B M Mi g f K L x t; exact (fk_assoc fx (B := zi q B) (M := M) Mi g f x t) ]
+    end
+  end.
+
+#[export] Hint Extern 1 (IKl _ _ _ _) => ikl_from_fam : typeclass_instances.
+#[export] Hint Extern 1 (IKlLaws _ _) => ikl_laws_from_fam : typeclass_instances.

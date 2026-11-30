@@ -16,7 +16,7 @@
     which agree only at known positions.) *)
 
 From Stdlib Require Import Arith Lia List StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Sorts Subst Pair.
+From ShiftedNames.Core Require Import Repr Point Deep Label Var Adjustment Scoped Indexed Sorts Subst PMap Pair.
 From ShiftedNames.Core Require Syntax.
 Import Syntax (ext, ext_here, ext_under, ext_depth, ext_app, ext_depth_K, ext_depth_L, ext_depth_app).
 
@@ -313,5 +313,143 @@ Qed.
 (** The weakening of a family with one other sort, to the left. *)
 Definition weak10 : weakening 1 0 F tv kp :=
   {| wks := wks10; wks_here := wks10_here; wks_app := wks10_app; wks_var := wks10_var; wks_kleisli := wks10_kleisli |}.
+
+(** *** The other sort's substitution moves past this sort's
+
+    [t [[a]] {{b}} = t {{b}} [[(fun k u => u {{b}}) <$> a]]]: [names]
+    pushes the other sort's substitutions inside this sort's. *)
+
+(** The other sort's substitution, at any scope of this sort. *)
+Definition hb {n n'} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n') k (u : F n k) : F n' k :=
+  kx (pair ⟪[] | n | []⟫ k : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b) (pair ⟪[] | n | []⟫ k : two 0 0) n' here u.
+
+Lemma xsh_hb {n K k} (e : ext n n K K) (E : K = ext_depth e + n) (u : F n k) :
+  xsh (pair ⟪[] | n | []⟫ k : two 0 0) (ext_depth e) E u = hb (wkext e) k u.
+Proof.
+  symmetry.
+  exact (il_ext _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) K _ _ (fun K' L' x v => apply_wkext (zsub s (⟪[] | n | []⟫ : scopes 0 0)) e x v)
+           (pair ⟪[] | n | []⟫ k : two 0 0) K here u).
+Qed.
+
+Lemma hb_comp {n m p k} (a : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) m p) (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n m) (u : F n k) :
+  hb a k (hb b k u) = hb (compose a b) k u.
+Proof.
+  unfold hb.
+  refine (eq_trans (eq_sym (il_assoc _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) p m _ _ (pair ⟪[] | n | []⟫ k : two 0 0) p here u)) _).
+  exact (il_ext _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) p _ _ (fun K L x v => apply_compose (zsub s (⟪[] | n | []⟫ : scopes 0 0)) a b x v)
+           (pair ⟪[] | n | []⟫ k : two 0 0) p here u).
+Qed.
+
+(** Along a descent, the substitution lifted under its sort's binders, at
+    the root. *)
+Lemma fk_along10 {n n' l nK nK' L} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n')
+    (y : descent 0 1 (zi 0 (pair ⟪[] | n | []⟫ l : two 0 0)) n' (zi 0 (pair ⟪[] | nK | []⟫ L : two 0 0)) nK') (t : F nK L) :
+  kx (pair ⟪[] | n | []⟫ l : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b) (pair ⟪[] | nK | []⟫ L : two 0 0) nK' y t
+  = hb (lifte (main y) b) L t.
+Proof.
+  rewrite <- (fapp_here_r y) at 1.
+  refine (eq_trans (eq_sym (il_rebase _ _ LX _ _ _ (pair ⟪[] | nK | []⟫ L : two 0 0) nK' y (pair ⟪[] | nK | []⟫ L : two 0 0) nK' here t)) _).
+  unfold hb.
+  apply (il_ext _ _ LX); intros K2 L2 z v; unfold rebase_m.
+  replace (restrict s (jfree 0 y)) with (dof (B := zsub s (⟪[] | n | []⟫ : scopes 0 0)) (main y))
+    by (destruct y as [[] [e [er []]]]; reflexivity).
+  exact (apply_lifte_rebase (zsub s (⟪[] | n | []⟫ : scopes 0 0)) (main y) b z v).
+Qed.
+
+(** Along a descent, the substitution of a term weakened by its binders
+    of the other sort: the weakening of the substitution. *)
+Lemma fsub_y10 {n n' l nK nK' L} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n')
+    (y : descent 0 1 (zi 0 (pair ⟪[] | n | []⟫ l : two 0 0)) n' (zi 0 (pair ⟪[] | nK | []⟫ L : two 0 0)) nK') (u : F n L) :
+  kx (pair ⟪[] | n | []⟫ l : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b) (pair ⟪[] | nK | []⟫ L : two 0 0) nK' y
+     (xsh (pair ⟪[] | n | []⟫ L : two 0 0) (ext_depth (main y)) (ext_depth_K (main y)) u)
+  = xsh (pair ⟪[] | n' | []⟫ L : two 0 0) (ext_depth (main y)) (ext_depth_L (main y)) (hb b L u).
+Proof.
+  refine (eq_trans (fk_along10 b y _) _).
+  set (e := main y).
+  rewrite (xsh_dd (pair ⟪[] | n | []⟫ L : two 0 0) _ (ext_depth (ext_inp e)) _ (ext_depth_K (ext_inp e)) u u (eq_sym (depth_inp e)) eq_refl), xsh_hb.
+  rewrite (xsh_dd (pair ⟪[] | n' | []⟫ L : two 0 0) _ (ext_depth (ext_out e)) _ (ext_depth_K (ext_out e)) (hb b L u) (hb b L u) (eq_sym (depth_out e)) eq_refl), xsh_hb.
+  rewrite !hb_comp.
+  f_equal; exact (lifte_wkext e b (ext_inp e) (ext_out e) (depth_inp e) (depth_out e)).
+Qed.
+
+(** This sort's class, its weakening the one above. *)
+Context (LF : sort_laws 1 0 F tv kp).
+#[local] Instance sy10 : SortSyntax 1 0 F := {| svar := tv; slaws := LF; sweak := weak10 |}.
+
+Local Notation Bn n := (⟪[n] | 0 | []⟫ : scopes 1 0).
+
+(** This sort's variables are kept. *)
+Lemma hb_var {n n' k} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n') (v : var k) :
+  hb b k (tv (zat (pair n tt : vec 1) k (tt : vec 0)) v) = tv (zat (pair n' tt : vec 1) k (tt : vec 0)) v.
+Proof.
+  exact (c_var _ _ _ _ commute_ok (pair ⟪[] | n | []⟫ k : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b)
+           (pair ⟪[] | n | []⟫ k : two 0 0) n' here v).
+Qed.
+
+Lemma comm10_gapply0 m0 : forall n n' (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n') (ρ : @nadj {k & sterm (F := F) (Bn n) k}),
+  nnest ρ < m0 -> forall Kx Mx s0 L0 HL Hx Hx' (u : F n Kx),
+  hb b L0 (skleisli (refocus (Bn n) Kx) L0 (gapply0 (Bn n) ρ Kx Mx s0 L0 HL Hx) here u)
+  = skleisli (refocus (Bn n') Kx) L0
+      (gapply0 (Bn n') (nmap (@pmapf (sterm (Bn n)) (sterm (Bn n')) (hb b)) ρ) Kx Mx s0 L0 HL Hx') here (hb b Kx u).
+Proof.
+  induction m0 as [|m0 IH]; intros n n' b ρ Hn Kx Mx s0 L0 HL Hx Hx' u; [lia|].
+  refine (c_move _ _ _ _ commute_ok (pair ⟪[] | n | []⟫ Kx : two 0 0) (pair n' L0) (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b)
+            (fun K L y v => gapply0 (Bn n) ρ Kx Mx s0 L0 HL Hx (zj0 K) L (jto0 y) v)
+            (fun K L y v => gapply0 (Bn n') (nmap (@pmapf (sterm (Bn n)) (sterm (Bn n')) (hb b)) ρ) Kx Mx s0 L0 HL Hx' (zj0 K) L (jto0 y) v)
+            _ (pair ⟪[] | n | []⟫ Kx : two 0 0) (pair n' L0) (shere2 0) u).
+  intros K L X v.
+  destruct K as [[Kl0 [nK Kr0]] kK], L as [Li Lj]; destruct Kl0, Kr0.
+  cbv beta.
+  rewrite (gapply0_natural (Bn n) ρ Kx Mx s0 L0 HL Hx (jto0 (vjL 0 X)) v).
+  rewrite (gapply0_natural (Bn n') _ Kx Mx s0 L0 HL Hx' (jto0 (vjR 0 X)) v).
+  unfold wk_with; change (@wks 1 0 F svar kp sweak) with wks10.
+  repeat match goal with |- context [wks10 ?a ?b ?c ?d ?e1 ?f1 ?g1 ?h1] => rewrite (wks10_xsh a b c d e1 f1 g1 h1) end.
+  match goal with |- kx _ _ _ _ _ _ (xsh ?Z ?d ?E ?u) = _ =>
+    rewrite (xsh_dd Z d (ext_depth (main (viR 0 X))) E (ext_depth_K (main (viR 0 X))) u u (depth_inp _) eq_refl) end.
+  etransitivity; [exact (fsub_y10 b (viR 0 X) _)|].
+  match goal with |- xsh ?Z1 ?d1 ?E1 ?u1 = xsh ?Z2 ?d2 ?E2 ?u2 =>
+    change (xsh Z1 d1 E1 u1 = xsh Z1 d2 E2 u2); apply xsh_dd; [exact (eq_sym (depth_out _))|] end.
+  set (e := main (jto0 (vjL 0 X))).
+  match goal with |- context [dof ?m] => lazymatch m with context [vjR] => change m with e end end.
+  match goal with |- context [dof ?m] => lazymatch m with context [vjL] => change m with e end end.
+  pose proof (Is_true_s_elim Hx) as Hx0.
+  destruct (option_cases (v_label (var_raw v))) as [[y El]|El];
+    [|destruct (lt_dec (v_index (var_raw v)) (ext_depth e)) as [Hi|Hi]].
+  2: { pose proof (W_inner e _ El Hi) as H.
+       rewrite (gapply0_inner (Bn n) ρ Kx Mx s0 L0 HL Hx (dof e) v H El Hi),
+               (gapply0_inner (Bn n') _ Kx Mx s0 L0 HL Hx' (dof e) v H El Hi).
+       apply hb_var. }
+  all: assert (Hr : outer (ext_depth e) (var_raw v)) by (unfold outer; intros; first [lia|congruence]).
+  all: pose proof (outer_down_wf e v Hr) as Hv'.
+  all: pose proof (napply_nmap (@pmapf (sterm (Bn n)) (sterm (Bn n')) (hb b)) ρ (down (ext_depth e) (var_raw v))) as En.
+  all: destruct (napply ρ (down (ext_depth e) (var_raw v))) as [w|[u0 ρ']] eqn:E; cbn [resmap] in En.
+  1,3: assert (H : Is_true_s (wf_var Lj (up (s0 + ext_depth e) w)))
+         by (apply Is_true_s_intro, (pay_var_wf ρ Kx Mx s0 L0 e (down (ext_depth e) (var_raw v)) w Hx0);
+             [apply Nat.eqb_eq, Is_true_s_elim, HL|exact Hv'|exact E]);
+       rewrite (gapply0_var (Bn n) ρ Kx Mx s0 L0 HL Hx (dof e) v w H Hr E),
+               (gapply0_var (Bn n') _ Kx Mx s0 L0 HL Hx' (dof e) v w H Hr En);
+       apply hb_var.
+  all: assert (Hρ : Is_true_s (aok (projT1 u0) Mx ρ')) by (apply Is_true_s_intro, (pay_payload_ok ρ Kx Mx _ u0 ρ' Hx0 Hv' E)).
+  all: assert (Hρ'' : Is_true_s (aok (projT1 u0) Mx (nmap (@pmapf (sterm (Bn n)) (sterm (Bn n')) (hb b)) ρ')))
+         by (apply Is_true_s_intro; rewrite aok_nmap; exact (Is_true_s_elim Hρ)).
+  all: pose proof (W_HL Mx s0 e HL) as HL1.
+  all: rewrite (gapply0_pay (Bn n) ρ Kx Mx s0 L0 HL Hx (dof e) v u0 ρ' HL1 Hρ Hr E).
+  all: rewrite (gapply0_pay (Bn n') _ Kx Mx s0 L0 HL Hx' (dof e) v (pmapf (hb b) u0) (nmap (pmapf (hb b)) ρ') HL1 Hρ'' Hr En).
+  all: do 2 match goal with |- context [?t] => lazymatch t with wk_with _ (dof ?e1) ?k ?u1 =>
+         let H := fresh in assert (H : t = u1) by exact (@wk_dof 1 0 F kp sy10 _ _ _ _ _ e1 k u1); rewrite H; clear H end end.
+  all: assert (Hlt : nnest ρ' < m0) by (pose proof (napply_depth_aok _ _ _ _ _ _ Hx0 E); lia).
+  all: exact (IH n n' b ρ' Hlt (projT1 u0) Mx _ _ HL1 Hρ Hρ'' (projT2 u0)).
+Qed.
+
+(** A term substitution, then the other sort's: the other sort's, then
+    the term substitution with its payloads mapped by it. *)
+Theorem comm10_sub0 {n n' K K'} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n')
+    (a : adj (sterm (F := F) (Bn n)) K K') (t : F n K) :
+  hb b K' (sub0 (Bn n) K K' a t) = sub0 (Bn n') K K' (pmap (hb b) a) (hb b K t).
+Proof.
+  unfold sub0.
+  rewrite (apply_gapply0 (Bn n) a top_HL (top_aok a)), (apply_gapply0 (Bn n') (pmap (hb b) a) top_HL (top_aok (pmap (hb b) a))).
+  exact (comm10_gapply0 (S (nnest (radj_n (adj_raw a)))) n n' b _ (Nat.lt_succ_diag_r _) K K' 0 K' top_HL (top_aok a) (top_aok (pmap (hb b) a)) t).
+Qed.
 
 End W10.
