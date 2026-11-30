@@ -170,3 +170,10 @@ Proof. commute_proof. Qed.
     types inside, the pair's law on types. *)
 #[export] Instance tm_rg_ty_commute : CommuteF (a := 0) (b := 1) (T := tm) tmty_kl.
 Proof. commuteF_proof. Qed.
+
+
+(** Term substitution: its payloads weakened past type binders, then
+    region binders.  The two weakenings' interchange comes from the
+    instances above. *)
+#[export] Instance tm_sy : SortSyntax 2 0 tm :=
+  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak20 (fun K v => (tmvar v : tm @ K)) |}.

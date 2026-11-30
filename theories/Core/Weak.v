@@ -760,3 +760,46 @@ Definition weak20 : weakening 2 0 F tv kp :=
   {| wks := wks20; wks_here := wks20_here; wks_app := wks20_app; wks_var := wks20_var; wks_kleisli := wks20_kleisli |}.
 
 End W20.
+
+(** [Swap20] at the user's sorts, from their instances: the farther
+    sort's law past the nearer on the family ([CommuteF], the nearer
+    sort's function on the family being a family function), whose
+    hypothesis, on the nearer sort's carrier, is the carrier's own law of
+    the pair ([Commute]) if the carrier keeps the farther sort, and holds
+    by computation if not.  The nearer sort's shift is a renaming, so the
+    law's hypothesis on the carrier's variables holds by computation. *)
+Ltac swap20_build :=
+  lazymatch goal with |- @Swap20 ?F ?sn ?Cn ?kn ?kcn ?scn ?sf ?Cf ?kf ?kcf ?scf =>
+    let n := fresh "n" in let n' := fresh "n'" in let f := fresh "f" in let f' := fresh "f'" in
+    let k := fresh "k" in let Kr := fresh "Kr" in let c := fresh "c" in let d := fresh "d" in
+    let E := fresh "E" in let φ := fresh "φ" in let u := fresh "u" in
+    let K := fresh "K" in let L := fresh "L" in let X := fresh "X" in let A := fresh "A" in
+    let fK := fresh "fK" in let kK := fresh "kK" in let nK := fresh "nK" in
+    let ctv := constr:(@svar (lkept sn 1) (rkept sn 1 0) Cn kcn scn) in
+    let kt := constr:(_ : FamKleisli 1 1 _ _ F) in
+    let ky := lazymatch type of kt with FamKleisli _ _ ?m _ _ => m end in
+    let kff := constr:(_ : FamKleisli 0 2 _ _ F) in
+    let kfx := lazymatch type of kff with FamKleisli _ _ ?m _ _ => m end in
+    let cF := constr:(_ : CommuteF (a := 0) (b := 1) (T := F) kt) in
+    unfold Swap20; intros n n' f f' k Kr c d E φ u; destruct Kr; symmetry;
+    refine (@commuteF_ok 0 1 _ _ F _ _ _ kt _ cF (pair ⟪[] | f | [k]⟫ n) (pair f' n')
+              (apply (zsub (mdrop 1 kfx) (⟪[] | f | [k]⟫ : scopes 0 1)) (wkext φ))
+              (shift_mc Cn ctv (B := zsub ky (zj0 (pair ⟪[] | f | [k]⟫ n : two 0 1))) c d E)
+              (shift_mc Cn ctv (B := zsub ky (zj0 (setx (pair ⟪[] | f | [k]⟫ n : two 0 1) f'))) c d E)
+              _ (pair ⟪[] | f | [k]⟫ n) (pair f' n') (shere2 0) u);
+    intros K L X A; destruct K as [[[] [fK [kK []]]] nK];
+    first
+      [ let Hc := constr:(@commute_ok 0 0 0 _ _ Cn _ _ ctv _) in
+        refine (c_move _ _ _ _ Hc (pair ⟪[] | f | []⟫ n : two 0 0) (pair f' n') (apply (zsub (mdrop 1 kfx) (⟪[] | f | [k]⟫ : scopes 0 1)) (wkext φ))
+                  (fun K2 L2 y v => shift_mc Cn ctv (B := zsub ky (zj0 (pair ⟪[] | f | [k]⟫ n : two 0 1))) c d E (zj0 K2) L2 (jto0 y) v
+                                    : Cn @ refocus (zj0 K2) L2)
+                  (fun K2 L2 y v => shift_mc Cn ctv (B := zsub ky (zj0 (setx (pair ⟪[] | f | [k]⟫ n : two 0 1) f'))) c d E (zj0 K2) L2 (jto0 y) v
+                                    : Cn @ refocus (zj0 K2) L2)
+                  _ (pair ⟪[] | fK | []⟫ nK : two 0 0) L
+                  (pair (first X) (pair (first (second X)) (pair (first (second (second X))) (second (second (second (second X)))))))
+                  A);
+        intros; reflexivity
+      | reflexivity ]
+  end.
+
+#[export] Hint Extern 1 (@Swap20 _ _ _ _ _ _ _ _ _ _ _) => swap20_build : typeclass_instances.
