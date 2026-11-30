@@ -20,7 +20,7 @@
 
 From Stdlib Require Import PArith Arith List Lia Bool StrictProp.
 From ShiftedNames.Core Require Import Trie Label Var Counts Based Skew ATrie Repr Point Deep Compose
-  Lookup Adjustment Laws Scoped Indexed Syntax Sorts Normalise Conv Names.
+  Lookup Adjustment Laws Scoped Indexed Syntax Sorts Normalise Conv Names Pair.
 Import ListNotations.
 
 (** ** Arithmetic on variables *)
@@ -872,66 +872,109 @@ Qed.
 
     A payload under binders of another sort is weakened by that sort's
     Kleisli function on the family, by the shift (its carrier's
-    variables, shifted).  Moving the focus one sort along is computation
-    on the zipper, so the other sorts are taken one at a time, nearest
-    first: the left ones ([okl]), then the right ones ([okr]).  Each entry
-    is a sort's family function at its place, with its carrier's
-    classes: found by search ([OtherKl]). *)
+    variables, shifted).  The other sorts are taken one at a time,
+    nearest first, each seen with the family's sort inserted beside it
+    ([Pair.v]'s two-hole zippers: on its right for the sorts to the left,
+    on its left for those to the right), at the distance of the sorts
+    already passed; moving to the next is computation on the zipper.
+    Each entry is a sort's function without the family's sort ([IKl]),
+    with its carrier's classes: found by search ([OtherKl]). *)
 
-Record okl_entry (a b : nat) (F : arity (radd a (S b))) : Type := OkEntry {
+Record ok_entry {a b : nat} (d : side) (q : nat) (F : arity (radd (szl d a) (S (szr d b)))) : Type := OkEntry {
   ok_s : mask;
   ok_C : arity (radd (lkept ok_s a) (S (rkept ok_s a b)));
   ok_kc : SortKleisli _ _ ok_C;
   ok_sc : SortSyntax _ _ ok_C;
-  ok_kt : FamKleisli a b ok_s ok_C F }.
+  ok_kx : IKl d q ok_s ok_C F }.
 
-Arguments OkEntry {a b F} ok_s ok_C ok_kc ok_sc ok_kt.
-Arguments ok_s {a b F} _.
-Arguments ok_C {a b F} _.
-Arguments ok_kc {a b F} _.
-Arguments ok_sc {a b F} _.
-Arguments ok_kt {a b F} _.
+Arguments OkEntry {a b d q F} ok_s ok_C ok_kc ok_sc ok_kx.
+Arguments ok_s {a b d q F} _.
+Arguments ok_C {a b d q F} _.
+Arguments ok_kc {a b d q F} _.
+Arguments ok_sc {a b d q F} _.
+Arguments ok_kx {a b d q F} _.
 
-Fixpoint okl (a b : nat) : arity (radd a (S b)) -> Type :=
-  match a with 0 => fun _ => unit | S a' => fun F => (okl_entry a' (S b) F * okl a' (S b) F)%type end.
+(** One sort's shift, by [k], on the family: at the two-hole zipper [B]
+    whose first sort is it. *)
+Definition ok_shift {a b} {d q} {F : arity (radd (szl d a) (S (szr d b)))} (e : ok_entry (a := a) (b := b) d q F)
+    (B : two a b) {n'} (k : nat) (E : n' = k + focus (first B)) (u : F @ zi d q B) : F @ zi d q (setx B n') :=
+  ok_kx e B n' (shift_m (ok_C e) (@svar _ _ _ (ok_kc e) (ok_sc e)) (B := zsub (ok_s e) (first B)) k E) B n' here u.
 
-Fixpoint okr (a b : nat) : arity (radd a (S b)) -> Type :=
-  match b with 0 => fun _ => unit | S b' => fun F => (okl_entry (S a) b' F * okr (S a) b' F)%type end.
-
-(** One sort's shift, by [d], on the family at [Z] (focused on it). *)
-Definition ok_shift {a b} {F : arity (radd a (S b))} (e : okl_entry a b F) (Z : scopes a b) {n'} (d : nat)
-    (E : n' = d + focus Z) (u : F @ Z) : F @ refocus Z n' :=
-  @fkleisli a b (ok_s e) (ok_C e) F (ok_kt e) Z n'
-    (shift_m (ok_C e) (@svar _ _ _ (ok_kc e) (ok_sc e)) (B := zsub (ok_s e) Z) d E) Z n' here u.
-
-Fixpoint wksL (a b : nat) : forall (F : arity (radd a (S b))) (o : okl a b F) (Kl Kl' : vec a) (r : vec b),
-    wit a Kl Kl Kl' Kl' -> forall k, F @ zat Kl k r -> F @ zat Kl' k r :=
-  match a as a0 return forall (F : arity (radd a0 (S b))) (o : okl a0 b F) (Kl Kl' : vec a0) (r : vec b),
-                         wit a0 Kl Kl Kl' Kl' -> forall k, F @ zat Kl k r -> F @ zat Kl' k r with
-  | 0 => fun F o Kl Kl' r w k u => u
-  | S a' => fun F o Kl Kl' r w k u =>
-      wksL a' (S b) F (snd o) (second Kl) (second Kl') (pair k r : vec (S b)) (second w) (first Kl')
-        (ok_shift (fst o) (zat (second Kl) (first Kl) (pair k r : vec (S b))) (ext_depth (first w)) (ext_depth_K (first w)) u)
+(** The sorts to the left: [n] still to pass, [m] passed (between the
+    current one and the family's sort). *)
+Fixpoint okl (n m b : nat) : arity (radd n (S (m + b))) -> Type :=
+  match n with
+  | 0 => fun _ => unit
+  | S a => fun F => (ok_entry (a := a) (b := m + b) SR m F * okl a (S m) b F)%type
   end.
 
-Fixpoint wksR (a b : nat) : forall (F : arity (radd a (S b))) (o : okr a b F) (l : vec a) (Kr Kr' : vec b),
-    wit b Kr Kr Kr' Kr' -> forall k, F @ zat l k Kr -> F @ zat l k Kr' :=
-  match b as b0 return forall (F : arity (radd a (S b0))) (o : okr a b0 F) (l : vec a) (Kr Kr' : vec b0),
-                         wit b0 Kr Kr Kr' Kr' -> forall k, F @ zat l k Kr -> F @ zat l k Kr' with
-  | 0 => fun F o l Kr Kr' w k =>
-      match Kr as x, Kr' as y return F @ zat l k (x : vec 0) -> F @ zat l k (y : vec 0) with tt, tt => fun u => u end
-  | S b' => fun F o l Kr Kr' w k u =>
-      wksR (S a) b' F (snd o) (pair k l : vec (S a)) (second Kr) (second Kr') (second w) (first Kr')
-        (ok_shift (fst o) (zat (pair k l : vec (S a)) (first Kr) (second Kr)) (ext_depth (first w)) (ext_depth_K (first w)) u)
+Fixpoint okr (n m a : nat) : arity (radd (S (m + a)) n) -> Type :=
+  match n with
+  | 0 => fun _ => unit
+  | S b => fun F => (ok_entry (a := m + a) (b := b) SL m F * okr b (S m) a F)%type
+  end.
+
+(** The current sort's zipper, the family's sort set aside. *)
+Definition frmL {a c} (Kl : vec (S a)) (mid : vec c) (k : nat) : two a c := pair (pair (second Kl) (pair (first Kl) mid)) k.
+Definition frmR {c b} (Kr : vec (S b)) (mid : vec c) (k : nat) : two c b := pair (pair mid (pair (first Kr) (second Kr))) k.
+
+Fixpoint wksL (a m b : nat) : forall (F : arity (radd (S a) (S (m + b)))) (o : okl (S a) m b F) (Kl Kl' : vec (S a))
+    (mid : vec (m + b)) k, wit (S a) Kl Kl Kl' Kl' -> F @ zi SR m (frmL Kl mid k) -> F @ zi SR m (frmL Kl' mid k) :=
+  match a as a0 return forall (F : arity (radd (S a0) (S (m + b)))) (o : okl (S a0) m b F) (Kl Kl' : vec (S a0))
+                         (mid : vec (m + b)) k, wit (S a0) Kl Kl Kl' Kl' -> F @ zi SR m (frmL Kl mid k) -> F @ zi SR m (frmL Kl' mid k) with
+  | 0 => fun F o Kl Kl' mid k w u =>
+      match second Kl as x, second Kl' as y
+        return F @ zi SR m (frmL (pair (first Kl') x : vec 1) mid k) -> F @ zi SR m (frmL (pair (first Kl') y : vec 1) mid k) with
+      | tt, tt => fun u1 => u1
+      end (ok_shift (fst o) (frmL Kl mid k) (ext_depth (first w)) (ext_depth_K (first w)) u)
+  | S a' => fun F o Kl Kl' mid k w u =>
+      wksL a' (S m) b F (snd o) (second Kl) (second Kl') (pair (first Kl') mid : vec (S m + b)) k (second w)
+        (ok_shift (fst o) (frmL Kl mid k) (ext_depth (first w)) (ext_depth_K (first w)) u)
+  end.
+
+Fixpoint wksR (b m a : nat) : forall (F : arity (radd (S (m + a)) (S b))) (o : okr (S b) m a F) (Kr Kr' : vec (S b))
+    (mid : vec (m + a)) k, wit (S b) Kr Kr Kr' Kr' -> F @ zi SL m (frmR Kr mid k) -> F @ zi SL m (frmR Kr' mid k) :=
+  match b as b0 return forall (F : arity (radd (S (m + a)) (S b0))) (o : okr (S b0) m a F) (Kr Kr' : vec (S b0))
+                         (mid : vec (m + a)) k, wit (S b0) Kr Kr Kr' Kr' -> F @ zi SL m (frmR Kr mid k) -> F @ zi SL m (frmR Kr' mid k) with
+  | 0 => fun F o Kr Kr' mid k w u =>
+      match second Kr as x, second Kr' as y
+        return F @ zi SL m (frmR (pair (first Kr') x : vec 1) mid k) -> F @ zi SL m (frmR (pair (first Kr') y : vec 1) mid k) with
+      | tt, tt => fun u1 => u1
+      end (ok_shift (fst o) (frmR Kr mid k) (ext_depth (first w)) (ext_depth_K (first w)) u)
+  | S b' => fun F o Kr Kr' mid k w u =>
+      wksR b' (S m) a F (snd o) (second Kr) (second Kr') (pair (first Kr') mid : vec (S m + a)) k (second w)
+        (ok_shift (fst o) (frmR Kr mid k) (ext_depth (first w)) (ext_depth_K (first w)) u)
   end.
 
 (** The other sorts' Kleisli functions on [F], gathered by search. *)
-Class OtherKl (a b : nat) (F : arity (radd a (S b))) : Type := other_kl : okl a b F * okr a b F.
+Definition okl_top (a b : nat) : arity (radd a (S b)) -> Type :=
+  match a with 0 => fun _ => unit | S a' => fun F => okl (S a') 0 b F end.
+Definition okr_top (a b : nat) : arity (radd a (S b)) -> Type :=
+  match b with 0 => fun _ => unit | S b' => fun F => okr (S b') 0 a F end.
+
+Class OtherKl (a b : nat) (F : arity (radd a (S b))) : Type := other_kl : okl_top a b F * okr_top a b F.
+
+Definition wks_left (a b : nat) : forall (F : arity (radd a (S b))) (o : okl_top a b F) (Kl Kl' : vec a) (r : vec b),
+    wit a Kl Kl Kl' Kl' -> forall k, F @ zat Kl k r -> F @ zat Kl' k r :=
+  match a as a0 return forall (F : arity (radd a0 (S b))) (o : okl_top a0 b F) (Kl Kl' : vec a0) (r : vec b),
+                         wit a0 Kl Kl Kl' Kl' -> forall k, F @ zat Kl k r -> F @ zat Kl' k r with
+  | 0 => fun F o Kl Kl' r w k u => u
+  | S a' => fun F o Kl Kl' r w k u => wksL a' 0 b F o Kl Kl' r k w u
+  end.
+
+Definition wks_right (a b : nat) : forall (F : arity (radd a (S b))) (o : okr_top a b F) (l : vec a) (Kr Kr' : vec b),
+    wit b Kr Kr Kr' Kr' -> forall k, F @ zat l k Kr -> F @ zat l k Kr' :=
+  match b as b0 return forall (F : arity (radd a (S b0))) (o : okr_top a b0 F) (l : vec a) (Kr Kr' : vec b0),
+                         wit b0 Kr Kr Kr' Kr' -> forall k, F @ zat l k Kr -> F @ zat l k Kr' with
+  | 0 => fun F o l Kr Kr' w k =>
+      match Kr as x, Kr' as y return F @ zat l k (x : vec 0) -> F @ zat l k (y : vec 0) with tt, tt => fun u => u end
+  | S b' => fun F o l Kr Kr' w k u => wksR b' 0 a F o Kr Kr' l k w u
+  end.
 
 (** Weakening along one step: along its left sorts' parts, then its right
     sorts'. *)
 Definition wks_of {a b} {F : arity (radd a (S b))} (o : OtherKl a b F) : wks_ty (na := a) (nb := b) (F := F) :=
-  fun Kl Kl' Kr Kr' wl wr k u => wksR a b F (snd o) Kl' Kr Kr' wr k (wksL a b F (fst o) Kl Kl' Kr wl k u).
+  fun Kl Kl' Kr Kr' wl wr k u => wks_right a b F (snd o) Kl' Kr Kr' wr k (wks_left a b F (fst o) Kl Kl' Kr wl k u).
 
 (** What the substitution's laws use of it: along no binders it is
     nothing, along two steps one then the other, it keeps the sort's

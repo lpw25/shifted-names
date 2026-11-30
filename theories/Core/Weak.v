@@ -118,6 +118,7 @@ End LiftWeak.
 Section AlongOwn.
 
 Context {na nb : nat} {F : arity (radd na (S nb))} {kp : SortKleisli na nb F} {sy : SortSyntax na nb F}.
+Context {ok : OtherKl na nb F} (WF : wk_facts F svar kp (wks_of ok)).
 
 Lemma fapp_dof_under (Bo : scopes na nb) {N M K1 L1 K L} (e : ext N M K1 L1) (z : descent na nb (refocus Bo (S K1)) (S L1) K L) :
   fapp (dof (B := Bo) (ext_under e)) z = fapp (dof (B := Bo) e) (fapp (sfocus (K := refocus Bo K1) (L := L1)) z).
@@ -136,7 +137,7 @@ Proof.
   revert K L z v; induction e as [|K1 L1 e IH]; intros K L z v.
   - exact (f_equal (fun x => apply Bo b K L x v) (fapp_here_l z)).
   - rewrite fapp_dof_under, IH; cbn [lifte].
-    exact (apply_lift_rebase Bo (lifte e b) z v).
+    exact (apply_lift_rebase WF Bo (lifte e b) z v).
 Qed.
 
 End AlongOwn.
@@ -170,34 +171,35 @@ Arguments shift_mc {a b} & F tv {B M} c k E.
     substituted sort ([IKl]) and that function's laws. *)
 Section XFrame.
 
-Context {a b : nat} (q : nat) {s : mask} {C : arity (radd (lkept s a) (S (rkept s a b)))} {T : arity (radd a (S (S b)))}
-  {kx : IKl q s C T} {kc : SortKleisli (lkept s a) (rkept s a b) C} {sc : SortSyntax (lkept s a) (rkept s a b) C}
-  {kxl : IKlLaws q kx}.
+Context {a b : nat} (dd : side) (q : nat) {s : mask} {C : arity (radd (lkept s a) (S (rkept s a b)))}
+  {T : arity (radd (szl dd a) (S (szr dd b)))}
+  {kx : IKl dd q s C T} {kc : SortKleisli (lkept s a) (rkept s a b) C} {sc : SortSyntax (lkept s a) (rkept s a b) C}
+  {kxl : IKlLaws dd q kx}.
 
 Local Notation ctv := (@svar _ _ C kc sc).
 Local Notation LC := (@slaws _ _ C kc sc).
-Local Notation LX := (@ikl_ok _ _ _ _ _ _ kx _ _ kxl).
+Local Notation LX := (@ikl_ok _ _ _ _ _ _ _ kx _ _ kxl).
 
 (** The other sort's shift by [d] at the root. *)
-Definition xsh (Z : two a b) {N K} (d : nat) (E : K = d + N) (t : T @ zi q (setx Z N)) : T @ zi q (setx Z K) :=
+Definition xsh (Z : two a b) {N K} (d : nat) (E : K = d + N) (t : T @ zi dd q (setx Z N)) : T @ zi dd q (setx Z K) :=
   kx (setx Z N) K (shift_m C ctv (B := zsub s (first (setx Z N))) d E) (setx Z N) K here t.
 
-Lemma xsh_0 (Z : two a b) {N} (E : N = 0 + N) (t : T @ zi q (setx Z N)) : xsh Z 0 E t = t.
+Lemma xsh_0 (Z : two a b) {N} (E : N = 0 + N) (t : T @ zi dd q (setx Z N)) : xsh Z 0 E t = t.
 Proof.
   unfold xsh.
-  refine (eq_trans (il_ext _ _ LX (setx Z N) N _ (unit_m _ _ C ctv (B := zsub s (first (setx Z N))))
+  refine (eq_trans (il_ext _ _ _ LX (setx Z N) N _ (unit_m _ _ C ctv (B := zsub s (first (setx Z N))))
                       (fun K L x v => shift_m_0 C ctv (B := zsub s (first (setx Z N))) E K L x v) _ _ here t) _).
-  exact (il_unit _ _ LX (setx Z N) (setx Z N) here t).
+  exact (il_unit _ _ _ LX (setx Z N) (setx Z N) here t).
 Qed.
 
 (** Two shifts are one. *)
 Lemma xsh_xsh (Z : two a b) {n1 n2 n3} d1 d2 (E1 : n3 = d1 + n2) (E2 : n2 = d2 + n1) (E3 : n3 = (d1 + d2) + n1)
-    (u : T @ zi q (setx Z n1)) :
+    (u : T @ zi dd q (setx Z n1)) :
   xsh Z d1 E1 (xsh Z d2 E2 u) = xsh Z (d1 + d2) E3 u.
 Proof.
   unfold xsh.
-  refine (eq_trans (eq_sym (il_assoc _ _ LX (setx Z n1) n3 n2 _ _ (setx Z n1) n3 here u)) _).
-  apply (il_ext _ _ LX); intros K L z v; unfold comp_m.
+  refine (eq_trans (eq_sym (il_assoc _ _ _ LX (setx Z n1) n3 n2 _ _ (setx Z n1) n3 here u)) _).
+  apply (il_ext _ _ _ LX); intros K L z v; unfold comp_m.
   unfold shift_m; rewrite !(s_var _ _ _ _ _ LC); cbv beta; f_equal; apply var_eq; cbn [var_raw].
   match goal with |- shc d1 ?a (shc d2 ?b ?w) = shc _ ?c ?w =>
     replace a with c by exact (eq_sym (depth_fright n2 z)); replace b with c by exact (eq_sym (depth_fleft n2 z)) end.
@@ -205,15 +207,15 @@ Proof.
 Qed.
 
 Lemma xsh_xsh_any (Z : two a b) {n1 n2 n3} d1 d2 d (E1 : n3 = d1 + n2) (E2 : n2 = d2 + n1) (E : n3 = d + n1)
-    (u : T @ zi q (setx Z n1)) :
+    (u : T @ zi dd q (setx Z n1)) :
   d = d1 + d2 -> xsh Z d1 E1 (xsh Z d2 E2 u) = xsh Z d E u.
 Proof. intros ->; apply xsh_xsh. Qed.
 
-Lemma xsh_d (Z : two a b) {n n'} d d' (E : n' = d + n) (E' : n' = d' + n) (u : T @ zi q (setx Z n)) :
+Lemma xsh_d (Z : two a b) {n n'} d d' (E : n' = d + n) (E' : n' = d' + n) (u : T @ zi dd q (setx Z n)) :
   d = d' -> xsh Z d E u = xsh Z d' E' u.
 Proof. intros ->; reflexivity. Qed.
 
-Lemma xsh_dd (Z : two a b) {n n'} d d' (E : n' = d + n) (E' : n' = d' + n) (u u' : T @ zi q (setx Z n)) :
+Lemma xsh_dd (Z : two a b) {n n'} d d' (E : n' = d + n) (E' : n' = d' + n) (u u' : T @ zi dd q (setx Z n)) :
   d = d' -> u = u' -> xsh Z d E u = xsh Z d' E' u'.
 Proof. intros -> ->; reflexivity. Qed.
 
@@ -223,25 +225,31 @@ Proof. induction e; cbn; [reflexivity|rewrite IHe; reflexivity]. Qed.
 Lemma depth_out {N M K L} (e : ext N M K L) : ext_depth (ext_out e) = ext_depth e.
 Proof. induction e; cbn; [reflexivity|rewrite IHe; reflexivity]. Qed.
 
+(** The first sort's own binders along a descent, without the second
+    sort and restricted to the carrier: the same. *)
+Lemma depth_jfree {B K : two a b} {M L} (y : descent (szl dd a) (szr dd b) (zi dd q B) M (zi dd q K) L) :
+  ext_depth (main (restrict s (jfree dd q y))) = ext_depth (main y).
+Proof. destruct dd; reflexivity. Qed.
+
 (** Along [y], a shift by [d] of a term shifted by [y]'s binders of the
     other sort: the other order. *)
 Lemma xsh_y (B K : two a b) {n' nK nK'} d (E : n' = d + focus (first B))
-    (y : descent a (S b) (zi q B) n' (zi q (setx K nK)) nK') (u : T @ zi q (setx K (focus (first B)))) :
+    (y : descent (szl dd a) (szr dd b) (zi dd q B) n' (zi dd q (setx K nK)) nK') (u : T @ zi dd q (setx K (focus (first B)))) :
   kx B n' (shift_m C ctv (B := zsub s (first B)) d E) (setx K nK) nK' y (xsh K (ext_depth (main y)) (ext_depth_K (main y)) u)
   = xsh K (ext_depth (main y)) (ext_depth_L (main y)) (xsh K d E u).
 Proof.
   set (c := ext_depth (main y)).
   rewrite <- (fapp_here_r y) at 1.
-  refine (eq_trans (eq_sym (il_rebase _ _ LX B n' _ (setx K nK) nK' y (setx K nK) nK' here _)) _).
+  refine (eq_trans (eq_sym (il_rebase _ _ _ LX B n' _ (setx K nK) nK' y (setx K nK) nK' here _)) _).
   unfold xsh.
-  refine (eq_trans (eq_sym (il_assoc _ _ LX (setx K (focus (first B))) nK' nK _ _ (setx K (focus (first B))) nK' here u)) _).
-  refine (eq_trans _ (il_assoc _ _ LX (setx K (focus (first B))) nK' n' _ _ (setx K (focus (first B))) nK' here u)).
-  apply (il_ext _ _ LX); intros K2 L2 z v; unfold comp_m, rebase_m.
+  refine (eq_trans (eq_sym (il_assoc _ _ _ LX (setx K (focus (first B))) nK' nK _ _ (setx K (focus (first B))) nK' here u)) _).
+  refine (eq_trans _ (il_assoc _ _ _ LX (setx K (focus (first B))) nK' n' _ _ (setx K (focus (first B))) nK' here u)).
+  apply (il_ext _ _ _ LX); intros K2 L2 z v; unfold comp_m, rebase_m.
   unfold shift_m; rewrite !(s_var _ _ _ _ _ LC); cbv beta; f_equal; apply var_eq; cbn [var_raw].
   match goal with |- shc d ?a (shc c ?b ?w) = shc c ?a' (shc d ?b' ?w) =>
     replace a with (c + ext_depth (main z))
       by (symmetry; refine (eq_trans (depth_fapp _ _) _);
-          refine (eq_trans (f_equal2 Nat.add (depth_fright nK z) eq_refl) _);
+          refine (eq_trans (f_equal2 Nat.add (depth_fright nK z) (depth_jfree y)) _);
           apply Nat.add_comm);
     replace b with (ext_depth (main z)) by exact (eq_sym (depth_fleft nK z));
     replace a' with (ext_depth (main z)) by exact (eq_sym (depth_fright n' z));
@@ -252,36 +260,36 @@ Qed.
 
 (** The other sort's shift by [d], lifted under [c] of its binders, at the
     root. *)
-Definition xshc (Z : two a b) {N K} (c d : nat) (E : K = d + N) (t : T @ zi q (setx Z N)) : T @ zi q (setx Z K) :=
+Definition xshc (Z : two a b) {N K} (c d : nat) (E : K = d + N) (t : T @ zi dd q (setx Z N)) : T @ zi dd q (setx Z K) :=
   kx (setx Z N) K (shift_mc C ctv (B := zsub s (first (setx Z N))) c d E) (setx Z N) K here t.
 
 (** Lifted under no binders, the shift. *)
-Lemma xshc_0 (Z : two a b) {N K} d (E : K = d + N) (t : T @ zi q (setx Z N)) : xshc Z 0 d E t = xsh Z d E t.
+Lemma xshc_0 (Z : two a b) {N K} d (E : K = d + N) (t : T @ zi dd q (setx Z N)) : xshc Z 0 d E t = xsh Z d E t.
 Proof. reflexivity. Qed.
 
 (** Along a descent, a shift is the shift lifted under the descent's
     binders of the sort, at its end. *)
 Lemma xsh_along (B K : two a b) {n' nK nK'} d (E : n' = d + focus (first B))
-    (y : descent a (S b) (zi q B) n' (zi q (setx K nK)) nK') (E' : nK' = d + nK) (t : T @ zi q (setx K nK)) :
+    (y : descent (szl dd a) (szr dd b) (zi dd q B) n' (zi dd q (setx K nK)) nK') (E' : nK' = d + nK) (t : T @ zi dd q (setx K nK)) :
   kx B n' (shift_m C ctv (B := zsub s (first B)) d E) (setx K nK) nK' y t = xshc K (ext_depth (main y)) d E' t.
 Proof.
   rewrite <- (fapp_here_r y) at 1.
-  refine (eq_trans (eq_sym (il_rebase _ _ LX B n' _ (setx K nK) nK' y (setx K nK) nK' here t)) _).
+  refine (eq_trans (eq_sym (il_rebase _ _ _ LX B n' _ (setx K nK) nK' y (setx K nK) nK' here t)) _).
   unfold xshc.
-  apply (il_ext _ _ LX); intros K2 L2 z v; unfold rebase_m, shift_m, shift_mc.
+  apply (il_ext _ _ _ LX); intros K2 L2 z v; unfold rebase_m, shift_m, shift_mc.
   f_equal; apply var_eq; cbn [var_raw]; f_equal.
-  refine (eq_trans (depth_fapp _ _) _); apply Nat.add_comm.
+  refine (eq_trans (depth_fapp _ _) _); rewrite (depth_jfree y); apply Nat.add_comm.
 Qed.
 
 (** The lifted shift after the shift by its cut: the other order. *)
 Lemma xshc_xsh (K : two a b) {n n' m m'} c d (Ec : m = c + n) (Ed : n' = d + n) (Ed' : m' = d + m) (Ec' : m' = c + n')
-    (u : T @ zi q (setx K n)) :
+    (u : T @ zi dd q (setx K n)) :
   xshc K c d Ed' (xsh K c Ec u) = xsh K c Ec' (xsh K d Ed u).
 Proof.
   unfold xshc, xsh.
-  refine (eq_trans (eq_sym (il_assoc _ _ LX (setx K n) m' m _ _ (setx K n) m' here u)) _).
-  refine (eq_trans _ (il_assoc _ _ LX (setx K n) m' n' _ _ (setx K n) m' here u)).
-  apply (il_ext _ _ LX); intros K2 L2 z v; unfold comp_m.
+  refine (eq_trans (eq_sym (il_assoc _ _ _ LX (setx K n) m' m _ _ (setx K n) m' here u)) _).
+  refine (eq_trans _ (il_assoc _ _ _ LX (setx K n) m' n' _ _ (setx K n) m' here u)).
+  apply (il_ext _ _ _ LX); intros K2 L2 z v; unfold comp_m.
   unfold shift_m, shift_mc; rewrite !(s_var _ _ _ _ _ LC); cbv beta; f_equal; apply var_eq; cbn [var_raw].
   match goal with |- shc d (c + ?a) (shc c ?b ?w) = shc c ?a' (shc d ?b' ?w) =>
     replace a with (ext_depth (main z)) by exact (eq_sym (depth_fright m z));
@@ -297,37 +305,29 @@ End XFrame.
 Section W10.
 
 Context {F : arity (radd 1 1)} {kp : SortKleisli 1 0 F} (tv : forall K, var (focus K) -> F @ K).
-Context {s : mask} {C : arity (radd (lkept s 0) (S (rkept s 0 0)))} {kx : IKl (a := 0) (b := 0) 0 s C F}
-  {kc : SortKleisli (lkept s 0) (rkept s 0 0) C} {sc : SortSyntax (lkept s 0) (rkept s 0 0) C} {kxl : IKlLaws 0 kx}.
+Context {s : mask} {C : arity (radd (lkept s 0) (S (rkept s 0 0)))} {kx : IKl (a := 0) (b := 0) SR 0 s C F}
+  {kc : SortKleisli (lkept s 0) (rkept s 0 0) C} {sc : SortSyntax (lkept s 0) (rkept s 0 0) C} {kxl : IKlLaws SR 0 kx}.
 
 Local Notation ctv := (@svar _ _ C kc sc).
 Local Notation LC := (@slaws _ _ C kc sc).
-Local Notation LX := (@ikl_ok _ _ _ _ _ _ kx _ _ kxl).
+Local Notation LX := (@ikl_ok _ _ _ _ _ _ _ kx _ _ kxl).
 
 (** The substituted sort's zipper as the other sort's two-hole zipper. *)
 Definition z10 (Kl : vec 1) (k : nat) (Kr : vec 0) : two 0 0 := pair (pair (second Kl) (pair (first Kl) Kr)) k.
 
-(** A payload weakened along the other sort's binders: its substitution
-    by the weakening adjustment. *)
-Definition wks10 : forall Kl Kl' Kr Kr', wit 1 Kl Kl Kl' Kl' -> wit 0 Kr Kr Kr' Kr' ->
-    forall k, F @ zat Kl k Kr -> F @ zat Kl' k Kr' :=
-  fun Kl Kl' Kr Kr' wl wr k u =>
-    kx (setx (z10 Kl k Kr) (first Kl)) (first Kl') (apply (zsub s (first (z10 Kl k Kr))) (wkext (first wl)))
-       (setx (z10 Kl k Kr) (first Kl)) (first Kl') here u.
+(** The family's other-sort functions: this one. *)
+Definition ok10 : OtherKl 1 0 F := ((OkEntry s C kc sc kx, tt), tt).
 
+(** A payload weakened along the other sort's binders: its shift. *)
+Definition wks10 : forall Kl Kl' Kr Kr', wit 1 Kl Kl Kl' Kl' -> wit 0 Kr Kr Kr' Kr' ->
+    forall k, F @ zat Kl k Kr -> F @ zat Kl' k Kr' := wks_of ok10.
 
 Lemma wks10_xsh Kl Kl' Kr Kr' (wl : wit 1 Kl Kl Kl' Kl') wr k u :
-  wks10 Kl Kl' Kr Kr' wl wr k u = xsh 0 (z10 Kl k Kr) (ext_depth (first wl)) (ext_depth_K (first wl)) u.
-Proof.
-  exact (il_ext _ _ LX (setx (z10 Kl k Kr) (first Kl)) (first Kl') _ _
-           (fun K' L' x v => apply_wkext (zsub s (first (z10 Kl k Kr))) (first wl) x v)
-           (setx (z10 Kl k Kr) (first Kl)) (first Kl') here u).
-Qed.
-
-
+  wks10 Kl Kl' Kr Kr' wl wr k u = xsh SR 0 (z10 Kl k Kr) (ext_depth (first wl)) (ext_depth_K (first wl)) u.
+Proof. destruct Kl as [n []], Kl' as [n' []], Kr, Kr'; reflexivity. Qed.
 
 Lemma wks10_here Kl Kr k u : wks10 Kl Kl Kr Kr (whome 1 Kl Kl) (whome 0 Kr Kr) k u = u.
-Proof. exact (eq_trans (wks10_xsh Kl Kl Kr Kr (whome 1 Kl Kl) (whome 0 Kr Kr) k u) (xsh_0 0 (z10 Kl k Kr) _ u)). Qed.
+Proof. exact (eq_trans (wks10_xsh Kl Kl Kr Kr (whome 1 Kl Kl) (whome 0 Kr Kr) k u) (xsh_0 SR 0 (z10 Kl k Kr) _ u)). Qed.
 
 (** Along two steps, the shifts add up. *)
 Lemma wks10_app (Kl Kl' Kl'' : vec 1) (Kr Kr' Kr'' : vec 0) wl1 wl2 wr1 wr2 k u :
@@ -338,19 +338,19 @@ Proof.
     (wks10_xsh Kl' Kl'' Kr' Kr'' wl2 wr2 k).
   destruct Kl as [n []], Kl' as [n' []], Kl'' as [n'' []], Kr, Kr', Kr'', wl1 as [e1 []], wl2 as [e2 []].
   cbn [wapp first].
-  refine (eq_trans _ (eq_sym (xsh_xsh 0 (z10 (pair n tt) k tt) (ext_depth e2) (ext_depth e1) _ _
+  refine (eq_trans _ (eq_sym (xsh_xsh SR 0 (z10 (pair n tt) k tt) (ext_depth e2) (ext_depth e1) _ _
              (eq_trans (ext_depth_K (ext_app e1 e2)) (f_equal (fun q => q + n) (ext_depth_app e1 e2))) u))).
-  apply (xsh_d 0); apply ext_depth_app.
+  apply (xsh_d SR 0); apply ext_depth_app.
 Qed.
 
-Context {cm : Commute (a := 0) (b := 0) 0 F tv}.
+Context {cm : Commute (a := 0) (b := 0) SR 0 F tv}.
 
 (** The other sort's substitution keeps this sort's variables. *)
 Lemma wks10_var (Kl Kl' : vec 1) (Kr Kr' : vec 0) (wl : wit 1 Kl Kl Kl' Kl') (wr : wit 0 Kr Kr Kr' Kr') k (v : var k) :
   wks10 Kl Kl' Kr Kr' wl wr k (tv (zat Kl k Kr) v) = tv (zat Kl' k Kr') v.
 Proof.
   destruct Kl as [n []], Kl' as [n' []], Kr, Kr', wl as [e []].
-  exact (c_var _ _ _ _ commute_ok (z10 (pair n tt) k tt) n' (apply (zsub s (first (z10 (pair n tt) k tt))) (wkext e))
+  exact (c_var _ _ _ _ _ commute_ok (z10 (pair n tt) k tt) n' (shift_m C ctv (B := zsub s (first (z10 (pair n tt) k tt))) (ext_depth e) (ext_depth_K e))
            (z10 (pair n tt) k tt) n' here v).
 Qed.
 
@@ -359,29 +359,27 @@ Section Kl.
 Context (n n' k l : nat) (e : ext n n n' n') (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat (pair n tt : vec 1) l2 (tt : vec 0)).
 
 Let B := z10 (pair n tt) k tt.
-Let g := apply (zsub s (first B)) (wkext e).
-Let f : ymorph 0 (fun K : two 0 0 => F @ zi 0 K) B l :=
+Let g := shift_m C ctv (B := zsub s (first B)) (ext_depth e) (ext_depth_K e).
+Let f : ymorph SR 0 (fun K : two 0 0 => F @ zi SR 0 K) B l :=
   fun K L y v => wkm_with (na := 1) (nb := 0) wks10 (B := zat (pair n tt : vec 1) k (tt : vec 0)) h (zj0 K) L (jto0 y) v.
-Let f' : ymorph 0 (fun K : two 0 0 => F @ zi 0 K) (setx B n') l :=
+Let f' : ymorph SR 0 (fun K : two 0 0 => F @ zi SR 0 K) (setx B n') l :=
   fun K L y v => wkm_with (na := 1) (nb := 0) wks10 (B := zat (pair n' tt : vec 1) k (tt : vec 0))
                    (fun k2 l2 e2 v => wks10 (pair n tt) (pair n' tt) tt tt (pair e tt) tt l2 (h k2 l2 e2 v)) (zj0 K) L (jto0 y) v.
 
-Lemma wks10_kl_hyp K L (X : step2 0 B (pair n' l) K L) v :
-  kx (sety B l) n' g (sety K (second L)) (first L) (viR 0 X) (f K (second L) (vjL 0 X) v)
-  = f' (setx K (first L)) (second L) (vjR 0 X) v.
+Lemma wks10_kl_hyp K L (X : step2 SR 0 B (pair n' l) K L) v :
+  kx (sety B l) n' g (sety K (second L)) (first L) (viR SR 0 X) (f K (second L) (vjL SR 0 X) v)
+  = f' (setx K (first L)) (second L) (vjR SR 0 X) v.
 Proof.
-  refine (eq_trans (il_ext _ _ LX (sety B l) n' g (shift_m C ctv (B := zsub s (first (sety B l))) (ext_depth e) (ext_depth_K e))
-                     (fun K' L' x v' => apply_wkext (zsub s (first B)) e x v') _ _ (viR 0 X) _) _).
   destruct K as [[Kl0 [nK Kr0]] kK], L as [Li Lj]; destruct Kl0, Kr0.
   unfold f, f'; cbv beta delta [wkm_with wk_with].
   repeat match goal with |- context [wks10 ?a ?b ?c ?d ?e1 ?f1 ?g1 ?h1] => rewrite (wks10_xsh a b c d e1 f1 g1 h1) end.
-  match goal with |- kx _ _ _ _ _ _ (xsh 0 ?Z ?d ?E ?u) = _ =>
-    rewrite (xsh_dd 0 Z d (ext_depth (main (viR 0 X))) E (ext_depth_K (main (viR 0 X))) u u (depth_inp _) eq_refl) end.
-  etransitivity; [exact (xsh_y 0 (sety B l) (sety (pair ⟪[] | nK | []⟫ kK : two 0 0) Lj) (ext_depth e) (ext_depth_K e) (viR 0 X) _)|].
-  match goal with |- xsh 0 ?Z1 ?d1 ?E1 ?u1 = xsh 0 ?Z2 ?d2 ?E2 ?u2 =>
-    change (xsh 0 Z1 d1 E1 u1 = xsh 0 Z1 d2 E2 u2); apply (xsh_dd 0); [exact (eq_sym (depth_out _))|] end.
-  match goal with |- xsh 0 ?Z1 ?d1 ?E1 ?u1 = xsh 0 ?Z2 ?d2 ?E2 ?u2 =>
-    change (xsh 0 Z1 d1 E1 u1 = xsh 0 Z1 d2 E2 u2); apply (xsh_dd 0); reflexivity end.
+  match goal with |- kx _ _ _ _ _ _ (xsh SR 0 ?Z ?d ?E ?u) = _ =>
+    rewrite (xsh_dd SR 0 Z d (ext_depth (main (viR SR 0 X))) E (ext_depth_K (main (viR SR 0 X))) u u (depth_inp _) eq_refl) end.
+  etransitivity; [exact (xsh_y SR 0 (sety B l) (sety (pair ⟪[] | nK | []⟫ kK : two 0 0) Lj) (ext_depth e) (ext_depth_K e) (viR SR 0 X) _)|].
+  match goal with |- xsh SR 0 ?Z1 ?d1 ?E1 ?u1 = xsh SR 0 ?Z2 ?d2 ?E2 ?u2 =>
+    change (xsh SR 0 Z1 d1 E1 u1 = xsh SR 0 Z1 d2 E2 u2); apply (xsh_dd SR 0); [exact (eq_sym (depth_out _))|] end.
+  match goal with |- xsh SR 0 ?Z1 ?d1 ?E1 ?u1 = xsh SR 0 ?Z2 ?d2 ?E2 ?u2 =>
+    change (xsh SR 0 Z1 d1 E1 u1 = xsh SR 0 Z1 d2 E2 u2); apply (xsh_dd SR 0); reflexivity end.
 Qed.
 
 End Kl.
@@ -393,28 +391,34 @@ Lemma wks10_kleisli (Kl Kl' : vec 1) (Kr Kr' : vec 0) wl wr k l (h : forall k2 l
       (wks10 Kl Kl' Kr Kr' wl wr k T).
 Proof.
   destruct Kl as [n []], Kl' as [n' []], Kr, Kr', wl as [e []], wr.
-  exact (c_move _ _ _ _ commute_ok (z10 (pair n tt) k tt) (pair n' l) _ _ _ (wks10_kl_hyp n n' k l e h)
-           (z10 (pair n tt) k tt) (pair n' l) (shere2 0) T).
+  exact (c_move _ _ _ _ _ commute_ok (z10 (pair n tt) k tt) (pair n' l) _ _ _ (wks10_kl_hyp n n' k l e h)
+           (z10 (pair n tt) k tt) (pair n' l) (shere2 SR 0) T).
 Qed.
 
-(** The weakening of a family with one other sort, to the left. *)
-Definition weak10 : weakening 1 0 F tv kp :=
-  {| wks := wks10; wks_here := wks10_here; wks_app := wks10_app; wks_var := wks10_var; wks_kleisli := wks10_kleisli |}.
+(** The weakening's facts, for a family with one other sort, to the left. *)
+Lemma w10_facts : wk_facts F tv kp (wks_of ok10).
+Proof.
+  split; [exact wks10_here|split; [exact wks10_app|split; [exact wks10_var|]]].
+  intros Kl Kl' Kr Kr' wl wr k l h T; exact (wks10_kleisli Kl Kl' Kr Kr' wl wr k l h T).
+Qed.
 
 (** *** The other sort's substitution moves past this sort's
 
     [t [[a]] {{b}} = t {{b}} [[(fun k u => u {{b}}) <$> a]]]: [names]
     pushes the other sort's substitutions inside this sort's. *)
 
+(** The carrier's own other-sort functions, and their facts. *)
+Context {okc : OtherKl (lkept s 0) (rkept s 0 0) C} (WFc : wk_facts C ctv kc (wks_of okc)).
+
 (** The other sort's substitution, at any scope of this sort. *)
 Definition hb {n n'} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n') k (u : F n k) : F n' k :=
   kx (pair ⟪[] | n | []⟫ k : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b) (pair ⟪[] | n | []⟫ k : two 0 0) n' here u.
 
 Lemma xsh_hb {n K k} (e : ext n n K K) (E : K = ext_depth e + n) (u : F n k) :
-  xsh 0 (pair ⟪[] | n | []⟫ k : two 0 0) (ext_depth e) E u = hb (wkext e) k u.
+  xsh SR 0 (pair ⟪[] | n | []⟫ k : two 0 0) (ext_depth e) E u = hb (wkext e) k u.
 Proof.
   symmetry.
-  exact (il_ext _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) K _ _ (fun K' L' x v => apply_wkext (zsub s (⟪[] | n | []⟫ : scopes 0 0)) e x v)
+  exact (il_ext _ _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) K _ _ (fun K' L' x v => apply_wkext (zsub s (⟪[] | n | []⟫ : scopes 0 0)) e x v)
            (pair ⟪[] | n | []⟫ k : two 0 0) K here u).
 Qed.
 
@@ -422,46 +426,48 @@ Lemma hb_comp {n m p k} (a : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0)
   hb a k (hb b k u) = hb (compose a b) k u.
 Proof.
   unfold hb.
-  refine (eq_trans (eq_sym (il_assoc _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) p m _ _ (pair ⟪[] | n | []⟫ k : two 0 0) p here u)) _).
-  exact (il_ext _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) p _ _ (fun K L x v => apply_compose (zsub s (⟪[] | n | []⟫ : scopes 0 0)) a b x v)
+  refine (eq_trans (eq_sym (il_assoc _ _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) p m _ _ (pair ⟪[] | n | []⟫ k : two 0 0) p here u)) _).
+  exact (il_ext _ _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) p _ _ (fun K L x v => apply_compose WFc (zsub s (⟪[] | n | []⟫ : scopes 0 0)) a b x v)
            (pair ⟪[] | n | []⟫ k : two 0 0) p here u).
 Qed.
 
 (** Along a descent, the substitution lifted under its sort's binders, at
     the root. *)
 Lemma fk_along10 {n n' l nK nK' L} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n')
-    (y : descent 0 1 (zi 0 (pair ⟪[] | n | []⟫ l : two 0 0)) n' (zi 0 (pair ⟪[] | nK | []⟫ L : two 0 0)) nK') (t : F nK L) :
+    (y : descent 0 1 (zi SR 0 (pair ⟪[] | n | []⟫ l : two 0 0)) n' (zi SR 0 (pair ⟪[] | nK | []⟫ L : two 0 0)) nK') (t : F nK L) :
   kx (pair ⟪[] | n | []⟫ l : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b) (pair ⟪[] | nK | []⟫ L : two 0 0) nK' y t
   = hb (lifte (main y) b) L t.
 Proof.
   rewrite <- (fapp_here_r y) at 1.
-  refine (eq_trans (eq_sym (il_rebase _ _ LX _ _ _ (pair ⟪[] | nK | []⟫ L : two 0 0) nK' y (pair ⟪[] | nK | []⟫ L : two 0 0) nK' here t)) _).
+  refine (eq_trans (eq_sym (il_rebase _ _ _ LX _ _ _ (pair ⟪[] | nK | []⟫ L : two 0 0) nK' y (pair ⟪[] | nK | []⟫ L : two 0 0) nK' here t)) _).
   unfold hb.
-  apply (il_ext _ _ LX); intros K2 L2 z v; unfold rebase_m.
-  replace (restrict s (jfree 0 y)) with (dof (B := zsub s (⟪[] | n | []⟫ : scopes 0 0)) (main y))
+  apply (il_ext _ _ _ LX); intros K2 L2 z v; unfold rebase_m.
+  replace (restrict s (jfree SR 0 y)) with (dof (B := zsub s (⟪[] | n | []⟫ : scopes 0 0)) (main y))
     by (destruct y as [[] [e [er []]]]; reflexivity).
-  exact (apply_lifte_rebase (zsub s (⟪[] | n | []⟫ : scopes 0 0)) (main y) b z v).
+  exact (apply_lifte_rebase WFc (zsub s (⟪[] | n | []⟫ : scopes 0 0)) (main y) b z v).
 Qed.
 
 (** Along a descent, the substitution of a term weakened by its binders
     of the other sort: the weakening of the substitution. *)
 Lemma fsub_y10 {n n' l nK nK' L} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n')
-    (y : descent 0 1 (zi 0 (pair ⟪[] | n | []⟫ l : two 0 0)) n' (zi 0 (pair ⟪[] | nK | []⟫ L : two 0 0)) nK') (u : F n L) :
+    (y : descent 0 1 (zi SR 0 (pair ⟪[] | n | []⟫ l : two 0 0)) n' (zi SR 0 (pair ⟪[] | nK | []⟫ L : two 0 0)) nK') (u : F n L) :
   kx (pair ⟪[] | n | []⟫ l : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b) (pair ⟪[] | nK | []⟫ L : two 0 0) nK' y
-     (xsh 0 (pair ⟪[] | n | []⟫ L : two 0 0) (ext_depth (main y)) (ext_depth_K (main y)) u)
-  = xsh 0 (pair ⟪[] | n' | []⟫ L : two 0 0) (ext_depth (main y)) (ext_depth_L (main y)) (hb b L u).
+     (xsh SR 0 (pair ⟪[] | n | []⟫ L : two 0 0) (ext_depth (main y)) (ext_depth_K (main y)) u)
+  = xsh SR 0 (pair ⟪[] | n' | []⟫ L : two 0 0) (ext_depth (main y)) (ext_depth_L (main y)) (hb b L u).
 Proof.
   refine (eq_trans (fk_along10 b y _) _).
   set (e := main y).
-  rewrite (xsh_dd 0 (pair ⟪[] | n | []⟫ L : two 0 0) _ (ext_depth (ext_inp e)) _ (ext_depth_K (ext_inp e)) u u (eq_sym (depth_inp e)) eq_refl), xsh_hb.
-  rewrite (xsh_dd 0 (pair ⟪[] | n' | []⟫ L : two 0 0) _ (ext_depth (ext_out e)) _ (ext_depth_K (ext_out e)) (hb b L u) (hb b L u) (eq_sym (depth_out e)) eq_refl), xsh_hb.
+  rewrite (xsh_dd SR 0 (pair ⟪[] | n | []⟫ L : two 0 0) _ (ext_depth (ext_inp e)) _ (ext_depth_K (ext_inp e)) u u (eq_sym (depth_inp e)) eq_refl), xsh_hb.
+  rewrite (xsh_dd SR 0 (pair ⟪[] | n' | []⟫ L : two 0 0) _ (ext_depth (ext_out e)) _ (ext_depth_K (ext_out e)) (hb b L u) (hb b L u) (eq_sym (depth_out e)) eq_refl), xsh_hb.
   rewrite !hb_comp.
   f_equal; exact (lifte_wkext e b (ext_inp e) (ext_out e) (depth_inp e) (depth_out e)).
 Qed.
 
 (** This sort's class, its weakening the one above. *)
 Context (LF : sort_laws 1 0 F tv kp).
-#[local] Instance sy10 : SortSyntax 1 0 F := {| svar := tv; slaws := LF; sweak := weak10 |}.
+#[local] Instance sy10 : SortSyntax 1 0 F := {| svar := tv; slaws := LF |}.
+#[local] Existing Instance ok10.
+Let WF10 : wk_facts F (@svar _ _ F kp sy10) kp (wks_of ok10) := w10_facts.
 
 Local Notation Bn n := (⟪[n] | 0 | []⟫ : scopes 1 0).
 
@@ -469,7 +475,7 @@ Local Notation Bn n := (⟪[n] | 0 | []⟫ : scopes 1 0).
 Lemma hb_var {n n' k} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n') (v : var k) :
   hb b k (tv (zat (pair n tt : vec 1) k (tt : vec 0)) v) = tv (zat (pair n' tt : vec 1) k (tt : vec 0)) v.
 Proof.
-  exact (c_var _ _ _ _ commute_ok (pair ⟪[] | n | []⟫ k : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b)
+  exact (c_var _ _ _ _ _ commute_ok (pair ⟪[] | n | []⟫ k : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b)
            (pair ⟪[] | n | []⟫ k : two 0 0) n' here v).
 Qed.
 
@@ -480,23 +486,23 @@ Lemma comm10_gapply0 m0 : forall n n' (b : adj (sterm (zsub s (⟪[] | 0 | []⟫
       (gapply0 (Bn n') (nmap (@pmapf (sterm (Bn n)) (sterm (Bn n')) (hb b)) ρ) Kx Mx s0 L0 HL Hx') here (hb b Kx u).
 Proof.
   induction m0 as [|m0 IH]; intros n n' b ρ Hn Kx Mx s0 L0 HL Hx Hx' u; [lia|].
-  refine (c_move _ _ _ _ commute_ok (pair ⟪[] | n | []⟫ Kx : two 0 0) (pair n' L0) (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b)
+  refine (c_move _ _ _ _ _ commute_ok (pair ⟪[] | n | []⟫ Kx : two 0 0) (pair n' L0) (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b)
             (fun K L y v => gapply0 (Bn n) ρ Kx Mx s0 L0 HL Hx (zj0 K) L (jto0 y) v)
             (fun K L y v => gapply0 (Bn n') (nmap (@pmapf (sterm (Bn n)) (sterm (Bn n')) (hb b)) ρ) Kx Mx s0 L0 HL Hx' (zj0 K) L (jto0 y) v)
-            _ (pair ⟪[] | n | []⟫ Kx : two 0 0) (pair n' L0) (shere2 0) u).
+            _ (pair ⟪[] | n | []⟫ Kx : two 0 0) (pair n' L0) (shere2 SR 0) u).
   intros K L X v.
   destruct K as [[Kl0 [nK Kr0]] kK], L as [Li Lj]; destruct Kl0, Kr0.
   cbv beta.
-  rewrite (gapply0_natural (Bn n) ρ Kx Mx s0 L0 HL Hx (jto0 (vjL 0 X)) v).
-  rewrite (gapply0_natural (Bn n') _ Kx Mx s0 L0 HL Hx' (jto0 (vjR 0 X)) v).
-  unfold wk_with; change (@wks 1 0 F svar kp sweak) with wks10.
+  rewrite (gapply0_natural WF10 (Bn n) ρ Kx Mx s0 L0 HL Hx (jto0 (vjL SR 0 X)) v).
+  rewrite (gapply0_natural WF10 (Bn n') _ Kx Mx s0 L0 HL Hx' (jto0 (vjR SR 0 X)) v).
+  unfold wk_with; change (wks_of ok10) with wks10.
   repeat match goal with |- context [wks10 ?a ?b ?c ?d ?e1 ?f1 ?g1 ?h1] => rewrite (wks10_xsh a b c d e1 f1 g1 h1) end.
-  match goal with |- kx _ _ _ _ _ _ (xsh 0 ?Z ?d ?E ?u) = _ =>
-    rewrite (xsh_dd 0 Z d (ext_depth (main (viR 0 X))) E (ext_depth_K (main (viR 0 X))) u u (depth_inp _) eq_refl) end.
-  etransitivity; [exact (fsub_y10 b (viR 0 X) _)|].
-  match goal with |- xsh 0 ?Z1 ?d1 ?E1 ?u1 = xsh 0 ?Z2 ?d2 ?E2 ?u2 =>
-    change (xsh 0 Z1 d1 E1 u1 = xsh 0 Z1 d2 E2 u2); apply (xsh_dd 0); [exact (eq_sym (depth_out _))|] end.
-  set (e := main (jto0 (vjL 0 X))).
+  match goal with |- kx _ _ _ _ _ _ (xsh SR 0 ?Z ?d ?E ?u) = _ =>
+    rewrite (xsh_dd SR 0 Z d (ext_depth (main (viR SR 0 X))) E (ext_depth_K (main (viR SR 0 X))) u u (depth_inp _) eq_refl) end.
+  etransitivity; [exact (fsub_y10 b (viR SR 0 X) _)|].
+  match goal with |- xsh SR 0 ?Z1 ?d1 ?E1 ?u1 = xsh SR 0 ?Z2 ?d2 ?E2 ?u2 =>
+    change (xsh SR 0 Z1 d1 E1 u1 = xsh SR 0 Z1 d2 E2 u2); apply (xsh_dd SR 0); [exact (eq_sym (depth_out _))|] end.
+  set (e := main (jto0 (vjL SR 0 X))).
   match goal with |- context [dof ?m] => lazymatch m with context [vjR] => change m with e end end.
   match goal with |- context [dof ?m] => lazymatch m with context [vjL] => change m with e end end.
   pose proof (Is_true_s_elim Hx) as Hx0.
@@ -523,7 +529,7 @@ Proof.
   all: rewrite (gapply0_pay (Bn n) ρ Kx Mx s0 L0 HL Hx (dof e) v u0 ρ' HL1 Hρ Hr E).
   all: rewrite (gapply0_pay (Bn n') _ Kx Mx s0 L0 HL Hx' (dof e) v (pmapf (hb b) u0) (nmap (pmapf (hb b)) ρ') HL1 Hρ'' Hr En).
   all: do 2 match goal with |- context [?t] => lazymatch t with wk_with _ (dof ?e1) ?k ?u1 =>
-         let H := fresh in assert (H : t = u1) by exact (@wk_dof 1 0 F kp sy10 _ _ _ _ _ e1 k u1); rewrite H; clear H end end.
+         let H := fresh in assert (H : t = u1) by exact (@wk_dof 1 0 F kp sy10 ok10 WF10 _ _ _ _ _ e1 k u1); rewrite H; clear H end end.
   all: assert (Hlt : nnest ρ' < m0) by (pose proof (napply_depth_aok _ _ _ _ _ _ Hx0 E); lia).
   all: exact (IH n n' b ρ' Hlt (projT1 u0) Mx _ _ HL1 Hρ Hρ'' (projT2 u0)).
 Qed.
@@ -584,13 +590,13 @@ Definition wks20 : forall Kl Kl' Kr Kr', wit 2 Kl Kl Kl' Kl' -> wit 0 Kr Kr Kr' 
 
 Lemma pn_xsh Kl n' k Kr e u : pn Kl n' k Kr e u = xsh 0 (kx := kn) (zn Kl k Kr) (ext_depth e) (ext_depth_K e) u.
 Proof.
-  exact (il_ext _ _ LN (setx (zn Kl k Kr) (first Kl)) n' _ _
+  exact (il_ext _ _ _ LN (setx (zn Kl k Kr) (first Kl)) n' _ _
            (fun K' L' x v => apply_wkext (zsub sn (first (zn Kl k Kr))) e x v) (setx (zn Kl k Kr) (first Kl)) n' here u).
 Qed.
 
 Lemma pf_xsh Kl f' k Kr e u : pf Kl f' k Kr e u = xsh 1 (kx := kf) (zf Kl k Kr) (ext_depth e) (ext_depth_K e) u.
 Proof.
-  exact (il_ext _ _ LF' (setx (zf Kl k Kr) (first (second Kl))) f' _ _
+  exact (il_ext _ _ _ LF' (setx (zf Kl k Kr) (first (second Kl))) f' _ _
            (fun K' L' x v => apply_wkext (zsub sf (first (zf Kl k Kr))) e x v) (setx (zf Kl k Kr) (first (second Kl))) f' here u).
 Qed.
 
@@ -659,17 +665,17 @@ Context (n n' f k l : nat) (en : ext n n n' n') (h : forall k2 l2, ext k l k2 l2
 
 Let B := zn (pair n (pair f tt)) k tt.
 Let g := apply (zsub sn (first B)) (wkext en).
-Let fm : ymorph 0 (fun K : two 1 0 => F @ zi 0 K) B l :=
+Let fm : ymorph SR 0 (fun K : two 1 0 => F @ zi SR 0 K) B l :=
   fun K L y v => wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) h (zj0 K) L (jto0 y) v.
-Let fm' : ymorph 0 (fun K : two 1 0 => F @ zi 0 K) (setx B n') l :=
+Let fm' : ymorph SR 0 (fun K : two 1 0 => F @ zi SR 0 K) (setx B n') l :=
   fun K L y v => wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n' (pair f tt) : vec 2) k (tt : vec 0))
                    (fun k2 l2 e2 v => pn (pair n (pair f tt)) n' l2 tt en (h k2 l2 e2 v)) (zj0 K) L (jto0 y) v.
 
-Lemma pn_kl_hyp K L (X : step2 0 B (pair n' l) K L) v :
+Lemma pn_kl_hyp K L (X : step2 SR 0 B (pair n' l) K L) v :
   kn (sety B l) n' g (sety K (second L)) (first L) (viR 0 X) (fm K (second L) (vjL 0 X) v)
   = fm' (setx K (first L)) (second L) (vjR 0 X) v.
 Proof.
-  refine (eq_trans (il_ext _ _ LN (sety B l) n' g (shift_m Cn (@svar _ _ Cn kcn scn) (B := zsub sn (first (sety B l))) (ext_depth en) (ext_depth_K en))
+  refine (eq_trans (il_ext _ _ _ LN (sety B l) n' g (shift_m Cn (@svar _ _ Cn kcn scn) (B := zsub sn (first (sety B l))) (ext_depth en) (ext_depth_K en))
                      (fun K' L' x v' => apply_wkext (zsub sn (first B)) en x v') _ _ (viR 0 X) _) _).
   destruct K as [[[nf []] [nK []]] kK], L as [Li Lj].
   unfold fm, fm'; cbv beta delta [wkm_with wk_with]; unfold wks20.
@@ -706,18 +712,18 @@ Context (n f f' k l : nat) (ef : ext f f f' f') (h : forall k2 l2, ext k l k2 l2
 
 Let B := zf (pair n (pair f tt)) k tt.
 Let g := apply (zsub sf (first B)) (wkext ef).
-Let fm : ymorph 1 (fun K : two 0 1 => F @ zi 1 K) B l :=
+Let fm : ymorph SR 1 (fun K : two 0 1 => F @ zi SR 1 K) B l :=
   fun K L y v => wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) h
                    (zj0 (zmv K)) L (jto0 (jmv 0 y)) v.
-Let fm' : ymorph 1 (fun K : two 0 1 => F @ zi 1 K) (setx B f') l :=
+Let fm' : ymorph SR 1 (fun K : two 0 1 => F @ zi SR 1 K) (setx B f') l :=
   fun K L y v => wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n (pair f' tt) : vec 2) k (tt : vec 0))
                    (fun k2 l2 e2 v => pf (pair n (pair f tt)) f' l2 tt ef (h k2 l2 e2 v)) (zj0 (zmv K)) L (jto0 (jmv 0 y)) v.
 
-Lemma pf_kl_hyp K L (X : step2 1 B (pair f' l) K L) v :
+Lemma pf_kl_hyp K L (X : step2 SR 1 B (pair f' l) K L) v :
   kf (sety B l) f' g (sety K (second L)) (first L) (viR 1 X) (fm K (second L) (vjL 1 X) v)
   = fm' (setx K (first L)) (second L) (vjR 1 X) v.
 Proof.
-  refine (eq_trans (il_ext _ _ LF' (sety B l) f' g (shift_m Cf (@svar _ _ Cf kcf scf) (B := zsub sf (first (sety B l))) (ext_depth ef) (ext_depth_K ef))
+  refine (eq_trans (il_ext _ _ _ LF' (sety B l) f' g (shift_m Cf (@svar _ _ Cf kcf scf) (B := zsub sf (first (sety B l))) (ext_depth ef) (ext_depth_K ef))
                      (fun K' L' x v' => apply_wkext (zsub sf (first B)) ef x v') _ _ (viR 1 X) _) _).
   destruct K as [[[] [fK [nK []]]] kK], L as [Li Lj].
   unfold fm, fm'; cbv beta delta [wkm_with wk_with]; unfold wks20.
