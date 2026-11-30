@@ -117,11 +117,11 @@ Notation "t [[ a ]]" := ((sub0 (na := 1) (nb := 0) (F := tm) ⟪[_] | 0 | []⟫ 
   (at level 1, left associativity, only parsing) : sysf_scope.
 Open Scope sysf_scope.
 Notation "A [ a ]" := (skleisli _ _ (apply (na := 0) (nb := 0) (F := ty) _ a) here A)
-  (at level 1, left associativity, format "A [ a ]", only printing).
-Notation "t {{ a }}" := (fkleisli (T := tm) _ _ (apply (na := 0) (nb := 0) (F := ty) _ a) here t)
-  (at level 1, left associativity, format "t {{ a }}", only printing).
+  (at level 1, left associativity, format "A  [ a ]", only printing).
+Notation "t {{ a }}" := (fkleisli (T := tm) _ _ (apply (F := ty) _ a) here t)
+  (at level 1, left associativity, format "t  {{ a }}", only printing).
 Notation "t [[ a ]]" := (skleisli _ _ (apply (na := 1) (nb := 0) (F := tm) _ a) here t)
-  (at level 1, left associativity, format "t [[ a ]]", only printing).
+  (at level 1, left associativity, format "t  [[ a ]]", only printing).
 
 (** ** Type substitution in terms *)
 
@@ -213,3 +213,12 @@ Proof. cbn; names; reflexivity. Qed.
 Example sub_tlam {N K K'} (a : sub N K K') (b : tm (S N) K) :
   (tlam b) [[a]] = tlam (b [[ (fun k (u : tm N k) => u {{ ⟦ \ · as _ ⟧ }}) <$> a ]]).
 Proof. cbn; names; reflexivity. Qed.
+
+(** ** Commuting
+
+    A type substitution outside a term substitution: pushed inside it by
+    the pair's commuting law, the term substitution's payloads
+    type-substituted. *)
+Example comm_sub {N M K K'} (b : tsub N M) (a : sub N K K') (t : tm N K) :
+  t [[a]] {{b}} = t {{b}} [[ (fun k (u : tm N k) => u {{ b }}) <$> a ]].
+Proof. names; reflexivity. Qed.

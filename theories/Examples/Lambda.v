@@ -52,7 +52,7 @@ Notation "t [ a ]" := ((sub0 (na := 0) (nb := 0) (F := tm) tmB _ _ (a : adj tm _
   (at level 1, left associativity, only parsing) : tm_scope.
 Open Scope tm_scope.
 Notation "t [ a ]" := (skleisli _ _ (apply (na := 0) (nb := 0) (F := tm) _ a) here t)
-  (at level 1, left associativity, format "t [ a ]", only printing).
+  (at level 1, left associativity, format "t  [ a ]", only printing).
 
 (** Substitutions: scoped adjustments whose payloads are terms of any
     scope. *)

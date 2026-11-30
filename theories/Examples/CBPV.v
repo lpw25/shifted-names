@@ -88,9 +88,9 @@ Notation "c {{ a }}" := ((fsub0 (aT := 0) (bT := 0) (s := all_sorts) (F := val) 
   (at level 1, left associativity, only parsing) : cbpv_scope.
 Open Scope cbpv_scope.
 Notation "v [ a ]" := (skleisli _ _ (apply (na := 0) (nb := 0) (F := val) _ a) here v)
-  (at level 1, left associativity, format "v [ a ]", only printing).
-Notation "c {{ a }}" := (fkleisli (T := comp) _ _ (apply (na := 0) (nb := 0) (F := val) _ a) here c)
-  (at level 1, left associativity, format "c {{ a }}", only printing).
+  (at level 1, left associativity, format "v  [ a ]", only printing).
+Notation "c {{ a }}" := (fkleisli (T := comp) _ _ (apply (F := val) _ a) here c)
+  (at level 1, left associativity, format "c  {{ a }}", only printing).
 
 (** ** [names] *)
 

@@ -23,7 +23,7 @@
     sort's variables ([Names.var_ctor_hook]). *)
 
 From Stdlib Require Import Arith StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Sorts Subst PMap Names.
+From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Sorts Subst PMap Commute Names.
 From Ltac2 Require Import Ltac2.
 
 (** The sorts' families are in [fam]'s universe: the constraints the
@@ -732,8 +732,133 @@ Ltac2 as_node_with (inner : constr -> constr) (li : inductive list) (c : constr)
 Ltac2 rec rounds (p : pattern) (f : constr array -> constr) : unit :=
   if has_sub p then Names.attempt (fun () => Std.change (Some p) f (Names.concl ()); rounds p f) (fun _ => ()) else ().
 
+(** The substitution [c] is, of a family's other sort, as [cbn] leaves it
+    or as written: its carrier, Kleisli function, scopes, adjustment and
+    term. *)
+Ltac2 fam_sub_of (c : constr) : (constr * constr * constr * constr * constr * constr) option :=
+  let (h, x) := Names.split_app c in
+  if Int.equal (Array.length x) 13 then
+    if Constr.equal h constr:(@fkleisli) then
+      let (ha, xa) := Names.split_app (Array.get x 8) in
+      if (if Constr.equal ha constr:(@Subst.apply) then Int.equal (Array.length xa) 9 else false) then
+        Some (Array.get x 3, Array.get x 5, Array.get xa 6, Array.get xa 7, Array.get xa 8, Array.get x 12)
+      else None
+    else if Constr.equal h constr:(@fsub0) then
+      Some (Array.get x 3, Array.get x 7, Array.get x 9, Array.get x 10, Array.get x 11, Array.get x 12)
+    else None
+  else None.
+
+(** The substitution [c] is, of a sort's own family: its class, scopes,
+    adjustment and term. *)
+Ltac2 sort_sub_of (c : constr) : (constr * constr * constr * constr * constr) option :=
+  let (h, x) := Names.split_app c in
+  if Int.equal (Array.length x) 11 then
+    if Constr.equal h constr:(@skleisli) then
+      let (ha, xa) := Names.split_app (Array.get x 6) in
+      if (if Constr.equal ha constr:(@Subst.apply) then Int.equal (Array.length xa) 9 else false) then
+        Some (Array.get xa 4, Array.get xa 6, Array.get xa 7, Array.get xa 8, Array.get x 10)
+      else None
+    else None
+  else if Int.equal (Array.length x) 10 then
+    if Constr.equal h constr:(@sub0) then
+      Some (Array.get x 4, Array.get x 6, Array.get x 7, Array.get x 8, Array.get x 9)
+    else None
+  else None.
+
+(** [c] without its casts (the user's notations' type ascriptions, on
+    the pieces a rewrite moves). *)
+Ltac2 rec strip_casts (c : constr) : constr :=
+  match Constr.Unsafe.kind c with
+  | Constr.Unsafe.Cast x _ _ => strip_casts x
+  | _ => Constr.Unsafe.map strip_casts c
+  end.
+
+(** The law's term families [sterm Bo] in [c], as the user's (by
+    conversion). *)
+Ltac2 rec sterm_as_user (c : constr) : constr :=
+  let (h, a) := Names.split_app c in
+  if (if Constr.equal h constr:(@sterm) then Int.ge (Array.length a) 4 else false) then
+    let rest := List.map sterm_as_user (Array.to_list (Array.sub a 4 (Int.sub (Array.length a) 4))) in
+    match user_family (Array.get a 2) (canon_scopes (Array.get a 3)) with
+    | Some t =>
+        match rest with
+        | [] => t
+        | x :: rest' =>
+            match Constr.Unsafe.kind t with
+            | Constr.Unsafe.Lambda _ b =>
+                let t1 := Constr.Unsafe.substnl [x] 0 b in
+                match rest' with [] => t1 | _ => Names.app t1 rest' end
+            | _ => Names.app t rest
+            end
+        end
+    | None => Names.app h (List.append (Array.to_list (Array.sub a 0 4)) rest)
+    end
+  else Constr.Unsafe.map sterm_as_user c.
+
+(** ** Commuting: a substitution of another sort outside a term
+    substitution, pushed inside it by the pair's commuting law, the term
+    substitution's payloads mapped by it ([comm_kl]).  The term sort's
+    class names the law: its weakening is the one the law gives. *)
+Ltac2 comm_of (c : constr) : (constr * constr) option :=
+  match fam_sub_of c with
+  | None => None
+  | Some (cC, kx, n, n', b, u) =>
+      match sort_sub_of u with
+      | None => None
+      | Some (sy, k, k', a, t) =>
+          let syb := match Constr.Unsafe.kind (fst (Names.split_app sy)) with
+                     | Constr.Unsafe.Constant _ _ => Names.unfold_head sy
+                     | _ => sy end in
+          let (_, ys) := Names.split_app syb in
+          if Int.equal (Array.length ys) 7 then
+            let (hw, ws) := Names.split_app (Array.get ys 6) in
+            if (if Constr.equal hw constr:(@weak_left1) then Int.equal (Array.length ws) 9 else false) then
+              (* the outer substitution's carrier and Kleisli function: the law's *)
+              if (if Constr.equal cC (Array.get ws 1) then Constr.equal kx (Array.get ws 2) else false) then
+                let pf := Names.app constr:(@comm_kl)
+                            (List.append (Array.to_list ws) [Array.get ys 5; n; n'; k; k'; b; a; t]) in
+                let (_, ea) := Names.split_app (Constr.type pf) in
+                (* the law's class is the user's, by conversion *)
+                let sy0 := Names.app constr:(@Commute.sy0) (List.append (Array.to_list ws) [Array.get ys 5]) in
+                Some (strip_casts (sterm_as_user (replace_c sy0 sy (Array.get ea 2))), pf)
+              else None
+            else None
+          else None
+      end
+  end.
+
+(** The closed applications of [fkleisli] and [fsub0]. *)
+Ltac2 rec fam_apps (li : inductive list) (c : constr) (acc : constr list) : constr list :=
+  if Names.is_lit li c then acc else
+  let acc :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App h _ =>
+        if (if Constr.equal h constr:(@fkleisli) then true else Constr.equal h constr:(@fsub0))
+        then (if Constr.Unsafe.is_closed c then c :: acc else acc) else acc
+    | _ => acc
+    end in
+  let r := Ref.ref acc in
+  Constr.Unsafe.iter (fun x => Ref.set r (fam_apps li x (Ref.get r))) c;
+  Ref.get r.
+
+(** Each round, every such pair; one inside another in a further round. *)
+Ltac2 rec commute_subs () : unit :=
+  if Bool.and (Bool.or (has_sub pat:(@fkleisli _ _ _ _ _ _ _ _ _ _ _ _ _)) (has_sub pat:(@fsub0 _ _ _ _ _ _ _ _ _ _ _ _ _)))
+              (Bool.or (has_sub pat:(@skleisli _ _ _ _ _ _ _ _ _ _ _)) (has_sub pat:(@sub0 _ _ _ _ _ _ _ _ _ _))) then
+    let cs := fam_apps (Names.lit_inds ()) (Control.goal ()) [] in
+    let bt := Names.new_rb () in
+    List.iter (fun c => match comm_of c with
+                        | Some (r, pf) => Names.rb_push bt c r pf
+                        | None => () end) cs;
+    match bt.(Names.rb_eqs) with
+    | [] => ()
+    | _ => Names.rb_flush bt; commute_subs ()
+    end
+  else ().
+
 Ltac2 subst_nodes () : unit :=
   push_descents ();
+  commute_subs ();
   let li := Names.lit_inds () in
   (* a chain [t [a₁] … [aₙ]] at once: the node's term converted too *)
   let rec chain t := match as_node_with chain li t with Some n => n | None => t end in

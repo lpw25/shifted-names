@@ -667,6 +667,30 @@ Proof.
   all: exact (IH n n' b ρ' Hlt (projT1 u0) Mx _ _ HL1 Hρ Hρ'' (projT2 u0)).
 Qed.
 
+(** A term substitution, then a type substitution: the type substitution,
+    then the term substitution with its payloads type-substituted. *)
+Theorem comm_sub0 {n n' K K'} (b : adj (sterm (F := C) ⟪[] | 0 | []⟫) n n')
+    (a : adj (sterm (F := F) (Bn n)) K K') (t : F n K) :
+  hb b K' (sub0 (Bn n) K K' a t) = sub0 (Bn n') K K' (pmap (hb b) a) (hb b K t).
+Proof.
+  unfold sub0.
+  rewrite (apply_gapply0 (Bn n) a top_HL (top_aok a)), (apply_gapply0 (Bn n') (pmap (hb b) a) top_HL (top_aok (pmap (hb b) a))).
+  exact (comm_gapply0 (S (nnest (radj_n (adj_raw a)))) n n' b _ (Nat.lt_succ_diag_r _) K K' 0 K' top_HL (top_aok a) (top_aok (pmap (hb b) a)) t).
+Qed.
+
+(** As [names] writes it: the Kleisli functions along [apply] at the
+    root, the type substitution's inside the payload map. *)
+Theorem comm_kl {n n' K K'} (b : adj (sterm (F := C) ⟪[] | 0 | []⟫) n n')
+    (a : adj (sterm (F := F) (Bn n)) K K') (t : F n K) :
+  @fkleisli 0 1 sx C F kx (refocus (⟪[] | 0 | [K']⟫ : scopes 0 1) n) n' (apply (zsub sx (⟪[] | 0 | [K']⟫ : scopes 0 1)) b) _ _ here
+    (@skleisli 1 0 F kp (refocus (Bn n) K) K' (apply (Bn n) a) _ _ here t)
+  = @skleisli 1 0 F kp (refocus (Bn n') K) K'
+      (apply (Bn n') (pmap (fun k (u : sterm (F := F) (Bn n) k) =>
+                              @fkleisli 0 1 sx C F kx (refocus (⟪[] | 0 | [k]⟫ : scopes 0 1) n) n' (apply (zsub sx (⟪[] | 0 | [k]⟫ : scopes 0 1)) b) _ _ here u) a))
+      _ _ here
+      (@fkleisli 0 1 sx C F kx (refocus (⟪[] | 0 | [K]⟫ : scopes 0 1) n) n' (apply (zsub sx (⟪[] | 0 | [K]⟫ : scopes 0 1)) b) _ _ here t).
+Proof. exact (comm_sub0 b a t). Qed.
+
 End Left1.
 
 (** A pair's commuting instance, by [Commute.v]'s tactic. *)
