@@ -89,32 +89,33 @@ Ltac mirror_sort_laws H :=
   | intros B M f g E; apply sall_intro; intros K t L x;
     pose proof (sall_elim _ (s_ext _ _ _ _ _ H (zswap B) M (fun K0 L0 x0 v0 => f (zswap K0) L0 (sswap x0) v0)
                   (fun K0 L0 x0 v0 => g (zswap K0) L0 (sswap x0) v0) (fun K0 L0 x0 v0 => E (zswap K0) L0 (sswap x0) v0))
-                  (zswap K) t L (sswap x)) as E'; abstract (flat_all; assumption)
+                  (zswap K) t L (sswap x)) as E'; abstract (first [ assumption | flat_all; assumption ])
   | intros B M f K1 L1 x1; apply sall_intro; intros K t L x;
     pose proof (sall_elim _ (s_rebase _ _ _ _ _ H (zswap B) M (fun K0 L0 x0 v0 => f (zswap K0) L0 (sswap x0) v0)
-                  (zswap K1) L1 (sswap x1)) (zswap K) t L (sswap x)) as E'; abstract (flat_all; assumption)
+                  (zswap K1) L1 (sswap x1)) (zswap K) t L (sswap x)) as E'; abstract (first [ assumption | flat_all; assumption ])
   | intros B; apply sall_intro; intros K t x;
-    pose proof (sall_elim _ (s_unit _ _ _ _ _ H (zswap B)) (zswap K) t (sswap x)) as E'; abstract (flat_all; assumption)
+    pose proof (sall_elim _ (s_unit _ _ _ _ _ H (zswap B)) (zswap K) t (sswap x)) as E'; abstract (first [ assumption | flat_all; assumption ])
   | intros B M Mi g f; apply sall_intro; intros K t L x;
     pose proof (sall_elim _ (s_assoc _ _ _ _ _ H (zswap B) M Mi (fun K0 L0 x0 v0 => g (zswap K0) L0 (sswap x0) v0)
-                  (fun K0 L0 x0 v0 => f (zswap K0) L0 (sswap x0) v0)) (zswap K) t L (sswap x)) as E'; abstract (flat_all; assumption) ].
+                  (fun K0 L0 x0 v0 => f (zswap K0) L0 (sswap x0) v0)) (zswap K) t L (sswap x)) as E'; abstract (first [ assumption | flat_all; assumption ]) ].
 
 (** A weakening of the family, read on the mirror (or back). *)
 Ltac mirror_weak w0 :=
   let w := fresh "w" in
   pose (w := w0);
   refine {| wks Kl Kl' Kr Kr' wl wr k u := @wks _ _ _ _ _ w Kr Kr' Kl Kl' wr wl k u |};
-  [ intros Kl Kr k u; pose proof (wks_here w Kr Kl k u) as E; abstract (flat_all; assumption)
-  | intros Kl Kl' Kl'' Kr Kr' Kr'' wl1 wl2 wr1 wr2 k u; pose proof (wks_app w wr1 wr2 wl1 wl2 k u) as E; abstract (flat_all; assumption)
-  | intros Kl Kl' Kr Kr' wl wr k v; pose proof (wks_var w wr wl k v) as E; abstract (flat_all; assumption)
-  | intros Kl Kl' Kr Kr' wl wr k l h T; pose proof (wks_kleisli w Kr Kr' Kl Kl' wr wl k l h T) as E; abstract (flat_all; assumption) ].
+  [ intros Kl Kr k u; pose proof (wks_here w Kr Kl k u) as E; abstract (first [ assumption | flat_all; assumption ])
+  | intros Kl Kl' Kl'' Kr Kr' Kr'' wl1 wl2 wr1 wr2 k u; pose proof (wks_app w wr1 wr2 wl1 wl2 k u) as E; abstract (first [ assumption | flat_all; assumption ])
+  | intros Kl Kl' Kr Kr' wl wr k v; pose proof (wks_var w wr wl k v) as E; abstract (first [ assumption | flat_all; assumption ])
+  | intros Kl Kl' Kr Kr' wl wr k l h T; pose proof (wks_kleisli w Kr Kr' Kl Kl' wr wl k l h T) as E; abstract (first [ assumption | flat_all; assumption ]) ].
 
 Ltac mirror_ssy :=
-  lazymatch goal with |- @SortSyntax ?b ?a (@mirror _ ?F) ?kp' =>
+  lazymatch goal with |- @SortSyntax ?b ?a (@mirror ?n ?F) ?kp' =>
     let sy := constr:(_ : SortSyntax a b F) in
     let tv' := eval cbv beta in (fun K v => @svar a b F _ sy (zswap K) v) in
-    refine {| svar := tv'; slaws := _; sweak := _ |};
-    [ mirror_sort_laws (@slaws a b F _ sy) | mirror_weak (@sweak a b F _ sy) ]
+    exact (@Build_SortSyntax b a (@mirror n F) kp' tv'
+             ltac:(mirror_sort_laws (@slaws a b F _ sy))
+             ltac:(first [ exact _ | mirror_weak (@sweak a b F _ sy) ]))
   end.
 
 (** A family function of the family, read on the mirror: its carrier
@@ -129,8 +130,9 @@ Ltac mirror_fkl :=
       lazymatch others with
       | 0 => unify C' C;
              exact (@as_fkl aT' bT' sr C (mirror T) (fun B M f K L x t => @fkleisli bT' aT' s C T kt (zswap B) M f (zswap K) L (sswap x) t))
-      | _ => unify C' (mirror C);
-             exact (@as_fkl aT' bT' sr (mirror C) (mirror T) (fun B M f K L x t => @fkleisli bT' aT' s C T kt (zswap B) M
+      | _ => let nC := eval compute in (S others) in
+             unify C' (@mirror nC C);
+             exact (@as_fkl aT' bT' sr (@mirror nC C) (mirror T) (fun B M f K L x t => @fkleisli bT' aT' s C T kt (zswap B) M
                                            (fun K0 L0 x0 v => f (zswap K0) L0 (sswap x0) v) (zswap K) L (sswap x) t))
       end
     end
@@ -143,19 +145,19 @@ Ltac mirror_fam_laws H :=
           | pose proof (sall_elim _ (f_ext _ _ _ _ _ _ _ _ H (zswap B) M (fun K0 L0 x0 v0 => f (zswap K0) L0 (sswap x0) v0)
                           (fun K0 L0 x0 v0 => g (zswap K0) L0 (sswap x0) v0) (fun K0 L0 x0 v0 => E (zswap K0) L0 (sswap x0) v0))
                           (zswap K) t L (sswap x)) as E' ];
-    abstract (flat_all; assumption)
+    abstract (first [ assumption | flat_all; assumption ])
   | intros B M f K1 L1 x1; apply sall_intro; intros K t L x;
     first [ pose proof (sall_elim _ (f_rebase _ _ _ _ _ _ _ _ H (zswap B) M f (zswap K1) L1 (sswap x1)) (zswap K) t L (sswap x)) as E'
           | pose proof (sall_elim _ (f_rebase _ _ _ _ _ _ _ _ H (zswap B) M (fun K0 L0 x0 v0 => f (zswap K0) L0 (sswap x0) v0)
                           (zswap K1) L1 (sswap x1)) (zswap K) t L (sswap x)) as E' ];
-    abstract (flat_all; assumption)
+    abstract (first [ assumption | flat_all; assumption ])
   | intros B; apply sall_intro; intros K t x;
-    pose proof (sall_elim _ (f_unit _ _ _ _ _ _ _ _ H (zswap B)) (zswap K) t (sswap x)) as E'; abstract (flat_all; assumption)
+    pose proof (sall_elim _ (f_unit _ _ _ _ _ _ _ _ H (zswap B)) (zswap K) t (sswap x)) as E'; abstract (first [ assumption | flat_all; assumption ])
   | intros B M Mi g f; apply sall_intro; intros K t L x;
     first [ pose proof (sall_elim _ (f_assoc _ _ _ _ _ _ _ _ H (zswap B) M Mi g f) (zswap K) t L (sswap x)) as E'
           | pose proof (sall_elim _ (f_assoc _ _ _ _ _ _ _ _ H (zswap B) M Mi (fun K0 L0 x0 v0 => g (zswap K0) L0 (sswap x0) v0)
                           (fun K0 L0 x0 v0 => f (zswap K0) L0 (sswap x0) v0)) (zswap K) t L (sswap x)) as E' ];
-    abstract (flat_all; assumption) ].
+    abstract (first [ assumption | flat_all; assumption ]) ].
 
 Ltac mirror_fsy :=
   lazymatch goal with |- @FamSyntax ?aT' ?bT' ?s' ?C' ?kc ?sc (@mirror ?n ?T) ?kt' =>
