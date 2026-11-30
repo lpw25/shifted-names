@@ -651,4 +651,112 @@ Proof.
            (zf (pair n' (pair f tt)) k tt) f' here v).
 Qed.
 
+(** The nearer sort's piece moves past this sort's Kleisli function. *)
+Section KlN.
+Context (n n' f k l : nat) (en : ext n n n' n') (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat (pair n (pair f tt) : vec 2) l2 (tt : vec 0)).
+
+Let B := zn (pair n (pair f tt)) k tt.
+Let g := apply (zsub sn (first B)) (wkext en).
+Let fm : ymorph 0 (fun K : two 1 0 => F @ zi 0 K) B l :=
+  fun K L y v => wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) h (zj0 K) L (jto0 y) v.
+Let fm' : ymorph 0 (fun K : two 1 0 => F @ zi 0 K) (setx B n') l :=
+  fun K L y v => wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n' (pair f tt) : vec 2) k (tt : vec 0))
+                   (fun k2 l2 e2 v => pn (pair n (pair f tt)) n' l2 tt en (h k2 l2 e2 v)) (zj0 K) L (jto0 y) v.
+
+Lemma pn_kl_hyp K L (X : step2 0 B (pair n' l) K L) v :
+  kn (sety B l) n' g (sety K (second L)) (first L) (viR 0 X) (fm K (second L) (vjL 0 X) v)
+  = fm' (setx K (first L)) (second L) (vjR 0 X) v.
+Proof.
+  refine (eq_trans (il_ext _ _ LN (sety B l) n' g (shift_m Cn (@svar _ _ Cn kcn scn) (B := zsub sn (first (sety B l))) (ext_depth en) (ext_depth_K en))
+                     (fun K' L' x v' => apply_wkext (zsub sn (first B)) en x v') _ _ (viR 0 X) _) _).
+  destruct K as [[[nf []] [nK []]] kK], L as [Li Lj].
+  unfold fm, fm'; cbv beta delta [wkm_with wk_with]; unfold wks20.
+  assert (E' : Li = ext_depth en + nK)
+    by (pose proof (ext_depth_L (main (viR 0 X))); pose proof (ext_depth_K (main (viR 0 X))); pose proof (ext_depth_K en); cbn in *; lia).
+  etransitivity; [exact (xsh_along 0 (kx := kn) (sety B l) (sety (pair ⟪[nf] | nK | []⟫ kK : two 1 0) Lj) (ext_depth en) (ext_depth_K en) (viR 0 X) E' _)|].
+  match goal with |- xshc 0 _ ?c ?d ?E (pf ?Kl1 ?fo ?k1 ?Kr1 ?phi ?u1) = _ =>
+    etransitivity; [exact (swap20 nK Li f nf Lj tt c d E phi u1)|] end.
+  match goal with |- pf ?a ?b ?c ?d ?e ?u = pf ?a' ?b' ?c' ?d' ?e' ?u' =>
+    change (pf a b c d e u = pf a b c d e u'); apply f_equal end.
+  repeat match goal with |- context [pn ?a ?b ?c ?d ?e ?w] => rewrite (pn_xsh a b c d e w) end.
+  match goal with |- xshc 0 ?Z ?c ?d ?E (xsh 0 ?Z1 ?d1 ?E1 ?w) = xsh 0 ?Z2 ?d2 ?E2 (xsh 0 ?Z3 ?d3 ?E3 ?w') =>
+    change (xshc 0 (kx := kn) Z c d E (xsh 0 (kx := kn) Z d1 E1 w) = xsh 0 (kx := kn) Z d2 E2 (xsh 0 (kx := kn) Z d3 E3 w'));
+    rewrite (xsh_dd 0 (kx := kn) Z d1 c E1 (ext_depth_K (main (viR 0 X))) w w (depth_inp _) eq_refl);
+    rewrite (xshc_xsh 0 (kx := kn) Z c d (ext_depth_K (main (viR 0 X))) (ext_depth_K en) E (ext_depth_L (main (viR 0 X))) w);
+    apply (xsh_dd 0); [exact (eq_sym (depth_out _))|apply (xsh_dd 0); reflexivity]
+  end.
+Qed.
+
+Lemma pn_kleisli (T : F @ zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) :
+  pn (pair n (pair f tt)) n' l tt en (skleisli (zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) l
+       (wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) h) here T)
+  = skleisli (zat (pair n' (pair f tt) : vec 2) k (tt : vec 0)) l
+      (wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n' (pair f tt) : vec 2) k (tt : vec 0))
+         (fun k2 l2 e2 v => pn (pair n (pair f tt)) n' l2 tt en (h k2 l2 e2 v))) here
+      (pn (pair n (pair f tt)) n' k tt en T).
+Proof. exact (c_move _ _ _ _ cn B (pair n' l) g fm fm' pn_kl_hyp B (pair n' l) (shere2 0) T). Qed.
+
+End KlN.
+
+(** The farther sort's piece moves past this sort's Kleisli function. *)
+Section KlF.
+Context (n f f' k l : nat) (ef : ext f f f' f') (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat (pair n (pair f tt) : vec 2) l2 (tt : vec 0)).
+
+Let B := zf (pair n (pair f tt)) k tt.
+Let g := apply (zsub sf (first B)) (wkext ef).
+Let fm : ymorph 1 (fun K : two 0 1 => F @ zi 1 K) B l :=
+  fun K L y v => wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) h
+                   (zj0 (zmv K)) L (jto0 (jmv 0 y)) v.
+Let fm' : ymorph 1 (fun K : two 0 1 => F @ zi 1 K) (setx B f') l :=
+  fun K L y v => wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n (pair f' tt) : vec 2) k (tt : vec 0))
+                   (fun k2 l2 e2 v => pf (pair n (pair f tt)) f' l2 tt ef (h k2 l2 e2 v)) (zj0 (zmv K)) L (jto0 (jmv 0 y)) v.
+
+Lemma pf_kl_hyp K L (X : step2 1 B (pair f' l) K L) v :
+  kf (sety B l) f' g (sety K (second L)) (first L) (viR 1 X) (fm K (second L) (vjL 1 X) v)
+  = fm' (setx K (first L)) (second L) (vjR 1 X) v.
+Proof.
+  refine (eq_trans (il_ext _ _ LF' (sety B l) f' g (shift_m Cf (@svar _ _ Cf kcf scf) (B := zsub sf (first (sety B l))) (ext_depth ef) (ext_depth_K ef))
+                     (fun K' L' x v' => apply_wkext (zsub sf (first B)) ef x v') _ _ (viR 1 X) _) _).
+  destruct K as [[[] [fK [nK []]]] kK], L as [Li Lj].
+  unfold fm, fm'; cbv beta delta [wkm_with wk_with]; unfold wks20.
+  assert (E' : Li = ext_depth ef + fK)
+    by (pose proof (ext_depth_L (main (viR 1 X))); pose proof (ext_depth_K (main (viR 1 X))); pose proof (ext_depth_K ef); cbn in *; lia).
+  etransitivity; [exact (xsh_along 1 (kx := kf) (sety B l) (sety (pair ⟪[] | fK | [nK]⟫ kK : two 0 1) Lj) (ext_depth ef) (ext_depth_K ef) (viR 1 X) E' _)|].
+  match goal with |- _ = pf ?a ?b ?c ?d ?e (pn ?a2 ?b2 ?c2 ?d2 ?e2 (pf ?a3 ?b3 ?c3 ?d3 ?e3 ?w)) =>
+    etransitivity; [|exact (f_equal (pf a b c d e) (eq_sym (pf_pn n nK f f' Lj tt e2 e3 w)))] end.
+  repeat match goal with |- context [pf ?a ?b ?c ?d ?e ?w] => rewrite (pf_xsh a b c d e w) end.
+  match goal with |- xshc 1 ?Z ?c ?d ?E (xsh 1 ?Z1 ?d1 ?E1 ?w) = xsh 1 ?Z2 ?d2 ?E2 (xsh 1 ?Z3 ?d3 ?E3 ?w') =>
+    change (xshc 1 (kx := kf) Z c d E (xsh 1 (kx := kf) Z d1 E1 w) = xsh 1 (kx := kf) Z d2 E2 (xsh 1 (kx := kf) Z d3 E3 w'));
+    rewrite (xsh_dd 1 (kx := kf) Z d1 c E1 (ext_depth_K (main (viR 1 X))) w w (depth_inp _) eq_refl);
+    rewrite (xshc_xsh 1 (kx := kf) Z c d (ext_depth_K (main (viR 1 X))) (ext_depth_K ef) E (ext_depth_L (main (viR 1 X))) w);
+    apply (xsh_dd 1); [exact (eq_sym (depth_out _))|apply (xsh_dd 1); reflexivity]
+  end.
+Qed.
+
+Lemma pf_kleisli (T : F @ zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) :
+  pf (pair n (pair f tt)) f' l tt ef (skleisli (zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) l
+       (wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) h) here T)
+  = skleisli (zat (pair n (pair f' tt) : vec 2) k (tt : vec 0)) l
+      (wkm_with (na := 2) (nb := 0) wks20 (B := zat (pair n (pair f' tt) : vec 2) k (tt : vec 0))
+         (fun k2 l2 e2 v => pf (pair n (pair f tt)) f' l2 tt ef (h k2 l2 e2 v))) here
+      (pf (pair n (pair f tt)) f' k tt ef T).
+Proof. exact (c_move _ _ _ _ cf B (pair f' l) g fm fm' pf_kl_hyp B (pair f' l) (shere2 1) T). Qed.
+
+End KlF.
+
+Lemma wks20_kleisli (Kl Kl' : vec 2) (Kr Kr' : vec 0) wl wr k l (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat Kl l2 Kr) T :
+  wks20 Kl Kl' Kr Kr' wl wr l (skleisli (zat Kl k Kr) l (wkm_with (na := 2) (nb := 0) wks20 (B := zat Kl k Kr) h) here T)
+  = skleisli (zat Kl' k Kr') l
+      (wkm_with (na := 2) (nb := 0) wks20 (B := zat Kl' k Kr') (fun k2 l2 e v => wks20 Kl Kl' Kr Kr' wl wr l2 (h k2 l2 e v))) here
+      (wks20 Kl Kl' Kr Kr' wl wr k T).
+Proof.
+  destruct Kl as [n [f []]], Kl' as [n' [f' []]], Kr, Kr', wl as [en [ef []]], wr.
+  refine (eq_trans (f_equal (pf (pair n' (pair f tt)) f' l tt ef) (pn_kleisli n n' f k l en h T)) _).
+  exact (pf_kleisli n' f f' k l ef (fun k2 l2 e2 v => pn (pair n (pair f tt)) n' l2 tt en (h k2 l2 e2 v)) _).
+Qed.
+
+(** The weakening of a family with two other sorts, to the left. *)
+Definition weak20 : weakening 2 0 F tv kp :=
+  {| wks := wks20; wks_here := wks20_here; wks_app := wks20_app; wks_var := wks20_var; wks_kleisli := wks20_kleisli |}.
+
 End W20.

@@ -212,6 +212,11 @@ Definition zunj0 {a b} (K : scopes (S a) b) : two a b :=
 Definition jto0 {a b} {B : two a b} {Mq} {K : two a b} {Lq} (y : jstep 0 B Mq K Lq) : descent (S a) b (zj0 B) Mq (zj0 K) Lq :=
   pair (pair (first (second y)) (first y)) (pair (first (second (second y))) (second (second (second y)))).
 
+(** The second sort's descent, the first's zipper moved one sort right. *)
+Definition jmv {a b} (q : nat) {B : two a (S b)} {Mq} {K : two a (S b)} {Lq} (y : jstep (S q) B Mq K Lq)
+    : jstep q (zmv B) Mq (zmv K) Lq :=
+  pair (pair (first (second y)) (first y)) (pair (first (second (second y))) (second (second (second y)))).
+
 Fixpoint tr_kl (q : nat) : forall (a b : nat) (T : arity (radd a (S (S b)))), jview_kl q a b T -> jkl (a := a) (b := b) q T (fun K => T @ zi q K).
 Proof.
   destruct q as [|q]; intros a b T kj.
