@@ -6,8 +6,8 @@
     the root.  Payload terms have scopes of their own: a result [(u, ρ)]
     is a term [u] of scope [K] with an adjustment [ρ] from [K], and becomes
     [u] substituted by [ρ], used under the binders crossed so far (and
-    weakened along the other sorts' binders crossed: the class's
-    [sweak]).  One function, [ggapply], does both: it applies a raw
+    weakened along the other sorts' binders crossed, by those sorts'
+    Kleisli functions).  One function, [ggapply], does both: it applies a raw
     adjustment from [Kx] to [Mx] under [s] outer binders, and its payloads
     recursively; it is characterised once, over any kind of descent.
 
@@ -868,19 +868,103 @@ Proof.
       rewrite rapply_compose, IH, rapply_weak1, shc_shc; reflexivity.
 Qed.
 
+(** ** The other sorts' Kleisli functions on a family
+
+    A payload under binders of another sort is weakened by that sort's
+    Kleisli function on the family, by the shift (its carrier's
+    variables, shifted).  Moving the focus one sort along is computation
+    on the zipper, so the other sorts are taken one at a time, nearest
+    first: the left ones ([okl]), then the right ones ([okr]).  Each entry
+    is a sort's family function at its place, with its carrier's
+    classes: found by search ([OtherKl]). *)
+
+Record okl_entry (a b : nat) (F : arity (radd a (S b))) : Type := OkEntry {
+  ok_s : mask;
+  ok_C : arity (radd (lkept ok_s a) (S (rkept ok_s a b)));
+  ok_kc : SortKleisli _ _ ok_C;
+  ok_sc : SortSyntax _ _ ok_C;
+  ok_kt : FamKleisli a b ok_s ok_C F }.
+
+Arguments OkEntry {a b F} ok_s ok_C ok_kc ok_sc ok_kt.
+Arguments ok_s {a b F} _.
+Arguments ok_C {a b F} _.
+Arguments ok_kc {a b F} _.
+Arguments ok_sc {a b F} _.
+Arguments ok_kt {a b F} _.
+
+Fixpoint okl (a b : nat) : arity (radd a (S b)) -> Type :=
+  match a with 0 => fun _ => unit | S a' => fun F => (okl_entry a' (S b) F * okl a' (S b) F)%type end.
+
+Fixpoint okr (a b : nat) : arity (radd a (S b)) -> Type :=
+  match b with 0 => fun _ => unit | S b' => fun F => (okl_entry (S a) b' F * okr (S a) b' F)%type end.
+
+(** One sort's shift, by [d], on the family at [Z] (focused on it). *)
+Definition ok_shift {a b} {F : arity (radd a (S b))} (e : okl_entry a b F) (Z : scopes a b) {n'} (d : nat)
+    (E : n' = d + focus Z) (u : F @ Z) : F @ refocus Z n' :=
+  @fkleisli a b (ok_s e) (ok_C e) F (ok_kt e) Z n'
+    (shift_m (ok_C e) (@svar _ _ _ (ok_kc e) (ok_sc e)) (B := zsub (ok_s e) Z) d E) Z n' here u.
+
+Fixpoint wksL (a b : nat) : forall (F : arity (radd a (S b))) (o : okl a b F) (Kl Kl' : vec a) (r : vec b),
+    wit a Kl Kl Kl' Kl' -> forall k, F @ zat Kl k r -> F @ zat Kl' k r :=
+  match a as a0 return forall (F : arity (radd a0 (S b))) (o : okl a0 b F) (Kl Kl' : vec a0) (r : vec b),
+                         wit a0 Kl Kl Kl' Kl' -> forall k, F @ zat Kl k r -> F @ zat Kl' k r with
+  | 0 => fun F o Kl Kl' r w k u => u
+  | S a' => fun F o Kl Kl' r w k u =>
+      wksL a' (S b) F (snd o) (second Kl) (second Kl') (pair k r : vec (S b)) (second w) (first Kl')
+        (ok_shift (fst o) (zat (second Kl) (first Kl) (pair k r : vec (S b))) (ext_depth (first w)) (ext_depth_K (first w)) u)
+  end.
+
+Fixpoint wksR (a b : nat) : forall (F : arity (radd a (S b))) (o : okr a b F) (l : vec a) (Kr Kr' : vec b),
+    wit b Kr Kr Kr' Kr' -> forall k, F @ zat l k Kr -> F @ zat l k Kr' :=
+  match b as b0 return forall (F : arity (radd a (S b0))) (o : okr a b0 F) (l : vec a) (Kr Kr' : vec b0),
+                         wit b0 Kr Kr Kr' Kr' -> forall k, F @ zat l k Kr -> F @ zat l k Kr' with
+  | 0 => fun F o l Kr Kr' w k =>
+      match Kr as x, Kr' as y return F @ zat l k (x : vec 0) -> F @ zat l k (y : vec 0) with tt, tt => fun u => u end
+  | S b' => fun F o l Kr Kr' w k u =>
+      wksR (S a) b' F (snd o) (pair k l : vec (S a)) (second Kr) (second Kr') (second w) (first Kr')
+        (ok_shift (fst o) (zat (pair k l : vec (S a)) (first Kr) (second Kr)) (ext_depth (first w)) (ext_depth_K (first w)) u)
+  end.
+
+(** The other sorts' Kleisli functions on [F], gathered by search. *)
+Class OtherKl (a b : nat) (F : arity (radd a (S b))) : Type := other_kl : okl a b F * okr a b F.
+
+(** Weakening along one step: along its left sorts' parts, then its right
+    sorts'. *)
+Definition wks_of {a b} {F : arity (radd a (S b))} (o : OtherKl a b F) : wks_ty (na := a) (nb := b) (F := F) :=
+  fun Kl Kl' Kr Kr' wl wr k u => wksR a b F (snd o) Kl' Kr Kr' wr k (wksL a b F (fst o) Kl Kl' Kr wl k u).
+
+(** What the substitution's laws use of it: along no binders it is
+    nothing, along two steps one then the other, it keeps the sort's
+    variables, and it moves past the sort's substitution at the root.  A
+    statement, proved from the pairs' commuting laws ([Weak.v]). *)
+Definition wk_facts {a b} (F : arity (radd a (S b))) (tv : forall K, var (focus K) -> F @ K) (kp : sort_kl a b F)
+    (w : wks_ty (na := a) (nb := b) (F := F)) : Prop :=
+  (forall Kl Kr k u, w Kl Kl Kr Kr (whome a Kl Kl) (whome b Kr Kr) k u = u)
+  /\ (forall Kl Kl' Kl'' Kr Kr' Kr'' wl1 wl2 wr1 wr2 k u,
+        w Kl Kl'' Kr Kr'' (wapp a _ _ _ _ _ _ wl1 wl2) (wapp b _ _ _ _ _ _ wr1 wr2) k u
+        = w Kl' Kl'' Kr' Kr'' wl2 wr2 k (w Kl Kl' Kr Kr' wl1 wr1 k u))
+  /\ (forall Kl Kl' Kr Kr' wl wr k v, w Kl Kl' Kr Kr' wl wr k (tv (zat Kl k Kr) v) = tv (zat Kl' k Kr') v)
+  /\ (forall Kl Kl' Kr Kr' wl wr k l (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat Kl l2 Kr) T,
+        w Kl Kl' Kr Kr' wl wr l (kp (zat Kl k Kr) l (wkm_with w (B := zat Kl k Kr) h) _ _ here T)
+        = kp (zat Kl' k Kr') l (wkm_with w (B := zat Kl' k Kr') (fun k2 l2 e v => w Kl Kl' Kr Kr' wl wr l2 (h k2 l2 e v))) _ _ here
+            (w Kl Kl' Kr Kr' wl wr k T)).
+
 (** ** Descents, and weakening along them *)
 
 Section MSubst.
 
 Context {na nb : nat} {F : arity (radd na (S nb))} {kp : SortKleisli na nb F} {sy : SortSyntax na nb F}.
-
-Local Notation wn := (@sweak _ _ _ kp sy).
+Context {ok : OtherKl na nb F}.
+(** The weakening's facts, a hypothesis of the laws that use them. *)
+Context (WF : wk_facts F svar kp (wks_of ok)).
+(** The laws see the weakening only through its facts. *)
+#[local] Opaque wks_of.
 
 Local Notation kl f x t := (skleisli _ _ f x t).
 Local Notation tv := svar.
 Local Notation LW := (@slaws _ _ _ kp sy).
-Local Notation wk := (wk_with (F := F) (@wks _ _ _ _ _ wn)).
-Local Notation wkm B h := (wkm_with (F := F) (@wks _ _ _ _ _ wn) (B := B) h).
+Local Notation wk := (wk_with (F := F) (wks_of ok)).
+Local Notation wkm B h := (wkm_with (F := F) (wks_of ok) (B := B) h).
 Local Notation descent := (descent na nb).
 
 (** The sort's variables at the root, at bases [Bo]: the variable
@@ -922,7 +1006,7 @@ Proof. apply ext_depth_right. Qed.
 
 Lemma wk_fapp {B M K L K' L'} (x1 : descent B M K L) (x2 : descent K L K' L') k u :
   wk (fapp x1 x2) k u = wk x2 k (wk x1 k u).
-Proof. apply (wks_app wn). Qed.
+Proof. apply (proj1 (proj2 WF)). Qed.
 
 (** Weakening sees only the other sorts: through a middle base it is the
     same. *)
@@ -933,10 +1017,10 @@ Lemma wk_fright {B M K L} Mi (x : descent B M K L) k u : wk (fright Mi x) k u = 
 Proof. reflexivity. Qed.
 
 Lemma wk_here {B M} k u : wk (here (B := B) (M := M)) k u = u.
-Proof. apply (wks_here wn). Qed.
+Proof. apply (proj1 WF). Qed.
 
 Lemma wk_var {B M K L} (x : descent B M K L) k v : wk x k (tv (refocus B k) v) = tv (refocus K k) v.
-Proof. apply (wks_var wn). Qed.
+Proof. apply (proj1 (proj2 (proj2 WF))). Qed.
 
 (** A descent along the sort's own binders only. *)
 Definition dof {B : scopes na nb} {n p k l} (e : ext n p k l) : descent (refocus B n) p (refocus B k) l :=
@@ -944,7 +1028,7 @@ Definition dof {B : scopes na nb} {n p k l} (e : ext n p k l) : descent (refocus
 
 
 Lemma wk_dof {B n p k0 l0} (e : ext n p k0 l0) k u : wk (dof (B := B) e) k u = u.
-Proof. apply (wks_here wn). Qed.
+Proof. apply (proj1 WF). Qed.
 
 Lemma depth_dof {B n p k l} (e : ext n p k l) : ext_depth (main (dof (B := B) e)) = ext_depth e.
 Proof. reflexivity. Qed.
@@ -960,7 +1044,7 @@ Definition rebase1 {G : nat -> Type} {n p k0 l0} (e : ext n p k0 l0) (h : forall
 Lemma wk_kleisli {B M K L} (y : descent B M K L) k l (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ refocus B l2) T :
   kl (wkm K (fun k2 l2 e v => wk y l2 (h k2 l2 e v))) here (wk y k T)
   = wk y l (kl (wkm B h) here T).
-Proof. exact (eq_sym (wks_kleisli wn _ _ _ _ (first y) (second (second y)) k l h T)). Qed.
+Proof. exact (eq_sym (proj2 (proj2 (proj2 WF)) _ _ _ _ (first y) (second (second y)) k l h T)). Qed.
 
 (** Along a descent, a natural morphism on a weakened term is the
     weakening of the rebased one at the root. *)
@@ -1107,7 +1191,7 @@ Proof.
   all: pose proof (W_HL Mx s (main d) HL) as HL1.
   all: assert (HL2 : Is_true_s (Nat.eqb L ((s + ext_depth (main d')) + Mx))) by (rewrite Dd; exact HL1).
   all: rewrite (gapply0_pay _ _ _ _ _ _ _ d v u ρ HL1 Hρ Hr E), (gapply0_pay x Kx Mx s L0 HL Hx d' v u ρ HL2 Hρ Hr' E').
-  all: f_equal; etransitivity; [|symmetry; exact (wks_here wn _ _ _ _)].
+  all: f_equal; etransitivity; [|symmetry; exact (proj1 WF _ _ _ _)].
   all: apply kl_gapply0_s_eq.
   all: exact (f_equal (fun z => s + z) (eq_sym Dd)).
 Qed.
@@ -1191,7 +1275,7 @@ Proof. unfold dlift; rewrite main_fapp; reflexivity. Qed.
 
 Lemma wk_dlift {N M K L} (x : descent (refocus Bo (S N)) (S M) K L) k u :
   wk (dlift x) k u = wk x k u.
-Proof. unfold dlift; rewrite wk_fapp; f_equal; apply (wks_here wn). Qed.
+Proof. unfold dlift; rewrite wk_fapp; f_equal; apply (proj1 WF). Qed.
 
 Lemma apply_lift_rebase {N M K L} (a : adj term N M) (x : descent (refocus Bo (S N)) (S M) K L) v :
   apply a K L (dlift x) v = apply (lift a) K L x v.
@@ -1216,7 +1300,7 @@ Proof.
   assert (Em : main (fapp (shere (B := refocus Bo N) (M := M)) x) = main x)
     by (rewrite main_fapp; exact (ext_app_here_l (main x))).
   rewrite (apply_natural a (fapp _ x) v), (apply_natural a x v), wk_fapp, Em.
-  f_equal; cbn [wk_with]; apply (wks_here wn).
+  f_equal; cbn [wk_with]; apply (proj1 WF).
 Qed.
 
 Theorem kl_apply_shere {N M K L} (a : adj term N M) (x : descent (refocus Bo N) M K L) t :
@@ -1266,7 +1350,7 @@ Proof.
   intros Hr E; pose proof (depth_dof (B := Bo) e) as D; unfold ha.
   assert (HL2 : Is_true_s (Nat.eqb l (ext_depth (main (dof (B := Bo) e)) + P'))) by (rewrite D; exact HL').
   rewrite (apply_pay a (dof (B := Bo) e) v u ρ HL2 Hρ) by (rewrite D; assumption).
-  refine (eq_trans (wks_here wn _ _ _ _) _); exact (kl_gapply0_s_eq ρ (projT1 u) P' _ _ l HL2 HL' Hρ D (projT2 u)).
+  refine (eq_trans (proj1 WF _ _ _ _) _); exact (kl_gapply0_s_eq ρ (projT1 u) P' _ _ l HL2 HL' Hρ D (projT2 u)).
 Qed.
 
 (** Substituting with [a] after applying an adjustment [ρ] to a payload
@@ -1500,7 +1584,7 @@ Proof.
   - pose proof (pay_payload_ok x Kx Mx _ u ρ Hx0 Hv' E) as Hρ; exists Hρ.
     assert (HL2 : Is_true_s (Nat.eqb l ((s + ext_depth (main (dof (B := Bo) e))) + Mx))) by (rewrite D; exact HL').
     rewrite (gapply0_pay x Kx Mx s L0 HL Hx (dof (B := Bo) e) v u ρ HL2 (Is_true_s_intro Hρ) Hout' E').
-    refine (eq_trans (wks_here wn _ _ _ _) _).
+    refine (eq_trans (proj1 WF _ _ _ _) _).
     exact (kl_gapply0_s_eq ρ (projT1 u) Mx _ _ l HL2 HL' (Is_true_s_intro Hρ) (f_equal (fun q => s + q) D) (projT2 u)).
 Qed.
 
@@ -1683,7 +1767,7 @@ Proof.
         rewrite aok_scoped in Hρ; exact Hρ).
   exists Hρ'.
   apply kl_ext_root; intros K' L' x v.
-  rewrite (gapply0_natural (radj_n (rcompose W ρ)) (projT1 u) M d L HL (Is_true_s_intro Hρ) x v), (gapply0_natural (radj_n (rcompose W' ρ)) (projT1 u) M d L HL (Is_true_s_intro Hρ') x v); f_equal.
+  rewrite (gapply0_natural (radj_n (rcompose W ρ)) (projT1 u) M d L HL (Is_true_s_intro Hρ) x v), (gapply0_natural (radj_n (rcompose W' ρ)) (projT1 u) M d L HL (Is_true_s_intro Hρ') x v); apply (f_equal (wk x L')).
   set (e := main x).
   destruct (inner_or_outer (ext_depth e) (var_raw v)) as [[El Hi]|Hr].
   { assert (Hi' : v_index (var_raw v) < ext_depth (main (dof (B := Bo) e))) by (rewrite depth_dof; exact Hi).
@@ -1846,7 +1930,8 @@ Section Fam.
 
 Context {aT bT : nat} {s : mask} {F : arity (radd (lkept s aT) (S (rkept s aT bT)))}
   {kp : SortKleisli _ _ F} {sy : SortSyntax _ _ F}
-  {T : arity (radd aT (S bT))} {kt : FamKleisli aT bT s F T} {fs : FamSyntax aT bT s F T}.
+  {T : arity (radd aT (S bT))} {kt : FamKleisli aT bT s F T} {fs : FamSyntax aT bT s F T}
+  {okc : OtherKl _ _ F} (WFc : wk_facts F svar kp (wks_of okc)).
 
 Local Notation LW := (@slaws _ _ _ kp sy).
 
@@ -1872,7 +1957,7 @@ Lemma fam_rel N M (a a' : adj term N M) :
 Proof.
   intros H t; unfold fsub0.
   exact (fk_ext fs (B := refocus Bt N) (M := M) (apply (zsub s Bt) a) (apply (zsub s Bt) a')
-           (apply_rv (zsub s Bt) a a' (fun v => drel_rv (zsub s Bt) M _ _ (H v))) here t).
+           (apply_rv WFc (zsub s Bt) a a' (fun v => drel_rv WFc (zsub s Bt) M _ _ (H v))) here t).
 Qed.
 
 Lemma fam_id N (t : T @ refocus Bt N) : fsub0 N N identity t = t.
@@ -1888,10 +1973,10 @@ Lemma fam_comp N M P' (a : adj term M P') (b : adj term N M) (t : T @ refocus Bt
 Proof.
   unfold fsub0.
   refine (eq_trans (eq_sym (fk_assoc fs (B := refocus Bt N) (M := P') M (apply (zsub s Bt) a) (apply (zsub s Bt) b) here t)) _).
-  exact (fk_ext fs (B := refocus Bt N) (M := P') _ _ (fun K L x v => apply_compose (zsub s Bt) a b x v) here t).
+  exact (fk_ext fs (B := refocus Bt N) (M := P') _ _ (fun K L x v => apply_compose WFc (zsub s Bt) a b x v) here t).
 Qed.
 
-Definition fam_law : FamLaw (subst_law (zsub s Bt)) (fun k => T @ refocus Bt k) fsub0 :=
+Definition fam_law : FamLaw (subst_law WFc (zsub s Bt)) (fun k => T @ refocus Bt k) fsub0 :=
   {| fl_rel := fam_rel; fl_id := fam_id; fl_comp := fam_comp |}.
 
 End Fam.

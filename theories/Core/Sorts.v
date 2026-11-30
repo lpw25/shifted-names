@@ -587,10 +587,8 @@ End FamUse.
 (** ** Weakening along the other sorts
 
     A substitution's payloads are terms at the root; under binders of
-    other sorts they are weakened.  How is part of the substitution's
-    class ([sweak]): along one step, by the other sorts' parts of it, with
-    three facts.  With no other sorts it is the identity ([weak00]); a sort
-    with others builds it from their Kleisli functions on the family. *)
+    other sorts they are weakened: by those sorts' Kleisli functions on
+    the family ([Subst.v]), along one step by its other sorts' parts. *)
 
 (** A zipper from its parts. *)
 Definition zat {a b} (l : vec a) (k : nat) (r : vec b) : scopes a b := pair l (pair k r).
@@ -616,49 +614,6 @@ Definition wkm_with (w : wks_ty) {B : scopes na nb} {n p} (h : forall k l, ext n
 
 End Wk.
 
-Record weakening (na nb : nat) (F : arity (radd na (S nb))) (tv : forall K, var (focus K) -> F @ K) (kp : sort_kl na nb F) := {
-  wks : forall Kl Kl' Kr Kr', wit na Kl Kl Kl' Kl' -> wit nb Kr Kr Kr' Kr' ->
-    forall k, F @ zat Kl k Kr -> F @ zat Kl' k Kr';
-  (** Along no binders, nothing. *)
-  wks_here : forall Kl Kr k u, wks Kl Kl Kr Kr (whome na Kl Kl) (whome nb Kr Kr) k u = u;
-  (** Along two steps, along one then the other. *)
-  wks_app : forall Kl Kl' Kl'' Kr Kr' Kr'' wl1 wl2 wr1 wr2 k u,
-    wks Kl Kl'' Kr Kr'' (wapp na _ _ _ _ _ _ wl1 wl2) (wapp nb _ _ _ _ _ _ wr1 wr2) k u
-    = wks Kl' Kl'' Kr' Kr'' wl2 wr2 k (wks Kl Kl' Kr Kr' wl1 wr1 k u);
-  (** The focused sort's variables are kept. *)
-  wks_var : forall Kl Kl' Kr Kr' wl wr k v, wks Kl Kl' Kr Kr' wl wr k (tv (zat Kl k Kr) v) = tv (zat Kl' k Kr') v;
-  (** A syntax map for the focused sort's substitution at the root. *)
-  wks_kleisli : forall Kl Kl' Kr Kr' wl wr k l (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat Kl l2 Kr) T,
-    wks Kl Kl' Kr Kr' wl wr l (kp (zat Kl k Kr) l (wkm_with wks (B := zat Kl k Kr) h) _ _ here T)
-    = kp (zat Kl' k Kr') l (wkm_with wks (B := zat Kl' k Kr') (fun k2 l2 e v => wks Kl Kl' Kr Kr' wl wr l2 (h k2 l2 e v))) _ _ here
-        (wks Kl Kl' Kr Kr' wl wr k T) }.
-
-Arguments wks {na nb F tv kp} w {Kl Kl' Kr Kr'} wl wr k u.
-Arguments wks_here {na nb F tv kp} w Kl Kr k u.
-Arguments wks_app {na nb F tv kp} w {Kl Kl' Kl'' Kr Kr' Kr''} wl1 wl2 wr1 wr2 k u.
-Arguments wks_var {na nb F tv kp} w {Kl Kl' Kr Kr'} wl wr k v.
-Arguments wks_kleisli {na nb F tv kp} w Kl Kl' Kr Kr' wl wr k l h T.
-
-(** With no other sorts, nothing to weaken. *)
-Section W00.
-Context (F : arity (radd 0 1)) (tv : forall K, var (focus K) -> F @ K) (kp : sort_kl 0 0 F).
-
-Definition wks00 : forall Kl Kl' Kr Kr', wit 0 Kl Kl Kl' Kl' -> wit 0 Kr Kr Kr' Kr' ->
-    forall k, F @ zat Kl k Kr -> F @ zat Kl' k Kr' := fun _ _ _ _ _ _ _ u => u.
-
-Definition weak00 : weakening 0 0 F tv kp.
-Proof.
-  refine {| wks := wks00; wks_here _ _ _ _ := eq_refl |};
-    [intros; reflexivity|..]; intros Kl Kl' Kr Kr'; destruct Kl, Kl', Kr, Kr'; reflexivity.
-Defined.
-
-End W00.
-
-(** A family's weakening is found by search: the library's, for its
-    number of other sorts ([weak00] here, [Weak] has more); the user
-    writes [sweak := _]. *)
-Existing Class weakening.
-
 (** ** The classes
 
     A sort's family and its Kleisli function ([SortKleisli]); its
@@ -672,11 +627,7 @@ Class SortKleisli (a b : nat) (F : arity (radd a (S b))) := skleisli : sort_kl a
 
 Class SortSyntax (a b : nat) (F : arity (radd a (S b))) {kp : SortKleisli a b F} := {
   svar : forall K, var (focus K) -> F @ K;
-  slaws : sort_laws a b F svar kp;
-  (** How payloads are weakened along the other sorts' binders. *)
-  sweak : weakening a b F svar kp }.
-
-#[export] Instance weak00_i {F tv} {kp : SortKleisli 0 0 F} : weakening 0 0 F tv kp := weak00 F tv kp.
+  slaws : sort_laws a b F svar kp }.
 
 Class FamKleisli (aT bT : nat) (s : mask) (F : arity (radd (lkept s aT) (S (rkept s aT bT))))
     (T : arity (radd aT (S bT))) :=

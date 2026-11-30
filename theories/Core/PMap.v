@@ -632,31 +632,31 @@ Notation "h <$> a" := (pmap h a) (at level 50, left associativity).
 
     Rebased under a step along other sorts' binders only, a sort's
     substitution is that of the adjustment whose payloads are weakened
-    along it (the class's [sweak]), by [pmap]. *)
+    along it (the other sorts' Kleisli functions), by [pmap]. *)
 Section Other.
 
 Context {na nb : nat} {F : arity (radd na (S nb))} {kp : SortKleisli na nb F} {sy : SortSyntax na nb F}.
+Context {ok : OtherKl na nb F} (WF : wk_facts F svar kp (wks_of ok)).
 
 Local Notation kl f x t := (skleisli _ _ f x t).
 Local Notation tv := svar.
 Local Notation LW := (@slaws _ _ _ kp sy).
-Local Notation wn := (@sweak _ _ _ kp sy).
-Local Notation wk := (wk_with (F := F) (@wks _ _ _ _ _ wn)).
-Local Notation wkm B h := (wkm_with (F := F) (@wks _ _ _ _ _ wn) (B := B) h).
+Local Notation wk := (wk_with (F := F) (wks_of ok)).
+Local Notation wkm B h := (wkm_with (F := F) (wks_of ok) (B := B) h).
 Local Notation descent := (descent na nb).
 
 (** ** Under a binder of another sort: the payloads weakened
 
     A step along other sorts' binders only ([sother]), from the bases
     [Bo] to [Bo']: rebased under it, the substitution is that of the
-    adjustment whose payloads are weakened along it (the class's [wks]). *)
+    adjustment whose payloads are weakened along it. *)
 
 Context (Bo Bo' : scopes na nb) (wl : wit na (zleft Bo) (zleft Bo) (zleft Bo') (zleft Bo'))
   (wr : wit nb (zright Bo) (zright Bo) (zright Bo') (zright Bo')).
 
 (** The payloads weakened along the step: the weakening itself, no new
     definition. *)
-Local Notation wkb := (wks wn wl wr).
+Local Notation wkb := (wks_of ok _ _ _ _ wl wr).
 
 Definition sother {n p} : step na nb (refocus Bo n) p (refocus Bo' n) p :=
   pair wl (pair ext_here wr).
@@ -704,21 +704,21 @@ Proof.
   all: rewrite (gapply0_pay Bo ρ Kx Mx s L0 HL Hx d v u ρ' HL2 Hρ Hr' E').
   all: rewrite (gapply0_pay Bo' _ Kx Mx s L0 HL Hx' x v (@pmapf (sterm Bo) (sterm Bo') wkb u) (nmap (@pmapf (sterm Bo) (sterm Bo') wkb) ρ') HL1 Hρ'' Hr En).
   all: rewrite (kl_gapply0_s_eq Bo ρ' (projT1 u) Mx _ _ L HL2 HL1 Hρ (f_equal (fun q => s + q) Dd) (projT2 u)).
-  all: unfold d; rewrite wk_fapp; f_equal.
-  all: refine (eq_trans (f_equal (wks wn wl wr L)
+  all: unfold d; rewrite (wk_fapp WF); f_equal.
+  all: refine (eq_trans (f_equal (wks_of ok _ _ _ _ wl wr L)
                            (kp_ext LW _ (wkm Bo (fun k l e v => gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ _ _ (dof e) v))
-                              (gapply0_wkm Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ) here (projT2 u))) _).
-  all: refine (eq_trans (wks_kleisli wn (zleft Bo) (zleft Bo') (zright Bo) (zright Bo')
+                              (gapply0_wkm WF Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ) here (projT2 u))) _).
+  all: refine (eq_trans (proj2 (proj2 (proj2 WF)) (zleft Bo) (zleft Bo') (zright Bo) (zright Bo')
                            wl wr (projT1 u) L
                            (fun k l e v => gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ _ _ (dof e) v)
                            (projT2 u)) _).
-  all: change (kl (wkm Bo' (fun k2 l2 e v => wks wn wl wr l2 (gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ _ _ (dof e) v)))
-                   here (wks wn wl wr _ (projT2 u))
-               = kl (gapply0 Bo' (nmap (@pmapf (sterm Bo) (sterm Bo') wkb) ρ') (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ'') here (wks wn wl wr _ (projT2 u))).
+  all: change (kl (wkm Bo' (fun k2 l2 e v => wks_of ok _ _ _ _ wl wr l2 (gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ _ _ (dof e) v)))
+                   here (wks_of ok _ _ _ _ wl wr _ (projT2 u))
+               = kl (gapply0 Bo' (nmap (@pmapf (sterm Bo) (sterm Bo') wkb) ρ') (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ'') here (wks_of ok _ _ _ _ wl wr _ (projT2 u))).
   all: apply (kp_ext LW); intros K2 L2 x2 v2; symmetry.
   all: assert (Hlt : nnest ρ' < n) by (pose proof (napply_depth_aok _ _ _ _ _ _ Hx0 E); lia).
   all: refine (eq_trans (eq_sym (IH ρ' Hlt (projT1 u) Mx _ L HL1 Hρ Hρ'' K2 L2 x2 v2)) _).
-  all: rewrite (gapply0_natural Bo ρ' (projT1 u) Mx _ L HL1 Hρ (fapp sother x2) v2), wk_fapp.
+  all: rewrite (gapply0_natural WF Bo ρ' (projT1 u) Mx _ L HL1 Hρ (fapp sother x2) v2), (wk_fapp WF).
   all: unfold wkm_with; f_equal; unfold wk_with, sother; cbn [first second]; f_equal.
   all: apply (f_equal (fun e => gapply0 Bo ρ' (projT1 u) Mx _ L HL1 Hρ _ _ (dof (B := Bo) e) v2)), main_other.
 Qed.
