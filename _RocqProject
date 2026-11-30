@@ -41,6 +41,7 @@ theories/Core/Syntax.v
 theories/Core/Sorts.v
 theories/Core/Subst.v
 theories/Core/PMap.v
+theories/Core/Pair.v
 theories/Core/Commute.v
 theories/Core/SubstNames.v
 theories/Examples/Lambda.v
@@ -51,3 +52,4 @@ theories/Extraction/Extraction.v
 theories/Tests/CoreTests.v
 theories/Tests/NamesTests.v
 theories/Tests/SortsTests.v
+theories/Tests/PairTests.v
