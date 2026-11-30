@@ -654,6 +654,11 @@ Defined.
 
 End W00.
 
+(** A family's weakening is found by search: the library's, for its
+    number of other sorts ([weak00] here, [Weak] has more); the user
+    writes [sweak := _]. *)
+Existing Class weakening.
+
 (** ** The classes
 
     A sort's family and its Kleisli function ([SortKleisli]); its
@@ -670,6 +675,8 @@ Class SortSyntax (a b : nat) (F : arity (radd a (S b))) {kp : SortKleisli a b F}
   slaws : sort_laws a b F svar kp;
   (** How payloads are weakened along the other sorts' binders. *)
   sweak : weakening a b F svar kp }.
+
+#[export] Instance weak00_i {F tv} {kp : SortKleisli 0 0 F} : weakening 0 0 F tv kp := weak00 F tv kp.
 
 Class FamKleisli (aT bT : nat) (s : mask) (F : arity (radd (lkept s aT) (S (rkept s aT bT))))
     (T : arity (radd aT (S bT))) :=

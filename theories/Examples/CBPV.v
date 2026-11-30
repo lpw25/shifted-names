@@ -73,7 +73,7 @@ Proof. kleisli_induction with val_comp_mut. Defined.
 (** ** The instances *)
 
 #[export] Instance val_kl : SortKleisli 0 0 val := @kl_val.
-#[export] Instance val_sy : SortSyntax 0 0 val := {| svar K v := vvar v; slaws := proj1 vc_laws; sweak := weak00 _ _ _ |}.
+#[export] Instance val_sy : SortSyntax 0 0 val := {| svar K v := vvar v; slaws := proj1 vc_laws; sweak := _ |}.
 #[export] Instance comp_kl : FamKleisli 0 0 all_sorts val comp := @kl_comp.
 #[export] Instance comp_sy : FamSyntax 0 0 all_sorts val comp := proj2 vc_laws.
 

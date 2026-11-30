@@ -541,6 +541,8 @@ Qed.
 
 End W10.
 
+#[export] Existing Instance weak10.
+
 (** ** Two other sorts, to the left
 
     The nearer ([n]: left position 0, its zipper with the substituted
@@ -773,6 +775,8 @@ Lemma wks20_near1 (n f k : nat) (u : F @ zat (pair n (pair f tt) : vec 2) k (tt 
 Proof. exact (pf_here (pair (S n) (pair f tt)) k tt _). Qed.
 
 End W20.
+
+#[export] Existing Instance weak20.
 
 (** [Swap20] at the user's sorts, from their instances: the farther
     sort's law past the nearer on the family ([CommuteF], the nearer

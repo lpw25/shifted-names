@@ -375,6 +375,9 @@ Ltac ikl_laws_from_fam :=
   lazymatch goal with |- @IKlLaws ?a ?b ?q ?s ?C ?T ?kx ?kc ?sc =>
     let k := constr:(_ : FamKleisli a (S b) _ _ T) in
     lazymatch type of k with FamKleisli _ _ ?sf ?Cf _ =>
+    (* the function, as [ikl_from_fam] gives it, if not yet found *)
+    unify s (mdrop (a + S q) sf); unify C Cf;
+    unify kx (fun B mx g K L x t => @fkleisli a (S b) sf Cf T k (zi q B) mx g (zi q K) L x t);
     let fx := constr:(_ : FamSyntax a (S b) sf Cf T) in
     unfold IKlLaws; constructor;
     [ intros B M f g E K L x t; exact (fk_ext fx (B := zi q B) (M := M) f g E x t)
