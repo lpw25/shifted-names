@@ -191,3 +191,13 @@ Proof. cbn; names; reflexivity. Qed.
 Example sub_tlam_lam {N K K'} (a : sub N K K') (A : ty (S N)) (b : tm (S N) (S K)) :
   (tlam (lam A b)) [[a]] [[⟦⟧]] = (tlam (lam A b)) [[a]].
 Proof. cbn; names; reflexivity. Qed.
+
+(** Types under a type binder in a term: substituted with the lifted
+    adjustment. *)
+Example tsub_tlam_lam {N M K} (a : tsub N M) (A : ty (S N)) (b : tm (S N) (S K)) :
+  (tlam (lam A b)) {{ a }} = tlam (lam (A [lift a]) (b {{ lift a }})).
+Proof. cbn; names; reflexivity. Qed.
+
+Example tsub_lam_tapp {N M K} (a : tsub N M) (A B : ty N) (b : tm N (S K)) :
+  (lam A (tapp b B)) {{ a }} = lam (A [a]) (tapp (b {{ a }}) (B [a])).
+Proof. cbn; names; reflexivity. Qed.
