@@ -5,10 +5,12 @@ The library's design for syntaxes with any number of sorts of variable
 `theories/Core/Sorts.v` (zippers, descents, the classes and their laws),
 `Subst.v` (substitution over descents), `PMap.v` (under another sort's
 binder), `Pair.v` (the commuting law of a pair of sorts), `Weak.v` (the
-weakenings it gives) and `SubstNames.v` (`names` on all of it). The examples
+weakenings it gives), `Rev.v` (a family read with its sorts the other way)
+and `SubstNames.v` (`names` on all of it). The examples
 are `Lambda.v`, `STLC.v`, `SystemF.v`, `CBPV.v` and `Regions.v` (System F
 with regions: three sorts, a carrier keeping a sort other than its focus);
-`Tests/SortsTests.v` and `Tests/PairTests.v` have shapes they do not.
+`Tests/SortsTests.v`, `Tests/PairTests.v` and `Tests/MirrorTests.v` (System F
+and regions with their sorts the other way round) have shapes they do not.
 
 ## What the user writes
 
@@ -360,6 +362,36 @@ For the regions example the term class is
 
 and its weakening is `weak20`, from the four instances above.
 
+## Other sorts on the other side (`Core/Rev.v`)
+
+A family read with its sorts the other way (`mirror F`) is, at any given
+number of sorts, the same type: `mirror F @ K` is `F @ zswap K` by
+computation, `zswap` swapping a zipper's two sides and `sswap` a descent's.
+So the mirror's Kleisli functions, laws, family functions (their carriers
+mirrored too when they keep more than one sort) and weakening are the
+family's read through the swaps. They are built by search at the user's
+sorts, where the vectors are written out: a law is stated as the family's
+and checked by conversion, after taking the zippers and witnesses apart
+where a side with no sorts (a `unit`, which has no eta) is in the way; the
+proofs are abstracted, so that `names`' evaluation never unfolds them.
+
+Whatever the library has for other sorts on one side of the substituted
+sort it then has for the other: the pair's law with the second sort to the
+left of the first is stated on the mirror, by the same tactic, and a
+weakening with the other sorts to the right is the mirror's (`weak10`,
+`weak20`), carried back. For System F with terms as sort 0 and types as
+sort 1:
+
+```coq
+#[export] Instance tm_ty_commute : Commute (a := 0) (b := 0) 0 (mirror tm) (fun K v => tmvar v).
+Proof. commute_proof. Qed.
+#[export] Instance tm_sy : SortSyntax 0 1 tm := {| svar K v := tmvar v; slaws := tm_laws; sweak := _ |}.
+```
+
+The mirror costs conversion time: the regions example with its sorts the
+other way takes 22 s to find the term class's weakening (against under a
+second), and `names` up to 5 s on an example (against under one).
+
 ## `names` on the sorts (`Core/SubstNames.v`)
 
 What `cbn` leaves of a substitution `sub0 Bo N M a t` is the sort's Kleisli
@@ -419,7 +451,8 @@ binder of λ⁴⁰⁰ took 2.1 s, against 0.14 s with the one-sorted witness.)
 1. `names`' commuting (item 4 above) covers the shape `weak10` covers; the
    shape `weak20` needs its pieces: each sort's substitution along a
    descent of a payload weakened by both sorts.
-2. Weakening shapes with other sorts to the right (`(0,1)`, `(1,1)`,
-   `(0,2)`, …), which need the pair's law with the second sort to the left
-   of the first; `CommuteF` with the two sorts not adjacent.
-3. `names`' remaining slowdowns (NS's and PN's `Qed`, PC; `docs/names.md`).
+2. The shape with one other sort on each side (`(1,1)`): its interchange
+   is the law of two sorts that are not adjacent, which `CommuteF` does
+   not cover yet (its second sort is next to the first).
+3. The mirror's cost (`Rev.v`, above).
+4. `names`' remaining slowdowns (NS's and PN's `Qed`, PC; `docs/names.md`).
