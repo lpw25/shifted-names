@@ -419,7 +419,13 @@ Ltac2 weak20_args (sy : constr) : (constr list * bool) option :=
     let w := uncast (Array.get ys 6) in
     let (hw, ws) := Names.split_app w in
     let w := match Constr.Unsafe.kind hw with
-             | Constr.Unsafe.Constant _ _ => if Constr.equal hw constr:(@weak20) then w else Names.unfold_head w
+             | Constr.Unsafe.Constant _ _ =>
+                 if Constr.equal hw constr:(@weak20) then w
+                 else match Constr.Unsafe.kind hw with
+                      | Constr.Unsafe.Constant k _ =>
+                          match Control.case (fun () => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] w) with
+                          | Val (w', _) => w' | Err _ => w end
+                      | _ => w end
              | _ => w end in
     if Constr.equal hw constr:(@weak20) then Some (Array.to_list ws, false)
     else
