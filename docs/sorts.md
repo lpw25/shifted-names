@@ -4,10 +4,11 @@ The library's design for syntaxes with any number of sorts of variable
 (types and terms in System F, regions, values and computations, …):
 `theories/Core/Sorts.v` (zippers, descents, the classes and their laws),
 `Subst.v` (substitution over descents), `PMap.v` (under another sort's
-binder), `Commute.v` (the commuting law of a pair of sorts, and the
-weakening it gives) and `SubstNames.v` (`names` on all of it). The examples
-are `Lambda.v`, `STLC.v`, `SystemF.v` and `CBPV.v`; `Tests/SortsTests.v`
-has the shapes they do not.
+binder), `Pair.v` (the commuting law of a pair of sorts), `Weak.v` (the
+weakenings it gives) and `SubstNames.v` (`names` on all of it). The examples
+are `Lambda.v`, `STLC.v`, `SystemF.v`, `CBPV.v` and `Regions.v` (System F
+with regions: three sorts, a carrier keeping a sort other than its focus);
+`Tests/SortsTests.v` and `Tests/PairTests.v` have shapes they do not.
 
 ## What the user writes
 
@@ -236,40 +237,55 @@ conjunction by `sall_proj1`, `sall_proj2`), and proves each joint law by
 one `apply` of the scheme, whose cases have every family's induction
 hypotheses, closed as for one family.
 
-## Moving a substitution of one sort past one of another (`Core/Commute.v`)
+## Moving a substitution of one sort past one of another (`Core/Pair.v`)
 
-Two sorts `i` left of `j` are two foci at once: a zipper with two holes
-(`scopes2 a c d`: the `a` sorts left of `i`, `i`, the `c` sorts between, `j`,
-the `d` sorts right of `j`). Seen from either hole it is a one-hole zipper
-(`zi`, `zj`). A step of the witness (`descent2`) has, for each hole, its
-input and output scopes, and for every other sort its scope. Each
-substitution sees the witness with the other hole at its input or at its
-output scope (`viL`, `viR` from `i`; `vjL`, `vjR` from `j`): maps of the
-step.
+Two sorts of a family are two foci at once. The first sort (`x`) is the
+focus of a zipper; the second (`y`) is inserted at position `q` of its
+right part, its scope held apart (`two a b`: `x`'s zipper and `y`'s scope;
+`zi q Z` is the family's zipper). A step of the witness (`step2 q B M K L`)
+has, for each of the two, its input and output scopes, and for every other
+sort its scope. Each substitution sees the witness with the other at its
+input or at its output scope (`viL`, `viR` from `x`; `vjL`, `vjR` from
+`y`). Moving `y`'s entry one sort right, or seen from `y` when it is next,
+is computation on the vector (`zmv`, `zj0`, `jto0`), so `y`'s Kleisli
+function on the family is the user's, transported by recursion on `q`
+(`tr_kl`) and found by search one sort at a time (`JKl`).
 
-The law: `i`'s substitution `g` moves past `j`'s (`f`, becoming `f'`) on any
-term whenever it does so at each variable; and `g` keeps `j`'s variables:
+`x`'s function on the family is taken without `y` (`IKl`): its carrier does
+not have `y`, so its morphisms are at the zipper without it, whatever
+`y`'s scope. It is the user's family function (`FamKleisli`), by
+conversion, and its laws the family's (`IKlLaws`): both found by search.
+
+The law (`Commute q T tv`, its proof `commute_proof`): `x`'s substitution
+`g` keeps `y`'s variables, and moves past `y`'s (`f`, becoming `f'`) on any
+term whenever it does so at each variable:
 
 ```coq
-c_move : … (forall K L X v, kx g (viR X) (yapp f (vjL X) v) = yapp f' (vjR X) v) ->
-         forall K L X t, kx g (viR X) (ky f (vjL X) t) = ky f' (vjR X) (kx g (viL X) t)
+c_move : … (forall K L X v, kx g (viR q X) (f (vjL q X) v) = f' (vjR q X) v) ->
+         forall K L X t, kx g (viR q X) (ky f (vjL q X) t) = ky f' (vjR q X) (kx g (viL q X) t)
 ```
 
-Stated with a hypothesis at variables, nothing maps `j`'s morphisms back
-from `j`'s view to the two-hole zipper. The user registers their two
-Kleisli functions and `j`'s variables (the morphisms' types are read off the
-user's functions); the proof is a library tactic (at a variable the
-hypothesis; under a binder the witness goes under; at a family inside, the
-two sides' restricted witnesses are the same step by step):
+When `y`'s function on the family is a family function (the family is
+neither sort's own: regions past types, on terms), the law is `CommuteF`;
+its hypothesis is the law on `y`'s carrier, at the views restricted to it
+(`FHyp`, written at the user's sorts by search, where the restrictions
+compute), so the proof (`commuteF_proof`) uses it at the carrier's
+positions. For the regions example:
 
 ```coq
-Definition tm_types_terms := register 2 0 1 (uncurry 2 tm) (@kl_tmty) (@kl_tm) (fun K v => (tmvar v : tm @ K)).
-Theorem tm_commute : commute tm_types_terms.
+#[export] Instance ty_rg_commute : Commute (a := 0) (b := 0) 0 ty (fun K v => tyvar v).
 Proof. commute_proof. Qed.
+#[export] Instance tm_ty_commute : Commute (a := 1) (b := 0) 0 tm (fun K v => tmvar v).
+Proof. commute_proof. Qed.
+#[export] Instance tm_rg_commute : Commute (a := 0) (b := 1) 1 tm (fun K v => tmvar v).
+Proof. commute_proof. Qed.
+#[export] Instance tm_rg_ty_commute : CommuteF (a := 0) (b := 1) (T := tm) tmty_kl.
+Proof. commuteF_proof. Qed.
 ```
 
-Checked on System F (types past terms) and on a family with a sort between
-(types past terms, regions between: `tm3_commute`, in `Tests/SortsTests.v`).
+These instances hold the only proofs of how two Kleisli functions
+interact; what needs them (a weakening, `names`) takes them as instance
+parameters, found by search.
 
 ## Substitution over descents (`Core/Subst.v`, `Core/PMap.v`)
 
@@ -291,7 +307,7 @@ sort's variables
 (`wks_var`); and it is a syntax map for the focused sort's substitution at
 the root (`wks_kleisli`, the law `SyntaxMap` states today). With no other
 sorts it is the identity (`weak00`). A sort with others builds it from
-their Kleisli functions on its family (`Core/Commute.v`, below).
+their Kleisli functions on its family (`Core/Weak.v`, below).
 
 `Subst.v`'s laws are proved directly over descents, with no one-sorted
 layer. The device is the *natural* morphism: one whose result along a
@@ -310,37 +326,39 @@ weakening of one at the root (`kl_wk`, from `wks_kleisli`). Proved:
   `names`' `SubstLaw` (`subst_law Bo`);
 * a family's substitution and its `FamLaw` (`fam_law Bt`).
 
-## A substitution's weakening, from the pair's commuting law (`Core/Commute.v`)
+## A substitution's weakening, from the pairs' commuting laws (`Core/Weak.v`)
 
-For a family over two sorts substituted in the second, the first kept by
-the family's other Kleisli function (`kl_tmty` on System F's terms, over
-the carrier of the first sort alone): payloads under the first sort's
-binders are shifted by it (`wks_tm`, with a shift built from the carrier's
-variables). The weakening's first fact is that function's unit law; the
-other two are the case of a shift of the pair's commuting law
-(`Commute.v`), one class instance per pair (`Commute`):
+Payloads under another sort's binders are weakened by that sort's
+substitution of the shift. The weakening is a class, found by search: the
+user writes `sweak := _`. Its instances are per shape (the number of other
+sorts on each side), generic in the families, masks and carriers, and take
+the pairs' laws as instance parameters; a weakening generic in the number of
+other sorts would compare two different inserted entries in one vector,
+which does not compute for abstract positions.
 
-* the shift keeps the second sort's variables: the law's `c_var`, at the
-  root;
-* the shift moves past a substitution of the second sort at the root: the
-  law's `c_move` at the empty witness, whose hypothesis at each variable the
-  library proves for natural morphisms (`commute_var`: along the views of
-  any witness, a payload's shifts commute).
+* `weak00`: no other sort, nothing to weaken.
+* `weak10`: one other sort to the left. Its facts are the case of a shift of
+  the pair's law (`Commute`): the shift keeps the family's variables
+  (`c_var`), and moves past the family's substitution at the root (`c_move`
+  at the empty witness; its hypothesis at each variable, along the views of
+  any witness, is that a payload's shifts commute).
+* `weak20`: two other sorts to the left, the nearer and the farther. The
+  weakening is the nearer sort's shift, then the farther's. Each fact is the
+  case of a shift of each sort's law on the family, and the two shifts'
+  interchange (`Swap20`: the farther sort's substitution moves past the
+  nearer's lifted shift). `Swap20` is derived by search (`swap20_build`)
+  from the farther sort's law past the nearer on the family (`CommuteF`)
+  and the carrier's own law of the pair (`Commute`), or by computation when
+  the carrier does not have the farther sort.
 
-For System F (`Examples/SystemF.v`):
+For the regions example the term class is
 
 ```coq
-#[export] Instance tm_commute : Commute (fun K v => (tmvar v : tm @ K)).
-Proof. commute_instance. Qed.
-
-#[export] Instance tm_sy : SortSyntax 1 0 tm :=
-  {| svar K v := tmvar v; slaws := tm_laws; sweak := weak_left1 (fun K v => (tmvar v : tm @ K)) |}.
+#[export] Instance tm_sy : SortSyntax 2 0 tm :=
+  {| svar K v := tmvar v; slaws := tm_laws; sweak := _ |}.
 ```
 
-With it `subst_law` holds for System F's terms, and a named variable
-substituted under a type binder has its payload's types shifted, by
-computation. `names` will use the same instance, with a substitution in
-place of the shift.
+and its weakening is `weak20`, from the four instances above.
 
 ## `names` on the sorts (`Core/SubstNames.v`)
 
@@ -364,13 +382,12 @@ each binder the descent is one `under` longer, and at a variable it is
    a variable (whose term is `svar_at Bo N v`), and their family forms
    (`fsub0`, `fkleisli`, nodes of `fam_law`, with the carrier's own law);
 4. a substitution of another sort outside a term substitution is pushed
-   inside it when the pair has a commuting instance: `comm_kl`, `t [[a]]
-   {{b}} = t {{b}} [[(fun k u => u {{b}}) <$> a]]` (`Commute.v`, from the
-   instance's law with a substitution where the weakening takes a shift).
-   The term sort's class names the law (its weakening is `weak_left1`); the
-   payload map is written with the user's family and the other sort's
-   Kleisli function, so it prints with the user's notations. One rewrite
-   per round, a round per nesting;
+   inside it: `t [[a]] {{b}} = t {{b}} [[(fun k u => u {{b}}) <$> a]]`
+   (`comm10_sub0`, from the pair's law with a substitution where the
+   weakening takes a shift). The term sort's class names the law (its
+   weakening is `weak10`); the payload map is written with the user's
+   family and the other sort's Kleisli function, so it prints with the
+   user's notations. One rewrite per round, a round per nesting;
 5. after `names`, the sort's variables are written with the user's
    constructor.
 
@@ -399,11 +416,10 @@ binder of λ⁴⁰⁰ took 2.1 s, against 0.14 s with the one-sorted witness.)
 
 ## Still to do
 
-1. `weak_left1` covers one other sort, to the left, whose carrier does not
-   have the substituted sort; generalise to other shapes and to several
-   other sorts (one piece each, in turn). `Commute`'s instance is stated
-   through `register` at that shape; other shapes register at theirs.
-2. In the family hook, a sort the carrier keeps other than its focus (no
-   example has one yet).
-3. `names`' commuting covers the shape `weak_left1` covers (item 1).
-4. `names`' remaining slowdowns (NS's and PN's `Qed`, PC; `docs/names.md`).
+1. `names`' commuting (item 4 above) covers the shape `weak10` covers; the
+   shape `weak20` needs its pieces: each sort's substitution along a
+   descent of a payload weakened by both sorts.
+2. Weakening shapes with other sorts to the right (`(0,1)`, `(1,1)`,
+   `(0,2)`, …), which need the pair's law with the second sort to the left
+   of the first; `CommuteF` with the two sorts not adjacent.
+3. `names`' remaining slowdowns (NS's and PN's `Qed`, PC; `docs/names.md`).

@@ -10,11 +10,7 @@
 
     The first sort's function is taken without the second sort ([IKl]):
     its carrier does not have it, so its morphisms are at the zipper
-    without it, whatever the second sort's scope.
-
-    This file replaces [Commute.v]'s law (fixed orientation, distance
-    known only at registration); the weakening and [names] move to it
-    next. *)
+    without it, whatever the second sort's scope. *)
 
 From Stdlib Require Import Arith List StrictProp.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Sorts.

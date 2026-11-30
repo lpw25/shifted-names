@@ -5,7 +5,7 @@
     two sorts with a third between them. *)
 
 From Stdlib Require Import Arith List StrictProp.
-From ShiftedNames.Core Require Import Label Var Scoped Indexed Sorts Subst Commute.
+From ShiftedNames.Core Require Import Label Var Scoped Indexed Sorts Subst.
 From ShiftedNames.Examples Require Import SystemF.
 
 (** ** One mask, any focus
@@ -97,7 +97,4 @@ Fixpoint kl_tm3ty {B : scopes 0 2} {M} (f : morph 0 0 ty _ M) {K L} (x : descent
   | tlam3 u => tlam3 (kl_tm3ty f (under 0 x) u)
   end.
 
-Definition tm3_types_terms := register 3 0 2 (uncurry 3 tm3) (@kl_tm3ty) (@kl_tm3) (fun (K : scopes 2 0) (v : var (focus K)) => (var3 v : tm3 @ K)).
-
-Theorem tm3_commute : commute tm3_types_terms.
-Proof. commute_proof. Qed.
+(** Its pair law: [PairTests]. *)
