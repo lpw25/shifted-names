@@ -509,6 +509,9 @@ Qed.
 
 End PMap.
 
+(** [pmap h a], written [h <$> a]: [h] on [a]'s payloads. *)
+Notation "h <$> a" := (pmap h a) (at level 50, left associativity).
+
 (** ** Under a binder of another sort
 
     Rebased under a step along other sorts' binders only, a sort's
@@ -530,12 +533,14 @@ Local Notation descent := (descent na nb).
 
     A step along other sorts' binders only ([sother]), from the bases
     [Bo] to [Bo']: rebased under it, the substitution is that of the
-    adjustment whose payloads are weakened along it ([wkb]). *)
+    adjustment whose payloads are weakened along it (the class's [wks]). *)
 
 Context (Bo Bo' : scopes na nb) (wl : wit na (zleft Bo) (zleft Bo) (zleft Bo') (zleft Bo'))
   (wr : wit nb (zright Bo) (zright Bo) (zright Bo') (zright Bo')).
 
-Definition wkb k (u : sterm Bo k) : sterm Bo' k := wks wn wl wr k u.
+(** The payloads weakened along the step: the weakening itself, no new
+    definition. *)
+Local Notation wkb := (wks wn wl wr).
 
 Definition sother {n p} : step na nb (refocus Bo n) p (refocus Bo' n) p :=
   pair wl (pair ext_here wr).
@@ -551,7 +556,7 @@ Proof. rewrite main_fapp; apply ext_app_here_l. Qed.
 Lemma gapply0_other n : forall ρ, nnest ρ < n ->
   forall Kx Mx s L0 HL Hx Hx' K L (x : descent (refocus Bo' Kx) L0 K L) v,
   gapply0 Bo ρ Kx Mx s L0 HL Hx K L (fapp sother x) v
-  = gapply0 Bo' (nmap (pmapf wkb) ρ) Kx Mx s L0 HL Hx' K L x v.
+  = gapply0 Bo' (nmap (@pmapf (sterm Bo) (sterm Bo') wkb) ρ) Kx Mx s L0 HL Hx' K L x v.
 Proof.
   induction n as [|n IH]; intros ρ Hn Kx Mx s L0 HL Hx Hx' K L x v; [lia|].
   pose proof (depth_other x) as Dd.
@@ -566,7 +571,7 @@ Proof.
   all: assert (Hr : outer (ext_depth (main x)) (var_raw v)) by (unfold outer; intros; first [lia|congruence]).
   all: assert (Hr' : outer (ext_depth (main d)) (var_raw v)) by (rewrite Dd; exact Hr).
   all: pose proof (outer_down_wf (main x) v Hr) as Hv'.
-  all: pose proof (napply_nmap (pmapf wkb) ρ (down (ext_depth (main x)) (var_raw v))) as En.
+  all: pose proof (napply_nmap (@pmapf (sterm Bo) (sterm Bo') wkb) ρ (down (ext_depth (main x)) (var_raw v))) as En.
   all: destruct (napply ρ (down (ext_depth (main x)) (var_raw v))) as [w|[u ρ']] eqn:E; cbn [resmap] in En.
   all: assert (E' := E); rewrite <- Dd in E'.
   1,3: assert (H : Is_true_s (wf_var L (up (s + ext_depth (main x)) w)))
@@ -576,12 +581,12 @@ Proof.
        rewrite (gapply0_var Bo ρ Kx Mx s L0 HL Hx d v w H' Hr' E'), (gapply0_var Bo' _ Kx Mx s L0 HL Hx' x v w H Hr En);
        f_equal; apply var_eq; exact (f_equal (fun q => up (s + q) w) Dd).
   all: assert (Hρ : Is_true_s (aok (projT1 u) Mx ρ')) by (apply Is_true_s_intro, (pay_payload_ok ρ Kx Mx _ u ρ' Hx0 Hv' E)).
-  all: assert (Hρ'' : Is_true_s (aok (projT1 u) Mx (nmap (pmapf wkb) ρ')))
+  all: assert (Hρ'' : Is_true_s (aok (projT1 u) Mx (nmap (@pmapf (sterm Bo) (sterm Bo') wkb) ρ')))
          by (apply Is_true_s_intro; rewrite aok_nmap; exact (Is_true_s_elim Hρ)).
   all: pose proof (W_HL Mx s (main x) HL) as HL1.
   all: assert (HL2 : Is_true_s (Nat.eqb L ((s + ext_depth (main d)) + Mx))) by (rewrite Dd; exact HL1).
   all: rewrite (gapply0_pay Bo ρ Kx Mx s L0 HL Hx d v u ρ' HL2 Hρ Hr' E').
-  all: rewrite (gapply0_pay Bo' _ Kx Mx s L0 HL Hx' x v (pmapf wkb u) (nmap (pmapf wkb) ρ') HL1 Hρ'' Hr En).
+  all: rewrite (gapply0_pay Bo' _ Kx Mx s L0 HL Hx' x v (@pmapf (sterm Bo) (sterm Bo') wkb u) (nmap (@pmapf (sterm Bo) (sterm Bo') wkb) ρ') HL1 Hρ'' Hr En).
   all: rewrite (kl_gapply0_s_eq Bo ρ' (projT1 u) Mx _ _ L HL2 HL1 Hρ (f_equal (fun q => s + q) Dd) (projT2 u)).
   all: unfold d; rewrite wk_fapp; f_equal.
   all: refine (eq_trans (f_equal (wks wn wl wr L)
@@ -592,8 +597,8 @@ Proof.
                            (fun k l e v => gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ _ _ (dof e) v)
                            (projT2 u)) _).
   all: change (kl (wkm Bo' (fun k2 l2 e v => wks wn wl wr l2 (gapply0 Bo ρ' (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ _ _ (dof e) v)))
-                   here (wkb _ (projT2 u))
-               = kl (gapply0 Bo' (nmap (pmapf wkb) ρ') (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ'') here (wkb _ (projT2 u))).
+                   here (wks wn wl wr _ (projT2 u))
+               = kl (gapply0 Bo' (nmap (@pmapf (sterm Bo) (sterm Bo') wkb) ρ') (projT1 u) Mx (s + ext_depth (main x)) L HL1 Hρ'') here (wks wn wl wr _ (projT2 u))).
   all: apply (kp_ext LW); intros K2 L2 x2 v2; symmetry.
   all: assert (Hlt : nnest ρ' < n) by (pose proof (napply_depth_aok _ _ _ _ _ _ Hx0 E); lia).
   all: refine (eq_trans (eq_sym (IH ρ' Hlt (projT1 u) Mx _ L HL1 Hρ Hρ'' K2 L2 x2 v2)) _).
@@ -603,18 +608,18 @@ Proof.
 Qed.
 
 Theorem kl_apply_other {N M} (a : adj (sterm Bo) N M) K L (x : descent (refocus Bo' N) M K L) t :
-  skleisli _ _ (apply Bo a) (fapp sother x) t = skleisli _ _ (apply Bo' (pmap wkb a)) x t.
+  skleisli _ _ (apply Bo a) (fapp sother x) t = skleisli _ _ (apply Bo' (@pmap (sterm Bo) (sterm Bo') wkb _ _ a)) x t.
 Proof.
   rewrite <- (kp_rebase LW); apply (kp_ext LW); intros K' L' x' v; unfold rebase_m.
-  rewrite (apply_gapply0 Bo a top_HL (top_aok a)), (apply_gapply0 Bo' (pmap wkb a) top_HL (top_aok (pmap wkb a))).
+  rewrite (apply_gapply0 Bo a top_HL (top_aok a)), (apply_gapply0 Bo' (@pmap (sterm Bo) (sterm Bo') wkb _ _ a) top_HL (top_aok (@pmap (sterm Bo) (sterm Bo') wkb _ _ a))).
   apply (gapply0_other (S (nnest (radj_n (adj_raw a))))); lia.
 Qed.
 
 (** At a variable. *)
 Theorem apply_other {N M} (a : adj (sterm Bo) N M) K L (x : descent (refocus Bo' N) M K L) v :
-  apply Bo a K L (fapp sother x) v = apply Bo' (pmap wkb a) K L x v.
+  apply Bo a K L (fapp sother x) v = apply Bo' (@pmap (sterm Bo) (sterm Bo') wkb _ _ a) K L x v.
 Proof.
-  rewrite (apply_gapply0 Bo a top_HL (top_aok a)), (apply_gapply0 Bo' (pmap wkb a) top_HL (top_aok (pmap wkb a))).
+  rewrite (apply_gapply0 Bo a top_HL (top_aok a)), (apply_gapply0 Bo' (@pmap (sterm Bo) (sterm Bo') wkb _ _ a) top_HL (top_aok (@pmap (sterm Bo) (sterm Bo') wkb _ _ a))).
   apply (gapply0_other (S (nnest (radj_n (adj_raw a))))); lia.
 Qed.
 
@@ -655,8 +660,18 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
       let aa := List.rev ((s'.(Names.atoms)).(Names.items)) in
       (* mapped, at the end of the node's tables *)
       let ot := (s.(Names.terms)).(Names.size) in
+      (* [h k u], beta-reduced when [h] is a function written out *)
+      let happ k u :=
+        match Constr.Unsafe.kind h with
+        | Constr.Unsafe.Lambda _ b1 =>
+            match Constr.Unsafe.kind b1 with
+            | Constr.Unsafe.Lambda _ b2 => Constr.Unsafe.substnl [u; k] 0 b2
+            | _ => Names.app h [k; u]
+            end
+        | _ => Names.app h [k; u]
+        end in
       List.iter (fun x => let (k, u) := Names.term_parts x in
-                          let _ := Names.tbl_push (s.(Names.terms)) (Names.raw_term tU k (Names.app h [k; u])) in ()) la;
+                          let _ := Names.tbl_push (s.(Names.terms)) (Names.raw_term tU k (happ k u)) in ()) la;
       let oa := (s.(Names.atoms)).(Names.size) in
       List.iter (fun y => let (_, ya) := Names.split_app y in
                           let (n', m', x) := (Array.get ya 1, Array.get ya 2, Array.get ya 3) in

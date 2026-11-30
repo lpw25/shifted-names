@@ -201,3 +201,15 @@ Proof. cbn; names; reflexivity. Qed.
 Example tsub_lam_tapp {N M K} (a : tsub N M) (A B : ty N) (b : tm N (S K)) :
   (lam A (tapp b B)) {{ a }} = lam (A [a]) (tapp (b {{ a }}) (B [a])).
 Proof. cbn; names; reflexivity. Qed.
+
+(** A named variable's payload, under a type binder: its types weakened
+    past it, by type substitution. *)
+Example sub_tlam_inst x (u : tm 0 0) (b : tm 1 0) :
+  (tlam b) [[ ⟦ x := u ⟧ ]] = tlam (b [[ ⟦ x := (u {{ ⟦ \ · as _ ⟧ }}) ⟧ ]]).
+Proof. cbn; names; reflexivity. Qed.
+
+(** Any substitution: its payloads mapped ([<$>]) by that type
+    substitution. *)
+Example sub_tlam {N K K'} (a : sub N K K') (b : tm (S N) K) :
+  (tlam b) [[a]] = tlam (b [[ (fun k (u : tm N k) => u {{ ⟦ \ · as _ ⟧ }}) <$> a ]]).
+Proof. cbn; names; reflexivity. Qed.

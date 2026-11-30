@@ -269,9 +269,20 @@ Local Notation LC := (@slaws 0 0 C kc sc).
 Definition tsh {n n' k} (d : nat) (E : n' = d + n) (u : F n k) : F n' k :=
   fkleisli (⟪[] | n | [k]⟫) n' (shift_m C ctv (B := ⟪[] | n | []⟫) d E) here u.
 
+(** A payload weakened along the first sort's binders: that sort's
+    substitution, by the adjustment weakening by them. *)
 Definition wks_tm : forall Kl Kl' Kr Kr', wit 1 Kl Kl Kl' Kl' -> wit 0 Kr Kr Kr' Kr' ->
     forall k, F @ zat Kl k Kr -> F @ zat Kl' k Kr' :=
-  fun Kl Kl' Kr Kr' wl wr k u => tsh (ext_depth (first wl)) (ext_depth_K (first wl)) u.
+  fun Kl Kl' Kr Kr' wl wr k u => fsub0 (aT := 0) (bT := 1) (s := sx) (F := C) (T := F) ⟪[] | 0 | [k]⟫ _ _ (wkext (first wl)) u.
+
+(** It is the shift. *)
+Lemma wks_tm_tsh Kl Kl' Kr Kr' wl wr k u :
+  wks_tm Kl Kl' Kr Kr' wl wr k u = tsh (n := first Kl) (n' := first Kl') (k := k) (ext_depth (first wl)) (ext_depth_K (first wl)) u.
+Proof.
+  unfold wks_tm, fsub0, tsh.
+  exact (fk_ext fx (B := refocus (⟪[] | 0 | [k]⟫ : scopes 0 1) (first Kl)) (M := first Kl') _ _
+           (fun K L x v => apply_wkext (zsub sx (⟪[] | 0 | [k]⟫ : scopes 0 1)) (first wl) x v) here u).
+Qed.
 
 Lemma tsh_0 {n k} (E : n = 0 + n) (u : F n k) : tsh 0 E u = u.
 Proof.
@@ -282,7 +293,7 @@ Proof.
 Qed.
 
 Lemma wks_tm_here Kl Kr k u : wks_tm Kl Kl Kr Kr (whome 1 Kl Kl) (whome 0 Kr Kr) k u = u.
-Proof. apply tsh_0. Qed.
+Proof. rewrite wks_tm_tsh; apply tsh_0. Qed.
 
 
 
@@ -359,23 +370,29 @@ Proof. reflexivity. Qed.
     binders crossed. *)
 Lemma wk_vjL {B : scopes2 0 0 0} {M K L} (X : descent2 B M K L) k' (u : F (zx B) k') (E : zx K = ext_depth (main (viR X)) + zx B) :
   wk_with wks_tm (vjL X) k' u = tsh (ext_depth (main (viR X))) E u.
-Proof. unfold wk_with, wks_tm; apply tsh_d; exact (depth_inp _). Qed.
+Proof. unfold wk_with; rewrite wks_tm_tsh; apply tsh_d; exact (depth_inp _). Qed.
 
 Lemma wk_vjR {B : scopes2 0 0 0} {M K L} (X : descent2 B M K L) k' (u : F (first M) k') (E : first L = ext_depth (main (viR X)) + first M) :
   wk_with wks_tm (vjR X) k' u = tsh (ext_depth (main (viR X))) E u.
-Proof. unfold wk_with, wks_tm; apply tsh_d; exact (depth_out _). Qed.
+Proof. unfold wk_with; rewrite wks_tm_tsh; apply tsh_d; exact (depth_out _). Qed.
 
 (** The case of a shift, at each variable: the payload's shifts commute. *)
-Lemma commute_var {n k : nat} {M K L} d (E : first M = d + n)
+Lemma commute_var {n k : nat} {M K L} (e : ext n n (first M) (first M))
     (h : forall k2 l2, ext k (second M) k2 l2 -> var k2 -> F n l2)
     (X : descent2 (pair tt (pair n (pair tt (pair k tt))) : scopes2 0 0 0) M K L) v :
-  fkleisli ⟪[] | n | [second M]⟫ (first M) (shift_m C ctv (B := ⟪[] | n | []⟫) d E) (viR X)
+  fkleisli ⟪[] | n | [second M]⟫ (first M) (apply (zsub sx (⟪[] | n | [second M]⟫ : scopes 0 1)) (wkext e)) (viR X)
     (wkm_with (na := 1) (nb := 0) (F := F) wks_tm (B := ⟪[n] | k | []⟫) h (zj K) (second L) (vjL X) v)
-  = wkm_with (na := 1) (nb := 0) (F := F) wks_tm (B := ⟪[first M] | k | []⟫) (fun k2 l2 e v => tsh d E (h k2 l2 e v))
+  = wkm_with (na := 1) (nb := 0) (F := F) wks_tm (B := ⟪[first M] | k | []⟫)
+      (fun k2 l2 e2 v => wks_tm (pair n tt) (pair (first M) tt) tt tt (pair e tt) tt l2 (h k2 l2 e2 v))
       (zj (setx K (first L))) (second L) (vjR X) v.
 Proof.
+  set (d := ext_depth e); set (E := ext_depth_K e).
+  refine (eq_trans (fk_ext fx (B := (⟪[] | n | [second M]⟫ : scopes 0 1)) (M := first M) _ (shift_m C ctv (B := ⟪[] | n | []⟫) d E)
+                     (fun K2 L2 x2 v2 => apply_wkext (zsub sx (⟪[] | n | [second M]⟫ : scopes 0 1)) e x2 v2) _ _) _).
   destruct K as [[] [nK [[] [kK []]]]].
   cbv beta delta [wkm_with].
+  rewrite (wks_tm_tsh (pair n tt) (pair (first M) tt) tt tt (pair e tt) tt).
+  cbn [first]; fold d E.
   match goal with |- _ = wk_with _ _ _ (tsh d E (h ?a ?b ?e ?w)) =>
     replace e with (main (vjL X)) by exact (eq_sym (main_vj X)) end.
   refine (eq_trans (f_equal _ (wk_vjL X _ _ (ext_depth_K (main (viR X))))) _).
@@ -400,7 +417,7 @@ Lemma wks_tm_kleisli (Kl Kl' : vec 1) (Kr Kr' : vec 0) wl wr k l (h : forall k2 
 Proof.
   destruct Kl as [n []], Kl' as [n' []], Kr, Kr', wl as [e []], wr.
   exact (@c_move _ _ _ _ _ commute_ok (pair tt (pair n (pair tt (pair k tt)))) (pair n' l) _ _ _
-           (fun K L X v => @commute_var n k (pair n' l) K L (ext_depth e) (ext_depth_K e) h X v) _ _ shere2 T).
+           (fun K L X v => @commute_var n k (pair n' l) K L e h X v) _ _ shere2 T).
 Qed.
 
 (** Along two steps, the shifts add up. *)
@@ -408,8 +425,9 @@ Lemma wks_tm_app (Kl Kl' Kl'' : vec 1) (Kr Kr' Kr'' : vec 0) wl1 wl2 wr1 wr2 k u
   wks_tm Kl Kl'' Kr Kr'' (wapp 1 _ _ _ _ _ _ wl1 wl2) (wapp 0 _ _ _ _ _ _ wr1 wr2) k u
   = wks_tm Kl' Kl'' Kr' Kr'' wl2 wr2 k (wks_tm Kl Kl' Kr Kr' wl1 wr1 k u).
 Proof.
+  rewrite !wks_tm_tsh.
   destruct Kl as [n []], Kl' as [n' []], Kl'' as [n'' []], wl1 as [e1 []], wl2 as [e2 []].
-  unfold wks_tm; cbn [wapp first].
+  cbn [wapp first].
   refine (eq_trans _ (eq_sym (tsh_tsh (ext_depth e2) (ext_depth e1) _ _
              (eq_trans (ext_depth_K (ext_app e1 e2)) (f_equal (fun q => q + n) (ext_depth_app e1 e2))) u))).
   apply tsh_d; apply ext_depth_app.

@@ -832,6 +832,42 @@ Proof. unfold shift_m, unit_m; f_equal; apply var_eq; cbn; apply shc_0. Qed.
 
 
 
+(** ** Weakening by an adjustment
+
+    The adjustment that weakens by the binders of [e]: one binder is
+    [⟦ \ · as _ ⟧], more are that, composed.  Weakening a term along
+    binders of another sort is that sort's substitution by it. *)
+Fixpoint wkext {T : nat -> Type} {N M K L} (e : ext N M K L) : adj T N K :=
+  match e in ext _ _ K0 L0 return adj T N K0 with
+  | ext_here => identity
+  | ext_under e' =>
+      (match e' in ext _ _ K1 L1 return adj T N K1 -> adj T N (S K1) with
+       | ext_here => fun _ => ⟦ \ · as _ ⟧
+       | ext_under _ => fun r => compose ⟦ \ · as _ ⟧ r
+       end) (wkext e')
+  end.
+
+Lemma shift_rvar_shc w : shift_rvar (mk_rvar None 0) w = shc 1 0 w.
+Proof. destruct w as [[x|] j]; unfold shift_rvar, shc; cbn [v_label v_index label_eqb]; reflexivity. Qed.
+
+Lemma rapply_weak1 {T : nat -> Type} {N} w : rapply (adj_raw (⟦ \ · as _ ⟧ : adj T N (S N))) w = inl (shc 1 0 w).
+Proof.
+  change (adj_raw (⟦ \ · as _ ⟧ : adj T N (S N))) with (rpush_outer None (@ridentity (sigT T))).
+  rewrite rapply_push_outer, rapply_identity, shift_rvar_shc; reflexivity.
+Qed.
+
+(** It shifts every bound variable by the depth of [e]. *)
+Lemma rapply_wkext {T : nat -> Type} {N M K L} (e : ext N M K L) w :
+  rapply (adj_raw (wkext (T := T) e)) w = inl (shc (ext_depth e) 0 w).
+Proof.
+  revert w; induction e as [|K L e IH]; intros w.
+  - cbn [wkext adj_raw identity ext_depth]; rewrite rapply_identity, shc_0; reflexivity.
+  - destruct e as [|K0 L0 e0].
+    + exact (rapply_weak1 w).
+    + cbn [wkext]; cbn [wkext] in IH; unfold compose at 1; cbn [adj_raw].
+      rewrite rapply_compose, IH, rapply_weak1, shc_shc; reflexivity.
+Qed.
+
 (** ** Descents, and weakening along them *)
 
 Section MSubst.
@@ -1074,6 +1110,36 @@ Proof.
   all: f_equal; etransitivity; [|symmetry; exact (wks_here wn _ _ _ _)].
   all: apply kl_gapply0_s_eq.
   all: exact (f_equal (fun z => s + z) (eq_sym Dd)).
+Qed.
+
+(** Weakening by an adjustment is the shift. *)
+Lemma up_shc_down dd d rv : outer dd rv -> up dd (shc d 0 (down dd rv)) = shc d dd rv.
+Proof.
+  destruct rv as [[y|] i]; unfold outer, up, down, shc; cbn [v_label v_index]; [reflexivity|].
+  intros H; specialize (H eq_refl); destruct (Nat.ltb_spec i dd); [lia|]; cbn; f_equal; lia.
+Qed.
+
+Lemma napply_of_rapply (r : radj P) w w' : rapply r w = inl w' -> napply (radj_n r) w = inl w'.
+Proof. unfold rapply; destruct (napply (radj_n r) w) as [x|[u y]]; cbn [rpack]; [congruence|discriminate]. Qed.
+
+Lemma apply_wkext {N K} (e : ext N N K K) {K' L} (x : descent (refocus Bo N) K K' L) v :
+  apply (wkext e) K' L x v
+  = shift_m F tv (B := refocus Bo N) (M := K) (ext_depth e) (ext_depth_K e) K' L x v.
+Proof.
+  unfold shift_m.
+  destruct (option_cases (v_label (var_raw v))) as [[y El]|El];
+    [|destruct (lt_dec (v_index (var_raw v)) (ext_depth (main x))) as [Hi|Hi]].
+  2: { rewrite (apply_inner (wkext e) x v (W_inner (main x) _ El Hi) El Hi).
+       f_equal; apply var_eq; cbn [var_raw]; unfold shc; rewrite El; apply Nat.ltb_lt in Hi; rewrite Hi; reflexivity. }
+  all: assert (Hr : outer (ext_depth (main x)) (var_raw v)) by (unfold outer; intros; first [lia|congruence]).
+  all: pose proof (napply_of_rapply _ _ _ (rapply_wkext (T := term) e (down (ext_depth (main x)) (var_raw v)))) as Ew.
+  all: assert (H : Is_true_s (wf_var L (up (ext_depth (main x)) (shc (ext_depth e) 0 (down (ext_depth (main x)) (var_raw v))))))
+      by (apply Is_true_s_intro; rewrite (up_shc_down _ _ _ Hr);
+          pose proof (Is_true_s_elim (var_ok v)) as W; rewrite (ext_depth_K (main x)) in W;
+          pose proof (shc_wf (ext_depth e) N K (ext_depth (main x)) (var_raw v) (ext_depth_K e) W) as Hw;
+          rewrite <- (ext_depth_L (main x)) in Hw; exact Hw).
+  all: rewrite (apply_var (wkext e) x v _ H Hr Ew).
+  all: f_equal; apply var_eq; cbn [var_raw]; exact (up_shc_down _ _ _ Hr).
 Qed.
 
 Lemma apply_natural {N M K L} (a : adj term N M) (d : descent (refocus Bo N) M K L) v :

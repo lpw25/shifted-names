@@ -251,14 +251,108 @@ Ltac2 rec build_vec (xs : constr list) : constr :=
   | x :: r => Names.app constr:(@pair) [constr:(nat); Names.app constr:(vec) [nat_of_int (List.length r)]; x; build_vec r]
   end.
 
+(** Scopes from their parts, written out. *)
+Ltac2 mk_scopes (l : constr list) (k : constr) (r : constr list) : constr :=
+  let (va, vb) := (Names.app constr:(vec) [nat_of_int (List.length l)], Names.app constr:(vec) [nat_of_int (List.length r)]) in
+  Names.app constr:(@pair) [va; Names.app constr:(both) [constr:(nat); vb]; build_vec l;
+                           Names.app constr:(@pair) [constr:(nat); vb; k; build_vec r]].
+
 (** [z] written out, when it can be. *)
 Ltac2 canon_scopes (z : constr) : constr :=
   match scopes_parts z with
-  | Some (l, k, r) =>
-      let (va, vb) := (Names.app constr:(vec) [nat_of_int (List.length l)], Names.app constr:(vec) [nat_of_int (List.length r)]) in
-      Names.app constr:(@pair) [va; Names.app constr:(both) [constr:(nat); vb]; build_vec l;
-                               Names.app constr:(@pair) [constr:(nat); vb; k; build_vec r]]
+  | Some (l, k, r) => mk_scopes l k r
   | None => z
+  end.
+
+(** [c] with [x] replaced by [y] (closed terms; by conversion). *)
+Ltac2 rec replace_c (x : constr) (y : constr) (c : constr) : constr :=
+  if Constr.equal c x then y else Constr.Unsafe.map (replace_c x y) c.
+
+(** The sort's family at bases [bo] written out, as the user's family:
+    [F @ refocus bo k] is [F l… k r…] ([plug]: the left sorts reversed),
+    so [F l…] when the focus is last. *)
+Ltac2 user_family (fF : constr) (bo : constr) : constr option :=
+  match scopes_parts bo with
+  | Some (l, _, r) =>
+      let pre := Names.app fF (List.rev l) in
+      match r with
+      | [] => Some pre
+      | _ => Some (Names.lam @k constr:(nat) (Names.app pre (Names.rel 1 :: r)))
+      end
+  | None => None
+  end.
+
+(** ** Payloads weakened, as the user writes it
+
+    Under a binder of another sort [t], a substitution's payloads are
+    weakened along it: by the class's weakening, which is sort [t]'s
+    substitution by [⟦ \ · as _ ⟧].  It is written so (by conversion):
+    [fun k u => fsub0 Bt N (S N) ⟦ \ · as _ ⟧ u], unfolded to the Kleisli
+    function as [names] writes substitutions back, with sort [t]'s
+    instances found by resolution, [Bt] the scopes seen from sort [t]. *)
+
+(** [sub N M a t] with [sub] unfolded (as [Names.sub_body]). *)
+Ltac2 unfold_sub (c : constr) : constr :=
+  let (h, a) := Names.split_app c in
+  let n := Array.length a in
+  match Names.sub_body (Names.app h (Array.to_list (Array.sub a 0 (Int.sub n 4)))) with
+  | Some b => Constr.Unsafe.substnl [Array.get a (Int.sub n 1); Array.get a (Int.sub n 2);
+                                     Array.get a (Int.sub n 3); Array.get a (Int.sub n 4)] 0 b
+  | None => c
+  end.
+
+Ltac2 weak_fun (na : constr) (nb : constr) (fF : constr) (bo : constr) (t : int) : constr option :=
+  match scopes_parts bo with
+  | None => None
+  | Some (l, _, r) =>
+      let (ina, inb) := (List.length l, List.length r) in
+      if Int.equal t ina then None else
+      let (ik, iu) := (Names.fresh @k, Names.fresh @u) in
+      Names.attempt (fun () => Some (
+        Constr.in_context ik constr:(nat) (fun () =>
+          let k := Control.hyp ik in
+          let g := List.append (List.rev l) (k :: r) in
+          let (lft, rest) := (List.firstn t g, List.skipn t g) in
+          let (nN, rgt) := match rest with x :: rr => (x, rr) | [] => Control.throw Not_found end in
+          let bt := mk_scopes (List.rev lft) constr:(O) rgt in
+          let (aT, bT) := (nat_of_int t, nat_of_int (Int.sub (Int.add ina inb) t)) in
+          let uty := match user_family fF bo with
+                     | Some f => Names.app f [k]
+                     | None => constr:(@sterm $na $nb $fF $bo $k) end in
+          let body := Constr.in_context iu uty (fun () =>
+            let u := Control.hyp iu in
+            (* sort [t]'s substitution into the family: its instance first,
+               which gives the mask and the carrier *)
+            let kt := constr:(_ : FamKleisli $aT $bT _ _ $fF) in
+            let (_, ka) := Names.split_app (Constr.type kt) in
+            let (sm, cF) := (Array.get ka 2, Array.get ka 3) in
+            let e := constr:(@fsub0 $aT $bT $sm $cF _ _ $fF $kt $bt $nN (S $nN) ⟦ \ · as _ ⟧ $u) in
+            (* the carrier's sort counts written out, as the user's terms have them *)
+            let e := unfold_sub e in
+            let e := match scopes_parts (canon_scopes (Names.app constr:(@zsub) [aT; bT; sm; bt])) with
+                     | Some (cl, _, cr) =>
+                         replace_c (Names.app constr:(@rkept) [sm; aT; bT]) (nat_of_int (List.length cr))
+                           (replace_c (Names.app constr:(@lkept) [sm; aT]) (nat_of_int (List.length cl)) e)
+                     | None => e
+                     end in
+            Control.refine (fun () => e)) in
+          Control.refine (fun () => body)))) (fun _ => None)
+  end.
+
+(** In [c] (a substitution along the class's weakening of an [apply]'s
+    adjustment), the weakening written by [weak_fun]. *)
+Ltac2 with_weak_fun (c : constr) (h : constr) : constr :=
+  let (ch, ca) := Names.split_app c in
+  let fi := if Constr.equal ch constr:(@skleisli) then 6 else 8 in
+  let f := Array.get ca fi in
+  let (fh, fa) := Names.split_app f in
+  let ad := Array.get fa 8 in
+  match is_app constr:(@pmap) 6 ad with
+  | Some pa =>
+      let ad' := Names.app constr:(@pmap) [Array.get pa 0; Array.get pa 1; h; Array.get pa 3; Array.get pa 4; Array.get pa 5] in
+      let f' := Names.app fh (List.append (Array.to_list (Array.sub fa 0 8)) [ad']) in
+      Names.app ch (List.concat [Array.to_list (Array.sub ca 0 fi); [f']; Array.to_list (Array.sub ca (Int.add fi 1) (Int.sub (Array.length ca) (Int.add fi 1)))])
+  | None => c
   end.
 
 (** ** Step 2: emptying the descents *)
@@ -336,7 +430,10 @@ Ltac2 peel (c : constr) : (constr * constr) option :=
           let b0 := constr:(@refocus $na $nb $bo $nn) in
           let s := constr:(@sunder $na $nb $t1 $b0 $m $b0 $m (@shere $na $nb $b0 $m)) in
           other_pf bo' s (rebuild na nb constr:(@refocus $na $nb $bo' $nn) m ts) in
-      Some (rhs_of pf, pf)
+      let rhs := rhs_of pf in
+      let rhs := if Int.equal (Names.int_of_nat t1) (Names.int_of_nat na) then rhs
+                 else match weak_fun na nb fF bo (Names.int_of_nat t1) with Some h => with_weak_fun rhs h | None => rhs end in
+      Some (rhs, pf)
   | Some [] => None
   | None =>
   (* a carrier's descent, restricted from a family's *)
@@ -367,7 +464,8 @@ Ltac2 peel (c : constr) : (constr * constr) option :=
           | Some (PKept t1') =>
               let s := constr:(@srestrict_lr $na $nb $aT $bT $tl $tr $bf $mf _ _ (@sunder $aT $bT $t1 $bf $mf $bf $mf (@shere $aT $bT $bf $mf))) in
               let pf := other_pf (zup_of na nb (nat_of_int t1') bo) s x2 in
-              Some (rhs_of pf, pf)
+              let rhs := match weak_fun na nb fF bo t1' with Some h => with_weak_fun (rhs_of pf) h | None => rhs_of pf end in
+              Some (rhs, pf)
           | None => None
           end
       | None => None
@@ -538,28 +636,10 @@ Ltac2 fold_kleisli () : unit :=
     (seen.(contents)).
 
 (** Step 3: the substitutions at the root, as nodes. *)
-(** The sort's family at bases [bo] written out, as the user's family:
-    [F @ refocus bo k] is [F l… k r…] ([plug]: the left sorts reversed),
-    so [F l…] when the focus is last. *)
-Ltac2 user_family (fF : constr) (bo : constr) : constr option :=
-  match scopes_parts bo with
-  | Some (l, _, r) =>
-      let pre := Names.app fF (List.rev l) in
-      match r with
-      | [] => Some pre
-      | _ => Some (Names.lam @k constr:(nat) (Names.app pre (Names.rel 1 :: r)))
-      end
-  | None => None
-  end.
-
 (** A node's term family: the user's, when it can be written so (by
     conversion), as the user's terms and adjustments have it. *)
 Ltac2 law_term (fF : constr) (bo : constr) (dflt : constr) : constr :=
   match user_family fF bo with Some t => t | None => dflt end.
-
-(** [c] with [x] replaced by [y] (closed terms; by conversion). *)
-Ltac2 rec replace_c (x : constr) (y : constr) (c : constr) : constr :=
-  if Constr.equal c x then y else Constr.Unsafe.map (replace_c x y) c.
 
 (** An adjustment's terms written with the node's family: the library's
     lemmas give [sterm Bo] where the user's terms have their own. *)
