@@ -208,6 +208,10 @@ Definition zj0 {a b} (Z : two a b) : scopes (S a) b :=
 Definition zunj0 {a b} (K : scopes (S a) b) : two a b :=
   pair (pair (second (zleft K)) (pair (first (zleft K)) (zright K))) (focus K).
 
+(** The second sort's descent, seen from it, when it is next. *)
+Definition jto0 {a b} {B : two a b} {Mq} {K : two a b} {Lq} (y : jstep 0 B Mq K Lq) : descent (S a) b (zj0 B) Mq (zj0 K) Lq :=
+  pair (pair (first (second y)) (first y)) (pair (first (second (second y))) (second (second (second y)))).
+
 Fixpoint tr_kl (q : nat) : forall (a b : nat) (T : arity (radd a (S (S b)))), jview_kl q a b T -> jkl (a := a) (b := b) q T (fun K => T @ zi q K).
 Proof.
   destruct q as [|q]; intros a b T kj.
@@ -302,3 +306,45 @@ Ltac commute_proof :=
   [ intros; reflexivity
   | intros ? ? ? ? ? Hf; fix IH 4; intros ? ? X t; destruct t; cbn;
     first [ exact (Hf _ _ X _) | f_equal; first [ reflexivity | commute_ih IH X | path_eq X | f_equal; path_eq X ] ] ].
+
+(** ** The first sort's function: its descents without the second sort,
+    and its laws *)
+
+(** A witness without the inserted entry. *)
+Fixpoint wdel (b q : nat) {struct q} : forall (B K : vec b) (Bq Kq : nat),
+    wit (S b) (ins b q Bq B) (ins b q Bq B) (ins b q Kq K) (ins b q Kq K) -> wit b B B K K.
+Proof.
+  destruct q as [|q]; intros B K Bq Kq w; [exact (second w)|].
+  destruct b as [|b]; [exact (second w)|].
+  exact (pair (first w) (wdel b q _ _ _ _ (second w))).
+Defined.
+
+Definition jfree {a b} (q : nat) {B : two a b} {M} {K : two a b} {L} (x : descent a (S b) (zi q B) M (zi q K) L)
+    : descent a b (first B) M (first K) L :=
+  pair (first x) (pair (first (second x)) (wdel b q _ _ _ _ (second (second x)))).
+
+Section IklLaws.
+
+Context {a b : nat} (q : nat) {s : mask} {C : arity (radd (lkept s a) (S (rkept s a b)))} {T : arity (radd a (S (S b)))}.
+Context (kx : ikl q s C T) {kc : SortKleisli (lkept s a) (rkept s a b) C} {sc : SortSyntax (lkept s a) (rkept s a b) C}.
+
+(** The family laws of the first sort's function ([fam_laws]), at the
+    two-hole zippers. *)
+Record ikl_laws : Prop := {
+  il_ext : forall B M (f g : morph_in s (first B) M C), (forall K L x v, f K L x v = g K L x v) ->
+    forall K L (x : descent a (S b) (zi q B) M (zi q K) L) t, kx B M f K L x t = kx B M g K L x t;
+  il_rebase : forall B M (f : morph_in s (first B) M C) K1 L1 (x1 : descent a (S b) (zi q B) M (zi q K1) L1)
+      K L (x : descent a (S b) (zi q K1) L1 (zi q K) L) t,
+    kx K1 L1 (rebase_m _ _ (restrict s (jfree q x1)) f) K L x t = kx B M f K L (fapp x1 x) t;
+  il_unit : forall B K (x : descent a (S b) (zi q B) (focus (first B)) (zi q K) (focus (first K))) t,
+    kx B (focus (first B)) (unit_m _ _ C svar (B := zsub s (first B))) K (focus (first K)) x t = t;
+  il_assoc : forall B M Mi (g : morph_in s (refocus (first B) Mi) M C) (f : morph_in s (first B) Mi C)
+      K L (x : descent a (S b) (zi q B) M (zi q K) L) t,
+    kx B M (comp_m _ _ C skleisli (B := zsub s (first B)) (M := M) Mi g f) K L x t
+    = kx (setx B Mi) M g (setx K (fmid Mi x)) L (fright Mi x) (kx B Mi f K (fmid Mi x) (fleft Mi x) t) }.
+
+End IklLaws.
+
+Class IKlLaws {a b : nat} (q : nat) {s : mask} {C : arity (radd (lkept s a) (S (rkept s a b)))} {T : arity (radd a (S (S b)))}
+    (kx : IKl q s C T) {kc : SortKleisli (lkept s a) (rkept s a b) C} {sc : SortSyntax (lkept s a) (rkept s a b) C} : Prop :=
+  ikl_ok : ikl_laws q kx.
