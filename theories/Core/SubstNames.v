@@ -124,6 +124,22 @@ Ltac2 mask_keeps (s : constr) (p : int) : bool option :=
   | None => go (Names.unfold_head s) p
   end.
 
+(** The number of sorts before sort [p] that the mask [s] keeps: sort
+    [p]'s number in the carrier. *)
+Ltac2 mask_rank (s : constr) (p : int) : int option :=
+  let rec go l p acc :=
+    if Int.equal p 0 then Some acc else
+    let (h, a) := Names.split_app l in
+    if Constr.equal h constr:(@cons) then
+      let b := Array.get a 1 in
+      if Constr.equal b constr:(true) then go (Array.get a 2) (Int.sub p 1) (Int.add acc 1)
+      else if Constr.equal b constr:(false) then go (Array.get a 2) (Int.sub p 1) acc else None
+    else None in
+  match go s p 0 with
+  | Some r => Some r
+  | None => go (Names.unfold_head s) p 0
+  end.
+
 (** [B] with focus [0], when written out. *)
 Ltac2 focus0 (b : constr) : constr :=
   let b := norm_scopes b in
@@ -373,6 +389,54 @@ Ltac2 with_weak_fun (c : constr) (h : constr) : constr :=
   | None => c
   end.
 
+(** The class's weakening, when it is [weak20]: its arguments. *)
+Ltac2 weak20_args (sy : constr) : constr list option :=
+  let syb := match Constr.Unsafe.kind (fst (Names.split_app sy)) with
+             | Constr.Unsafe.Constant _ _ => Names.unfold_head sy
+             | _ => sy end in
+  let (_, ys) := Names.split_app syb in
+  if Int.equal (Array.length ys) 7 then
+    let (hw, ws) := Names.split_app (Array.get ys 6) in
+    if Constr.equal hw constr:(@weak20) then Some (Array.to_list ws) else None
+  else None.
+
+(** [pf : c0 = c], [c] along the class's weakening of an [apply]'s
+    adjustment (along one binder of sort [t]): with the weakening written
+    [hu] ([with_weak_fun]).  By conversion, but for [weak20], whose
+    weakening along one sort's binder is that sort's substitution by
+    [wks20_far1] / [wks20_near1]. *)
+Ltac2 weak_eq (sy : constr) (na : int) (t : int) (pf : constr) (hu : constr) : constr :=
+  match weak20_args sy with
+  | None => pf
+  | Some ws =>
+      let lemo := if Int.equal t (Int.sub na 1) then Some constr:(@wks20_near1)
+                  else if Int.equal t (Int.sub na 2) then Some constr:(@wks20_far1) else None in
+      match lemo with
+      | None => pf
+      | Some lem =>
+          let c := lazy_match! Constr.type pf with @eq _ _ ?rhs => rhs end in
+          let (ch, ca) := Names.split_app c in
+          let fi := if Constr.equal ch constr:(@skleisli) then 6 else 8 in
+          let (_, fa) := Names.split_app (Array.get ca fi) in
+          let ad := Array.get fa 8 in
+          match is_app constr:(@pmap) 6 ad with
+          | Some pa =>
+              let (tT, tU, h, nN, mM, a) :=
+                (Array.get pa 0, Array.get pa 1, Array.get pa 2, Array.get pa 3, Array.get pa 4, Array.get pa 5) in
+              let (_, hargs) := Names.split_app h in
+              let kl := Array.get hargs 6 in
+              let lem := Names.app lem (List.append ws [constr:(first $kl); constr:(first (second $kl))]) in
+              let e := constr:(fun K u => $lem K u) in
+              let peq := constr:(@pmap_ext $tT $tU $h $hu $e $nN $mM $a) in
+              let ix := Names.fresh @x in
+              let fn := Constr.in_context ix (Constr.type ad) (fun () =>
+                          let x := Control.hyp ix in Control.refine (fun () => replace_c ad x c)) in
+              constr:(eq_trans $pf (f_equal $fn $peq))
+          | None => pf
+          end
+      end
+  end.
+
 (** ** Step 2: emptying the descents *)
 
 (** The indices [0 … n-1] as numbers. *)
@@ -449,9 +513,10 @@ Ltac2 peel (c : constr) : (constr * constr) option :=
           let s := constr:(@sunder $na $nb $t1 $b0 $m $b0 $m (@shere $na $nb $b0 $m)) in
           other_pf bo' s (rebuild na nb constr:(@refocus $na $nb $bo' $nn) m ts) in
       let rhs := rhs_of pf in
-      let rhs := if Int.equal (Names.int_of_nat t1) (Names.int_of_nat na) then rhs
-                 else match weak_fun na nb fF bo (Names.int_of_nat t1) with Some h => with_weak_fun rhs h | None => rhs end in
-      Some (rhs, pf)
+      if Int.equal (Names.int_of_nat t1) (Names.int_of_nat na) then Some (rhs, pf)
+      else match weak_fun na nb fF bo (Names.int_of_nat t1) with
+           | Some h => Some (with_weak_fun rhs h, weak_eq sy (Names.int_of_nat na) (Names.int_of_nat t1) pf h)
+           | None => Some (rhs, pf) end
   | Some [] => None
   | None =>
   (* a carrier's descent, restricted from a family's *)
@@ -482,8 +547,9 @@ Ltac2 peel (c : constr) : (constr * constr) option :=
           | Some (PKept t1') =>
               let s := constr:(@srestrict_lr $na $nb $aT $bT $tl $tr $bf $mf _ _ (@sunder $aT $bT $t1 $bf $mf $bf $mf (@shere $aT $bT $bf $mf))) in
               let pf := other_pf (zup_of na nb (nat_of_int t1') bo) s x2 in
-              let rhs := match weak_fun na nb fF bo t1' with Some h => with_weak_fun (rhs_of pf) h | None => rhs_of pf end in
-              Some (rhs, pf)
+              match weak_fun na nb fF bo t1' with
+              | Some h => Some (with_weak_fun (rhs_of pf) h, weak_eq sy (Names.int_of_nat na) t1' pf h)
+              | None => Some (rhs_of pf, pf) end
           | None => None
           end
       | None => None
@@ -513,21 +579,42 @@ Ltac2 peel_fam (c : constr) : (constr * constr) option :=
       let gE :=
         if own then
           Some (constr:(@Subst.apply $na $nb $cF $kp $sy $bo (S $nn) (S $m) (lift $ad)),
-                constr:(fun K L y v => @apply_lift_rebase $na $nb $cF $kp $sy $bo $nn $m K L $ad y v))
+                constr:(fun K L y v => @apply_lift_rebase $na $nb $cF $kp $sy $bo $nn $m K L $ad y v), None)
         else match mask_keeps s it with
-             | Some false => Some (f, constr:(fun K L y v => @apply_shere $na $nb $cF $kp $sy $bo $nn $m K L $ad y v))
+             | Some false => Some (f, constr:(fun K L y v => @apply_shere $na $nb $cF $kp $sy $bo $nn $m K L $ad y v), None)
+             | Some true =>
+                 (* a sort the carrier keeps: its payloads weakened along it *)
+                 match mask_rank s it with
+                 | Some it' =>
+                     let st := constr:(@srestrict_lr $na $nb $aT $bT (tl_of $s $aT) (tr_of $s $aT $bT) $b $m0 _ _
+                                         (@sunder $aT $bT $t1 $b $m0 $b $m0 (@shere $aT $bT $b $m0))) in
+                     let bo' := zup_of na nb (nat_of_int it') bo in
+                     let e := constr:(fun K L y v => @apply_other $na $nb $cF $kp $sy $bo $bo' (first $st) (second (second $st)) $nn $m $ad K L y v) in
+                     let rec strip c n :=
+                       if Int.equal n 0 then c else
+                       match Constr.Unsafe.kind c with Constr.Unsafe.Prod _ bd => strip bd (Int.sub n 1) | _ => c end in
+                     let (_, ea) := Names.split_app (strip (Constr.type e) 4) in
+                     let (gh, ga) := Names.split_app (Array.get ea 2) in
+                     let g := Names.app gh (Array.to_list (Array.sub ga 0 (Int.sub (Array.length ga) 4))) in
+                     Some (g, e, Some it')
+                 | None => None
+                 end
              | _ => None
              end in
       match gE with
-      | Some (g, e) =>
+      | Some (g, e, wt) =>
           let x1 := Names.app constr:(@under) [aT; bT; t1; b; m0; b; m0; Names.app constr:(@here) [aT; bT; b; m0]] in
           let b1 := zup_of aT bT t1 b in
           let m1 := if own then constr:(S $m0) else m0 in
           let x2 := rebuild aT bT b1 m1 ts in
           let pf := constr:(@fk_rebase_apply $aT $bT $s $cF $kp $sy $tT $kt _ $b $m0 $b1 $m1 $x1 $f $g $e _ _ $x2 $t) in
-          lazy_match! Constr.type pf with
-          | @eq _ _ ?rhs => Some (rhs, pf)
-          end
+          let rhs := lazy_match! Constr.type pf with @eq _ _ ?rhs => rhs end in
+          match wt with
+          | Some t' =>
+              match weak_fun na nb cF bo t' with
+              | Some h => Some (with_weak_fun rhs h, weak_eq sy (Names.int_of_nat na) t' pf h)
+              | None => Some (rhs, pf) end
+          | None => Some (rhs, pf) end
       | None => None
       end
   | _ => None

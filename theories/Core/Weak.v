@@ -759,6 +759,19 @@ Qed.
 Definition weak20 : weakening 2 0 F tv kp :=
   {| wks := wks20; wks_here := wks20_here; wks_app := wks20_app; wks_var := wks20_var; wks_kleisli := wks20_kleisli |}.
 
+(** Along one binder of one of the two sorts, the weakening is that
+    sort's substitution (the other's, along no binders, being nothing):
+    how [names] writes it. *)
+Lemma wks20_far1 (n f k : nat) (u : F @ zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) :
+  @wks _ _ _ _ _ weak20 (pair n (pair f tt)) (pair n (pair (S f) tt)) tt tt (pair ext_here (pair (ext_under ext_here) tt)) tt k u
+  = pf (pair n (pair f tt)) (S f) k tt (ext_under ext_here) u.
+Proof. exact (f_equal (pf (pair n (pair f tt)) (S f) k tt (ext_under ext_here)) (pn_here (pair n (pair f tt)) k tt u)). Qed.
+
+Lemma wks20_near1 (n f k : nat) (u : F @ zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) :
+  @wks _ _ _ _ _ weak20 (pair n (pair f tt)) (pair (S n) (pair f tt)) tt tt (pair (ext_under ext_here) (pair ext_here tt)) tt k u
+  = pn (pair n (pair f tt)) (S n) k tt (ext_under ext_here) u.
+Proof. exact (pf_here (pair (S n) (pair f tt)) k tt _). Qed.
+
 End W20.
 
 (** [Swap20] at the user's sorts, from their instances: the farther

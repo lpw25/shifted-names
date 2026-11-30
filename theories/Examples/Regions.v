@@ -177,3 +177,81 @@ Proof. commuteF_proof. Qed.
     instances above. *)
 #[export] Instance tm_sy : SortSyntax 2 0 tm :=
   {| svar K v := tmvar v; slaws := tm_laws; sweak := weak20 (fun K v => (tmvar v : tm @ K)) |}.
+
+(** ** Substitutions *)
+
+Notation rsub R R' := (adj rg R R').
+Notation tsub R N M := (adj (ty R) N M).
+Notation sub R N K K' := (adj (tm R N) K K').
+
+(** Parsed as the substitutions ([sub0], [fsub0]); printed as what [cbn]
+    and [names] leave, the Kleisli functions along [apply] at the root. *)
+Declare Scope rg_scope.
+Notation "A [ a ]" := ((sub0 (na := 1) (nb := 0) (F := ty) ⟪[_] | 0 | []⟫ _ _ (a : adj (ty _) _ _) A : ty _ _))
+  (at level 1, left associativity, only parsing) : rg_scope.
+Notation "A ⦃ r ⦄" := ((fsub0 (aT := 0) (bT := 1) (s := rg_in_ty) (F := rg) (T := ty) ⟪[] | 0 | [_]⟫ _ _ (r : adj rg _ _) A : ty _ _))
+  (at level 1, left associativity, only parsing) : rg_scope.
+Notation "t [[ a ]]" := ((sub0 (na := 2) (nb := 0) (F := tm) ⟪[_; _] | 0 | []⟫ _ _ (a : adj (tm _ _) _ _) t : tm _ _ _))
+  (at level 1, left associativity, only parsing) : rg_scope.
+Notation "t {{ a }}" := ((fsub0 (aT := 1) (bT := 1) (s := ty_in_tm) (F := ty) (T := tm) ⟪[_] | 0 | [_]⟫ _ _ (a : adj (ty _) _ _) t : tm _ _ _))
+  (at level 1, left associativity, only parsing) : rg_scope.
+Notation "t ⦃⦃ r ⦄⦄" := ((fsub0 (aT := 0) (bT := 2) (s := rg_in_tm) (F := rg) (T := tm) ⟪[] | 0 | [_; _]⟫ _ _ (r : adj rg _ _) t : tm _ _ _))
+  (at level 1, left associativity, only parsing) : rg_scope.
+Open Scope rg_scope.
+Notation "A [ a ]" := (skleisli _ _ (apply (na := 1) (nb := 0) (F := ty) _ a) here A)
+  (at level 1, left associativity, format "A  [ a ]", only printing).
+Notation "A ⦃ r ⦄" := (fkleisli (T := ty) _ _ (apply (F := rg) _ r) here A)
+  (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
+Notation "t [[ a ]]" := (skleisli _ _ (apply (na := 2) (nb := 0) (F := tm) _ a) here t)
+  (at level 1, left associativity, format "t  [[ a ]]", only printing).
+Notation "t {{ a }}" := (fkleisli (T := tm) _ _ (apply (F := ty) _ a) here t)
+  (at level 1, left associativity, format "t  {{ a }}", only printing).
+Notation "t ⦃⦃ r ⦄⦄" := (fkleisli (T := tm) _ _ (apply (F := rg) _ r) here t)
+  (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
+
+(** ** Under binders of the other sorts
+
+    Going under a binder of another sort, a substitution's payloads are
+    weakened past it (the class's weakening): [names] maps them, as
+    [pmap], written as that sort's substitution. *)
+
+(** Regions in types, under a region binder: lifted. *)
+Example rsub_tyrall {R R' N} (r : rsub R R') (A : ty (S R) N) :
+  (tyrall A) ⦃ r ⦄ = tyrall (A ⦃ lift r ⦄).
+Proof. cbn; names; reflexivity. Qed.
+
+(** Types under a region binder: the payloads' regions weakened. *)
+Example tsub_tyrall {R N M} (a : tsub R N M) (A : ty (S R) N) :
+  (tyrall A) [ a ] = tyrall (A [ (fun k (B : ty R k) => B ⦃ ⟦ \ · as _ ⟧ ⦄) <$> a ]).
+Proof. cbn; names; reflexivity. Qed.
+
+(** Types in terms, under a region binder (a sort the carrier, types,
+    keeps): the same. *)
+Example tsub_rlam {R N M K} (a : tsub R N M) (b : tm (S R) N K) :
+  (rlam b) {{ a }} = rlam (b {{ (fun k (B : ty R k) => B ⦃ ⟦ \ · as _ ⟧ ⦄) <$> a }}).
+Proof. cbn; names; reflexivity. Qed.
+
+(** Terms under a region binder, and under a type binder: the payloads
+    weakened past it by that sort's substitution. *)
+Example sub_rlam {R N K K'} (a : sub R N K K') (b : tm (S R) N K) :
+  (rlam b) [[ a ]] = rlam (b [[ (fun k (u : tm R N k) => u ⦃⦃ ⟦ \ · as _ ⟧ ⦄⦄) <$> a ]]).
+Proof. cbn; names; reflexivity. Qed.
+
+Example sub_tlam {R N K K'} (a : sub R N K K') (b : tm R (S N) K) :
+  (tlam b) [[ a ]] = tlam (b [[ (fun k (u : tm R N k) => u {{ ⟦ \ · as _ ⟧ }}) <$> a ]]).
+Proof. cbn; names; reflexivity. Qed.
+
+(** Under both, composed: the two weakenings, one map. *)
+Example sub_rlam_compose {R N K K' K''} (a1 : sub R N K K') (a2 : sub R N K' K'') (b : tm (S R) (S N) K) :
+  (rlam (tlam b)) [[a1]] [[a2]] = (rlam (tlam b)) [[a1 ⨾ a2]].
+Proof. cbn; names; reflexivity. Qed.
+
+(** ** Fusing *)
+
+Example sub_fuse {R N K K' K''} (a1 : sub R N K K') (a2 : sub R N K' K'') (t : tm R N K) :
+  t [[a1]] [[a2]] = t [[a1 ⨾ a2]].
+Proof. names; reflexivity. Qed.
+
+Example rsub_fuse {R R' R'' N K} (r1 : rsub R R') (r2 : rsub R' R'') (t : tm R N K) :
+  t ⦃⦃ r1 ⦄⦄ ⦃⦃ r2 ⦄⦄ = t ⦃⦃ r1 ⨾ r2 ⦄⦄.
+Proof. names; reflexivity. Qed.

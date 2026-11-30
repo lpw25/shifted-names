@@ -509,6 +509,122 @@ Qed.
 
 End PMap.
 
+(** The map on the representation, for pointwise equal maps. *)
+Section NMapExt.
+
+Context {A B : Type} (f f' : A -> B) (E : forall x, f x = f' x).
+
+Fixpoint tmap_ext (t : @Repr.target A) : tmap f t = tmap f' t :=
+  match t with
+  | TVar y j => eq_refl
+  | TBind u rho => f_equal2 TBind (E u) (nmap_ext rho)
+  end
+with nmap_ext (a : @nadj A) : nmap f a = nmap f' a :=
+  match a with
+  | NAdj r es =>
+      f_equal (NAdj r)
+        ((fix aext (t : atrie (@entry A)) : amap (emap f) t = amap (emap f') t :=
+            match t as t0 return amap (emap f) t0 = amap (emap f') t0 with
+            | AEmpty => eq_refl
+            | ANode c l o r =>
+                f_equal3 (ANode c) (aext l)
+                  (match o as o0 return option_map (emap f) o0 = option_map (emap f') o0 with
+                   | None => eq_refl
+                   | Some e => f_equal Some (entry_ext e)
+                   end)
+                  (aext r)
+            end) es)
+  end
+with entry_ext (e : @entry A) : emap f e = emap f' e :=
+  match e with
+  | Entry h ts len p =>
+      f_equal (fun ts => Entry h ts len p)
+        (let fix ktext (t : ktree (@Repr.target A)) : ktmap (tmap f) t = ktmap (tmap f') t :=
+           match t as t0 return ktmap (tmap f) t0 = ktmap (tmap f') t0 with
+           | KLeaf x => f_equal KLeaf (tmap_ext x)
+           | KNode c x l r => f_equal3 (KNode c) (tmap_ext x) (ktext l) (ktext r)
+           end in
+         let fix spext (s : kspine (@Repr.target A)) : spmap (tmap f) s = spmap (tmap f') s :=
+           match s as s0 return spmap (tmap f) s0 = spmap (tmap f') s0 with
+           | SNil => eq_refl
+           | SCons w t s' => f_equal2 (SCons w) (ktext t) (spext s')
+           end in
+         match ts as ts0 return kmap (tmap f) ts0 = kmap (tmap f') ts0 with
+         | KNil => eq_refl
+         | KSeq c w t s => f_equal2 (KSeq c w) (ktext t) (spext s)
+         end)
+  end.
+
+End NMapExt.
+
+(** The map on the representation, after another: their composite. *)
+Section NMapComp.
+
+Context {A B C : Type} (g : A -> B) (f : B -> C) (f' : A -> C) (E : forall x, f (g x) = f' x).
+
+Fixpoint tmap_comp (t : @Repr.target A) : tmap f (tmap g t) = tmap f' t :=
+  match t with
+  | TVar y j => eq_refl
+  | TBind u rho => f_equal2 TBind (E u) (nmap_comp rho)
+  end
+with nmap_comp (a : @nadj A) : nmap f (nmap g a) = nmap f' a :=
+  match a with
+  | NAdj r es =>
+      f_equal (NAdj r)
+        ((fix aext (t : atrie (@entry A)) : amap (emap f) (amap (emap g) t) = amap (emap f') t :=
+            match t as t0 return amap (emap f) (amap (emap g) t0) = amap (emap f') t0 with
+            | AEmpty => eq_refl
+            | ANode c l o r =>
+                f_equal3 (ANode c) (aext l)
+                  (match o as o0 return option_map (emap f) (option_map (emap g) o0) = option_map (emap f') o0 with
+                   | None => eq_refl
+                   | Some e => f_equal Some (entry_comp e)
+                   end)
+                  (aext r)
+            end) es)
+  end
+with entry_comp (e : @entry A) : emap f (emap g e) = emap f' e :=
+  match e with
+  | Entry h ts len p =>
+      f_equal (fun ts => Entry h ts len p)
+        (let fix ktext (t : ktree (@Repr.target A)) : ktmap (tmap f) (ktmap (tmap g) t) = ktmap (tmap f') t :=
+           match t as t0 return ktmap (tmap f) (ktmap (tmap g) t0) = ktmap (tmap f') t0 with
+           | KLeaf x => f_equal KLeaf (tmap_comp x)
+           | KNode c x l r => f_equal3 (KNode c) (tmap_comp x) (ktext l) (ktext r)
+           end in
+         let fix spext (s : kspine (@Repr.target A)) : spmap (tmap f) (spmap (tmap g) s) = spmap (tmap f') s :=
+           match s as s0 return spmap (tmap f) (spmap (tmap g) s0) = spmap (tmap f') s0 with
+           | SNil => eq_refl
+           | SCons w t s' => f_equal2 (SCons w) (ktext t) (spext s')
+           end in
+         match ts as ts0 return kmap (tmap f) (kmap (tmap g) ts0) = kmap (tmap f') ts0 with
+         | KNil => eq_refl
+         | KSeq c w t s => f_equal2 (KSeq c w) (ktext t) (spext s)
+         end)
+  end.
+
+End NMapComp.
+
+(** Two maps, one after the other: their composite. *)
+Theorem pmap_pmap {T V U : nat -> Type} (h : forall K, V K -> U K) (g : forall K, T K -> V K)
+    {N M} (a : adj T N M) : pmap h (pmap g a) = pmap (fun K u => h K (g K u)) a.
+Proof.
+  Transparent pmap.
+  apply adj_eq; unfold pmap; cbn [adj_raw]; apply radj_eq; cbn [rmap radj_n].
+  apply nmap_comp; intros [K u]; reflexivity.
+Qed.
+#[global] Opaque pmap.
+
+(** Pointwise equal maps map an adjustment alike. *)
+Theorem pmap_ext {T U : nat -> Type} (h h' : forall K, T K -> U K) (E : forall K u, h K u = h' K u)
+    {N M} (a : adj T N M) : pmap h a = pmap h' a.
+Proof.
+  Transparent pmap.
+  apply adj_eq; unfold pmap; cbn [adj_raw]; apply radj_eq; cbn [rmap radj_n].
+  apply nmap_ext; intros [K u]; unfold pmapf; cbn [projT1 projT2]; rewrite E; reflexivity.
+Qed.
+#[global] Opaque pmap.
+
 (** [pmap h a], written [h <$> a]: [h] on [a]'s payloads. *)
 Notation "h <$> a" := (pmap h a) (at level 50, left associativity).
 
@@ -649,6 +765,34 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
   let (f, args) := Names.split_app a in
   if (if Constr.equal f constr:(@pmap) then Int.equal (Array.length args) 6 else false) then
     let (tT, tU, h, a0) := (Array.get args 0, Array.get args 1, Array.get args 2, Array.get args 5) in
+    (* [h <$> (g <$> a0)]: [(fun k u => h k (g k u)) <$> a0] ([pmap_pmap]) *)
+    let beta2 f k u :=
+      match Constr.Unsafe.kind f with
+      | Constr.Unsafe.Lambda _ b1 =>
+          match Constr.Unsafe.kind b1 with
+          | Constr.Unsafe.Lambda _ b2 => Constr.Unsafe.substnl [u; k] 0 b2
+          | _ => Names.app f [k; u]
+          end
+      | _ => Names.app f [k; u]
+      end in
+    let rec fuse tT h a0 eqs :=
+      let (f0, ar0) := Names.split_app a0 in
+      if (if Constr.equal f0 constr:(@pmap) then Int.equal (Array.length ar0) 6 else false) then
+        let (tT', g, a00) := (Array.get ar0 0, Array.get ar0 2, Array.get ar0 5) in
+        let (ik, iu) := (Names.fresh @k, Names.fresh @u) in
+        let h' := Constr.in_context ik constr:(nat) (fun () =>
+                    let k := Control.hyp ik in
+                    let body := Constr.in_context iu (Names.app tT' [k]) (fun () =>
+                      let u := Control.hyp iu in Control.refine (fun () => beta2 h k (beta2 g k u))) in
+                    Control.refine (fun () => body)) in
+        let e := constr:(@pmap_pmap $tT' $tT $tU $h $g $n $m $a00) in
+        fuse tT' h' a00 (e :: eqs)
+      else (tT, h, a0, eqs) in
+    let (tT, h, a0, eqs) := fuse tT h a0 [] in
+    (* the original, the fused: equal *)
+    let chain := match List.rev eqs with
+                 | [] => None
+                 | e1 :: rest => Some (List.fold_left (fun acc e2 => constr:(eq_trans $acc $e2)) e1 rest) end in
     Names.attempt (fun () =>
       (* [a0] on its own, with the node's labels *)
       let s' := { Names.labs := s.(Names.labs); Names.terms := Names.new_tbl (); Names.atoms := Names.new_tbl ();
@@ -685,7 +829,10 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
       let pU := Names.raw_ty tU in
       let lac := Names.list_of pT la in
       let aac := Names.list_of (Names.app constr:(@radj) [pT]) aa in
-      s.(Names.sproofs) := FMap.add k (fun lt te ael =>
+      let wrap p := match chain with
+                    | None => p
+                    | Some ch => constr:(eq_trans (f_equal (@adj_raw $tU $n $m) $ch) $p) end in
+      s.(Names.sproofs) := FMap.add k (fun lt te ael => wrap (
           Names.app constr:(@g_pmap_def)
             [tT; tU; h; n; m; a0; lt; lac; aac; te; ael; otc; oac; e;
              Names.refl (Names.app constr:(@list) [pU]) (Names.app constr:(@map) [pT; pU; Names.app constr:(@pmapf) [tT; tU; h]; lac]);
@@ -693,7 +840,7 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
                (Names.app constr:(@map) [Names.app constr:(@radj) [pT]; Names.app constr:(@radj) [pU];
                                         Names.app constr:(@rmap) [pT; pU; Names.app constr:(@pmapf) [tT; tU; h]]; aac]);
              Names.refl constr:(bool) constr:(true);
-             Names.refl (Names.app constr:(@radj) [pT]) (Names.app constr:(@adj_raw) [tT; n; m; a0])]) (s.(Names.sproofs));
+             Names.refl (Names.app constr:(@radj) [pT]) (Names.app constr:(@adj_raw) [tT; n; m; a0])])) (s.(Names.sproofs));
       Some (Names.app constr:(NAtom) [Names.n_lit k])) (fun _ => None)
   else None.
 
