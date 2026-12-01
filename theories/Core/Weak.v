@@ -563,6 +563,110 @@ Qed.
 
 End W10.
 
+(** ** One other sort, to the right
+
+    As to the left ([W10]), the other sort's zipper the right-hand frame
+    ([frmR]) and the pair's law at a sort to the right ([SL]). *)
+Section W01.
+
+Context {F : arity (radd 0 2)} {kp : SortKleisli 0 1 F} (tv : forall K, var (focus K) -> F @ K).
+Context {s : mask} {C : arity (radd (lkept s 0) (S (rkept s 0 0)))} {kx : IKl (a := 0) (b := 0) SL 0 s C F}
+  {kc : SortKleisli (lkept s 0) (rkept s 0 0) C} {sc : SortSyntax (lkept s 0) (rkept s 0 0) C} {kxl : IKlLaws SL 0 kx}.
+
+Local Notation ctv := (@svar _ _ C kc sc).
+Local Notation LX := (@ikl_ok _ _ _ _ _ _ _ kx _ _ kxl).
+
+(** The substituted sort's zipper as the other sort's two-hole zipper. *)
+Definition z01 (Kl : vec 0) (k : nat) (Kr : vec 1) : two 0 0 := pair (pair Kl (pair (first Kr) (second Kr))) k.
+
+Definition ok01 : OtherKl 0 1 F := (tt, (OkEntry s C kc sc kx, tt)).
+
+Definition wks01 : forall Kl Kl' Kr Kr', wit 0 Kl Kl Kl' Kl' -> wit 1 Kr Kr Kr' Kr' ->
+    forall k, F @ zat Kl k Kr -> F @ zat Kl' k Kr' := wks_of ok01.
+
+Lemma wks01_xsh Kl Kl' Kr Kr' wl (wr : wit 1 Kr Kr Kr' Kr') k u :
+  wks01 Kl Kl' Kr Kr' wl wr k u = xsh SL 0 (z01 Kl k Kr) (ext_depth (first wr)) (ext_depth_K (first wr)) u.
+Proof. destruct Kr as [n []], Kr' as [n' []], Kl, Kl'; reflexivity. Qed.
+
+Lemma wks_of01_xsh Kl Kl' Kr Kr' wl (wr : wit 1 Kr Kr Kr' Kr') k u :
+  wks_of ok01 Kl Kl' Kr Kr' wl wr k u = xsh SL 0 (z01 Kl k Kr) (ext_depth (first wr)) (ext_depth_K (first wr)) u.
+Proof. exact (wks01_xsh Kl Kl' Kr Kr' wl wr k u). Qed.
+
+Lemma wks01_here Kl Kr k u : wks01 Kl Kl Kr Kr (whome 0 Kl Kl) (whome 1 Kr Kr) k u = u.
+Proof. exact (eq_trans (wks01_xsh Kl Kl Kr Kr (whome 0 Kl Kl) (whome 1 Kr Kr) k u) (xsh_0 SL 0 (z01 Kl k Kr) _ u)). Qed.
+
+Lemma wks01_app (Kl Kl' Kl'' : vec 0) (Kr Kr' Kr'' : vec 1) wl1 wl2 wr1 wr2 k u :
+  wks01 Kl Kl'' Kr Kr'' (wapp 0 _ _ _ _ _ _ wl1 wl2) (wapp 1 _ _ _ _ _ _ wr1 wr2) k u
+  = wks01 Kl' Kl'' Kr' Kr'' wl2 wr2 k (wks01 Kl Kl' Kr Kr' wl1 wr1 k u).
+Proof.
+  rewrite (wks01_xsh Kl Kl'' Kr Kr'' _ _ k u), (wks01_xsh Kl Kl' Kr Kr' wl1 wr1 k u),
+    (wks01_xsh Kl' Kl'' Kr' Kr'' wl2 wr2 k).
+  destruct Kr as [n []], Kr' as [n' []], Kr'' as [n'' []], Kl, Kl', Kl'', wr1 as [e1 []], wr2 as [e2 []].
+  cbn [wapp first].
+  refine (eq_trans _ (eq_sym (xsh_xsh SL 0 (z01 tt k (pair n tt)) (ext_depth e2) (ext_depth e1) _ _
+             (eq_trans (ext_depth_K (ext_app e1 e2)) (f_equal (fun q => q + n) (ext_depth_app e1 e2))) u))).
+  apply (xsh_d SL 0); apply ext_depth_app.
+Qed.
+
+Context {cm : Commute (a := 0) (b := 0) SL 0 F tv}.
+
+Lemma wks01_var (Kl Kl' : vec 0) (Kr Kr' : vec 1) (wl : wit 0 Kl Kl Kl' Kl') (wr : wit 1 Kr Kr Kr' Kr') k (v : var k) :
+  wks01 Kl Kl' Kr Kr' wl wr k (tv (zat Kl k Kr) v) = tv (zat Kl' k Kr') v.
+Proof.
+  destruct Kr as [n []], Kr' as [n' []], Kl, Kl', wr as [e []].
+  exact (c_var _ _ _ _ _ commute_ok (z01 tt k (pair n tt)) n' (shift_m C ctv (B := zsub s (first (z01 tt k (pair n tt)))) (ext_depth e) (ext_depth_K e))
+           (z01 tt k (pair n tt)) n' here v).
+Qed.
+
+Section Kl.
+Context (n n' k l : nat) (e : ext n n n' n') (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat (tt : vec 0) l2 (pair n tt : vec 1)).
+
+Let B := z01 tt k (pair n tt).
+Let g := shift_m C ctv (B := zsub s (first B)) (ext_depth e) (ext_depth_K e).
+Let f : ymorph SL 0 (fun K : two 0 0 => F @ zi SL 0 K) B l :=
+  fun K L y v => wkm_with (na := 0) (nb := 1) wks01 (B := zat (tt : vec 0) k (pair n tt : vec 1)) h (zjL0 K) L (jtoL0 y) v.
+Let f' : ymorph SL 0 (fun K : two 0 0 => F @ zi SL 0 K) (setx B n') l :=
+  fun K L y v => wkm_with (na := 0) (nb := 1) wks01 (B := zat (tt : vec 0) k (pair n' tt : vec 1))
+                   (fun k2 l2 e2 v => wks01 tt tt (pair n tt) (pair n' tt) tt (pair e tt) l2 (h k2 l2 e2 v)) (zjL0 K) L (jtoL0 y) v.
+
+Lemma wks01_kl_hyp K L (X : step2 SL 0 B (pair n' l) K L) v :
+  kx (sety B l) n' g (sety K (second L)) (first L) (viR SL 0 X) (f K (second L) (vjL SL 0 X) v)
+  = f' (setx K (first L)) (second L) (vjR SL 0 X) v.
+Proof.
+  destruct K as [[Kl0 [nK Kr0]] kK], L as [Li Lj]; destruct Kl0, Kr0.
+  unfold f, f'; cbv beta delta [wkm_with wk_with].
+  repeat match goal with |- context [wks01 ?a ?b ?c ?d ?e1 ?f1 ?g1 ?h1] => rewrite (wks01_xsh a b c d e1 f1 g1 h1) end.
+  match goal with |- kx _ _ _ _ _ _ (xsh SL 0 ?Z ?d ?E ?u) = _ =>
+    rewrite (xsh_dd SL 0 Z d (ext_depth (main (viR SL 0 X))) E (ext_depth_K (main (viR SL 0 X))) u u (depth_inp _) eq_refl) end.
+  etransitivity; [exact (xsh_y SL 0 (sety B l) (sety (pair ⟪[] | nK | []⟫ kK : two 0 0) Lj) (ext_depth e) (ext_depth_K e) (viR SL 0 X) _)|].
+  match goal with |- xsh SL 0 ?Z1 ?d1 ?E1 ?u1 = xsh SL 0 ?Z2 ?d2 ?E2 ?u2 =>
+    change (xsh SL 0 Z1 d1 E1 u1 = xsh SL 0 Z1 d2 E2 u2); apply (xsh_dd SL 0); [exact (eq_sym (depth_out _))|] end.
+  match goal with |- xsh SL 0 ?Z1 ?d1 ?E1 ?u1 = xsh SL 0 ?Z2 ?d2 ?E2 ?u2 =>
+    change (xsh SL 0 Z1 d1 E1 u1 = xsh SL 0 Z1 d2 E2 u2); apply (xsh_dd SL 0); reflexivity end.
+Qed.
+
+End Kl.
+
+Lemma wks01_kleisli (Kl Kl' : vec 0) (Kr Kr' : vec 1) wl wr k l (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat Kl l2 Kr) T :
+  wks01 Kl Kl' Kr Kr' wl wr l (skleisli (zat Kl k Kr) l (wkm_with (na := 0) (nb := 1) wks01 (B := zat Kl k Kr) h) here T)
+  = skleisli (zat Kl' k Kr') l
+      (wkm_with (na := 0) (nb := 1) wks01 (B := zat Kl' k Kr') (fun k2 l2 e v => wks01 Kl Kl' Kr Kr' wl wr l2 (h k2 l2 e v))) here
+      (wks01 Kl Kl' Kr Kr' wl wr k T).
+Proof.
+  destruct Kr as [n []], Kr' as [n' []], Kl, Kl', wr as [e []], wl.
+  exact (c_move _ _ _ _ _ commute_ok (z01 tt k (pair n tt)) (pair n' l) _ _ _ (wks01_kl_hyp n n' k l e h)
+           (z01 tt k (pair n tt)) (pair n' l) (shere2 SL 0) T).
+Qed.
+
+(** The weakening's facts, for a family with one other sort, to the right. *)
+Lemma w01_facts : wk_facts F tv kp (wks_of ok01).
+Proof.
+  split; [exact wks01_here|split; [exact wks01_app|split; [exact wks01_var|]]].
+  intros Kl Kl' Kr Kr' wl wr k l h T; exact (wks01_kleisli Kl Kl' Kr Kr' wl wr k l h T).
+Qed.
+
+End W01.
+
 
 (** ** Two other sorts, to the left
 
@@ -960,6 +1064,7 @@ Ltac wk_facts_build :=
     first
       [ exact (@w00_facts F tv kp o)
       | exact (@w10_facts F kp tv _ _ _ _ _ _ _)
+      | exact (@w01_facts F kp tv _ _ _ _ _ _ _)
       | exact (@w20_facts F kp tv _ _ _ _ _ _ _ _ _ _ _ _ (swap20_k (cF := _) (cc := _)) _ _)
       | exact (@w20_facts F kp tv _ _ _ _ _ _ _ _ _ _ _ _ (swap20_d (cF := _)) _ _) ]
   end.
@@ -974,6 +1079,8 @@ Ltac wks_display :=
   lazymatch goal with
   | |- @wks_of 1 0 ?F _ ?Kl ?Kl' ?Kr ?Kr' ?wl ?wr ?k ?u = _ =>
       refine (eq_trans (wks_of10_xsh (F := F) Kl Kl' Kr Kr' wl wr k u) _)
+  | |- @wks_of 0 1 ?F _ ?Kl ?Kl' ?Kr ?Kr' ?wl ?wr ?k ?u = _ =>
+      refine (eq_trans (wks_of01_xsh (F := F) Kl Kl' Kr Kr' wl wr k u) _)
   | |- @wks_of 2 0 ?F _ ?Kl _ ?Kr _ _ _ ?k ?u = _ =>
       first
         [ refine (eq_trans (wks20_far (F := F) Kl Kr _ k _ u) _)
