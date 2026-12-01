@@ -665,6 +665,138 @@ Proof.
   intros Kl Kl' Kr Kr' wl wr k l h T; exact (wks01_kleisli Kl Kl' Kr Kr' wl wr k l h T).
 Qed.
 
+(** *** The other sort's substitution moves past this sort's
+
+    As to the left ([comm10_sub0]). *)
+
+Context {okc : OtherKl (lkept s 0) (rkept s 0 0) C} (WFc : wk_facts C ctv kc (wks_of okc)).
+
+Definition hb01 {n n'} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n') k (u : F k n) : F k n' :=
+  kx (pair ⟪[] | n | []⟫ k : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b) (pair ⟪[] | n | []⟫ k : two 0 0) n' here u.
+
+Lemma xsh_hb01 {n K k} (e : ext n n K K) (E : K = ext_depth e + n) (u : F k n) :
+  xsh SL 0 (pair ⟪[] | n | []⟫ k : two 0 0) (ext_depth e) E u = hb01 (wkext e) k u.
+Proof.
+  symmetry.
+  exact (il_ext _ _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) K _ _ (fun K' L' x v => apply_wkext (zsub s (⟪[] | n | []⟫ : scopes 0 0)) e x v)
+           (pair ⟪[] | n | []⟫ k : two 0 0) K here u).
+Qed.
+
+Lemma hb01_comp {n m p k} (a : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) m p) (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n m) (u : F k n) :
+  hb01 a k (hb01 b k u) = hb01 (compose a b) k u.
+Proof.
+  unfold hb01.
+  refine (eq_trans (eq_sym (il_assoc _ _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) p m _ _ (pair ⟪[] | n | []⟫ k : two 0 0) p here u)) _).
+  exact (il_ext _ _ _ LX (pair ⟪[] | n | []⟫ k : two 0 0) p _ _ (fun K L x v => apply_compose WFc (zsub s (⟪[] | n | []⟫ : scopes 0 0)) a b x v)
+           (pair ⟪[] | n | []⟫ k : two 0 0) p here u).
+Qed.
+
+Lemma fk_along01 {n n' l nK nK' L} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n')
+    (y : descent 1 0 (zi SL 0 (pair ⟪[] | n | []⟫ l : two 0 0)) n' (zi SL 0 (pair ⟪[] | nK | []⟫ L : two 0 0)) nK') (t : F L nK) :
+  kx (pair ⟪[] | n | []⟫ l : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b) (pair ⟪[] | nK | []⟫ L : two 0 0) nK' y t
+  = hb01 (lifte (main y) b) L t.
+Proof.
+  rewrite <- (fapp_here_r y) at 1.
+  refine (eq_trans (eq_sym (il_rebase _ _ _ LX _ _ _ (pair ⟪[] | nK | []⟫ L : two 0 0) nK' y (pair ⟪[] | nK | []⟫ L : two 0 0) nK' here t)) _).
+  unfold hb01.
+  apply (il_ext _ _ _ LX); intros K2 L2 z v; unfold rebase_m.
+  replace (restrict s (jfree SL 0 y)) with (dof (B := zsub s (⟪[] | n | []⟫ : scopes 0 0)) (main y))
+    by (destruct y as [[el []] [e []]]; reflexivity).
+  exact (apply_lifte_rebase WFc (zsub s (⟪[] | n | []⟫ : scopes 0 0)) (main y) b z v).
+Qed.
+
+Lemma fsub_y01 {n n' l nK nK' L} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n')
+    (y : descent 1 0 (zi SL 0 (pair ⟪[] | n | []⟫ l : two 0 0)) n' (zi SL 0 (pair ⟪[] | nK | []⟫ L : two 0 0)) nK') (u : F L n) :
+  kx (pair ⟪[] | n | []⟫ l : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b) (pair ⟪[] | nK | []⟫ L : two 0 0) nK' y
+     (xsh SL 0 (pair ⟪[] | n | []⟫ L : two 0 0) (ext_depth (main y)) (ext_depth_K (main y)) u)
+  = xsh SL 0 (pair ⟪[] | n' | []⟫ L : two 0 0) (ext_depth (main y)) (ext_depth_L (main y)) (hb01 b L u).
+Proof.
+  refine (eq_trans (fk_along01 b y _) _).
+  set (e := main y).
+  rewrite (xsh_dd SL 0 (pair ⟪[] | n | []⟫ L : two 0 0) _ (ext_depth (ext_inp e)) _ (ext_depth_K (ext_inp e)) u u (eq_sym (depth_inp e)) eq_refl), xsh_hb01.
+  rewrite (xsh_dd SL 0 (pair ⟪[] | n' | []⟫ L : two 0 0) _ (ext_depth (ext_out e)) _ (ext_depth_K (ext_out e)) (hb01 b L u) (hb01 b L u) (eq_sym (depth_out e)) eq_refl), xsh_hb01.
+  rewrite !hb01_comp.
+  f_equal; exact (lifte_wkext e b (ext_inp e) (ext_out e) (depth_inp e) (depth_out e)).
+Qed.
+
+Context (LF : sort_laws 0 1 F tv kp).
+#[local] Instance sy01 : SortSyntax 0 1 F := {| svar := tv; slaws := LF |}.
+#[local] Existing Instance ok01.
+Let WF01 : wk_facts F (@svar _ _ F kp sy01) kp (wks_of ok01) := w01_facts.
+
+Local Notation Bn n := (⟪[] | 0 | [n]⟫ : scopes 0 1).
+
+Lemma hb01_var {n n' k} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n') (v : var k) :
+  hb01 b k (tv (zat (tt : vec 0) k (pair n tt : vec 1)) v) = tv (zat (tt : vec 0) k (pair n' tt : vec 1)) v.
+Proof.
+  exact (c_var _ _ _ _ _ commute_ok (pair ⟪[] | n | []⟫ k : two 0 0) n' (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b)
+           (pair ⟪[] | n | []⟫ k : two 0 0) n' here v).
+Qed.
+
+Lemma comm01_gapply0 m0 : forall n n' (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n') (ρ : @nadj {k & sterm (F := F) (Bn n) k}),
+  nnest ρ < m0 -> forall Kx Mx s0 L0 HL Hx Hx' (u : F Kx n),
+  hb01 b L0 (skleisli (refocus (Bn n) Kx) L0 (gapply0 (Bn n) ρ Kx Mx s0 L0 HL Hx) here u)
+  = skleisli (refocus (Bn n') Kx) L0
+      (gapply0 (Bn n') (nmap (@pmapf (sterm (Bn n)) (sterm (Bn n')) (hb01 b)) ρ) Kx Mx s0 L0 HL Hx') here (hb01 b Kx u).
+Proof.
+  induction m0 as [|m0 IH]; intros n n' b ρ Hn Kx Mx s0 L0 HL Hx Hx' u; [lia|].
+  refine (c_move _ _ _ _ _ commute_ok (pair ⟪[] | n | []⟫ Kx : two 0 0) (pair n' L0) (apply (zsub s (⟪[] | n | []⟫ : scopes 0 0)) b)
+            (fun K L y v => gapply0 (Bn n) ρ Kx Mx s0 L0 HL Hx (zjL0 K) L (jtoL0 y) v)
+            (fun K L y v => gapply0 (Bn n') (nmap (@pmapf (sterm (Bn n)) (sterm (Bn n')) (hb01 b)) ρ) Kx Mx s0 L0 HL Hx' (zjL0 K) L (jtoL0 y) v)
+            _ (pair ⟪[] | n | []⟫ Kx : two 0 0) (pair n' L0) (shere2 SL 0) u).
+  intros K L X v.
+  destruct K as [[Kl0 [nK Kr0]] kK], L as [Li Lj]; destruct Kl0, Kr0.
+  cbv beta.
+  rewrite (gapply0_natural WF01 (Bn n) ρ Kx Mx s0 L0 HL Hx (jtoL0 (vjL SL 0 X)) v).
+  rewrite (gapply0_natural WF01 (Bn n') _ Kx Mx s0 L0 HL Hx' (jtoL0 (vjR SL 0 X)) v).
+  unfold wk_with; change (wks_of ok01) with wks01.
+  repeat match goal with |- context [wks01 ?a ?b ?c ?d ?e1 ?f1 ?g1 ?h1] => rewrite (wks01_xsh a b c d e1 f1 g1 h1) end.
+  match goal with |- kx _ _ _ _ _ _ (xsh SL 0 ?Z ?d ?E ?u) = _ =>
+    rewrite (xsh_dd SL 0 Z d (ext_depth (main (viR SL 0 X))) E (ext_depth_K (main (viR SL 0 X))) u u (depth_inp _) eq_refl) end.
+  etransitivity; [exact (fsub_y01 b (viR SL 0 X) _)|].
+  match goal with |- xsh SL 0 ?Z1 ?d1 ?E1 ?u1 = xsh SL 0 ?Z2 ?d2 ?E2 ?u2 =>
+    change (xsh SL 0 Z1 d1 E1 u1 = xsh SL 0 Z1 d2 E2 u2); apply (xsh_dd SL 0); [exact (eq_sym (depth_out _))|] end.
+  set (e := main (jtoL0 (vjL SL 0 X))).
+  match goal with |- context [dof ?m] => lazymatch m with context [vjR] => change m with e end end.
+  match goal with |- context [dof ?m] => lazymatch m with context [vjL] => change m with e end end.
+  pose proof (Is_true_s_elim Hx) as Hx0.
+  destruct (option_cases (v_label (var_raw v))) as [[y El]|El];
+    [|destruct (lt_dec (v_index (var_raw v)) (ext_depth e)) as [Hi|Hi]].
+  2: { pose proof (W_inner e _ El Hi) as H.
+       rewrite (gapply0_inner (Bn n) ρ Kx Mx s0 L0 HL Hx (dof e) v H El Hi),
+               (gapply0_inner (Bn n') _ Kx Mx s0 L0 HL Hx' (dof e) v H El Hi).
+       apply hb01_var. }
+  all: assert (Hr : outer (ext_depth e) (var_raw v)) by (unfold outer; intros; first [lia|congruence]).
+  all: pose proof (outer_down_wf e v Hr) as Hv'.
+  all: pose proof (napply_nmap (@pmapf (sterm (Bn n)) (sterm (Bn n')) (hb01 b)) ρ (down (ext_depth e) (var_raw v))) as En.
+  all: destruct (napply ρ (down (ext_depth e) (var_raw v))) as [w|[u0 ρ']] eqn:E; cbn [resmap] in En.
+  1,3: assert (H : Is_true_s (wf_var Lj (up (s0 + ext_depth e) w)))
+         by (apply Is_true_s_intro, (pay_var_wf ρ Kx Mx s0 L0 e (down (ext_depth e) (var_raw v)) w Hx0);
+             [apply Nat.eqb_eq, Is_true_s_elim, HL|exact Hv'|exact E]);
+       rewrite (gapply0_var (Bn n) ρ Kx Mx s0 L0 HL Hx (dof e) v w H Hr E),
+               (gapply0_var (Bn n') _ Kx Mx s0 L0 HL Hx' (dof e) v w H Hr En);
+       apply hb01_var.
+  all: assert (Hρ : Is_true_s (aok (projT1 u0) Mx ρ')) by (apply Is_true_s_intro, (pay_payload_ok ρ Kx Mx _ u0 ρ' Hx0 Hv' E)).
+  all: assert (Hρ'' : Is_true_s (aok (projT1 u0) Mx (nmap (@pmapf (sterm (Bn n)) (sterm (Bn n')) (hb01 b)) ρ')))
+         by (apply Is_true_s_intro; rewrite aok_nmap; exact (Is_true_s_elim Hρ)).
+  all: pose proof (W_HL Mx s0 e HL) as HL1.
+  all: rewrite (gapply0_pay (Bn n) ρ Kx Mx s0 L0 HL Hx (dof e) v u0 ρ' HL1 Hρ Hr E).
+  all: rewrite (gapply0_pay (Bn n') _ Kx Mx s0 L0 HL Hx' (dof e) v (pmapf (hb01 b) u0) (nmap (pmapf (hb01 b)) ρ') HL1 Hρ'' Hr En).
+  all: do 2 match goal with |- context [?t] => lazymatch t with wk_with _ (dof ?e1) ?k ?u1 =>
+         let H := fresh in assert (H : t = u1) by exact (@wk_dof 0 1 F kp sy01 ok01 WF01 _ _ _ _ _ e1 k u1); rewrite H; clear H end end.
+  all: assert (Hlt : nnest ρ' < m0) by (pose proof (napply_depth_aok _ _ _ _ _ _ Hx0 E); lia).
+  all: exact (IH n n' b ρ' Hlt (projT1 u0) Mx _ _ HL1 Hρ Hρ'' (projT2 u0)).
+Qed.
+
+Theorem comm01_sub0 {n n' K K'} (b : adj (sterm (zsub s (⟪[] | 0 | []⟫ : scopes 0 0))) n n')
+    (a : adj (sterm (F := F) (Bn n)) K K') (t : F K n) :
+  hb01 b K' (sub0 (Bn n) K K' a t) = sub0 (Bn n') K K' (pmap (hb01 b) a) (hb01 b K t).
+Proof.
+  unfold sub0.
+  rewrite (apply_gapply0 (Bn n) a top_HL (top_aok a)), (apply_gapply0 (Bn n') (pmap (hb01 b) a) top_HL (top_aok (pmap (hb01 b) a))).
+  exact (comm01_gapply0 (S (nnest (radj_n (adj_raw a)))) n n' b _ (Nat.lt_succ_diag_r _) K K' 0 K' top_HL (top_aok a) (top_aok (pmap (hb01 b) a)) t).
+Qed.
+
 End W01.
 
 

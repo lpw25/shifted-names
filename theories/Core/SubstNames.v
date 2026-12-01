@@ -924,8 +924,8 @@ Ltac2 rec beta_all (c : constr) : constr :=
   | _ => c
   end.
 
-Ltac2 hb_ref () : Std.reference :=
-  match Constr.Unsafe.kind constr:(@Weak.hb) with
+Ltac2 const_ref (c : constr) : Std.reference :=
+  match Constr.Unsafe.kind c with
   | Constr.Unsafe.Constant k _ => Std.ConstRef k
   | _ => Control.throw Not_found
   end.
@@ -972,7 +972,16 @@ Ltac2 comm_of (wc : wfc) (c : constr) : (constr * constr) option :=
       | None => None
       | Some (hd, sy, ok, k, k', a, t) =>
           let (na, nb, fF, kp) := (Array.get hd 0, Array.get hd 1, Array.get hd 2, Array.get hd 3) in
-          if Bool.neg (Bool.and (Constr.equal na constr:(1)) (Constr.equal nb constr:(0))) then None else
+          (* the family's one other sort, to its left or to its right: the
+             law, the class and functions it states the substitution
+             with, and the other sort's substitution it is about *)
+          let shape :=
+            if Bool.and (Constr.equal na constr:(1)) (Constr.equal nb constr:(0))
+            then Some (constr:(@comm10_sub0), constr:(@Weak.sy10), constr:(@Weak.ok10), constr:(@Weak.hb))
+            else if Bool.and (Constr.equal na constr:(0)) (Constr.equal nb constr:(1))
+            then Some (constr:(@comm01_sub0), constr:(@Weak.sy01), constr:(@Weak.ok01), constr:(@Weak.hb01))
+            else None in
+          match shape with None => None | Some (lem, syc, okc0, hbc) =>
           let okb := match Constr.Unsafe.kind (fst (Names.split_app ok)) with
                      | Constr.Unsafe.Constant _ _ => Names.unfold_head ok
                      | _ => ok end in
@@ -989,16 +998,17 @@ Ltac2 comm_of (wc : wfc) (c : constr) : (constr * constr) option :=
                 let tv := Std.eval_hnf constr:(@svar $na $nb $fF $kp $sy) in
                 let lf := constr:(@slaws $na $nb $fF $kp $sy) in
                 let wfc := wf_of wc constr:(lkept $s1 0) constr:(rkept $s1 0 0) eC ekc esc okc in
-                let pf := constr:(@comm10_sub0 $fF $kp $tv $s1 $eC $ekx $ekc $esc _ _ $okc $wfc $lf $n $n' $k $k' $b $a $t) in
+                let pf := constr:($lem $fF $kp $tv $s1 $eC $ekx $ekc $esc _ _ $okc $wfc $lf $n $n' $k $k' $b $a $t) in
                 let (_, ea) := Names.split_app (Constr.type pf) in
                 (* the law's class and other sorts' functions are the user's,
                    by conversion; the other sort's substitution as the user's
                    Kleisli function *)
-                let sy10 := constr:(@Weak.sy10 $fF $kp $tv $lf) in
-                let ok10 := constr:(@Weak.ok10 $fF $s1 $eC $ekx $ekc $esc) in
-                let r := replace_c ok10 ok (replace_c sy10 sy (Array.get ea 2)) in
-                let r := beta_all (Std.eval_unfold [(hb_ref (), Std.AllOccurrences)] r) in
+                let syl := constr:($syc $fF $kp $tv $lf) in
+                let okl := constr:($okc0 $fF $s1 $eC $ekx $ekc $esc) in
+                let r := replace_c okl ok (replace_c syl sy (Array.get ea 2)) in
+                let r := beta_all (Std.eval_unfold [(const_ref hbc, Std.AllOccurrences)] r) in
                 Some (strip_casts (sterm_as_user r), pf)) (fun _ => None)
+          end
           end
       end
   end.

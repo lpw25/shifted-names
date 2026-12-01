@@ -75,6 +75,12 @@ Example sub_tlam_compose {N K K' K''} (a1 : sub K K' N) (a2 : sub K' K'' N) (b :
   (tlam b) [[a1]] [[a2]] = (tlam b) [[a1 ⨾ a2]].
 Proof. cbn; names; reflexivity. Qed.
 
+(** A type substitution outside a term substitution, pushed inside it by
+    the pair's law. *)
+Example comm_sub {N M K K'} (b : tsub N M) (a : sub K K' N) (t : tm K N) :
+  t [[a]] {{b}} = t {{b}} [[ (fun k (u : tm k N) => u {{ b }}) <$> a ]].
+Proof. names; reflexivity. Qed.
+
 End F.
 
 
