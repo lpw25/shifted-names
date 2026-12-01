@@ -576,11 +576,12 @@ Ltac ikl_laws_from_fam :=
     unify s (mdrop p sf); unify C Cf;
     unify kx (fun B mx g K L x t => @fkleisli a' b' sf Cf T k (zi d q B) mx g (zi d q K) L x t);
     let fx := constr:(_ : FamSyntax a' b' sf Cf T) in
+    (* (terms, not [intros]: the goal's hypotheses may have these names) *)
     abstract (unfold IKlLaws; constructor;
-    [ intros B M f g E K L x t; exact (fk_ext fx (B := zi d q B) (M := M) f g E x t)
-    | intros B M f K1 L1 x1 K L x t; exact (fk_rebase fx (B := zi d q B) (M := M) f x1 x t)
-    | intros B K x t; exact (fk_unit fx (B := zi d q B) x t)
-    | intros B M Mi g f K L x t; exact (fk_assoc fx (B := zi d q B) (M := M) Mi g f x t) ])
+    [ exact (fun B M f g E K L x t => fk_ext fx (B := zi d q B) (M := M) f g E x t)
+    | exact (fun B M f K1 L1 x1 K L x t => fk_rebase fx (B := zi d q B) (M := M) f x1 x t)
+    | exact (fun B K x t => fk_unit fx (B := zi d q B) x t)
+    | exact (fun B M Mi g f K L x t => fk_assoc fx (B := zi d q B) (M := M) Mi g f x t) ])
     end
   end.
 

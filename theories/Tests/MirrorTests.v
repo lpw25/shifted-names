@@ -31,7 +31,7 @@ Definition ty_laws : sort_laws 0 0 ty (fun K v => tyvar v) (@kl_ty). Proof. klei
 Definition tm_laws : sort_laws 0 1 tm (fun K v => tmvar v) (@kl_tm). Proof. kleisli_induction. Defined.
 Definition tmty_laws : fam_laws 1 0 ty_in_tm ty (fun K v => tyvar v) (@kl_ty) tm (@kl_tmty). Proof. kleisli_induction using ty_laws. Defined.
 #[local] Instance ty_kl : SortKleisli 0 0 ty := @kl_ty.
-#[local] Instance ty_sy : SortSyntax 0 0 ty := {| svar K v := tyvar v; slaws := ty_laws; sweak := _ |}.
+#[local] Instance ty_sy : SortSyntax 0 0 ty := {| svar K v := tyvar v; slaws := ty_laws |}.
 #[local] Instance tm_kl : SortKleisli 0 1 tm := @kl_tm.
 #[local] Instance tmty_kl : FamKleisli 1 0 ty_in_tm ty tm := @kl_tmty.
 #[local] Instance tmty_sy : FamSyntax 1 0 ty_in_tm ty tm := tmty_laws.
@@ -43,7 +43,7 @@ Definition tmty_laws : fam_laws 1 0 ty_in_tm ty (fun K v => tyvar v) (@kl_ty) tm
 Proof. commute_proof. Qed.
 
 (** The weakening (other sort to the right) is the mirror's. *)
-#[local] Instance tm_sy : SortSyntax 0 1 tm := {| svar K v := tmvar v; slaws := tm_laws; sweak := _ |}.
+#[local] Instance tm_sy : SortSyntax 0 1 tm := {| svar K v := tmvar v; slaws := tm_laws |}.
 
 Notation tsub N M := (adj ty N M).
 Notation sub K K' N := (adj (fun k => tm k N) K K').
@@ -132,13 +132,13 @@ Definition tmty_laws : fam_laws 1 1 ty_in_tm ty (fun K v => tyvar v) (@kl_ty) tm
 Definition tmrg_laws : fam_laws 2 0 rg_in_tm rg (fun K v => rvar v) (@kl_rg) tm (@kl_tmrg). Proof. kleisli_induction using rg_laws and tyrg_laws. Defined.
 
 #[local] Instance rg_kl : SortKleisli 0 0 rg := @kl_rg.
-#[local] Instance rg_sy : SortSyntax 0 0 rg := {| svar K v := rvar v; slaws := rg_laws; sweak := _ |}.
+#[local] Instance rg_sy : SortSyntax 0 0 rg := {| svar K v := rvar v; slaws := rg_laws |}.
 #[local] Instance tyrg_kl : FamKleisli 1 0 rg_in_ty rg ty := @kl_tyrg.
 #[local] Instance tyrg_sy : FamSyntax 1 0 rg_in_ty rg ty := tyrg_laws.
 #[local] Instance ty_kl : SortKleisli 0 1 ty := @kl_ty.
 #[local] Instance ty_rg_commute : Commute (a := 0) (b := 0) 0 (mirror ty) (fun K v => tyvar v).
 Proof. commute_proof. Qed.
-#[local] Instance ty_sy : SortSyntax 0 1 ty := {| svar K v := tyvar v; slaws := ty_laws; sweak := _ |}.
+#[local] Instance ty_sy : SortSyntax 0 1 ty := {| svar K v := tyvar v; slaws := ty_laws |}.
 #[local] Instance tmty_kl : FamKleisli 1 1 ty_in_tm ty tm := @kl_tmty.
 #[local] Instance tmty_sy : FamSyntax 1 1 ty_in_tm ty tm := tmty_laws.
 #[local] Instance tmrg_kl : FamKleisli 2 0 rg_in_tm rg tm := @kl_tmrg.
@@ -150,7 +150,7 @@ Proof. commute_proof. Qed.
 Proof. commute_proof. Qed.
 #[local] Instance tm_rg_ty_commute : CommuteF (a := 0) (b := 1) (T := mirror tm) _.
 Proof. commuteF_proof. Qed.
-#[local] Instance tm_sy : SortSyntax 0 2 tm := {| svar K v := tmvar v; slaws := tm_laws; sweak := _ |}.
+#[local] Instance tm_sy : SortSyntax 0 2 tm := {| svar K v := tmvar v; slaws := tm_laws |}.
 
 Notation rsub R R' := (adj rg R R').
 Notation tsub N M R := (adj (fun n => ty n R) N M).

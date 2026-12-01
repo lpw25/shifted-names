@@ -140,18 +140,18 @@ Proof. kleisli_induction using rg_laws and tyrg_laws. Defined.
 (** ** The instances *)
 
 #[export] Instance rg_kl : SortKleisli 0 0 rg := @kl_rg.
-#[export] Instance rg_sy : SortSyntax 0 0 rg := {| svar K v := rvar v; slaws := rg_laws; sweak := _ |}.
+#[export] Instance rg_sy : SortSyntax 0 0 rg := {| svar K v := rvar v; slaws := rg_laws |}.
 #[export] Instance tyrg_kl : FamKleisli 0 1 rg_in_ty rg ty := @kl_tyrg.
 #[export] Instance tyrg_sy : FamSyntax 0 1 rg_in_ty rg ty := tyrg_laws.
 #[export] Instance ty_kl : SortKleisli 1 0 ty := @kl_ty.
 
 (** Regions past types, on types. *)
-#[export] Instance ty_rg_commute : Commute (a := 0) (b := 0) 0 ty (fun K v => tyvar v).
+#[export] Instance ty_rg_commute : Commute (a := 0) (b := 0) SR 0 ty (fun K v => tyvar v).
 Proof. commute_proof. Qed.
 
 (** Type substitution: its payloads weakened past region binders. *)
 #[export] Instance ty_sy : SortSyntax 1 0 ty :=
-  {| svar K v := tyvar v; slaws := ty_laws; sweak := _ |}.
+  {| svar K v := tyvar v; slaws := ty_laws |}.
 
 #[export] Instance tmty_kl : FamKleisli 1 1 ty_in_tm ty tm := @kl_tmty.
 #[export] Instance tmty_sy : FamSyntax 1 1 ty_in_tm ty tm := tmty_laws.
@@ -160,15 +160,15 @@ Proof. commute_proof. Qed.
 #[export] Instance tm_kl : SortKleisli 2 0 tm := @kl_tm.
 
 (** Types past terms, and regions past terms, on terms. *)
-#[export] Instance tm_ty_commute : Commute (a := 1) (b := 0) 0 tm (fun K v => tmvar v).
+#[export] Instance tm_ty_commute : Commute (a := 1) (b := 0) SR 0 tm (fun K v => tmvar v).
 Proof. commute_proof. Qed.
 
-#[export] Instance tm_rg_commute : Commute (a := 0) (b := 1) 1 tm (fun K v => tmvar v).
+#[export] Instance tm_rg_commute : Commute (a := 0) (b := 1) SR 1 tm (fun K v => tmvar v).
 Proof. commute_proof. Qed.
 
 (** Regions past types, on terms (a family neither sort's own): at the
     types inside, the pair's law on types. *)
-#[export] Instance tm_rg_ty_commute : CommuteF (a := 0) (b := 1) (T := tm) tmty_kl.
+#[export] Instance tm_rg_ty_commute : CommuteF (a := 0) (b := 1) (d := SR) (q := 0) (T := tm) tmty_kl.
 Proof. commuteF_proof. Qed.
 
 
@@ -176,7 +176,7 @@ Proof. commuteF_proof. Qed.
     region binders.  The two weakenings' interchange comes from the
     instances above. *)
 #[export] Instance tm_sy : SortSyntax 2 0 tm :=
-  {| svar K v := tmvar v; slaws := tm_laws; sweak := _ |}.
+  {| svar K v := tmvar v; slaws := tm_laws |}.
 
 (** ** Substitutions *)
 

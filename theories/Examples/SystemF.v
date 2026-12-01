@@ -87,19 +87,19 @@ Proof. kleisli_induction using ty_laws. Defined.
 (** ** The instances *)
 
 #[export] Instance ty_kl : SortKleisli 0 0 ty := @kl_ty.
-#[export] Instance ty_sy : SortSyntax 0 0 ty := {| svar K v := tyvar v; slaws := ty_laws; sweak := _ |}.
+#[export] Instance ty_sy : SortSyntax 0 0 ty := {| svar K v := tyvar v; slaws := ty_laws |}.
 #[export] Instance tmty_kl : FamKleisli 0 1 ty_in_tm ty tm := @kl_tmty.
 #[export] Instance tmty_sy : FamSyntax 0 1 ty_in_tm ty tm := tmty_laws.
 #[export] Instance tm_kl : SortKleisli 1 0 tm := @kl_tm.
 
 (** Types past terms: the pair's commuting law. *)
-#[export] Instance tm_commute : Commute (a := 0) (b := 0) 0 tm (fun K v => tmvar v).
+#[export] Instance tm_commute : Commute (a := 0) (b := 0) SR 0 tm (fun K v => tmvar v).
 Proof. commute_proof. Qed.
 
 (** Term substitution: its payloads weakened past type binders by the
     commuting law. *)
 #[export] Instance tm_sy : SortSyntax 1 0 tm :=
-  {| svar K v := tmvar v; slaws := tm_laws; sweak := _ |}.
+  {| svar K v := tmvar v; slaws := tm_laws |}.
 
 (** ** Substitutions *)
 

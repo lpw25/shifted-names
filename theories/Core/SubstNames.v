@@ -360,7 +360,7 @@ Ltac2 weak_fun (na : constr) (nb : constr) (fF : constr) (bo : constr) (t : int)
             let kt := constr:(_ : FamKleisli $aT $bT _ _ $fF) in
             let (_, ka) := Names.split_app (Constr.type kt) in
             let (sm, cF) := (Array.get ka 2, Array.get ka 3) in
-            let e := constr:(@fsub0 $aT $bT $sm $cF _ _ $fF $kt $bt $nN (S $nN) ⟦ \ · as _ ⟧ $u) in
+            let e := constr:(@fsub0 $aT $bT $sm $cF _ _ $fF $kt _ $bt $nN (S $nN) ⟦ \ · as _ ⟧ $u) in
             (* the carrier's sort counts written out, as the user's terms have them *)
             let e := unfold_sub e in
             let e := match scopes_parts (canon_scopes (Names.app constr:(@zsub) [aT; bT; sm; bt])) with
@@ -373,106 +373,62 @@ Ltac2 weak_fun (na : constr) (nb : constr) (fF : constr) (bo : constr) (t : int)
           Control.refine (fun () => body)))) (fun _ => None)
   end.
 
-(** In [c] (a substitution along the class's weakening of an [apply]'s
-    adjustment), the weakening written by [weak_fun]. *)
-Ltac2 with_weak_fun (c : constr) (h : constr) : constr :=
-  let (ch, ca) := Names.split_app c in
-  let fi := if Constr.equal ch constr:(@skleisli) then 6 else 8 in
-  let f := Array.get ca fi in
-  let (fh, fa) := Names.split_app f in
-  let ad := Array.get fa 8 in
-  match is_app constr:(@pmap) 6 ad with
-  | Some pa =>
-      let ad' := Names.app constr:(@pmap) [Array.get pa 0; Array.get pa 1; h; Array.get pa 3; Array.get pa 4; Array.get pa 5] in
-      let f' := Names.app fh (List.append (Array.to_list (Array.sub fa 0 8)) [ad']) in
-      Names.app ch (List.concat [Array.to_list (Array.sub ca 0 fi); [f']; Array.to_list (Array.sub ca (Int.add fi 1) (Int.sub (Array.length ca) (Int.add fi 1)))])
-  | None => c
-  end.
+(** The facts of a family's weakening, from the lemma for its shape
+    ([wk_facts_build]); once per family in a run of [names]. *)
+Ltac2 Type wfc := { mutable wf_items : (constr * constr) list; mutable ok_items : (constr * constr) list }.
 
-(** The class's weakening, when it is [weak20], or the mirror's
-    [weak20] ([Rev.v], its two other sorts to the right): its arguments,
-    and whether mirrored. *)
+Ltac2 new_wfc () : wfc := { wf_items := []; ok_items := [] }.
+
 Ltac2 rec uncast (c : constr) : constr :=
   match Constr.Unsafe.kind c with Constr.Unsafe.Cast c' _ _ => uncast c' | _ => c end.
 
-(** The first closed application of [h] in [c]. *)
-Ltac2 rec find_app (h : constr) (c : constr) : constr option :=
-  let here :=
-    match Constr.Unsafe.kind c with
-    | Constr.Unsafe.App f _ => if Constr.equal f h then (if Constr.Unsafe.is_closed c then Some c else None) else None
-    | _ => None
-    end in
-  match here with
-  | Some x => Some x
+(** A family's other sorts' functions, as instance search finds them at
+    the sort counts written out: one term for the family, whatever the
+    goal's (which [cbn] may have changed), so that its laws are one. *)
+Ltac2 canon_ok (wc : wfc) (na : constr) (nb : constr) (fF : constr) : constr :=
+  let ty := constr:(@OtherKl $na $nb $fF) in
+  match List.find_opt (fun (t, _) => Constr.equal t ty) (wc.(ok_items)) with
+  | Some (_, o) => o
   | None =>
-      let r := Ref.ref None in
-      Constr.Unsafe.iter (fun x => match Ref.get r with None => Ref.set r (find_app h x) | Some _ => () end) c;
-      Ref.get r
+      let o := uncast constr:(_ : $ty) in
+      wc.(ok_items) := (ty, o) :: wc.(ok_items); o
   end.
 
-Ltac2 weak20_args (sy : constr) : (constr list * bool) option :=
-  let syb := match Constr.Unsafe.kind (fst (Names.split_app sy)) with
-             | Constr.Unsafe.Constant _ _ => Names.unfold_head sy
-             | _ => sy end in
-  let (_, ys) := Names.split_app syb in
-  if Int.equal (Array.length ys) 7 then
-    let w := uncast (Array.get ys 6) in
-    let (hw, ws) := Names.split_app w in
-    let w := match Constr.Unsafe.kind hw with
-             | Constr.Unsafe.Constant _ _ =>
-                 if Constr.equal hw constr:(@weak20) then w
-                 else match Constr.Unsafe.kind hw with
-                      | Constr.Unsafe.Constant k _ =>
-                          match Control.case (fun () => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] w) with
-                          | Val (w', _) => w' | Err _ => w end
-                      | _ => w end
-             | _ => w end in
-    if Constr.equal hw constr:(@weak20) then Some (Array.to_list ws, false)
-    else
-      (* the mirror's: a record whose weakening is [weak20]'s, sides swapped *)
-      match find_app constr:(@weak20) w with
-      | Some w' => let (_, ws') := Names.split_app w' in Some (Array.to_list ws', true)
-      | None => None
-      end
-  else None.
+Ltac2 wf_of (wc : wfc) (na : constr) (nb : constr) (fF : constr) (kp : constr) (sy : constr) (ok : constr) : constr :=
+  let ty := constr:(@wk_facts $na $nb $fF (@svar $na $nb $fF $kp $sy) $kp (@wks_of $na $nb $fF $ok)) in
+  match List.find_opt (fun (t, _) => Constr.equal t ty) (wc.(wf_items)) with
+  | Some (_, w) => w
+  | None =>
+      let w := uncast constr:(ltac:(wk_facts_build) : $ty) in
+      wc.(wf_items) := (ty, w) :: wc.(wf_items); w
+  end.
 
-(** [pf : c0 = c], [c] along the class's weakening of an [apply]'s
-    adjustment (along one binder of sort [t]): with the weakening written
-    [hu] ([with_weak_fun]).  By conversion, but for [weak20], whose
-    weakening along one sort's binder is that sort's substitution by
-    [wks20_far1] / [wks20_near1]. *)
-Ltac2 weak_eq (sy : constr) (na : int) (t : int) (pf : constr) (hu : constr) : constr :=
-  match weak20_args sy with
-  | None => pf
-  | Some (ws, mirrored) =>
-      let (near, far) := if mirrored then (Int.add na 1, Int.add na 2) else (Int.sub na 1, Int.sub na 2) in
-      let lemo := if Int.equal t near then Some constr:(@wks20_near1)
-                  else if Int.equal t far then Some constr:(@wks20_far1) else None in
-      match lemo with
-      | None => pf
-      | Some lem =>
-          let c := lazy_match! Constr.type pf with @eq _ _ ?rhs => rhs end in
-          let (ch, ca) := Names.split_app c in
-          let fi := if Constr.equal ch constr:(@skleisli) then 6 else 8 in
-          let (_, fa) := Names.split_app (Array.get ca fi) in
-          let ad := Array.get fa 8 in
-          match is_app constr:(@pmap) 6 ad with
-          | Some pa =>
-              let (tT, tU, h, nN, mM, a) :=
-                (Array.get pa 0, Array.get pa 1, Array.get pa 2, Array.get pa 3, Array.get pa 4, Array.get pa 5) in
-              let (_, hargs) := Names.split_app h in
-              (* the weakening's own side: the mirror's left is the right *)
-              let kl := Array.get hargs (if mirrored then 8 else 6) in
-              let lem := Names.app lem (List.append ws [constr:(first $kl); constr:(first (second $kl))]) in
-              let e := constr:(fun K u => $lem K u) in
-              let peq := constr:(@pmap_ext $tT $tU $h $hu $e $nN $mM $a) in
-              let ix := Names.fresh @x in
-              let fn := Constr.in_context ix (Constr.type ad) (fun () =>
-                          let x := Control.hyp ix in Control.refine (fun () => replace_c ad x c)) in
-              constr:(eq_trans $pf (f_equal $fn $peq))
-          | None => pf
-          end
+(** [pf : c0 = c], [c] along a family's weakening of an [apply]'s
+    adjustment, along one binder of another sort: with the weakening
+    written [hu] ([weak_fun]), by its shape's equation ([wks_display]):
+    the new right-hand side and proof. *)
+Ltac2 weak_eq (pf : constr) (hu : constr) : (constr * constr) option :=
+  let c := lazy_match! Constr.type pf with @eq _ _ ?rhs => rhs end in
+  let (ch, ca) := Names.split_app c in
+  let fi := if Constr.equal ch constr:(@skleisli) then 6 else 8 in
+  let (_, fa) := Names.split_app (Array.get ca fi) in
+  if Int.lt (Array.length fa) 10 then None else
+  let ad := Array.get fa 9 in
+  match is_app constr:(@pmap) 6 ad with
+  | Some pa =>
+      let (tT, tU, h, nN, mM, a) :=
+        (Array.get pa 0, Array.get pa 1, Array.get pa 2, Array.get pa 3, Array.get pa 4, Array.get pa 5) in
+      match Control.case (fun () => uncast constr:(ltac:(wks_display) : forall K (u : $tT K), $h K u = $hu K u)) with
+      | Val (e, _) =>
+          let peq := constr:(@pmap_ext $tT $tU $h $hu $e $nN $mM $a) in
+          let ix := Names.fresh @x in
+          let fn := Constr.in_context ix (Constr.type ad) (fun () =>
+                      let x := Control.hyp ix in Control.refine (fun () => replace_c ad x c)) in
+          let ad' := Names.app constr:(@pmap) [tT; tU; hu; nN; mM; a] in
+          Some (replace_c ad ad' c, constr:(eq_trans $pf (f_equal $fn $peq)))
+      | Err _ => None
       end
+  | None => None
   end.
 
 (** ** Step 2: emptying the descents *)
@@ -515,30 +471,34 @@ Ltac2 carrier_place (na : int) (aT : int) (bT : int) (tl : constr) (tr : constr)
     [(c', pf)] with [pf : c = c'].  The descent is the user's
     ([under … here]) or a carrier's, restricted from a family's
     ([restrict_lr tl tr X]); a restricted one with no binders is [here]. *)
-Ltac2 peel (c : constr) : (constr * constr) option :=
+Ltac2 peel (wc : wfc) (c : constr) : (constr * constr) option :=
   let (h, a) := Names.split_app c in
   let n := Array.length a in
   let kl := if Constr.equal h constr:(@skleisli) then Int.equal n 11 else false in
-  let ap := if Constr.equal h constr:(@Subst.apply) then Int.equal n 13 else false in
+  let ap := if Constr.equal h constr:(@Subst.apply) then Int.equal n 14 else false in
   if Bool.neg (Bool.or kl ap) then None else
   let (f, xi, last) :=
     if kl then (Array.get a 6, 9, Array.get a 10)
-    else (Names.app h (Array.to_list (Array.sub a 0 9)), 11, Array.get a 12) in
+    else (Names.app h (Array.to_list (Array.sub a 0 10)), 12, Array.get a 13) in
   let x := Array.get a xi in
   let (fh, fa) := Names.split_app f in
-  if Bool.neg (if Constr.equal fh constr:(@Subst.apply) then Int.equal (Array.length fa) 9 else false) then None else
-  let (na, nb, fF, kp, sy, bo, nn, m, ad) :=
-    (Array.get fa 0, Array.get fa 1, Array.get fa 2, Array.get fa 3, Array.get fa 4, canon_scopes (Array.get fa 5),
-     Array.get fa 6, Array.get fa 7, Array.get fa 8) in
+  if Bool.neg (if Constr.equal fh constr:(@Subst.apply) then Int.equal (Array.length fa) 10 else false) then None else
+  let (na, nb, fF, kp, sy, ok, bo, nn, m, ad) :=
+    (Array.get fa 0, Array.get fa 1, Array.get fa 2, Array.get fa 3, Array.get fa 4, Array.get fa 5,
+     canon_scopes (Array.get fa 6), Array.get fa 7, Array.get fa 8, Array.get fa 9) in
+  let wf () := wf_of wc na nb fF kp sy ok in
   let lift_pf x2 :=
-    if kl then constr:(@kl_apply_lift $na $nb $fF $kp $sy $bo $nn $m _ _ $ad $x2 $last)
-    else constr:(@apply_lift_rebase $na $nb $fF $kp $sy $bo $nn $m _ _ $ad $x2 $last) in
+    let wf := wf () in
+    if kl then constr:(@kl_apply_lift $na $nb $fF $kp $sy $ok $wf $bo $nn $m _ _ $ad $x2 $last)
+    else constr:(@apply_lift_rebase $na $nb $fF $kp $sy $ok $wf $bo $nn $m _ _ $ad $x2 $last) in
   let shere_pf x2 :=
-    if kl then constr:(@kl_apply_shere $na $nb $fF $kp $sy $bo $nn $m _ _ $ad $x2 $last)
-    else constr:(@apply_shere $na $nb $fF $kp $sy $bo $nn $m _ _ $ad $x2 $last) in
+    let wf := wf () in
+    if kl then constr:(@kl_apply_shere $na $nb $fF $kp $sy $ok $wf $bo $nn $m _ _ $ad $x2 $last)
+    else constr:(@apply_shere $na $nb $fF $kp $sy $ok $wf $bo $nn $m _ _ $ad $x2 $last) in
   let other_pf bo' s x2 :=
-    if kl then constr:(@kl_apply_other $na $nb $fF $kp $sy $bo $bo' (first $s) (second (second $s)) $nn $m $ad _ _ $x2 $last)
-    else constr:(@apply_other $na $nb $fF $kp $sy $bo $bo' (first $s) (second (second $s)) $nn $m $ad _ _ $x2 $last) in
+    let wf := wf () in
+    if kl then constr:(@kl_apply_other $na $nb $fF $kp $sy $ok $wf $bo $bo' (first $s) (second (second $s)) $nn $m $ad _ _ $x2 $last)
+    else constr:(@apply_other $na $nb $fF $kp $sy $ok $wf $bo $bo' (first $s) (second (second $s)) $nn $m $ad _ _ $x2 $last) in
   let rhs_of pf := lazy_match! Constr.type pf with @eq _ _ ?rhs => rhs end in
   match unders x [] with
   | Some (t1 :: ts) =>
@@ -553,7 +513,7 @@ Ltac2 peel (c : constr) : (constr * constr) option :=
       let rhs := rhs_of pf in
       if Int.equal (Names.int_of_nat t1) (Names.int_of_nat na) then Some (rhs, pf)
       else match weak_fun na nb fF bo (Names.int_of_nat t1) with
-           | Some h => Some (with_weak_fun rhs h, weak_eq sy (Names.int_of_nat na) (Names.int_of_nat t1) pf h)
+           | Some h => match weak_eq pf h with Some r => Some r | None => Some (rhs, pf) end
            | None => Some (rhs, pf) end
   | Some [] => None
   | None =>
@@ -586,7 +546,7 @@ Ltac2 peel (c : constr) : (constr * constr) option :=
               let s := constr:(@srestrict_lr $na $nb $aT $bT $tl $tr $bf $mf _ _ (@sunder $aT $bT $t1 $bf $mf $bf $mf (@shere $aT $bT $bf $mf))) in
               let pf := other_pf (zup_of na nb (nat_of_int t1') bo) s x2 in
               match weak_fun na nb fF bo t1' with
-              | Some h => Some (with_weak_fun (rhs_of pf) h, weak_eq sy (Names.int_of_nat na) t1' pf h)
+              | Some h => match weak_eq pf h with Some r => Some r | None => Some (rhs_of pf, pf) end
               | None => Some (rhs_of pf, pf) end
           | None => None
           end
@@ -599,27 +559,31 @@ Ltac2 peel (c : constr) : (constr * constr) option :=
     binders: rebased one binder down ([fk_rebase_apply]), the carrier's
     [apply] lifted under the family's focus, left alone under a sort the
     carrier does not have. *)
-Ltac2 peel_fam (c : constr) : (constr * constr) option :=
+Ltac2 peel_fam (wc : wfc) (c : constr) : (constr * constr) option :=
   let (h, a) := Names.split_app c in
   if Bool.neg (if Constr.equal h constr:(@fkleisli) then Int.equal (Array.length a) 13 else false) then None else
   let (aT, bT, s, fF, tT, kt, b, m0, f, x, t) :=
     (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5,
      Array.get a 6, Array.get a 7, Array.get a 8, Array.get a 11, Array.get a 12) in
   let (fh, fa) := Names.split_app f in
-  if Bool.neg (if Constr.equal fh constr:(@Subst.apply) then Int.equal (Array.length fa) 9 else false) then None else
-  let (na, nb, cF, kp, sy, bo, nn, m, ad) :=
-    (Array.get fa 0, Array.get fa 1, Array.get fa 2, Array.get fa 3, Array.get fa 4, canon_scopes (Array.get fa 5),
-     Array.get fa 6, Array.get fa 7, Array.get fa 8) in
+  if Bool.neg (if Constr.equal fh constr:(@Subst.apply) then Int.equal (Array.length fa) 10 else false) then None else
+  let (na, nb, cF, kp, sy, ok, bo, nn, m, ad) :=
+    (Array.get fa 0, Array.get fa 1, Array.get fa 2, Array.get fa 3, Array.get fa 4, Array.get fa 5,
+     canon_scopes (Array.get fa 6), Array.get fa 7, Array.get fa 8, Array.get fa 9) in
+  let wf () := wf_of wc na nb cF kp sy ok in
   match unders x [] with
   | Some (t1 :: ts) =>
       let it := Names.int_of_nat t1 in
       let own := Int.equal it (Names.int_of_nat aT) in
       let gE :=
         if own then
-          Some (constr:(@Subst.apply $na $nb $cF $kp $sy $bo (S $nn) (S $m) (lift $ad)),
-                constr:(fun K L y v => @apply_lift_rebase $na $nb $cF $kp $sy $bo $nn $m K L $ad y v), None)
+          let wf := wf () in
+          Some (constr:(@Subst.apply $na $nb $cF $kp $sy $ok $bo (S $nn) (S $m) (lift $ad)),
+                constr:(fun K L y v => @apply_lift_rebase $na $nb $cF $kp $sy $ok $wf $bo $nn $m K L $ad y v), None)
         else match mask_keeps s it with
-             | Some false => Some (f, constr:(fun K L y v => @apply_shere $na $nb $cF $kp $sy $bo $nn $m K L $ad y v), None)
+             | Some false =>
+                 let wf := wf () in
+                 Some (f, constr:(fun K L y v => @apply_shere $na $nb $cF $kp $sy $ok $wf $bo $nn $m K L $ad y v), None)
              | Some true =>
                  (* a sort the carrier keeps: its payloads weakened along it *)
                  match mask_rank s it with
@@ -627,7 +591,8 @@ Ltac2 peel_fam (c : constr) : (constr * constr) option :=
                      let st := constr:(@srestrict_lr $na $nb $aT $bT (tl_of $s $aT) (tr_of $s $aT $bT) $b $m0 _ _
                                          (@sunder $aT $bT $t1 $b $m0 $b $m0 (@shere $aT $bT $b $m0))) in
                      let bo' := zup_of na nb (nat_of_int it') bo in
-                     let e := constr:(fun K L y v => @apply_other $na $nb $cF $kp $sy $bo $bo' (first $st) (second (second $st)) $nn $m $ad K L y v) in
+                     let wf := wf () in
+                     let e := constr:(fun K L y v => @apply_other $na $nb $cF $kp $sy $ok $wf $bo $bo' (first $st) (second (second $st)) $nn $m $ad K L y v) in
                      let rec strip c n :=
                        if Int.equal n 0 then c else
                        match Constr.Unsafe.kind c with Constr.Unsafe.Prod _ bd => strip bd (Int.sub n 1) | _ => c end in
@@ -650,7 +615,7 @@ Ltac2 peel_fam (c : constr) : (constr * constr) option :=
           match wt with
           | Some t' =>
               match weak_fun na nb cF bo t' with
-              | Some h => Some (with_weak_fun rhs h, weak_eq sy (Names.int_of_nat na) t' pf h)
+              | Some h => match weak_eq pf h with Some r => Some r | None => Some (rhs, pf) end
               | None => Some (rhs, pf) end
           | None => Some (rhs, pf) end
       | None => None
@@ -686,9 +651,9 @@ Ltac2 rec kl_apps (li : inductive list) (c : constr) (acc : constr list) : const
     proof; all of them in one rewrite (one inside another in a further
     round: as many rounds as substitutions are nested); only when there
     are binders gone under ([cbn] has run) or a carrier's descent. *)
-Ltac2 rec push_descents () : unit :=
+Ltac2 rec push_descents (wc : wfc) : unit :=
   if Bool.or (has_sub pat:(@under _ _ _ _ _ _ _ _)) (has_sub pat:(@restrict_lr _ _ _ _ _ _ _ _ _ _ _)) then
-    let step c := match peel_fam c with Some x => Some x | None => peel c end in
+    let step c := match peel_fam wc c with Some x => Some x | None => peel wc c end in
     let chain c :=
       match step c with
       | None => None
@@ -708,7 +673,7 @@ Ltac2 rec push_descents () : unit :=
                         | None => () end) cs;
     match bt.(Names.rb_eqs) with
     | [] => ()
-    | _ => Names.rb_flush bt; push_descents ()
+    | _ => Names.rb_flush bt; push_descents wc
     end
   else ().
 
@@ -767,7 +732,7 @@ Ltac2 fold_kleisli () : unit :=
   let seen := { contents := [] } in
   let _ := Control.case (fun () =>
     multi_match! goal with
-    | [ |- context [ @Subst.apply ?na ?nb ?f ?kp _ _ _ _ _ ] ] =>
+    | [ |- context [ @Subst.apply ?na ?nb ?f ?kp _ _ _ _ _ _ ] ] =>
         let g := constr:(@skleisli $na $nb $f $kp) in
         (if List.exist (Constr.equal g) (seen.(contents)) then () else seen.(contents) := g :: seen.(contents));
         Control.zero Not_found
@@ -795,13 +760,16 @@ Ltac2 adj_as (na : constr) (nb : constr) (fF : constr) (bo : constr) (ut : const
   | Err _ => ad
   end.
 
-Ltac2 node_of (na : constr) (nb : constr) (fF : constr) (kp : constr) (sy : constr) (bo : constr)
+Ltac2 node_of (wc : wfc) (na : constr) (nb : constr) (fF : constr) (kp : constr) (sy : constr) (ok : constr) (bo : constr)
     (n : constr) (m : constr) (ad : constr) (t : constr) : constr :=
   let bo := canon_scopes bo in
-  let lw := Names.app constr:(@subst_law) [na; nb; fF; kp; sy; bo] in
+  let ok := match scopes_parts bo with
+            | Some (l, _, r) => canon_ok wc (nat_of_int (List.length l)) (nat_of_int (List.length r)) fF
+            | None => ok end in
+  let lw := Names.app constr:(@subst_law) [na; nb; fF; kp; sy; ok; wf_of wc na nb fF kp sy ok; bo] in
   let (_, ta) := Names.split_app (Constr.type lw) in
   let ut := law_term fF bo (Array.get ta 0) in
-  Names.app constr:(@csubst) [ut; Array.get ta 1; Array.get ta 2; lw; n; m; adj_as na nb fF bo ut ad; t].
+  Names.app constr:(@csubst) [ut; Array.get ta 1; Array.get ta 2; lw; n; m; adj_as na nb fF bo ut (uncast ad); t].
 
 (** The universe constraints [names]'s lemmas on family nodes need, for
     the family [T] (as [Names.univs_node] does for the substituted
@@ -815,58 +783,62 @@ Ltac2 univs_fam (ta : constr array) : unit :=
 
 (** A family node: its carrier's law at the carrier's bases written out,
     as the carrier's own nodes have it. *)
-Ltac2 fam_node (aT : constr) (bT : constr) (s : constr) (cF : constr) (kp : constr) (sy : constr) (tT : constr) (kt : constr)
-    (bt : constr) (n : constr) (m : constr) (ad : constr) (t : constr) : constr :=
+Ltac2 fam_node (wc : wfc) (aT : constr) (bT : constr) (s : constr) (cF : constr) (kp : constr) (sy : constr) (okc : constr)
+    (tT : constr) (kt : constr) (bt : constr) (n : constr) (m : constr) (ad : constr) (t : constr) : constr :=
   let bt := focus0 (canon_scopes bt) in
-  let lw := constr:(@fam_law $aT $bT $s $cF $kp $sy $tT $kt _ $bt) in
-  let (_, ta) := Names.split_app (Constr.type lw) in
   let bc := canon_scopes (Names.app constr:(@zsub) [aT; bT; s; bt]) in
+  let (cl, cr) := match scopes_parts bc with
+                  | Some (l, _, r) => (nat_of_int (List.length l), nat_of_int (List.length r))
+                  | None => (constr:(lkept $s $aT), constr:(rkept $s $aT $bT)) end in
+  let okc := canon_ok wc cl cr cF in
+  let wfc := wf_of wc cl cr cF kp sy okc in
+  let lw := constr:(@fam_law $aT $bT $s $cF $kp $sy $tT $kt _ $okc $wfc $bt) in
+  let (_, ta) := Names.split_app (Constr.type lw) in
   let (ta0, ta1, ta2, ta3) :=
     match scopes_parts bc with
     | Some (l, _, r) =>
-        let lc := Names.app constr:(@subst_law) [nat_of_int (List.length l); nat_of_int (List.length r); cF; kp; sy; bc] in
+        let lc := Names.app constr:(@subst_law) [nat_of_int (List.length l); nat_of_int (List.length r); cF; kp; sy; okc; wfc; bc] in
         let (_, la) := Names.split_app (Constr.type lc) in
         (law_term cF bc (Array.get la 0), Array.get la 1, Array.get la 2, lc)
     | None => (Array.get ta 0, Array.get ta 1, Array.get ta 2, Array.get ta 3)
     end in
   let args := [ta0; ta1; ta2; ta3; Array.get ta 4; Array.get ta 5] in
   univs_fam (Array.of_list args);
+  let ad := uncast ad in
   let ad := match scopes_parts bc with
             | Some (l, _, r) => adj_as (nat_of_int (List.length l)) (nat_of_int (List.length r)) cF bc ta0 ad
             | None => ad end in
   Names.app constr:(@fsubst) (List.append args [lw; n; m; ad; t]).
 
-Ltac2 as_node_with (inner : constr -> constr) (li : inductive list) (c : constr) : constr option :=
+Ltac2 as_node_with (wc : wfc) (inner : constr -> constr) (li : inductive list) (c : constr) : constr option :=
   if Bool.neg (Constr.Unsafe.is_closed c) then None else
   let (h, a) := Names.split_app c in
   let n := Array.length a in
+  let g i := Array.get a i in
   let at_here x := let (xh, _) := Names.split_app x in Constr.equal xh constr:(@here) in
-  if (if Constr.equal h constr:(@sub0) then Int.equal n 10 else false) then
-    Some (node_of (Array.get a 0) (Array.get a 1) (Array.get a 2) (Array.get a 3) (Array.get a 4) (Array.get a 5)
-            (Array.get a 6) (Array.get a 7) (inner (Array.get a 8)) (inner (Array.get a 9)))
+  if (if Constr.equal h constr:(@sub0) then Int.equal n 11 else false) then
+    Some (node_of wc (g 0) (g 1) (g 2) (g 3) (g 4) (g 5) (g 6) (g 7) (g 8) (inner (g 9)) (inner (g 10)))
   else if (if Constr.equal h constr:(@skleisli) then Int.equal n 11 else false) then
-    let (fh, fa) := Names.split_app (Array.get a 6) in
-    if (if Constr.equal fh constr:(@Subst.apply) then (if Int.equal (Array.length fa) 9 then at_here (Array.get a 9) else false) else false)
-    then Some (node_of (Array.get fa 0) (Array.get fa 1) (Array.get fa 2) (Array.get fa 3) (Array.get fa 4) (Array.get fa 5)
-                 (Array.get fa 6) (Array.get fa 7) (inner (Array.get fa 8)) (inner (Array.get a 10)))
+    let (fh, fa) := Names.split_app (g 6) in
+    let ga i := Array.get fa i in
+    if (if Constr.equal fh constr:(@Subst.apply) then (if Int.equal (Array.length fa) 10 then at_here (g 9) else false) else false)
+    then Some (node_of wc (ga 0) (ga 1) (ga 2) (ga 3) (ga 4) (ga 5) (ga 6) (ga 7) (ga 8) (inner (ga 9)) (inner (g 10)))
     else None
   else if (if Constr.equal h constr:(@fkleisli) then Int.equal n 13 else false) then
-    let (fh, fa) := Names.split_app (Array.get a 8) in
-    if (if Constr.equal fh constr:(@Subst.apply) then (if Int.equal (Array.length fa) 9 then at_here (Array.get a 11) else false) else false)
+    let (fh, fa) := Names.split_app (g 8) in
+    let ga i := Array.get fa i in
+    if (if Constr.equal fh constr:(@Subst.apply) then (if Int.equal (Array.length fa) 10 then at_here (g 11) else false) else false)
     then
-      Some (fam_node (Array.get a 0) (Array.get a 1) (Array.get a 2) (Array.get fa 2) (Array.get fa 3) (Array.get fa 4)
-              (Array.get a 4) (Array.get a 5) (Array.get a 6)
-              (Array.get fa 6) (Array.get fa 7) (inner (Array.get fa 8)) (inner (Array.get a 12)))
+      Some (fam_node wc (g 0) (g 1) (g 2) (ga 2) (ga 3) (ga 4) (ga 5) (g 4) (g 5) (g 6)
+              (ga 7) (ga 8) (inner (ga 9)) (inner (g 12)))
     else None
-  else if (if Constr.equal h constr:(@fsub0) then Int.equal n 13 else false) then
-    Some (fam_node (Array.get a 0) (Array.get a 1) (Array.get a 2) (Array.get a 3) (Array.get a 4) (Array.get a 5)
-            (Array.get a 6) (Array.get a 7) (Array.get a 8)
-            (Array.get a 9) (Array.get a 10) (inner (Array.get a 11)) (inner (Array.get a 12)))
-  else if (if Constr.equal h constr:(@Subst.apply) then (if Int.equal n 13 then at_here (Array.get a 11) else false) else false) then
-    let (na, nb, fF, kp, sy, bo, nn) :=
-      (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5, Array.get a 6) in
-    Some (node_of na nb fF kp sy bo nn (Array.get a 7) (inner (Array.get a 8))
-            (Names.app constr:(@svar_at) [na; nb; fF; kp; sy; canon_scopes bo; nn; Array.get a 12]))
+  else if (if Constr.equal h constr:(@fsub0) then Int.equal n 14 else false) then
+    Some (fam_node wc (g 0) (g 1) (g 2) (g 3) (g 4) (g 5) (g 8) (g 6) (g 7) (g 9)
+            (g 10) (g 11) (inner (g 12)) (inner (g 13)))
+  else if (if Constr.equal h constr:(@Subst.apply) then (if Int.equal n 14 then at_here (g 12) else false) else false) then
+    let (na, nb, fF, kp, sy, ok, bo, nn) := (g 0, g 1, g 2, g 3, g 4, g 5, g 6, g 7) in
+    Some (node_of wc na nb fF kp sy ok bo nn (g 8) (inner (g 9))
+            (Names.app constr:(@svar_at) [na; nb; fF; kp; sy; canon_scopes bo; nn; g 13]))
   else None.
 
 (** Each kind of substitution at the root, a node, an instance at a time
@@ -877,35 +849,30 @@ Ltac2 rec rounds (p : pattern) (f : constr array -> constr) : unit :=
 
 (** The substitution [c] is, of a family's other sort, as [cbn] leaves it
     or as written: its carrier, Kleisli function, scopes, adjustment and
-    term. *)
-Ltac2 fam_sub_of (c : constr) : (constr * constr * constr * constr * constr * constr) option :=
+    term (and its carrier's other sorts' functions). *)
+Ltac2 fam_sub_of (c : constr) : (constr * constr * constr * constr * constr * constr * constr) option :=
   let (h, x) := Names.split_app c in
-  if Int.equal (Array.length x) 13 then
-    if Constr.equal h constr:(@fkleisli) then
-      let (ha, xa) := Names.split_app (Array.get x 8) in
-      if (if Constr.equal ha constr:(@Subst.apply) then Int.equal (Array.length xa) 9 else false) then
-        Some (Array.get x 3, Array.get x 5, Array.get xa 6, Array.get xa 7, Array.get xa 8, Array.get x 12)
-      else None
-    else if Constr.equal h constr:(@fsub0) then
-      Some (Array.get x 3, Array.get x 7, Array.get x 9, Array.get x 10, Array.get x 11, Array.get x 12)
+  if (if Constr.equal h constr:(@fkleisli) then Int.equal (Array.length x) 13 else false) then
+    let (ha, xa) := Names.split_app (Array.get x 8) in
+    if (if Constr.equal ha constr:(@Subst.apply) then Int.equal (Array.length xa) 10 else false) then
+      Some (Array.get x 3, Array.get x 5, Array.get xa 5, Array.get xa 7, Array.get xa 8, Array.get xa 9, Array.get x 12)
     else None
+  else if (if Constr.equal h constr:(@fsub0) then Int.equal (Array.length x) 14 else false) then
+    Some (Array.get x 3, Array.get x 7, Array.get x 8, Array.get x 10, Array.get x 11, Array.get x 12, Array.get x 13)
   else None.
 
-(** The substitution [c] is, of a sort's own family: its class, scopes,
-    adjustment and term. *)
-Ltac2 sort_sub_of (c : constr) : (constr * constr * constr * constr * constr) option :=
+(** The substitution [c] is, of a sort's own family: its sort counts,
+    family and Kleisli function, its class, other sorts' functions,
+    scopes, adjustment and term. *)
+Ltac2 sort_sub_of (c : constr) : (constr array * constr * constr * constr * constr * constr * constr) option :=
   let (h, x) := Names.split_app c in
-  if Int.equal (Array.length x) 11 then
-    if Constr.equal h constr:(@skleisli) then
-      let (ha, xa) := Names.split_app (Array.get x 6) in
-      if (if Constr.equal ha constr:(@Subst.apply) then Int.equal (Array.length xa) 9 else false) then
-        Some (Array.get xa 4, Array.get xa 6, Array.get xa 7, Array.get xa 8, Array.get x 10)
-      else None
+  if (if Constr.equal h constr:(@skleisli) then Int.equal (Array.length x) 11 else false) then
+    let (ha, xa) := Names.split_app (Array.get x 6) in
+    if (if Constr.equal ha constr:(@Subst.apply) then Int.equal (Array.length xa) 10 else false) then
+      Some (Array.sub xa 0 4, Array.get xa 4, Array.get xa 5, Array.get xa 7, Array.get xa 8, Array.get xa 9, Array.get x 10)
     else None
-  else if Int.equal (Array.length x) 10 then
-    if Constr.equal h constr:(@sub0) then
-      Some (Array.get x 4, Array.get x 6, Array.get x 7, Array.get x 8, Array.get x 9)
-    else None
+  else if (if Constr.equal h constr:(@sub0) then Int.equal (Array.length x) 11 else false) then
+    Some (Array.sub x 0 4, Array.get x 4, Array.get x 5, Array.get x 7, Array.get x 8, Array.get x 9, Array.get x 10)
   else None.
 
 (** [c] without its casts (the user's notations' type ascriptions, on
@@ -968,6 +935,7 @@ Ltac2 hb_ref () : Std.reference :=
 Ltac2 rec ikl_has_kt (k : constr) (kt : constr) : bool :=
   match Constr.Unsafe.kind k with
   | Constr.Unsafe.Lambda _ b => ikl_has_kt b kt
+  | Constr.Unsafe.Cast b _ _ => ikl_has_kt b kt
   | _ =>
       let (h, a) := Names.split_app k in
       if Constr.equal h constr:(@fkleisli) then
@@ -975,38 +943,63 @@ Ltac2 rec ikl_has_kt (k : constr) (kt : constr) : bool :=
       else false
   end.
 
+(** The first closed application of [h] in [c]. *)
+Ltac2 rec find_app (h : constr) (c : constr) : constr option :=
+  let here :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App f _ => if Constr.equal f h then (if Constr.Unsafe.is_closed c then Some c else None) else None
+    | _ => None
+    end in
+  match here with
+  | Some x => Some x
+  | None =>
+      let r := Ref.ref None in
+      Constr.Unsafe.iter (fun x => match Ref.get r with None => Ref.set r (find_app h x) | Some _ => () end) c;
+      Ref.get r
+  end.
+
 (** ** Commuting: a substitution of another sort outside a term
     substitution, pushed inside it by the pair's commuting law, the term
-    substitution's payloads mapped by it ([comm10_sub0]).  The term sort's
-    class names the law: its weakening is the one the law gives. *)
-Ltac2 comm_of (c : constr) : (constr * constr) option :=
+    substitution's payloads mapped by it ([comm10_sub0]).  The term
+    family's other sorts' functions ([OtherKl]) name the other sort's:
+    when it is the outer substitution's, the pair's law is found by
+    search. *)
+Ltac2 comm_of (wc : wfc) (c : constr) : (constr * constr) option :=
   match fam_sub_of c with
   | None => None
-  | Some (cC, kx, n, n', b, u) =>
+  | Some (cC, kx, okc, n, n', b, u) =>
       match sort_sub_of u with
       | None => None
-      | Some (sy, k, k', a, t) =>
-          let syb := match Constr.Unsafe.kind (fst (Names.split_app sy)) with
-                     | Constr.Unsafe.Constant _ _ => Names.unfold_head sy
-                     | _ => sy end in
-          let (_, ys) := Names.split_app syb in
-          if Int.equal (Array.length ys) 7 then
-            let (hw, ws) := Names.split_app (Array.get ys 6) in
-            if (if Constr.equal hw constr:(@weak10) then Int.equal (Array.length ws) 10 else false) then
-              (* the outer substitution's carrier and Kleisli function: the law's *)
-              if (if Constr.equal cC (Array.get ws 4) then ikl_has_kt (Array.get ws 5) kx else false) then
-                let pf := Names.app constr:(@comm10_sub0)
-                            (List.append (Array.to_list ws) [Array.get ys 5; n; n'; k; k'; b; a; t]) in
+      | Some (hd, sy, ok, k, k', a, t) =>
+          let (na, nb, fF, kp) := (Array.get hd 0, Array.get hd 1, Array.get hd 2, Array.get hd 3) in
+          if Bool.neg (Bool.and (Constr.equal na constr:(1)) (Constr.equal nb constr:(0))) then None else
+          let okb := match Constr.Unsafe.kind (fst (Names.split_app ok)) with
+                     | Constr.Unsafe.Constant _ _ => Names.unfold_head ok
+                     | _ => ok end in
+          match find_app constr:(@OkEntry) (uncast okb) with
+          | None => None
+          | Some e =>
+              let (_, es) := Names.split_app e in
+              if Int.lt (Array.length es) 10 then None else
+              let (s1, eC, ekc, esc, ekx) := (Array.get es 5, Array.get es 6, Array.get es 7, Array.get es 8, Array.get es 9) in
+              (* the outer substitution's carrier and Kleisli function: the entry's *)
+              if Bool.neg (if Constr.equal cC eC then ikl_has_kt ekx kx else false) then None else
+              Names.attempt (fun () =>
+                (* the variables as the user's instances have them *)
+                let tv := Std.eval_hnf constr:(@svar $na $nb $fF $kp $sy) in
+                let lf := constr:(@slaws $na $nb $fF $kp $sy) in
+                let wfc := wf_of wc constr:(lkept $s1 0) constr:(rkept $s1 0 0) eC ekc esc okc in
+                let pf := constr:(@comm10_sub0 $fF $kp $tv $s1 $eC $ekx $ekc $esc _ _ $okc $wfc $lf $n $n' $k $k' $b $a $t) in
                 let (_, ea) := Names.split_app (Constr.type pf) in
-                (* the law's class is the user's, by conversion; the other
-                   sort's substitution as the user's Kleisli function *)
-                let sy10 := Names.app constr:(@Weak.sy10) (List.append (Array.to_list ws) [Array.get ys 5]) in
-                let r := replace_c sy10 sy (Array.get ea 2) in
+                (* the law's class and other sorts' functions are the user's,
+                   by conversion; the other sort's substitution as the user's
+                   Kleisli function *)
+                let sy10 := constr:(@Weak.sy10 $fF $kp $tv $lf) in
+                let ok10 := constr:(@Weak.ok10 $fF $s1 $eC $ekx $ekc $esc) in
+                let r := replace_c ok10 ok (replace_c sy10 sy (Array.get ea 2)) in
                 let r := beta_all (Std.eval_unfold [(hb_ref (), Std.AllOccurrences)] r) in
-                Some (strip_casts (sterm_as_user r), pf)
-              else None
-            else None
-          else None
+                Some (strip_casts (sterm_as_user r), pf)) (fun _ => None)
+          end
       end
   end.
 
@@ -1025,42 +1018,46 @@ Ltac2 rec fam_apps (li : inductive list) (c : constr) (acc : constr list) : cons
   Ref.get r.
 
 (** Each round, every such pair; one inside another in a further round. *)
-Ltac2 rec commute_subs () : unit :=
-  if Bool.and (Bool.or (has_sub pat:(@fkleisli _ _ _ _ _ _ _ _ _ _ _ _ _)) (has_sub pat:(@fsub0 _ _ _ _ _ _ _ _ _ _ _ _ _)))
-              (Bool.or (has_sub pat:(@skleisli _ _ _ _ _ _ _ _ _ _ _)) (has_sub pat:(@sub0 _ _ _ _ _ _ _ _ _ _))) then
+Ltac2 rec commute_subs (wc : wfc) : unit :=
+  if Bool.and (Bool.or (has_sub pat:(@fkleisli _ _ _ _ _ _ _ _ _ _ _ _ _)) (has_sub pat:(@fsub0 _ _ _ _ _ _ _ _ _ _ _ _ _ _)))
+              (Bool.or (has_sub pat:(@skleisli _ _ _ _ _ _ _ _ _ _ _)) (has_sub pat:(@sub0 _ _ _ _ _ _ _ _ _ _ _))) then
     let cs := fam_apps (Names.lit_inds ()) (Control.goal ()) [] in
     let bt := Names.new_rb () in
-    List.iter (fun c => match comm_of c with
+    List.iter (fun c => match comm_of wc c with
                         | Some (r, pf) => Names.rb_push bt c r pf
                         | None => () end) cs;
     match bt.(Names.rb_eqs) with
     | [] => ()
-    | _ => Names.rb_flush bt; commute_subs ()
+    | _ => Names.rb_flush bt; commute_subs wc
     end
   else ().
 
 Ltac2 subst_nodes () : unit :=
-  push_descents ();
-  commute_subs ();
+  let wc := new_wfc () in
+  push_descents wc;
+  commute_subs wc;
   let li := Names.lit_inds () in
   (* a chain [t [a₁] … [aₙ]] at once: the node's term converted too *)
-  let rec chain t := match as_node_with chain li t with Some n => n | None => t end in
-  let flat c := match as_node_with chain li c with Some n => n | None => Control.throw Not_found end in
+  let rec chain t := match as_node_with wc chain li t with Some n => n | None => t end in
+  let flat c := match as_node_with wc chain li c with Some n => n | None => Control.throw Not_found end in
   let app := Names.app in
   let sub x i j := Array.to_list (Array.sub x i j) in
-  rounds pat:(@skleisli ?a ?b ?c ?d ?e ?f (@Subst.apply ?g ?h ?i ?j ?k ?l ?m ?n ?o) ?p ?q (@here ?r ?s ?t ?u) ?v)
+  rounds pat:(@skleisli ?va ?vb ?vc ?vd ?ve ?vf (@Subst.apply ?vg ?vh ?vi ?vj ?vk ?vl ?vm ?vn ?vo ?vp) ?vq ?vr
+                (@here ?vs ?vt ?vu ?vv) ?vw)
     (fun x => flat (app constr:(@skleisli)
-                      (List.concat [sub x 0 6; [app constr:(@Subst.apply) (sub x 6 9)]; sub x 15 2;
-                                    [app constr:(@here) (sub x 17 4)]; [Array.get x 21]])));
-  rounds pat:(@fkleisli ?a ?b ?c ?d ?e ?f ?g ?h (@Subst.apply ?i ?j ?k ?l ?m ?n ?o ?p ?q) ?r ?s (@here ?t ?u ?v ?w) ?x)
+                      (List.concat [sub x 0 6; [app constr:(@Subst.apply) (sub x 6 10)]; sub x 16 2;
+                                    [app constr:(@here) (sub x 18 4)]; [Array.get x 22]])));
+  rounds pat:(@fkleisli ?va ?vb ?vc ?vd ?ve ?vf ?vg ?vh (@Subst.apply ?vi ?vj ?vk ?vl ?vm ?vn ?vo ?vp ?vq ?vr) ?vs ?vt
+                (@here ?vu ?vv ?vw ?vx) ?vy)
     (fun x => flat (app constr:(@fkleisli)
-                      (List.concat [sub x 0 8; [app constr:(@Subst.apply) (sub x 8 9)]; sub x 17 2;
-                                    [app constr:(@here) (sub x 19 4)]; [Array.get x 23]])));
-  rounds pat:(@Subst.apply ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j ?k (@here ?l ?m ?n ?o) ?p)
+                      (List.concat [sub x 0 8; [app constr:(@Subst.apply) (sub x 8 10)]; sub x 18 2;
+                                    [app constr:(@here) (sub x 20 4)]; [Array.get x 24]])));
+  rounds pat:(@Subst.apply ?va ?vb ?vc ?vd ?ve ?vf ?vg ?vh ?vi ?vj ?vk ?vl (@here ?vm ?vn ?vo ?vp) ?vq)
     (fun x => flat (app constr:(@Subst.apply)
-                      (List.concat [sub x 0 11; [app constr:(@here) (sub x 11 4)]; [Array.get x 15]])));
-  rounds pat:(@sub0 ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j) (fun x => flat (app constr:(@sub0) (Array.to_list x)));
-  rounds pat:(@fsub0 ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j ?k ?l ?m) (fun x => flat (app constr:(@fsub0) (Array.to_list x))).
+                      (List.concat [sub x 0 12; [app constr:(@here) (sub x 12 4)]; [Array.get x 16]])));
+  rounds pat:(@sub0 ?va ?vb ?vc ?vd ?ve ?vf ?vg ?vh ?vi ?vj ?vk) (fun x => flat (app constr:(@sub0) (Array.to_list x)));
+  rounds pat:(@fsub0 ?va ?vb ?vc ?vd ?ve ?vf ?vg ?vh ?vi ?vj ?vk ?vl ?vm ?vn)
+    (fun x => flat (app constr:(@fsub0) (Array.to_list x))).
 
 (** Step 4: [svar_at Bo k v] with the user's constructor. *)
 Ltac2 unfold_vars () : unit :=

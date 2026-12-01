@@ -219,6 +219,17 @@ Lemma xsh_dd (Z : two a b) {n n'} d d' (E : n' = d + n) (E' : n' = d' + n) (u u'
   d = d' -> u = u' -> xsh Z d E u = xsh Z d' E' u'.
 Proof. intros -> ->; reflexivity. Qed.
 
+(** The shift by [e]'s binders is the other sort's substitution by the
+    adjustment that weakens by them ([wkext]): how [names] writes it. *)
+Lemma xsh_wkext {okc : OtherKl (lkept s a) (rkept s a b) C} (Z : two a b) {N K} (e : ext N N K K)
+    (u : T @ zi dd q (setx Z N)) :
+  xsh Z (ext_depth e) (ext_depth_K e) u
+  = kx (setx Z N) K (apply (zsub s (first Z)) (wkext e)) (setx Z N) K here u.
+Proof.
+  symmetry.
+  exact (il_ext _ _ _ LX (setx Z N) K _ _ (fun K' L' x v => apply_wkext (zsub s (first Z)) e x v) (setx Z N) K here u).
+Qed.
+
 Lemma depth_inp {N M K L} (e : ext N M K L) : ext_depth (ext_inp e) = ext_depth e.
 Proof. induction e; cbn; [reflexivity|rewrite IHe; reflexivity]. Qed.
 
@@ -325,6 +336,11 @@ Definition wks10 : forall Kl Kl' Kr Kr', wit 1 Kl Kl Kl' Kl' -> wit 0 Kr Kr Kr' 
 Lemma wks10_xsh Kl Kl' Kr Kr' (wl : wit 1 Kl Kl Kl' Kl') wr k u :
   wks10 Kl Kl' Kr Kr' wl wr k u = xsh SR 0 (z10 Kl k Kr) (ext_depth (first wl)) (ext_depth_K (first wl)) u.
 Proof. destruct Kl as [n []], Kl' as [n' []], Kr, Kr'; reflexivity. Qed.
+
+(** The same, stated on the weakening as [names] finds it. *)
+Lemma wks_of10_xsh Kl Kl' Kr Kr' (wl : wit 1 Kl Kl Kl' Kl') wr k u :
+  wks_of ok10 Kl Kl' Kr Kr' wl wr k u = xsh SR 0 (z10 Kl k Kr) (ext_depth (first wl)) (ext_depth_K (first wl)) u.
+Proof. exact (wks10_xsh Kl Kl' Kr Kr' wl wr k u). Qed.
 
 Lemma wks10_here Kl Kr k u : wks10 Kl Kl Kr Kr (whome 1 Kl Kl) (whome 0 Kr Kr) k u = u.
 Proof. exact (eq_trans (wks10_xsh Kl Kl Kr Kr (whome 1 Kl Kl) (whome 0 Kr Kr) k u) (xsh_0 SR 0 (z10 Kl k Kr) _ u)). Qed.
@@ -787,6 +803,20 @@ Lemma wks20_far1 (n f k : nat) (u : F @ zat (pair n (pair f tt) : vec 2) k (tt :
   = pf (pair n (pair f tt)) (S f) k tt (ext_under ext_here) u.
 Proof. exact (f_equal (pf (pair n (pair f tt)) (S f) k tt (ext_under ext_here)) (pn_here (pair n (pair f tt)) k tt u)). Qed.
 
+(** The same at any scopes, as [names] finds them. *)
+Lemma wks20_far (Kl : vec 2) (Kr : vec 0) f' k (e : ext (first (second Kl)) (first (second Kl)) f' f') (u : F @ zat Kl k Kr) :
+  wks_of ok20 Kl (pair (first Kl) (pair f' (second (second Kl)))) Kr Kr (pair ext_here (pair e tt)) tt k u
+  = pf Kl f' k Kr e u.
+Proof.
+  destruct Kl as [n [f []]], Kr.
+  exact (f_equal (pf (pair n (pair f tt)) f' k tt e) (pn_here (pair n (pair f tt)) k tt u)).
+Qed.
+
+Lemma wks20_near (Kl : vec 2) (Kr : vec 0) n' k (e : ext (first Kl) (first Kl) n' n') (u : F @ zat Kl k Kr) :
+  wks_of ok20 Kl (pair n' (second Kl)) Kr Kr (pair e (pair ext_here tt)) tt k u
+  = pn Kl n' k Kr e u.
+Proof. destruct Kl as [n [f []]], Kr. exact (pf_here (pair n' (pair f tt)) k tt _). Qed.
+
 Lemma wks20_near1 (n f k : nat) (u : F @ zat (pair n (pair f tt) : vec 2) k (tt : vec 0)) :
   wks_of ok20 (pair n (pair f tt)) (pair (S n) (pair f tt)) tt tt (pair (ext_under ext_here) (pair ext_here tt)) tt k u
   = pn (pair n (pair f tt)) (S n) k tt (ext_under ext_here) u.
@@ -928,10 +958,20 @@ Qed.
 Ltac ok_entry_build :=
   lazymatch goal with |- @ok_entry ?a ?b ?d ?q ?F =>
     let kx := constr:(_ : IKl (a := a) (b := b) d q _ _ F) in
-    lazymatch type of kx with IKl _ _ ?s ?C _ => exact (OkEntry s C _ _ kx) end
+    lazymatch type of kx with IKl _ _ ?s ?C _ =>
+      (* the carrier's classes, at its sort counts written out *)
+      let ln := eval cbv in (lkept s a) in let rn := eval cbv in (rkept s a b) in
+      let kc := constr:(_ : SortKleisli ln rn C) in
+      let sc := constr:(_ : @SortSyntax ln rn C kc) in
+      exact (@OkEntry a b d q F s C kc sc kx)
+    end
   end.
 
 Ltac other_kl_build :=
+  (* the sort counts written out, so that the instance is the same
+     however they are written *)
+  lazymatch goal with |- OtherKl ?a ?b ?F =>
+    let a' := eval cbv in a in let b' := eval cbv in b in change (OtherKl a' b' F) end;
   unfold OtherKl, okl_top, okr_top; cbn [okl okr Nat.add];
   repeat first [ exact tt | ok_entry_build | split ].
 
@@ -940,10 +980,36 @@ Ltac other_kl_build :=
 (** A family's weakening's facts, from the lemma for its shape (the pairs'
     commuting instances found by search). *)
 Ltac wk_facts_build :=
-  lazymatch goal with |- @wk_facts ?a ?b ?F ?tv ?kp (wks_of ?o) =>
+  lazymatch goal with |- @wk_facts ?a ?b ?F ?tv0 ?kp (wks_of ?o) =>
+    (* the variables as the user's instances have them *)
+    let tv := eval hnf in tv0 in
     first
-      [ exact (w00_facts tv o)
+      [ exact (@w00_facts F tv kp o)
       | exact (@w10_facts F kp tv _ _ _ _ _ _ _)
       | exact (@w20_facts F kp tv _ _ _ _ _ _ _ _ _ _ _ _ (swap20_k (cF := _) (cc := _)) _ _)
       | exact (@w20_facts F kp tv _ _ _ _ _ _ _ _ _ _ _ _ (swap20_d (cF := _)) _ _) ]
   end.
+
+(** Along one binder of another sort, a family's weakening is that sort's
+    substitution by [⟦ \ · as _ ⟧] ([xsh_wkext]): the equation [names]
+    shows the weakened payloads by, for the family's shape. *)
+Ltac wks_display :=
+  intros ?k ?u;
+  (* the arguments given from the goal: left to unification, they would
+     be solved from the equation's type first, by unfolding *)
+  lazymatch goal with
+  | |- @wks_of 1 0 ?F _ ?Kl ?Kl' ?Kr ?Kr' ?wl ?wr ?k ?u = _ =>
+      refine (eq_trans (wks_of10_xsh (F := F) Kl Kl' Kr Kr' wl wr k u) _)
+  | |- @wks_of 2 0 ?F _ ?Kl _ ?Kr _ _ _ ?k ?u = _ =>
+      first
+        [ refine (eq_trans (wks20_far (F := F) Kl Kr _ k _ u) _)
+        | refine (eq_trans (wks20_near (F := F) Kl Kr _ k _ u) _) ];
+      lazymatch goal with
+      | |- pf ?Kl ?f ?k ?Kr ?e ?u = _ => refine (eq_trans (pf_xsh Kl f k Kr e u) _)
+      | |- pn ?Kl ?n ?k ?Kr ?e ?u = _ => refine (eq_trans (pn_xsh Kl n k Kr e u) _)
+      end
+  end;
+  lazymatch goal with
+  | |- xsh ?dd ?q ?Z (ext_depth ?e) _ ?u = _ => refine (eq_trans (xsh_wkext dd q Z e u) _)
+  end;
+  reflexivity.

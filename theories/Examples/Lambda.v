@@ -42,7 +42,7 @@ Proof. kleisli_induction. Defined.
 (** ** Substitution, from the library *)
 
 #[export] Instance tm_kl : SortKleisli 0 0 tm := @kl.
-#[export] Instance tm_sy : SortSyntax 0 0 tm := {| svar K v := tvar v; slaws := tm_laws; sweak := _ |}.
+#[export] Instance tm_sy : SortSyntax 0 0 tm := {| svar K v := tvar v; slaws := tm_laws |}.
 
 (** Substitution: at the root, along the morphism of an adjustment (no
     other sorts, so their scopes are none: [tmB]). *)
