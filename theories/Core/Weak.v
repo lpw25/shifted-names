@@ -950,32 +950,6 @@ Proof.
   intros [] [] [] [] wl wr k l h T; reflexivity.
 Qed.
 
-(** ** Found by search
-
-    A family's other sorts' functions ([OtherKl]): each sort's family
-    function on it, seen with the family's sort set aside ([IKl], from
-    the user's [FamKleisli]), with its carrier's classes. *)
-Ltac ok_entry_build :=
-  lazymatch goal with |- @ok_entry ?a ?b ?d ?q ?F =>
-    let kx := constr:(_ : IKl (a := a) (b := b) d q _ _ F) in
-    lazymatch type of kx with IKl _ _ ?s ?C _ =>
-      (* the carrier's classes, at its sort counts written out *)
-      let ln := eval cbv in (lkept s a) in let rn := eval cbv in (rkept s a b) in
-      let kc := constr:(_ : SortKleisli ln rn C) in
-      let sc := constr:(_ : @SortSyntax ln rn C kc) in
-      exact (@OkEntry a b d q F s C kc sc kx)
-    end
-  end.
-
-Ltac other_kl_build :=
-  (* the sort counts written out, so that the instance is the same
-     however they are written *)
-  lazymatch goal with |- OtherKl ?a ?b ?F =>
-    let a' := eval cbv in a in let b' := eval cbv in b in change (OtherKl a' b' F) end;
-  unfold OtherKl, okl_top, okr_top; cbn [okl okr Nat.add];
-  repeat first [ exact tt | ok_entry_build | split ].
-
-#[export] Hint Extern 1 (OtherKl _ _ _) => other_kl_build : typeclass_instances.
 
 (** A family's weakening's facts, from the lemma for its shape (the pairs'
     commuting instances found by search). *)
@@ -1013,3 +987,7 @@ Ltac wks_display :=
   | |- xsh ?dd ?q ?Z (ext_depth ?e) _ ?u = _ => refine (eq_trans (xsh_wkext dd q Z e u) _)
   end;
   reflexivity.
+
+(** The facts, where a lemma of [Subst.v] asks for them: found as above,
+    once the lemma's other arguments have fixed the family. *)
+Notation wk_found := ltac:(wk_facts_build) (only parsing).

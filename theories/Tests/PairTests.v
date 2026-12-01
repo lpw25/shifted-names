@@ -9,9 +9,9 @@ From ShiftedNames.Core Require Import Pair.
 Module F.
 Import SystemF.
 
-Example tm_ikl_laws : IKlLaws (a := 0) (b := 0) 0 (_ : IKl (a := 0) (b := 0) 0 _ _ tm) := _.
+Example tm_ikl_laws : IKlLaws (a := 0) (b := 0) SR 0 (_ : IKl (a := 0) (b := 0) SR 0 _ _ tm) := _.
 
-Example tm_commute : Pair.Commute (a := 0) (b := 0) 0 tm (fun K v => (tmvar v : tm @ K)).
+Example tm_commute : Pair.Commute (a := 0) (b := 0) SR 0 tm (fun K v => (tmvar v : tm @ K)).
 Proof. commute_proof. Qed.
 End F.
 
@@ -19,9 +19,9 @@ Module R.
 Import SystemF SortsTests.
 
 #[local] Instance tm3_kl : SortKleisli 2 0 tm3 := @kl_tm3.
-#[local] Instance tm3ty_ikl : IKl (a := 0) (b := 1) 1 (cons true (cons false nil)) ty tm3 :=
-  fun B mx g K L x t => @kl_tm3ty (zi 1 B) mx g _ _ x t.
+#[local] Instance tm3ty_ikl : IKl (a := 0) (b := 1) SR 1 (cons true (cons false nil)) ty tm3 :=
+  fun B mx g K L x t => @kl_tm3ty (zi SR 1 B) mx g _ _ x t.
 
-Example tm3_commute : Pair.Commute (a := 0) (b := 1) 1 tm3 (fun K v => (var3 v : tm3 @ K)).
+Example tm3_commute : Pair.Commute (a := 0) (b := 1) SR 1 tm3 (fun K v => (var3 v : tm3 @ K)).
 Proof. commute_proof. Qed.
 End R.

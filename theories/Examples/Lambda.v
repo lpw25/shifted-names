@@ -7,7 +7,7 @@
     [SortSyntax] (a sort with no others). *)
 
 From Stdlib Require Import Arith List Lia Bool StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed Syntax Sorts Subst Names SubstNames.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed Syntax Sorts Subst Weak Names SubstNames.
 
 (** ** The syntax *)
 
@@ -61,7 +61,7 @@ Notation sub N M := (adj tm N M).
 (** A substitution on a variable: what the adjustment sends it to. *)
 Lemma subst_tvar_eval {N M} (a : sub N M) (v : var N) :
   (tvar v) [a] = Indexed.eval (fun v => tvar v) (fun K ρ u => u [ρ]) a v.
-Proof. exact (Subst.subst_tvar_eval tmB a v). Qed.
+Proof. exact (Subst.subst_tvar_eval wk_found tmB a v). Qed.
 
 Lemma subst_tvar_rename {N M} (a : sub N M) (v : var N) (w : var M) :
   Indexed.apply_var a v = Rename w -> (tvar v) [a] = tvar w.
@@ -75,10 +75,10 @@ Proof. reflexivity. Qed.
 
 (** The laws, with terms of any scope in substitutions. *)
 Example subst_fuse {N M K} (a : sub M K) (b : sub N M) (t : tm N) : t [b] [a] = t [b ⨾ a].
-Proof. exact (subst_compose tmB a b t). Qed.
+Proof. exact (subst_compose wk_found tmB a b t). Qed.
 
 Example subst_under {N M} (a : sub N M) (b : tm (S N)) : (tlam b) [a] = tlam (b [lift a]).
-Proof. exact (f_equal tlam (kl_apply_lift _ a here b)). Qed.
+Proof. exact (f_equal tlam (kl_apply_lift wk_found _ a here b)). Qed.
 
 Example subst_id {N} (t : tm N) : t [⟦⟧] = t.
 Proof. exact (subst_identity tmB t). Qed.
