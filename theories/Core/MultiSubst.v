@@ -708,6 +708,69 @@ Proof.
   all: apply IH; lia.
 Qed.
 
+(** Under one more binder of the sort: [lift]. *)
+Lemma gtop_lift2 {N M K L} (a : adj term N M) (d1 : D N M K L) (d2 : D (S N) (S M) K L)
+    (Hd0 : vd (dext _ _ _ _ d1) = S (vd (dext _ _ _ _ d2))) (Hp : forall u m, pres _ _ K L d1 u m = pres _ _ K L d2 u m) v :
+  gtop a K L d1 v = gtop (lift a) K L d2 v.
+Proof.
+  set (d := vd (dext _ _ _ _ d2)).
+  assert (Hd : vd (dext _ _ _ _ d1) = S d) by exact Hd0.
+  destruct (option_cases (v_label (var_raw v))) as [[y El]|El];
+    [|destruct (lt_dec (v_index (var_raw v)) (S d)) as [Hi|Hi]].
+  2: { pose proof (W_inner (dext _ _ _ _ d1) (var_raw v) El ltac:(lia)) as H.
+       rewrite (gtop_inner a d1 v H El) by lia.
+       destruct (lt_dec (v_index (var_raw v)) d) as [Hi'|Hi'].
+       - rewrite (gtop_inner (lift a) d2 v H El Hi'); reflexivity.
+       - assert (Hii : v_index (var_raw v) = d) by lia.
+         assert (Hn : napply (radj_n (adj_raw (lift a))) (rdown d (var_raw v)) = inl (mk_rvar None 0)).
+         { rewrite adj_raw_lift, napply_rlift.
+           destruct (var_raw v) as [h j]; cbn in El, Hii |- *; subst h j.
+           unfold rdown; cbn [v_label v_index]; rewrite Nat.sub_diag; reflexivity. }
+         assert (H' : Is_true_s (wf_var (lout L) (rup d (mk_rvar None 0)))).
+         { replace (rup d (mk_rvar None 0)) with (var_raw v); [exact H|].
+           destruct (var_raw v) as [h j]; cbn in El, Hii; subst h j; unfold rup; cbn; f_equal; lia. }
+         rewrite (gtop_var (lift a) d2 v (mk_rvar None 0) H' (fun _ => ltac:(lia)) Hn).
+         apply vres_eq.
+         destruct (var_raw v) as [h j]; cbn in El, Hii; subst h j; unfold rup; cbn; f_equal; lia. }
+  all: assert (Hr1 : outer (vd (dext _ _ _ _ d1)) (var_raw v)) by (unfold outer; intros; rewrite Hd; first [lia|congruence]).
+  all: assert (Hr2 : outer (vd (dext _ _ _ _ d2)) (var_raw v)) by (unfold outer, d in *; intros; first [lia|congruence]).
+  all: assert (Hdn : napply (radj_n (adj_raw (lift a))) (rdown (vd (dext _ _ _ _ d2)) (var_raw v))
+                  = match napply (radj_n (adj_raw a)) (rdown (vd (dext _ _ _ _ d1)) (var_raw v)) with
+                    | inl w => inl (shift_rvar (mk_rvar None 0) w)
+                    | inr (u, x) => inr (u, Point.weaken None x)
+                    end).
+  all: try (rewrite adj_raw_lift, napply_rlift, Hd; fold d;
+            destruct (var_raw v) as [h j]; cbn in El |- *; subst h;
+            first [reflexivity|
+              (unfold rdown; cbn [v_label v_index];
+               replace (rvar_eqb (mk_rvar None (j - d)) (mk_rvar None 0)) with false
+                 by (symmetry; apply Bool.not_true_iff_false; intros Heq;
+                     apply (proj2 (reflect_iff _ _ (rvar_eqb_spec _ _))) in Heq; injection Heq; cbn in Hi; lia);
+               unfold unshift_rvar; cbn;
+               replace (j - d) with (S (j - S d)) by (cbn in Hi; lia);
+               cbn; rewrite Nat.sub_0_r; reflexivity)]).
+  all: destruct (napply (radj_n (adj_raw a)) (rdown (vd (dext _ _ _ _ d1)) (var_raw v))) as [w|[u ρ]] eqn:E.
+  all: try (assert (H1 : Is_true_s (wf_var (lout L) (rup (vd (dext _ _ _ _ d1)) w)))
+              by (apply Is_true_s_intro, (top_var_wf a (dext _ _ _ _ d1) (rdown (vd (dext _ _ _ _ d1)) (var_raw v)) w);
+                  [apply (outer_down_wf (dext _ _ _ _ d1) v Hr1)|exact E]);
+            assert (H2 : Is_true_s (wf_var (lout L) (rup (vd (dext _ _ _ _ d2)) (shift_rvar (mk_rvar None 0) w))))
+              by (rewrite up_shift; fold d; rewrite <- Hd; exact H1);
+            rewrite (gtop_var a d1 v w H1 Hr1 E), (gtop_var (lift a) d2 v _ H2 Hr2 Hdn);
+            apply vres_eq; rewrite up_shift, Hd; reflexivity).
+  all: pose proof (top_payload_ok a _ u ρ (outer_down_wf (dext _ _ _ _ d1) v Hr1) E) as Hρ.
+  all: assert (Hρ' : aok (projT1 u) (S M) (Point.weaken None ρ) = true)
+         by (apply (top_payload_ok (lift a) (rdown (vd (dext _ _ _ _ d2)) (var_raw v)) u);
+             [apply (outer_down_wf (dext _ _ _ _ d2) v Hr2)|exact Hdn]).
+  all: rewrite (gtop_pay a d1 v u ρ (W_tHL (dext _ _ _ _ d1)) (Is_true_s_intro Hρ) Hr1 E).
+  all: rewrite (gtop_pay (lift a) d2 v u (Point.weaken None ρ) (W_tHL (dext _ _ _ _ d2)) (Is_true_s_intro Hρ') Hr2 Hdn).
+  all: rewrite Hp; apply pres_ext; intros K2 L2 e2 v2.
+  all: assert (HL'' : Is_true_s (Nat.eqb (lout L) (S d + M)))
+         by (apply Is_true_s_intro, Nat.eqb_eq; pose proof (vext_L (dext _ _ _ _ d2)); unfold d; lia).
+  all: rewrite (ggapply0_s_eq ρ _ M (lout L) _ (S d) Hd (W_tHL (dext _ _ _ _ d1)) HL'').
+  all: apply (ggapply0_weaken (S (nnest ρ))); lia.
+Qed.
+
+
 End General.
 
 (** ** Shifting past binders *)
@@ -1007,23 +1070,25 @@ Proof.
   - apply IH; [exact Hf|exact Hp].
 Qed.
 
-Lemma mext_fparts (u : list bool) l : forall o S0 B M GI (f : opart S0 B M GI) cs hw H,
-  mext l o u (fparts l o f cs hw H) (fparts l o f cs hw H).
+Lemma mext_fparts (u : list bool) l : forall o S1 B1 M1 S2 B2 M2 GI (f1 : opart S1 B1 M1 GI) (f2 : opart S2 B2 M2 GI) cs hw H,
+  (forall s g c Hg Hne, nthb g u = true -> partext s g (f1 s g c Hg Hne) (f2 s g c Hg Hne)) ->
+  mext l o u (fparts l o f1 cs hw H) (fparts l o f2 cs hw H).
 Proof.
-  induction l as [|s l IH]; intros o S0 B M GI f cs hw H; [exact I|].
-  split; [intros _; apply partext_same; reflexivity|apply IH].
+  induction l as [|s l IH]; intros o S1 B1 M1 S2 B2 M2 GI f1 f2 cs hw H Hf; [exact I|].
+  split; [apply Hf|apply IH, Hf].
 Qed.
 
-Lemma mext_aparts (u : list bool) l : forall o i S0 B M GI (f : opart S0 B M GI) EG p1 p2 cs hw,
+Lemma mext_aparts (u : list bool) l : forall o i S1 B1 M1 S2 B2 M2 GI (f1 : opart S1 B1 M1 GI) (f2 : opart S2 B2 M2 GI) EG p1 p2 cs hw,
+  (forall s g c Hg Hne, nthb g u = true -> partext s g (f1 s g c Hg Hne) (f2 s g c Hg Hne)) ->
   (nthb (plus_r o i) u = true -> partext (fnth l i) (plus_r o i) p1 p2) ->
-  mext l o u (aparts l o i f EG p1 cs hw) (aparts l o i f EG p2 cs hw).
+  mext l o u (aparts l o i f1 EG p1 cs hw) (aparts l o i f2 EG p2 cs hw).
 Proof.
-  induction l as [|s l IH]; intros o i S0 B M GI f EG p1 p2 cs hw Hp; [exact I|].
+  induction l as [|s l IH]; intros o i S1 B1 M1 S2 B2 M2 GI f1 f2 EG p1 p2 cs hw Hf Hp; [exact I|].
   destruct i as [|i]; split.
   - exact Hp.
-  - apply mext_fparts.
-  - intros _; apply partext_same; reflexivity.
-  - apply IH, Hp.
+  - apply mext_fparts, Hf.
+  - apply Hf.
+  - apply IH; [exact Hf|exact Hp].
 Qed.
 
 (** A sort shifted past [k] more binders: its variable, moved out. *)
@@ -1054,6 +1119,10 @@ Qed.
 
 Definition off_part {B M} gi : opart (single gi) B M gi :=
   fun s g _ Hg Hne Hb => False_rect _ (single_off s g gi Hg Hne Hb).
+
+Lemma off_ext {B1 M1 B2 M2} gi s g c Hg Hne :
+  partext s g (off_part (B := B1) (M := M1) gi s g c Hg Hne) (off_part (B := B2) (M := M2) gi s g c Hg Hne).
+Proof. intros H1; destruct (single_off s g gi Hg Hne H1). Qed.
 
 (** *** Substituting the sort at position [i] *)
 
@@ -1139,39 +1208,57 @@ Proof.
   destruct (dok_spec d) as [_ [_ H3]]; rewrite (H3 g Hg Hne Et); lia.
 Qed.
 
-Lemma nsub_ok {Kx L0 K L} (d : dstep Kx L0 K L) k :
-  Is_true_s (dinv (allT n) (ext_vec t n L (upd n gi k Bo)) (sh_of d) (get _ (cnt t gi) L)).
+(** The shifts [sh] take the payload family's other sorts from [Bo] to [L]. *)
+Definition shb (L : vec (cnt t n)) (k : nat) (sh : vec n) : bool :=
+  dinvs n (single gi) (allT n) (allT n) Bo (ext_vec t n L (upd n gi k Bo)) sh.
+
+Lemma shb_spec {L k sh} (Hs : Is_true_s (shb L k sh)) g : g < n -> g <> gi ->
+  get n g (ext_vec t n L (upd n gi k Bo)) = get n g sh + get n g Bo.
+Proof.
+  intros Hg Hne; pose proof (proj1 (dinvs_spec _ _ _ _ _ _ _) (Is_true_s_elim Hs) g Hg) as H.
+  rewrite nthb_single, nthb_allT in H by exact Hg; apply Nat.eqb_neq in Hne; exact (H Hne eq_refl).
+Qed.
+
+Lemma sh_ok {Kx L0 K L} (d : dstep Kx L0 K L) k : Is_true_s (shb L k (sh_of d)).
+Proof.
+  apply Is_true_s_intro, dinvs_spec; intros g Hg E1 _.
+  rewrite nthb_allT by exact Hg; rewrite nthb_single in E1; apply Nat.eqb_neq in E1; apply nsub_eq; assumption.
+Qed.
+
+Lemma nsub_ok {L} sh k (Hs : Is_true_s (shb L k sh)) :
+  Is_true_s (dinv (allT n) (ext_vec t n L (upd n gi k Bo)) sh (get _ (cnt t gi) L)).
 Proof.
   apply Is_true_s_intro; unfold dinv; rewrite !Bool.andb_true_iff, Nat.eqb_eq, dinvs_spec.
   pose proof gi_lt as Hl; split; [split|].
   - apply nthb_allT, Hl.
   - rewrite get_ext_vec, (Is_true_s_elim Ht); reflexivity.
   - intros g Hg E1 Et; rewrite nthb_allT by exact Hg.
-    rewrite nthb_single in E1; apply Nat.eqb_neq in E1; apply nsub_eq; assumption.
+    rewrite nthb_single in E1; apply Nat.eqb_neq in E1; apply (shb_spec Hs); assumption.
 Qed.
 
-Lemma nsub_E {Kx L0 K L} (d : dstep Kx L0 K L) k g (Hg : g < n) (Hne : g <> gi) :
-  nthb g (allT n) = true -> get n g (ext_vec t n L (upd n gi k Bo)) = get n g (sh_of d) + get n g (upd n gi k Bo).
+Lemma nsub_E {L} sh k (Hs : Is_true_s (shb L k sh)) g (Hg : g < n) (Hne : g <> gi) :
+  nthb g (allT n) = true -> get n g (ext_vec t n L (upd n gi k Bo)) = get n g sh + get n g (upd n gi k Bo).
 Proof.
-  intros _; rewrite (nsub_eq d) by assumption; f_equal.
+  intros _; rewrite (shb_spec Hs) by assumption; f_equal.
   rewrite get_upd; apply Nat.eqb_neq in Hne; rewrite Hne; reflexivity.
 Qed.
 
-Definition nsub {Kx L0 K L} (d : dstep Kx L0 K L) (k : nat)
+(** The payload's substitution: by its morphism [m] and the shifts [sh]. *)
+Definition nsub {L} (sh : vec n) (k : nat) (Hs : Is_true_s (shb L k sh))
     (m : forall K' L', dstep k (get _ (cnt t gi) L) K' L' -> var (get _ (cnt t gi) K') -> f_fam Fi @ L')
     : sub sig Fi (restr t n (upd n gi k Bo)) L :=
   mksub (allT n) (upd n gi k Bo) (ext_vec t n L (upd n gi k Bo))
     (aparts sig 0 i
-       (fun s g c Hg Hne => shift_part s g c (get n g (sh_of d)) Hg (nsub_E d k g (f_mask_lt s g Hg) Hne))
+       (fun s g c Hg Hne => shift_part s g c (get n g sh) Hg (nsub_E sh k Hs g (f_mask_lt s g Hg) Hne))
        eq_refl
-       (fun _ K' L' x' v => m K' L' (mkd (allT n) (ext_vec t n L (upd n gi k Bo)) (sh_of d) x' (nsub_ok d k)) v)
+       (fun _ K' L' x' v => m K' L' (mkd (allT n) (ext_vec t n L (upd n gi k Bo)) sh x' (nsub_ok sh k Hs)) v)
        cs Hw)
     (rhere_all t n (upd n gi k Bo) L).
 
 Definition pres Kx L0 K L (d : dstep Kx L0 K L) (u : {k & pterm k})
     (m : forall K' L', dstep (projT1 u) (get _ (cnt t gi) L) K' L' -> var (get _ (cnt t gi) K') -> f_fam Fi @ L')
     : f_fam Fi @ L :=
-  kl _ _ (nsub d (projT1 u) m) (projT2 u).
+  kl _ _ (nsub (sh_of d) (projT1 u) (sh_ok d (projT1 u)) m) (projT2 u).
 
 (** The morphism of a scoped adjustment. *)
 Definition amorph {N M} (a : adj pterm N M) :=
@@ -1189,13 +1276,18 @@ Proof.
   - intros g Hg E1 _; rewrite E1; unfold zeros; rewrite get_tabulate by exact Hg; reflexivity.
 Qed.
 
-(** Substitution by [a], on any family. *)
-Definition asub {N M} (a : adj pterm N M) (F : fam n) :
-    sub sig F (restr (f_mask F) n (upd n gi N Bo)) (restr (f_mask F) n (upd n gi M Bo)) :=
+(** Substitution by [a], on any family, along a step [x] from its scopes. *)
+Definition asub_at {N M} (a : adj pterm N M) (F : fam n) {K L}
+    (x : kdesc (f_mask F) (single gi) (upd n gi N Bo) (upd n gi M Bo) K L) : sub sig F K L :=
   mksub (single gi) (upd n gi N Bo) (upd n gi M Bo)
     (aparts sig 0 i (off_part gi) eq_refl
        (fun _ K L x v => amorph a K L (mkd (single gi) (upd n gi M Bo) zeros x (top_ok M)) v) cs Hw)
-    (rhere1 (f_mask F) n gi N M Bo).
+    x.
+
+(** Substitution by [a], on any family. *)
+Definition asub {N M} (a : adj pterm N M) (F : fam n) :
+    sub sig F (restr (f_mask F) n (upd n gi N Bo)) (restr (f_mask F) n (upd n gi M Bo)) :=
+  asub_at a F (rhere1 (f_mask F) n gi N M Bo).
 
 (** *** The laws *)
 
@@ -1206,8 +1298,58 @@ Lemma apres_ext Kx L0 K L (d : dstep Kx L0 K L) u m1 m2 :
   (forall K' L' d' v', m1 K' L' d' v' = m2 K' L' d' v') -> pres Kx L0 K L d u m1 = pres Kx L0 K L d u m2.
 Proof.
   intros E; unfold pres; apply (kl_ext _ _ _ _ _ HL); split; [reflexivity|].
-  apply mext_aparts; intros _ H1 H2 K' L' x1 x2 v.
+  apply mext_aparts; [intros; apply partext_same; reflexivity|].
+  intros _ H1 H2 K' L' x1 x2 v.
   assert (Ex : x1 = x2) by apply dsc_unique. subst x2; apply E.
+Qed.
+
+Lemma tabulate_ext m : forall f f', (forall g, g < m -> f g = f' g) -> tabulate m f = tabulate m f'.
+Proof.
+  induction m as [|m IH]; intros f f' E; [reflexivity|]; cbn.
+  rewrite (E 0 ltac:(lia)), (IH (fun g => f (S g)) (fun g => f' (S g))); [reflexivity|].
+  intros g Hg; apply E; lia.
+Qed.
+
+(** A step's depth in a sort of the family, from its scopes. *)
+Lemma step_K {S0 Kx M K L} (y : kdesc t S0 (upd n gi Kx Bo) M K L) g : nthb g t = true ->
+  get _ (cnt t g) K = dsc_depth _ (cnt t g) y + (if Nat.eqb g gi then Kx else get n g Bo).
+Proof.
+  intros Hg; destruct (dsc_eqs _ (cnt t g) _ _ _ _ _ y) as [E _].
+  rewrite E, get_restr, get_upd by exact Hg.
+  destruct (Nat.eqb g gi) eqn:Eg; [|reflexivity].
+  apply Nat.eqb_eq in Eg; subst g; pose proof gi_lt as Hl; apply Nat.ltb_lt in Hl; rewrite Hl; reflexivity.
+Qed.
+
+Lemma sh_of_eq {Kx L0 Kx' L0' K L} (d1 : dstep Kx L0 K L) (d2 : dstep Kx' L0' K L) :
+  dsh d1 = dsh d2 -> sh_of d1 = sh_of d2.
+Proof.
+  intros E; unfold sh_of; rewrite E; apply tabulate_ext; intros g Hg.
+  destruct (Nat.eqb g gi) eqn:Eg; [reflexivity|].
+  destruct (nthb g t) eqn:Et; [|reflexivity].
+  pose proof (step_K (dx d1) g Et) as E1; pose proof (step_K (dx d2) g Et) as E2; rewrite Eg in E1, E2; lia.
+Qed.
+
+(** A payload's result depends on its step only through the shifts. *)
+Lemma pres_eq {Kx L0 Kx' L0' K L} (d1 : dstep Kx L0 K L) (d2 : dstep Kx' L0' K L) u m :
+  dsh d1 = dsh d2 -> pres Kx L0 K L d1 u m = pres Kx' L0' K L d2 u m.
+Proof.
+  intros E; unfold pres; generalize (sh_ok d1 (projT1 u)) (sh_ok d2 (projT1 u)).
+  rewrite (sh_of_eq d1 d2 E); intros; reflexivity.
+Qed.
+
+(** Under a binder of the sort: the lifted adjustment. *)
+Theorem asub_lift {N M} (a : adj pterm N M) (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {K L}
+    (x1 : kdesc (f_mask F) (single gi) (upd n gi N Bo) (upd n gi M Bo) K L)
+    (x2 : kdesc (f_mask F) (single gi) (upd n gi (S N) Bo) (upd n gi (S M) Bo) K L) t :
+  k K L (asub_at a F x1) t = k K L (asub_at (lift a) F x2) t.
+Proof.
+  apply (kl_ext _ _ _ _ _ HF); split; [reflexivity|]; cbn [asub_at sf].
+  apply mext_aparts; [intros; apply off_ext|].
+  intros _ H1 H2 K' L' y1 y2 v; unfold amorph.
+  apply (gtop_lift2 _ _ dstep dext _ vres pres apres_ext).
+  - cbn [dext vd dx dS dM dsh]; pose proof (step_K y1 gi (Is_true_s_elim Ht)) as E1; pose proof (step_K y2 gi (Is_true_s_elim Ht)) as E2.
+    rewrite Nat.eqb_refl in E1, E2; rewrite E1 in E2; lia.
+  - intros u m; apply pres_eq; reflexivity.
 Qed.
 
 (** Substitution by the identity. *)

@@ -74,3 +74,14 @@ Proof. exact (asub_id sysF 0 stt Bo stt csF _ ksF ty_laws tm_s kl_tm tm_laws t).
 
 Example tmsub_id {N} Bo (t : tm @ restr (f_mask tm_s) 2 (upd 2 1 N Bo)) : kl_tm (tmsub Bo identity tm_s) t = t.
 Proof. exact (asub_id sysF 1 stt Bo stt csF _ ksF tm_laws tm_s kl_tm tm_laws t). Qed.
+
+(** Under a term binder, a term substitution is its lift; the type is
+    not entered. *)
+Example tmsub_lam {N M} Bo (a : adj (pterm sysF 1 Bo) N M) (A : ty (first Bo)) (u : tm (first Bo) (S N)) :
+  kl_tm (tmsub Bo a tm_s) (lam A u) = lam A (kl_tm (tmsub Bo (lift a) tm_s) u).
+Proof. cbn [kl_tm]; f_equal; apply (asub_lift sysF 1 stt Bo stt csF _ ksF tm_laws a tm_s kl_tm tm_laws). Qed.
+
+(** Under a type binder, a type substitution is its lift. *)
+Example tysub_tlam {N M} Bo (a : adj (pterm sysF 0 Bo) N M) (u : tm (S N) (first (second Bo))) :
+  kl_tm (tysub Bo a tm_s) (tlam u) = tlam (kl_tm (tysub Bo (lift a) tm_s) u).
+Proof. cbn [kl_tm]; f_equal; apply (asub_lift sysF 0 stt Bo stt csF _ ksF ty_laws a tm_s kl_tm tm_laws). Qed.
