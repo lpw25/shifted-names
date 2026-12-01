@@ -1,4 +1,4 @@
-(** Prototype: sorts by their full vector, a fixed set of active sorts. *)
+(** * Sorts by one vector of scopes, substitutions as an abstract [sub] *)
 From Stdlib Require Import List StrictProp.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
 Import ListNotations.
@@ -27,17 +27,15 @@ Fixpoint arity (n : nat) : Type := match n with 0 => Type | S n => nat -> arity 
 Fixpoint uncurry (n : nat) : arity n -> vec n -> Type :=
   match n with 0 => fun F _ => F | S n => fun F v => uncurry n (F (first v)) (second v) end.
 
-(** The scopes first, so that they fix the number of sorts. *)
-Definition fam {n} (K : vec n) (F : arity n) : Type := uncurry n F K.
-Notation "F @ K" := (fam K F) (at level 11, K at level 10, no associativity).
+Definition fam_at {n} (K : vec n) (F : arity n) : Type := uncurry n F K.
+Notation "F @ K" := (fam_at K F) (at level 11, K at level 10, no associativity).
 
-(** ** Masks *)
+(** ** Masks: which of the sorts a family has *)
 Definition hd (s : list bool) : bool := match s with [] => false | b :: _ => b end.
 Definition tl (s : list bool) : list bool := match s with [] => [] | _ :: s => s end.
 
 Fixpoint nthb (p : nat) (s : list bool) : bool := match p with 0 => hd s | S p => nthb p (tl s) end.
 
-(** The number of sorts kept among the first [n]. *)
 Fixpoint cnt (s : list bool) (n : nat) : nat :=
   match n with 0 => 0 | S n => if hd s then S (cnt (tl s) n) else cnt (tl s) n end.
 
@@ -57,8 +55,37 @@ Fixpoint restrS (s : list bool) (n : nat) (S0 : list bool) : list bool :=
   | S n => if hd s then hd S0 :: restrS (tl s) n (tl S0) else restrS (tl s) n (tl S0)
   end.
 
+(** [t]'s sorts among [s]'s (when [t]'s are among [s]'s). *)
+Fixpoint rel (s t : list bool) (n : nat) : list bool :=
+  match n with
+  | 0 => []
+  | S n => if hd s then hd t :: rel (tl s) (tl t) n else rel (tl s) (tl t) n
+  end.
+
+(** A family's scopes narrowed to those of a family inside it. *)
+Fixpoint rrestr (t u : list bool) (n : nat) : vec (cnt t n) -> vec (cnt u n) :=
+  match n with
+  | 0 => fun v => v
+  | S n =>
+      match hd t as b return vec (if b then S (cnt (tl t) n) else cnt (tl t) n) -> vec (if hd u then S (cnt (tl u) n) else cnt (tl u) n) with
+      | true => fun v =>
+          match hd u as c return vec (if c then S (cnt (tl u) n) else cnt (tl u) n) with
+          | true => pair (first v) (rrestr (tl t) (tl u) n (second v))
+          | false => rrestr (tl t) (tl u) n (second v)
+          end
+      | false => fun v =>
+          match hd u as c return vec (if c then S (cnt (tl u) n) else cnt (tl u) n) with
+          | true => pair 0 (rrestr (tl t) (tl u) n v)
+          | false => rrestr (tl t) (tl u) n v
+          end
+      end
+  end.
+
+Fixpoint subset (t s : list bool) (n : nat) : bool :=
+  match n with 0 => true | S n => (implb (hd t) (hd s) && subset (tl t) (tl s) n)%bool end.
+
 (** ** A step: each sort's binders gone under; an active sort's input and
-    output scopes, an inactive one's the same on both sides. *)
+    output scopes, an inactive one's the same on both sides *)
 Inductive sc : bool -> nat -> nat -> nat -> nat -> Type :=
 | act {B M K L} (e : ext B M K L) : sc true B M K L
 | pas {B M K} (e : ext B B K K) : sc false B M K K.
@@ -69,8 +96,6 @@ Fixpoint dsc (S0 : list bool) (n : nat) : vec n -> vec n -> vec n -> vec n -> Ty
   | S n => fun B M K L => both (sc (hd S0) (first B) (first M) (first K) (first L)) (dsc (tl S0) n (second B) (second M) (second K) (second L))
   end.
 
-(** The output scopes at the root: an active sort's output base, an
-    inactive one's input. *)
 Fixpoint merge (S0 : list bool) (n : nat) : vec n -> vec n -> vec n :=
   match n with
   | 0 => fun B _ => B
@@ -90,7 +115,8 @@ Fixpoint here (S0 : list bool) (n : nat) : forall B M, dsc S0 n B M B (merge S0 
 Definition sc_under {b B M K L} (c : sc b B M K L) : sc b B M (S K) (S L) :=
   match c with act e => act (ext_under e) | pas e => pas (ext_under e) end.
 
-Fixpoint under (S0 : list bool) (n t : nat) : forall {B M K L}, dsc S0 n B M K L -> dsc S0 n B M (upd n t (S (get n t K)) K) (upd n t (S (get n t L)) L) :=
+Fixpoint under (S0 : list bool) (n t : nat) : forall {B M K L}, dsc S0 n B M K L ->
+    dsc S0 n B M (upd n t (S (get n t K)) K) (upd n t (S (get n t L)) L) :=
   match n with
   | 0 => fun _ _ _ _ x => x
   | S n => fun B M K L x =>
@@ -99,69 +125,43 @@ Fixpoint under (S0 : list bool) (n t : nat) : forall {B M K L}, dsc S0 n B M K L
       | S t => pair (first x) (under (tl S0) n t (second x))
       end
   end.
-Arguments under {S0 n} t {B M K L} x.
 
-(** Restricting a step to a family's sorts. *)
-Fixpoint thin (r : list bool) (n : nat) : forall {S0 B M K L}, dsc S0 n B M K L ->
-    dsc (restrS r n S0) (cnt r n) (restr r n B) (restr r n M) (restr r n K) (restr r n L) :=
-  match n with
-  | 0 => fun _ _ _ _ _ x => x
-  | S n => fun S0 B M K L x =>
-      match hd r as b return
-        dsc (if b then hd S0 :: restrS (tl r) n (tl S0) else restrS (tl r) n (tl S0)) (if b then S (cnt (tl r) n) else cnt (tl r) n)
-          (match b as b0 return vec (if b0 then S (cnt (tl r) n) else cnt (tl r) n) with
-           | true => pair (first B) (restr (tl r) n (second B)) | false => restr (tl r) n (second B) end)
-          (match b as b0 return vec (if b0 then S (cnt (tl r) n) else cnt (tl r) n) with
-           | true => pair (first M) (restr (tl r) n (second M)) | false => restr (tl r) n (second M) end)
-          (match b as b0 return vec (if b0 then S (cnt (tl r) n) else cnt (tl r) n) with
-           | true => pair (first K) (restr (tl r) n (second K)) | false => restr (tl r) n (second K) end)
-          (match b as b0 return vec (if b0 then S (cnt (tl r) n) else cnt (tl r) n) with
-           | true => pair (first L) (restr (tl r) n (second L)) | false => restr (tl r) n (second L) end)
-      with
-      | true => pair (first x) (thin (tl r) n (second x))
-      | false => thin (tl r) n (second x)
-      end
-  end.
-
-(** Whether the step leaves the sorts of [r] alone: if so, a family over
-    them goes unchanged. *)
-Fixpoint cut (r : list bool) (n : nat) : forall {S0 B M K L}, dsc S0 n B M K L ->
-    option (forall P : arity (cnt r n), P @ restr r n K -> P @ restr r n L) :=
+(** Whether no sort of a step is active: then a family goes unchanged. *)
+Fixpoint cut (n : nat) : forall {S0 B M K L}, dsc S0 n B M K L -> option (forall P : arity n, P @ K -> P @ L) :=
   match n with
   | 0 => fun _ _ _ _ _ _ => Some (fun P p => p)
   | S n => fun S0 B M K L x =>
-      let rest := cut (tl r) n (second x) in
-      match hd r as b return
-        option (forall P : arity (if b then S (cnt (tl r) n) else cnt (tl r) n),
-          P @ (match b as b0 return vec (if b0 then S (cnt (tl r) n) else cnt (tl r) n) with
-               | true => pair (first K) (restr (tl r) n (second K)) | false => restr (tl r) n (second K) end) ->
-          P @ (match b as b0 return vec (if b0 then S (cnt (tl r) n) else cnt (tl r) n) with
-               | true => pair (first L) (restr (tl r) n (second L)) | false => restr (tl r) n (second L) end))
+      match first x in sc b B0 M0 K0 L0 return
+        option (forall P', P' @ second K -> P' @ second L) ->
+        option (forall P : arity (S n), (P K0) @ second K -> (P L0) @ second L)
       with
-      | false => rest
-      | true =>
-          match first x in sc b0 B0 M0 K0 L0 return
-            option (forall P', P' @ restr (tl r) n (second K) -> P' @ restr (tl r) n (second L)) ->
-            option (forall P : arity (S (cnt (tl r) n)), (P K0) @ restr (tl r) n (second K) -> (P L0) @ restr (tl r) n (second L))
-          with
-          | act _ => fun _ => None
-          | pas _ => fun r0 => match r0 with Some c => Some (fun P p => c (P _) p) | None => None end
-          end rest
-      end
+      | act _ => fun _ => None
+      | pas _ => fun r => match r with Some c => Some (fun P p => c (P _) p) | None => None end
+      end (cut n (second x))
   end.
 
-(** A family inside another: its function along the step restricted to
-    its sorts, unless none of them is active. *)
-Definition on (r : list bool) {n S0 B M K L} (x : dsc S0 n B M K L) {P : arity (cnt r n)}
-    (k : dsc (restrS r n S0) (cnt r n) (restr r n B) (restr r n M) (restr r n K) (restr r n L) -> P @ restr r n K -> P @ restr r n L)
-    (t : P @ restr r n K) : P @ restr r n L :=
-  match cut r n x with Some c => c P t | None => k (thin r n x) t end.
+(** A family's step narrowed to the sorts of a family inside it ([u]'s
+    among [t]'s). *)
+Fixpoint nar (n : nat) (t u S0 : list bool) (B M : vec n) {struct n} :
+  forall (K L : vec (cnt t n)), Is_true_s (subset u t n) ->
+  dsc (restrS t n S0) (cnt t n) (restr t n B) (restr t n M) K L ->
+  dsc (restrS u n S0) (cnt u n) (restr u n B) (restr u n M) (rrestr t u n K) (rrestr t u n L).
+Proof.
+  destruct n as [|n]; intros K L H x.
+  - exact tt.
+  - cbn [cnt restr rrestr restrS subset dsc hd first second] in *.
+    revert K L H x; destruct (hd t), (hd u); intros K L H x; cbn [implb andb hd first second] in *.
+    + exact (pair (first x) (nar n (tl t) (tl u) (tl S0) (second B) (second M) (second K) (second L) H (second x))).
+    + exact (nar n (tl t) (tl u) (tl S0) (second B) (second M) (second K) (second L) H (second x)).
+    + destruct H.
+    + exact (nar n (tl t) (tl u) (tl S0) (second B) (second M) K L H x).
+Defined.
 
-(** One sort's entry: active, or its scope the same on both sides. *)
 Inductive choice (A : SProp) (Bt : Type) : Type := is_act (a : A) | is_pas (b : Bt).
 Arguments is_act {A Bt} a.
 Arguments is_pas {A Bt} b.
 
+(** One sort's entry: active, or its scope the same on both sides. *)
 Fixpoint dsel (n i : nat) : forall {S0 B M K L}, dsc S0 n B M K L ->
     choice (Is_true_s (nthb i S0)) (forall P : nat -> Type, P (get n i K) -> P (get n i L)) :=
   match n with
@@ -176,58 +176,100 @@ Fixpoint dsel (n i : nat) : forall {S0 B M K L}, dsc S0 n B M K L ->
       end
   end.
 
-(** ** The syntax: each sort's family, the sorts it has, and its own
-    place among them *)
-Record sinfo (n : nat) : Type := { s_mask : list bool; s_pos : nat; s_fam : arity (cnt s_mask n) }.
-Arguments s_mask {n} _.
-Arguments s_pos {n} _.
-Arguments s_fam {n} _.
-
+(** ** The syntax: families, and each sort's family and variables *)
 Section Syn.
 Context {n : nat}.
 
-(** A family over the sorts [t]: its step, restricted. *)
+(** A family: the sorts it has, and its own sort's number when it is one
+    sort's family. *)
+Record fam : Type := { f_mask : list bool; f_pos : nat; f_fam : arity (cnt f_mask n) }.
+
+Record sort : Type := {
+  s_info :> fam;
+  s_var : forall K : vec (cnt (f_mask s_info) n), var (get _ (cnt (f_mask s_info) (f_pos s_info)) K) -> f_fam s_info @ K }.
+
+(** A family's step: the step of all the sorts, restricted to its own. *)
 Definition kdesc (t : list bool) (S0 : list bool) (B M : vec n) (K L : vec (cnt t n)) : Type :=
   dsc (restrS t n S0) (cnt t n) (restr t n B) (restr t n M) K L.
 
-(** One sort's part of a morphism: its variables' images. *)
-Definition body (si : sinfo n) (S0 : list bool) (B M : vec n) : Type :=
-  forall K L, kdesc (s_mask si) S0 B M K L -> var (get _ (s_pos si) K) -> s_fam si @ L.
+(** A sort's part of a morphism, usable when the sort is active ([b]). *)
+Definition part (s : sort) (S0 : list bool) (B M : vec n) (b : bool) : Type :=
+  Is_true_s b -> forall K L, kdesc (f_mask s) S0 B M K L -> var (get _ (cnt (f_mask s) (f_pos s)) K) -> f_fam s @ L.
 
-(** A sort's part, usable when the sort is active ([b]). *)
-Definition part (si : sinfo n) (S0 : list bool) (B M : vec n) (b : bool) : Type := Is_true_s b -> body si S0 B M.
-
-(** A morphism: a part for each sort, used only when it is active. *)
-Fixpoint morphs (sig : list (sinfo n)) (S0 Sc : list bool) (B M : vec n) : Type :=
+Fixpoint morphs (sig : list sort) (S0 Sc : list bool) (B M : vec n) : Type :=
   match sig with
   | [] => unit
-  | si :: sig => both (part si S0 B M (hd Sc)) (morphs sig S0 (tl Sc) B M)
+  | s :: sig => both (part s S0 B M (hd Sc)) (morphs sig S0 (tl Sc) B M)
   end.
 
-Definition morph (sig : list (sinfo n)) (S0 : list bool) (B M : vec n) : Type := morphs sig S0 S0 B M.
+Definition morph (sig : list sort) (S0 : list bool) (B M : vec n) : Type := morphs sig S0 S0 B M.
 
-Fixpoint msel (sig : list (sinfo n)) (g : nat) (S0 Sc : list bool) (B M : vec n) : Type :=
+Fixpoint msel (sig : list sort) (g : nat) (S0 Sc : list bool) (B M : vec n) : Type :=
   match sig with
   | [] => unit
-  | si :: sig => match g with 0 => part si S0 B M (hd Sc) | S g => msel sig g S0 (tl Sc) B M end
+  | s :: sig => match g with 0 => part s S0 B M (hd Sc) | S g => msel sig g S0 (tl Sc) B M end
   end.
 
-Fixpoint mget (sig : list (sinfo n)) (g : nat) {S0 Sc B M} : morphs sig S0 Sc B M -> msel sig g S0 Sc B M :=
+Fixpoint mget (sig : list sort) (g : nat) {S0 Sc B M} : morphs sig S0 Sc B M -> msel sig g S0 Sc B M :=
   match sig with
   | [] => fun f => f
-  | si :: sig => fun f => match g with 0 => first f | S g => mget sig g (second f) end
+  | s :: sig => fun f => match g with 0 => first f | S g => mget sig g (second f) end
   end.
 
-(** A variable of the sort of [si], in its own family: the morphism's
-    image if the sort is active, else the variable. *)
-Definition at_var_gen (si : sinfo n) {S0 B M} (fc : part si S0 B M (nthb (s_pos si) (restrS (s_mask si) n S0)))
-    {K L} (x : kdesc (s_mask si) S0 B M K L)
-    (c : forall K', var (get _ (s_pos si) K') -> s_fam si @ K') (v : var (get _ (s_pos si) K)) : s_fam si @ L :=
-  match dsel _ (s_pos si) x with
-  | is_act H => fc H K L x v
-  | is_pas co => c L (co var v)
+(** ** Substitutions
+
+    From a family's scopes [K] to [L]: which sorts are substituted, their
+    morphism, and the binders gone under. *)
+Record sub (sig : list sort) (F : fam) (K L : vec (cnt (f_mask F) n)) : Type := mksub {
+  sS : list bool; sB : vec n; sM : vec n; sf : morph sig sS sB sM; sx : kdesc (f_mask F) sS sB sM K L }.
+Arguments mksub {sig F K L} sS sB sM sf sx.
+Arguments sS {sig F K L} _.
+Arguments sB {sig F K L} _.
+Arguments sM {sig F K L} _.
+Arguments sf {sig F K L} _.
+Arguments sx {sig F K L} _.
+
+(** Under a binder of sort [i] (numbered among the family's sorts). *)
+Definition up {sig F K L} (i : nat) (f : sub sig F K L) : sub sig F (upd _ i (S (get _ i K)) K) (upd _ i (S (get _ i L)) L) :=
+  mksub (sS f) (sB f) (sM f) (sf f) (under _ _ i (sx f)).
+
+(** A variable of the family's own sort: the morphism's image if the sort
+    is substituted, else the variable. *)
+Definition at_var_gen {sig} (s : sort) {K L} (f : sub sig s K L)
+    (p : part s (sS f) (sB f) (sM f) (nthb (cnt (f_mask s) (f_pos s)) (restrS (f_mask s) n (sS f))))
+    (v : var (get _ (cnt (f_mask s) (f_pos s)) K)) : f_fam s @ L :=
+  match dsel _ (cnt (f_mask s) (f_pos s)) (sx f) with
+  | is_act H => p H K L (sx f) v
+  | is_pas co => s_var s L (co var v)
+  end.
+
+(** A family inside: its function along the step narrowed to its sorts,
+    or the subterm unchanged when none of them is substituted. *)
+Definition on_gen {sig} {F F' : fam} {K L} (f : sub sig F K L)
+    (kl : forall K' L', sub sig F' K' L' -> f_fam F' @ K' -> f_fam F' @ L')
+    (A : f_fam F' @ rrestr (f_mask F) (f_mask F') n K) (H : Is_true_s (subset (f_mask F') (f_mask F) n))
+    : f_fam F' @ rrestr (f_mask F) (f_mask F') n L :=
+  let x' := nar n (f_mask F) (f_mask F') (sS f) (sB f) (sM f) K L H (sx f) in
+  match cut _ x' with
+  | Some c => c (f_fam F') A
+  | None => kl _ _ (mksub (sS f) (sB f) (sM f) (sf f) x') A
   end.
 
 End Syn.
 
-Notation at_var sig g f x c v := (at_var_gen _ (mget sig g f : part _ _ _ _ _) x c v).
+Arguments fam : clear implicits.
+Arguments sort : clear implicits.
+Arguments sub {n} sig F K L.
+Arguments mksub {n sig F K L} sS sB sM sf sx.
+Arguments sS {n sig F K L} _.
+Arguments sB {n sig F K L} _.
+Arguments sM {n sig F K L} _.
+Arguments sf {n sig F K L} _.
+Arguments sx {n sig F K L} _.
+
+Arguments on_gen {n sig F F' K L} f kl A H.
+Notation on f kl A := (on_gen f kl A stt).
+
+Definition sub_fam {n sig F K L} (f : @sub n sig F K L) : fam n := F.
+
+Notation at_var f v := (at_var_gen _ f (mget _ (f_pos (sub_fam f)) (sf f) : part _ _ _ _ _) v).
