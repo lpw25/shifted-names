@@ -930,6 +930,238 @@ End W20.
 
 
 
+(** ** Two other sorts, to the right
+
+    As to the left ([W20]), on the right-hand frames: the nearer sort's
+    shift first, then the farther's, which moves past the nearer's
+    ([swap02_stmt], proved below from the pairs' laws). *)
+Section W02.
+
+Context {F : arity (radd 0 3)} {kp : SortKleisli 0 2 F} (tv : forall K, var (focus K) -> F @ K).
+Context {sn : mask} {Cn : arity (radd (lkept sn 0) (S (rkept sn 0 1)))} {kn : IKl (a := 0) (b := 1) SL 0 sn Cn F}
+  {kcn : SortKleisli (lkept sn 0) (rkept sn 0 1) Cn} {scn : SortSyntax (lkept sn 0) (rkept sn 0 1) Cn} {knl : IKlLaws SL 0 kn}.
+Context {sf : mask} {Cf : arity (radd (lkept sf 1) (S (rkept sf 1 0)))} {kf : IKl (a := 1) (b := 0) SL 1 sf Cf F}
+  {kcf : SortKleisli (lkept sf 1) (rkept sf 1 0) Cf} {scf : SortSyntax (lkept sf 1) (rkept sf 1 0) Cf} {kfl : IKlLaws SL 1 kf}.
+
+Local Notation ctn := (@svar _ _ Cn kcn scn).
+Local Notation ctf := (@svar _ _ Cf kcf scf).
+
+(** The substituted sort's zipper as each other sort's two-hole zipper. *)
+Definition zn2 (Kl : vec 0) (k : nat) (Kr : vec 2) : two 0 1 := pair (pair Kl (pair (first Kr) (second Kr))) k.
+Definition zf2 (Kl : vec 0) (k : nat) (Kr : vec 2) : two 1 0 :=
+  pair (pair (pair (first Kr) Kl) (pair (first (second Kr)) (second (second Kr)))) k.
+
+(** Each other sort's shift. *)
+Definition pn2 (Kr : vec 2) (n' : nat) k (Kl : vec 0) (e : ext (first Kr) (first Kr) n' n') (u : F @ zat Kl k Kr)
+    : F @ zat Kl k (pair n' (second Kr) : vec 2) :=
+  xsh SL 0 (kx := kn) (zn2 Kl k Kr) (ext_depth e) (ext_depth_K e) u.
+
+Definition pf2 (Kr : vec 2) (f' : nat) k (Kl : vec 0) (e : ext (first (second Kr)) (first (second Kr)) f' f') (u : F @ zat Kl k Kr)
+    : F @ zat Kl k (pair (first Kr) (pair f' (second (second Kr))) : vec 2) :=
+  xsh SL 1 (kx := kf) (zf2 Kl k Kr) (ext_depth e) (ext_depth_K e) u.
+
+Definition ok02 : OtherKl 0 2 F := (tt, (OkEntry sn Cn kcn scn kn, (OkEntry sf Cf kcf scf kf, tt))).
+
+Definition wks02 : forall Kl Kl' Kr Kr', wit 0 Kl Kl Kl' Kl' -> wit 2 Kr Kr Kr' Kr' ->
+    forall k, F @ zat Kl k Kr -> F @ zat Kl' k Kr' := wks_of ok02.
+
+Lemma wks02_eq Kl Kl' Kr Kr' wl (wr : wit 2 Kr Kr Kr' Kr') k u :
+  wks02 Kl Kl' Kr Kr' wl wr k u
+  = pf2 (pair (first Kr') (second Kr) : vec 2) (first (second Kr')) k Kl (first (second wr)) (pn2 Kr (first Kr') k Kl (first wr) u).
+Proof. destruct Kr as [n [f []]], Kr' as [n' [f' []]], Kl, Kl'; reflexivity. Qed.
+
+Ltac wks02_unfold :=
+  repeat match goal with x : vec 0 |- _ => destruct x | x : unit |- _ => destruct x end;
+  repeat match goal with |- context [wks02 ?Kl ?Kl' ?Kr ?Kr' ?wl ?wr ?k ?u] =>
+    change (wks02 Kl Kl' Kr Kr' wl wr k u)
+      with (pf2 (pair (first Kr') (second Kr) : vec 2) (first (second Kr')) k Kl (first (second wr)) (pn2 Kr (first Kr') k Kl (first wr) u))
+  end.
+
+Lemma pn2_xsh Kr n' k Kl e u : pn2 Kr n' k Kl e u = xsh SL 0 (kx := kn) (zn2 Kl k Kr) (ext_depth e) (ext_depth_K e) u.
+Proof. reflexivity. Qed.
+
+Lemma pf2_xsh Kr f' k Kl e u : pf2 Kr f' k Kl e u = xsh SL 1 (kx := kf) (zf2 Kl k Kr) (ext_depth e) (ext_depth_K e) u.
+Proof. reflexivity. Qed.
+
+Definition swap02_stmt : Prop :=
+  forall (n n' f f' k : nat) (Kl : vec 0) c d (E : n' = d + n) (φ : ext f f f' f')
+             (u : F @ zat Kl k (pair n (pair f tt) : vec 2)),
+    xshc SL 0 (kx := kn) (zn2 Kl k (pair n (pair f' tt))) c d E (pf2 (pair n (pair f tt)) f' k Kl φ u)
+    = pf2 (pair n' (pair f tt)) f' k Kl φ (xshc SL 0 (kx := kn) (zn2 Kl k (pair n (pair f tt))) c d E u).
+
+Context (sw : swap02_stmt) {cn : Commute (a := 0) (b := 1) SL 0 F (kx := kn) tv} {cf : Commute (a := 1) (b := 0) SL 1 F (kx := kf) tv}.
+
+Lemma pn2_here Kr k Kl u : pn2 Kr (first Kr) k Kl ext_here u = u.
+Proof. exact (eq_trans (pn2_xsh Kr (first Kr) k Kl ext_here u) (xsh_0 SL 0 (kx := kn) (zn2 Kl k Kr) _ u)). Qed.
+
+Lemma pf2_here Kr k Kl u : pf2 Kr (first (second Kr)) k Kl ext_here u = u.
+Proof. exact (eq_trans (pf2_xsh Kr (first (second Kr)) k Kl ext_here u) (xsh_0 SL 1 (kx := kf) (zf2 Kl k Kr) _ u)). Qed.
+
+Lemma wks02_here Kl Kr k u : wks02 Kl Kl Kr Kr (whome 0 Kl Kl) (whome 2 Kr Kr) k u = u.
+Proof.
+  destruct Kr as [n [f []]]; wks02_unfold; cbn [whome first second].
+  rewrite (pn2_here (pair n (pair f tt))); exact (pf2_here (pair n (pair f tt)) k _ u).
+Qed.
+
+Lemma pf2_pn2 (n n' f f' k : nat) (Kl : vec 0) (en : ext n n n' n') (ef : ext f f f' f') (u : F @ zat Kl k (pair n (pair f tt) : vec 2)) :
+  pn2 (pair n (pair f' tt)) n' k Kl en (pf2 (pair n (pair f tt)) f' k Kl ef u)
+  = pf2 (pair n' (pair f tt)) f' k Kl ef (pn2 (pair n (pair f tt)) n' k Kl en u).
+Proof.
+  (* the shifts are the lifted ones under no binders, by conversion *)
+  exact (sw n n' f f' k Kl 0 (ext_depth en) (ext_depth_K en) ef u).
+Qed.
+
+Lemma wks02_app (Kl Kl' Kl'' : vec 0) (Kr Kr' Kr'' : vec 2) wl1 wl2 wr1 wr2 k u :
+  wks02 Kl Kl'' Kr Kr'' (wapp 0 _ _ _ _ _ _ wl1 wl2) (wapp 2 _ _ _ _ _ _ wr1 wr2) k u
+  = wks02 Kl' Kl'' Kr' Kr'' wl2 wr2 k (wks02 Kl Kl' Kr Kr' wl1 wr1 k u).
+Proof.
+  destruct Kr as [n [f []]], Kr' as [n' [f' []]], Kr'' as [n'' [f'' []]], Kl, Kl', Kl'',
+    wr1 as [en1 [ef1 []]], wr2 as [en2 [ef2 []]].
+  wks02_unfold; cbn [wapp first second].
+  rewrite (pf2_pn2 n' n'' f f' k tt en2 ef1).
+  unfold pn2, pf2.
+  match goal with |- xsh SL 1 ?ZL ?dL ?EL (xsh SL 0 ?ZL' ?dL' ?EL' ?u0) = xsh SL 1 ?Z1 ?d1 ?E1 (xsh SL 1 ?Z2 ?d2 ?E2 (xsh SL 0 ?Z3 ?d3 ?E3 (xsh SL 0 ?Z4 ?d4 ?E4 ?u1))) =>
+    change (xsh SL 1 Z1 d1 E1 (xsh SL 1 Z2 d2 E2 (xsh SL 0 Z3 d3 E3 (xsh SL 0 Z4 d4 E4 u1))))
+      with (xsh SL 1 ZL d1 E1 (xsh SL 1 ZL d2 E2 (xsh SL 0 ZL' d3 E3 (xsh SL 0 ZL' d4 E4 u1))));
+    rewrite (xsh_xsh_any SL 0 (kx := kn) ZL' d3 d4 dL' E3 E4 EL' u1 (ext_depth_app en1 en2));
+    exact (eq_sym (xsh_xsh_any SL 1 (kx := kf) ZL d1 d2 dL E1 E2 EL (xsh SL 0 (kx := kn) ZL' dL' EL' u1) (ext_depth_app ef1 ef2)))
+  end.
+Qed.
+
+Lemma wks02_var (Kl Kl' : vec 0) (Kr Kr' : vec 2) (wl : wit 0 Kl Kl Kl' Kl') (wr : wit 2 Kr Kr Kr' Kr') k (v : var k) :
+  wks02 Kl Kl' Kr Kr' wl wr k (tv (zat Kl k Kr) v) = tv (zat Kl' k Kr') v.
+Proof.
+  destruct Kr as [n [f []]], Kr' as [n' [f' []]], Kl, Kl', wr as [en [ef []]].
+  wks02_unfold; unfold pn2, pf2, xsh; cbn [first second].
+  match goal with |- ?h ?a1 ?a2 ?a3 ?a4 ?a5 ?a6 ?inner = _ =>
+    refine (eq_trans (f_equal (h a1 a2 a3 a4 a5 a6)
+      (c_var _ _ _ _ _ cn (zn2 tt k (pair n (pair f tt))) n' (shift_m Cn ctn (B := zsub sn (first (zn2 tt k (pair n (pair f tt))))) (ext_depth en) (ext_depth_K en))
+             (zn2 tt k (pair n (pair f tt))) n' here v : inner = _)) _) end.
+  exact (c_var _ _ _ _ _ cf (zf2 tt k (pair n' (pair f tt))) f' (shift_m Cf ctf (B := zsub sf (first (zf2 tt k (pair n' (pair f tt))))) (ext_depth ef) (ext_depth_K ef))
+           (zf2 tt k (pair n' (pair f tt))) f' here v).
+Qed.
+
+Section KlN.
+Context (n n' f k l : nat) (en : ext n n n' n') (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat (tt : vec 0) l2 (pair n (pair f tt) : vec 2)).
+
+Let B := zn2 tt k (pair n (pair f tt)).
+Let g := shift_m Cn ctn (B := zsub sn (first B)) (ext_depth en) (ext_depth_K en).
+Let fm : ymorph SL 0 (fun K : two 0 1 => F @ zi SL 0 K) B l :=
+  fun K L y v => wkm_with (na := 0) (nb := 2) wks02 (B := zat (tt : vec 0) k (pair n (pair f tt) : vec 2)) h (zjL0 K) L (jtoL0 y) v.
+Let fm' : ymorph SL 0 (fun K : two 0 1 => F @ zi SL 0 K) (setx B n') l :=
+  fun K L y v => wkm_with (na := 0) (nb := 2) wks02 (B := zat (tt : vec 0) k (pair n' (pair f tt) : vec 2))
+                   (fun k2 l2 e2 v => pn2 (pair n (pair f tt)) n' l2 tt en (h k2 l2 e2 v)) (zjL0 K) L (jtoL0 y) v.
+
+Lemma pn2_kl_hyp K L (X : step2 SL 0 B (pair n' l) K L) v :
+  kn (sety B l) n' g (sety K (second L)) (first L) (viR SL 0 X) (fm K (second L) (vjL SL 0 X) v)
+  = fm' (setx K (first L)) (second L) (vjR SL 0 X) v.
+Proof.
+  destruct K as [[[] [nK [nf []]]] kK], L as [Li Lj].
+  unfold fm, fm'; cbv beta delta [wkm_with wk_with]; wks02_unfold.
+  assert (E' : Li = ext_depth en + nK)
+    by (pose proof (ext_depth_L (main (viR SL 0 X))); pose proof (ext_depth_K (main (viR SL 0 X))); pose proof (ext_depth_K en); cbn in *; lia).
+  etransitivity; [exact (xsh_along SL 0 (kx := kn) (sety B l) (sety (pair ⟪[] | nK | [nf]⟫ kK : two 0 1) Lj) (ext_depth en) (ext_depth_K en) (viR SL 0 X) E' _)|].
+  match goal with |- xshc SL 0 _ ?c ?d ?E (pf2 ?Kr1 ?fo ?k1 ?Kl1 ?phi ?u1) = _ =>
+    etransitivity; [exact (sw nK Li f nf Lj tt c d E phi u1)|] end.
+  match goal with |- pf2 ?a ?b ?c ?d ?e ?u = pf2 ?a' ?b' ?c' ?d' ?e' ?u' =>
+    change (pf2 a b c d e u = pf2 a b c d e u'); apply f_equal end.
+  unfold pn2.
+  match goal with |- xshc SL 0 ?Z ?c ?d ?E (xsh SL 0 ?Z1 ?d1 ?E1 ?w) = xsh SL 0 ?Z2 ?d2 ?E2 (xsh SL 0 ?Z3 ?d3 ?E3 ?w') =>
+    change (xshc SL 0 (kx := kn) Z c d E (xsh SL 0 (kx := kn) Z d1 E1 w) = xsh SL 0 (kx := kn) Z d2 E2 (xsh SL 0 (kx := kn) Z d3 E3 w'));
+    rewrite (xsh_dd SL 0 (kx := kn) Z d1 c E1 (ext_depth_K (main (viR SL 0 X))) w w (depth_inp _) eq_refl);
+    rewrite (xshc_xsh SL 0 (kx := kn) Z c d (ext_depth_K (main (viR SL 0 X))) (ext_depth_K en) E (ext_depth_L (main (viR SL 0 X))) w);
+    apply (xsh_dd SL 0); [exact (eq_sym (depth_out _))|apply (xsh_dd SL 0); reflexivity]
+  end.
+Qed.
+
+Lemma pn2_kleisli (T : F @ zat (tt : vec 0) k (pair n (pair f tt) : vec 2)) :
+  pn2 (pair n (pair f tt)) n' l tt en (skleisli (zat (tt : vec 0) k (pair n (pair f tt) : vec 2)) l
+       (wkm_with (na := 0) (nb := 2) wks02 (B := zat (tt : vec 0) k (pair n (pair f tt) : vec 2)) h) here T)
+  = skleisli (zat (tt : vec 0) k (pair n' (pair f tt) : vec 2)) l
+      (wkm_with (na := 0) (nb := 2) wks02 (B := zat (tt : vec 0) k (pair n' (pair f tt) : vec 2))
+         (fun k2 l2 e2 v => pn2 (pair n (pair f tt)) n' l2 tt en (h k2 l2 e2 v))) here
+      (pn2 (pair n (pair f tt)) n' k tt en T).
+Proof. exact (c_move _ _ _ _ _ cn B (pair n' l) g fm fm' pn2_kl_hyp B (pair n' l) (shere2 SL 0) T). Qed.
+
+End KlN.
+
+Section KlF.
+Context (n f f' k l : nat) (ef : ext f f f' f') (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat (tt : vec 0) l2 (pair n (pair f tt) : vec 2)).
+
+Let B := zf2 tt k (pair n (pair f tt)).
+Let g := shift_m Cf ctf (B := zsub sf (first B)) (ext_depth ef) (ext_depth_K ef).
+Let fm : ymorph SL 1 (fun K : two 1 0 => F @ zi SL 1 K) B l :=
+  fun K L y v => wkm_with (na := 0) (nb := 2) wks02 (B := zat (tt : vec 0) k (pair n (pair f tt) : vec 2)) h
+                   (zjL0 (zunmv K)) L (jtoL0 (jmvL 0 y)) v.
+Let fm' : ymorph SL 1 (fun K : two 1 0 => F @ zi SL 1 K) (setx B f') l :=
+  fun K L y v => wkm_with (na := 0) (nb := 2) wks02 (B := zat (tt : vec 0) k (pair n (pair f' tt) : vec 2))
+                   (fun k2 l2 e2 v => pf2 (pair n (pair f tt)) f' l2 tt ef (h k2 l2 e2 v)) (zjL0 (zunmv K)) L (jtoL0 (jmvL 0 y)) v.
+
+Lemma pf2_kl_hyp K L (X : step2 SL 1 B (pair f' l) K L) v :
+  kf (sety B l) f' g (sety K (second L)) (first L) (viR SL 1 X) (fm K (second L) (vjL SL 1 X) v)
+  = fm' (setx K (first L)) (second L) (vjR SL 1 X) v.
+Proof.
+  destruct K as [[[nK []] [fK []]] kK], L as [Li Lj].
+  unfold fm, fm'; cbv beta delta [wkm_with wk_with]; wks02_unfold.
+  assert (E' : Li = ext_depth ef + fK)
+    by (pose proof (ext_depth_L (main (viR SL 1 X))); pose proof (ext_depth_K (main (viR SL 1 X))); pose proof (ext_depth_K ef); cbn in *; lia).
+  etransitivity; [exact (xsh_along SL 1 (kx := kf) (sety B l) (sety (pair ⟪[nK] | fK | []⟫ kK : two 1 0) Lj) (ext_depth ef) (ext_depth_K ef) (viR SL 1 X) E' _)|].
+  match goal with |- _ = pf2 ?a ?b ?c ?d ?e (pn2 ?a2 ?b2 ?c2 ?d2 ?e2 (pf2 ?a3 ?b3 ?c3 ?d3 ?e3 ?w)) =>
+    etransitivity; [|exact (f_equal (pf2 a b c d e) (eq_sym (pf2_pn2 n nK f f' Lj tt e2 e3 w)))] end.
+  unfold pf2.
+  match goal with |- xshc SL 1 ?Z ?c ?d ?E (xsh SL 1 ?Z1 ?d1 ?E1 ?w) = xsh SL 1 ?Z2 ?d2 ?E2 (xsh SL 1 ?Z3 ?d3 ?E3 ?w') =>
+    change (xshc SL 1 (kx := kf) Z c d E (xsh SL 1 (kx := kf) Z d1 E1 w) = xsh SL 1 (kx := kf) Z d2 E2 (xsh SL 1 (kx := kf) Z d3 E3 w'));
+    rewrite (xsh_dd SL 1 (kx := kf) Z d1 c E1 (ext_depth_K (main (viR SL 1 X))) w w (depth_inp _) eq_refl);
+    rewrite (xshc_xsh SL 1 (kx := kf) Z c d (ext_depth_K (main (viR SL 1 X))) (ext_depth_K ef) E (ext_depth_L (main (viR SL 1 X))) w);
+    apply (xsh_dd SL 1); [exact (eq_sym (depth_out _))|apply (xsh_dd SL 1); reflexivity]
+  end.
+Qed.
+
+Lemma pf2_kleisli (T : F @ zat (tt : vec 0) k (pair n (pair f tt) : vec 2)) :
+  pf2 (pair n (pair f tt)) f' l tt ef (skleisli (zat (tt : vec 0) k (pair n (pair f tt) : vec 2)) l
+       (wkm_with (na := 0) (nb := 2) wks02 (B := zat (tt : vec 0) k (pair n (pair f tt) : vec 2)) h) here T)
+  = skleisli (zat (tt : vec 0) k (pair n (pair f' tt) : vec 2)) l
+      (wkm_with (na := 0) (nb := 2) wks02 (B := zat (tt : vec 0) k (pair n (pair f' tt) : vec 2))
+         (fun k2 l2 e2 v => pf2 (pair n (pair f tt)) f' l2 tt ef (h k2 l2 e2 v))) here
+      (pf2 (pair n (pair f tt)) f' k tt ef T).
+Proof. exact (c_move _ _ _ _ _ cf B (pair f' l) g fm fm' pf2_kl_hyp B (pair f' l) (shere2 SL 1) T). Qed.
+
+End KlF.
+
+Lemma wks02_kleisli (Kl Kl' : vec 0) (Kr Kr' : vec 2) wl wr k l (h : forall k2 l2, ext k l k2 l2 -> var k2 -> F @ zat Kl l2 Kr) T :
+  wks02 Kl Kl' Kr Kr' wl wr l (skleisli (zat Kl k Kr) l (wkm_with (na := 0) (nb := 2) wks02 (B := zat Kl k Kr) h) here T)
+  = skleisli (zat Kl' k Kr') l
+      (wkm_with (na := 0) (nb := 2) wks02 (B := zat Kl' k Kr') (fun k2 l2 e v => wks02 Kl Kl' Kr Kr' wl wr l2 (h k2 l2 e v))) here
+      (wks02 Kl Kl' Kr Kr' wl wr k T).
+Proof.
+  destruct Kr as [n [f []]], Kr' as [n' [f' []]], Kl, Kl', wr as [en [ef []]], wl.
+  refine (eq_trans (f_equal (pf2 (pair n' (pair f tt)) f' l tt ef) (pn2_kleisli n n' f k l en h T)) _).
+  exact (pf2_kleisli n' f f' k l ef (fun k2 l2 e2 v => pn2 (pair n (pair f tt)) n' l2 tt en (h k2 l2 e2 v)) _).
+Qed.
+
+(** The weakening's facts, for a family with two other sorts, to the right. *)
+Lemma w02_facts : wk_facts F tv kp (wks_of ok02).
+Proof.
+  split; [exact wks02_here|split; [exact wks02_app|split; [exact wks02_var|]]].
+  intros Kl Kl' Kr Kr' wl wr k l h T; exact (wks02_kleisli Kl Kl' Kr Kr' wl wr k l h T).
+Qed.
+
+(** Along one binder of one of the two sorts: that sort's substitution. *)
+Lemma wks02_far (Kl : vec 0) (Kr : vec 2) f' k (e : ext (first (second Kr)) (first (second Kr)) f' f') (u : F @ zat Kl k Kr) :
+  wks_of ok02 Kl Kl Kr (pair (first Kr) (pair f' (second (second Kr)))) tt (pair ext_here (pair e tt)) k u
+  = pf2 Kr f' k Kl e u.
+Proof.
+  destruct Kr as [n [f []]], Kl.
+  exact (f_equal (pf2 (pair n (pair f tt)) f' k tt e) (pn2_here (pair n (pair f tt)) k tt u)).
+Qed.
+
+Lemma wks02_near (Kl : vec 0) (Kr : vec 2) n' k (e : ext (first Kr) (first Kr) n' n') (u : F @ zat Kl k Kr) :
+  wks_of ok02 Kl Kl Kr (pair n' (second Kr)) tt (pair e (pair ext_here tt)) k u
+  = pn2 Kr n' k Kl e u.
+Proof. destruct Kr as [n [f []]], Kl. exact (pf2_here (pair n' (pair f tt)) k tt _). Qed.
+
+End W02.
+
 (** ** The two other sorts' shifts, swapped: from the pairs' laws
 
     [swap20_stmt] for the families at hand: the farther sort's law past
@@ -1043,6 +1275,103 @@ Qed.
 
 End Swap20D.
 
+(** The same for two other sorts to the right ([swap02_stmt]). *)
+Section Swap02K.
+
+(** The nearer sort's carrier keeps the farther sort. *)
+Context {F : arity (radd 0 3)} {Cn : arity (radd 0 2)} {Cf : arity (radd 0 1)}.
+Context {ktn : FamKleisli 1 1 (false :: true :: true :: nil) Cn F} {ktf : FamKleisli 2 0 (false :: false :: true :: nil) Cf F}
+  {kcn : SortKleisli 0 1 Cn} {scn : SortSyntax 0 1 Cn} {kcf : SortKleisli 0 0 Cf} {scf : SortSyntax 0 0 Cf}
+  {ktc : FamKleisli 1 0 (false :: true :: nil) Cf Cn}.
+
+Local Notation ctn := (@svar _ _ Cn kcn scn).
+
+Definition vw2_n : IKl (a := 0) (b := 1) SL 0 (true :: true :: nil) Cn F :=
+  fun B mx g K L x t => @fkleisli 1 1 (false :: true :: true :: nil) Cn F ktn (zi SL 0 B) mx g (zi SL 0 K) L x t.
+Definition vw2_f : IKl (a := 1) (b := 0) SL 1 (false :: true :: nil) Cf F :=
+  fun B mx g K L x t => @fkleisli 2 0 (false :: false :: true :: nil) Cf F ktf (zi SL 1 B) mx g (zi SL 1 K) L x t.
+Definition vw2_fn : IKl (a := 1) (b := 0) SL 0 (false :: true :: nil) Cf F :=
+  fun B mx g K L x t => @fkleisli 2 0 (false :: false :: true :: nil) Cf F ktf (zi SL 0 B) mx g (zi SL 0 K) L x t.
+Definition vw2_c : IKl (a := 0) (b := 0) SL 0 (true :: nil) Cf Cn :=
+  fun B mx g K L x t => @fkleisli 1 0 (false :: true :: nil) Cf Cn ktc (zi SL 0 B) mx g (zi SL 0 K) L x t.
+
+Definition fh2_k : FHyp vw2_fn ktn :=
+  fun B M g f f' => forall K L (X : step2 SL 0 B M K L) A,
+    fkleisli (kt := ktc) (zsub (false :: true :: true :: nil) (zi SL 0 (sety B (second M)))) (first M) g
+      (restrict (false :: true :: true :: nil) (viR SL 0 X))
+      (skleisli (kp := kcn) (zsub (false :: true :: true :: nil) (yz SL 0 B)) (second M) f
+         (restrict (false :: true :: true :: nil) (ydesc SL 0 (vjL SL 0 X))) A)
+    = skleisli (kp := kcn) (zsub (false :: true :: true :: nil) (yz SL 0 (setx B (first M)))) (second M) f'
+        (restrict (false :: true :: true :: nil) (ydesc SL 0 (vjR SL 0 X)))
+        (fkleisli (kt := ktc) (zsub (false :: true :: true :: nil) (zi SL 0 B)) (first M) g
+           (restrict (false :: true :: true :: nil) (viL SL 0 X)) A).
+
+Context {cF : CommuteF (kx := vw2_fn) ktn (fh := fh2_k)}
+  {cc : Commute (a := 0) (b := 0) SL 0 Cn (kx := vw2_c) ctn}.
+
+Lemma swap02_k : swap02_stmt (F := F) (kn := vw2_n) (kcn := kcn) (scn := scn) (kf := vw2_f) (kcf := kcf) (scf := scf).
+Proof.
+  intros n n' f f' k Kl c d E φ u; destruct Kl; symmetry.
+  refine (@commuteF_ok 1 0 SL 0 _ _ F vw2_fn _ _ ktn fh2_k cF (pair ⟪[k] | f | []⟫ n) (pair f' n')
+            (shift_m Cf (@svar _ _ Cf kcf scf) (B := zsub (false :: true :: nil) (⟪[k] | f | []⟫ : scopes 1 0)) (ext_depth φ) (ext_depth_K φ))
+            (shift_mc Cn ctn (B := zsub (false :: true :: true :: nil) (yz SL 0 (pair ⟪[k] | f | []⟫ n : two 1 0))) c d E)
+            (shift_mc Cn ctn (B := zsub (false :: true :: true :: nil) (yz SL 0 (setx (pair ⟪[k] | f | []⟫ n : two 1 0) f'))) c d E)
+            _ (pair ⟪[k] | f | []⟫ n) (pair f' n') (shere2 SL 0) u).
+  intros K L X A.
+  refine (c_move _ _ _ _ _ (@commute_ok 0 0 SL 0 _ _ Cn vw2_c _ ctn cc)
+            (pair ⟪[] | f | []⟫ n : two 0 0) (pair f' n')
+            (shift_m Cf (@svar _ _ Cf kcf scf) (B := zsub (false :: true :: nil) (⟪[k] | f | []⟫ : scopes 1 0)) (ext_depth φ) (ext_depth_K φ))
+            (fun K2 L2 y v => shift_mc Cn ctn (B := zsub (false :: true :: true :: nil) (yz SL 0 (pair ⟪[k] | f | []⟫ n : two 1 0))) c d E
+                                (zjL0 K2) L2 (jtoL0 y) v : Cn @ refocus (zjL0 K2) L2)
+            (fun K2 L2 y v => shift_mc Cn ctn (B := zsub (false :: true :: true :: nil) (yz SL 0 (setx (pair ⟪[k] | f | []⟫ n : two 1 0) f'))) c d E
+                                (zjL0 K2) L2 (jtoL0 y) v : Cn @ refocus (zjL0 K2) L2)
+            _ (pair (pair (second (zleft (first K))) (pair (focus (first K)) (zright (first K)))) (second K) : two 0 0) L
+            (pair (pair (first (first X)) (second (second (first X)))) (pair (first (second X)) (second (second X))))
+            A).
+  intros K2 L2 X2 v.
+  exact (c_var _ _ _ _ _ (@commute_ok 0 0 SL 0 _ _ Cn vw2_c _ ctn cc) _ _ _ _ _ (viR SL 0 X2) _).
+Qed.
+
+End Swap02K.
+
+Section Swap02D.
+
+(** The nearer sort's carrier does not have the farther sort. *)
+Context {F : arity (radd 0 3)} {Cn : arity (radd 0 1)} {Cf : arity (radd 0 1)}.
+Context {ktn : FamKleisli 1 1 (false :: true :: false :: nil) Cn F} {ktf : FamKleisli 2 0 (false :: false :: true :: nil) Cf F}
+  {kcn : SortKleisli 0 0 Cn} {scn : SortSyntax 0 0 Cn} {kcf : SortKleisli 0 0 Cf} {scf : SortSyntax 0 0 Cf}.
+
+Local Notation ctn := (@svar _ _ Cn kcn scn).
+
+Definition vw2_n' : IKl (a := 0) (b := 1) SL 0 (true :: false :: nil) Cn F :=
+  fun B mx g K L x t => @fkleisli 1 1 (false :: true :: false :: nil) Cn F ktn (zi SL 0 B) mx g (zi SL 0 K) L x t.
+Definition vw2_f' : IKl (a := 1) (b := 0) SL 1 (false :: true :: nil) Cf F :=
+  fun B mx g K L x t => @fkleisli 2 0 (false :: false :: true :: nil) Cf F ktf (zi SL 1 B) mx g (zi SL 1 K) L x t.
+Definition vw2_fn' : IKl (a := 1) (b := 0) SL 0 (false :: true :: nil) Cf F :=
+  fun B mx g K L x t => @fkleisli 2 0 (false :: false :: true :: nil) Cf F ktf (zi SL 0 B) mx g (zi SL 0 K) L x t.
+
+Definition fh2_d : FHyp vw2_fn' ktn :=
+  fun B M g f f' => forall K L (X : step2 SL 0 B M K L) A,
+    skleisli (kp := kcn) (zsub (false :: true :: false :: nil) (yz SL 0 B)) (second M) f
+      (restrict (false :: true :: false :: nil) (ydesc SL 0 (vjL SL 0 X))) A
+    = skleisli (kp := kcn) (zsub (false :: true :: false :: nil) (yz SL 0 (setx B (first M)))) (second M) f'
+        (restrict (false :: true :: false :: nil) (ydesc SL 0 (vjR SL 0 X))) A.
+
+Context {cF : CommuteF (kx := vw2_fn') ktn (fh := fh2_d)}.
+
+Lemma swap02_d : swap02_stmt (F := F) (kn := vw2_n') (kcn := kcn) (scn := scn) (kf := vw2_f') (kcf := kcf) (scf := scf).
+Proof.
+  intros n n' f f' k Kl c d E φ u; destruct Kl; symmetry.
+  refine (@commuteF_ok 1 0 SL 0 _ _ F vw2_fn' _ _ ktn fh2_d cF (pair ⟪[k] | f | []⟫ n) (pair f' n')
+            (shift_m Cf (@svar _ _ Cf kcf scf) (B := zsub (false :: true :: nil) (⟪[k] | f | []⟫ : scopes 1 0)) (ext_depth φ) (ext_depth_K φ))
+            (shift_mc Cn ctn (B := zsub (false :: true :: false :: nil) (yz SL 0 (pair ⟪[k] | f | []⟫ n : two 1 0))) c d E)
+            (shift_mc Cn ctn (B := zsub (false :: true :: false :: nil) (yz SL 0 (setx (pair ⟪[k] | f | []⟫ n : two 1 0) f'))) c d E)
+            _ (pair ⟪[k] | f | []⟫ n) (pair f' n') (shere2 SL 0) u).
+  intros K L X A; destruct K as [[[kK []] [fK []]] nK]; reflexivity.
+Qed.
+
+End Swap02D.
+
 (** ** No other sorts: nothing to weaken *)
 Lemma w00_facts {F : arity (radd 0 1)} (tv : forall K, var (focus K) -> F @ K) {kp : SortKleisli 0 0 F} (o : OtherKl 0 0 F) :
   wk_facts F tv kp (wks_of o).
@@ -1066,7 +1395,9 @@ Ltac wk_facts_build :=
       | exact (@w10_facts F kp tv _ _ _ _ _ _ _)
       | exact (@w01_facts F kp tv _ _ _ _ _ _ _)
       | exact (@w20_facts F kp tv _ _ _ _ _ _ _ _ _ _ _ _ (swap20_k (cF := _) (cc := _)) _ _)
-      | exact (@w20_facts F kp tv _ _ _ _ _ _ _ _ _ _ _ _ (swap20_d (cF := _)) _ _) ]
+      | exact (@w20_facts F kp tv _ _ _ _ _ _ _ _ _ _ _ _ (swap20_d (cF := _)) _ _)
+      | exact (@w02_facts F kp tv _ _ _ _ _ _ _ _ _ _ _ _ (swap02_k (cF := _) (cc := _)) _ _)
+      | exact (@w02_facts F kp tv _ _ _ _ _ _ _ _ _ _ _ _ (swap02_d (cF := _)) _ _) ]
   end.
 
 (** Along one binder of another sort, a family's weakening is that sort's
@@ -1089,6 +1420,11 @@ Ltac wks_display :=
       | |- pf ?Kl ?f ?k ?Kr ?e ?u = _ => refine (eq_trans (pf_xsh Kl f k Kr e u) _)
       | |- pn ?Kl ?n ?k ?Kr ?e ?u = _ => refine (eq_trans (pn_xsh Kl n k Kr e u) _)
       end
+  | |- @wks_of 0 2 ?F _ ?Kl _ ?Kr _ _ _ ?k ?u = _ =>
+      first
+        [ refine (eq_trans (wks02_far (F := F) Kl Kr _ k _ u) _)
+        | refine (eq_trans (wks02_near (F := F) Kl Kr _ k _ u) _) ];
+      unfold pf2, pn2
   end;
   lazymatch goal with
   | |- xsh ?dd ?q ?Z (ext_depth ?e) _ ?u = _ => refine (eq_trans (xsh_wkext dd q Z e u) _)
