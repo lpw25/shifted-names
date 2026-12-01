@@ -808,12 +808,12 @@ Proof.
   destruct (dsel _ _ xf) as [Hf|co]; [rewrite nthb_restrS, nthb_single, Hgj' in Df by assumption; discriminate Df|].
   intros Hg'; apply Hm.
   - exact (eq_sym (proj2 Df v)).
-  - cbn [dext vd dx dS dM dsh].
+  - cbn [dext vd dx dS dB dM dsh].
     destruct (kd_eqs _ xh _ Hgm Hgn) as [H1 _].
     destruct (kd_eqs _ xf _ Hgm Hgn) as [H2 H3].
     destruct (kd_eqs _ xg _ Hgm Hgn) as [H4 _].
     rewrite nthb_single, Hgj' in H3; rewrite !get_upd, Nat.eqb_refl in H1, H2, H3, H4; lia.
-  - intros g Hg; unfold sh_of; rewrite !get_tabulate by exact Hg; cbn [dx dsh dS dM].
+  - intros g Hg; unfold sh_of; rewrite !get_tabulate by exact Hg; cbn [dx dsh dS dB dM].
     destruct (Nat.eqb g gi) eqn:Eg.
     + apply Nat.eqb_eq in Eg; subst g; rewrite Hgj'; reflexivity.
     + destruct (nthb g t) eqn:Et.
@@ -901,10 +901,10 @@ Proof.
   intros _ H1 H2 K' L' y1 y2 v; rewrite !amorph_ag0.
   pose proof (Is_true_s_elim Ht) as Hgm; pose proof (f_mask_lt _ _ Hgm) as Hgn.
   apply (other_gen (S (nnest (radj_n (adj_raw a))))); [lia|reflexivity| |].
-  - cbn [dext vd dx dS dM dsh].
+  - cbn [dext vd dx dS dB dM dsh].
     pose proof (step_K sig i Ht Bo y1 _ Hgm) as E1; pose proof (step_K sig i Ht Bo' y2 _ Hgm) as E2.
     rewrite Nat.eqb_refl in E1, E2; lia.
-  - intros g Hg; unfold sh_of, zeros; rewrite !get_tabulate by exact Hg; cbn [dx dsh dS dM].
+  - intros g Hg; unfold sh_of, zeros; rewrite !get_tabulate by exact Hg; cbn [dx dsh dS dB dM].
     rewrite !get_tabulate by exact Hg.
     assert (Hgj : gi <> j) by (intros Eq; exact (Hne (eq_sym Eq))).
     destruct (Nat.eqb g gi) eqn:Eg.
