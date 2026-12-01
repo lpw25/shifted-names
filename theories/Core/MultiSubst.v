@@ -792,6 +792,26 @@ Qed.
 Lemma shc_0 dd w : shc 0 dd w = w.
 Proof. destruct w as [[x|] j]; unfold shc; cbn [v_label v_index]; [reflexivity|]; destruct (Nat.ltb j dd); reflexivity. Qed.
 
+(** Two shifts at the same cut are one. *)
+Lemma shc_shc k1 k2 dd w : shc k1 dd (shc k2 dd w) = shc (k1 + k2) dd w.
+Proof.
+  destruct w as [[x|] j]; unfold shc; cbn [v_label v_index]; [reflexivity|].
+  destruct (Nat.ltb_spec j dd); cbn [v_label v_index].
+  - apply Nat.ltb_lt in H; rewrite H; reflexivity.
+  - destruct (Nat.ltb_spec (k2 + j) dd); [lia|]; f_equal; lia.
+Qed.
+
+(** A shift past [c] more binders after one by [c] at the cut. *)
+Lemma shc_comm k c dd w : shc k (c + dd) (shc c dd w) = shc c dd (shc k dd w).
+Proof.
+  destruct w as [[x|] j]; unfold shc; cbn [v_label v_index]; [reflexivity|].
+  destruct (Nat.ltb_spec j dd); cbn [v_label v_index].
+  - destruct (Nat.ltb_spec j (c + dd)); [|lia].
+    apply Nat.ltb_lt in H; rewrite H; reflexivity.
+  - destruct (Nat.ltb_spec (c + j) (c + dd)); [lia|].
+    destruct (Nat.ltb_spec (k + j) dd); [lia|]; f_equal; lia.
+Qed.
+
 (** ** Vectors and masks *)
 
 Fixpoint allT (n : nat) : list bool := match n with 0 => [] | S n => true :: allT n end.
@@ -1062,6 +1082,53 @@ Proof.
   - apply IH; [exact Hf|exact Hp].
 Qed.
 
+(** *** A morphism's parts *)
+
+Lemma mpart_fparts l : forall o q S0 B M GI (f : opart S0 B M GI) cs hw H, q < length l ->
+  exists Hg Hne, mpart l o q (fparts l o f cs hw H) = f (fnth l q) (plus_r o q) (cget l o q cs) Hg Hne.
+Proof.
+  induction l as [|s l IH]; intros o q S0 B M GI f cs hw H Hq; [cbn in Hq; lia|].
+  destruct q as [|q]; [eexists; eexists; reflexivity|].
+  exact (IH (S o) q S0 B M GI f (second cs) (wf_tl hw) (lt_S H) ltac:(cbn in Hq; lia)).
+Qed.
+
+Lemma mpart_aparts_eq l : forall o i S0 B M GI (f : opart S0 B M GI) EG p cs hw, i < length l ->
+  mpart l o i (aparts l o i f EG p cs hw) = p.
+Proof.
+  induction l as [|s l IH]; intros o i S0 B M GI f EG p cs hw Hi; [cbn in Hi; lia|].
+  destruct i as [|i]; [reflexivity|].
+  exact (IH (S o) i S0 B M GI f EG p (second cs) (wf_tl hw) ltac:(cbn in Hi; lia)).
+Qed.
+
+Lemma mpart_aparts_ne l : forall o i q S0 B M GI (f : opart S0 B M GI) EG p cs hw, q < length l -> q <> i ->
+  exists Hg Hne, mpart l o q (aparts l o i f EG p cs hw) = f (fnth l q) (plus_r o q) (cget l o q cs) Hg Hne.
+Proof.
+  induction l as [|s l IH]; intros o i q S0 B M GI f EG p cs hw Hq Hne; [cbn in Hq; lia|].
+  destruct q as [|q], i as [|i]; [lia|eexists; eexists; reflexivity| |].
+  - exact (mpart_fparts l (S o) q S0 B M GI f (second cs) (wf_tl hw) (eq_lt EG) ltac:(cbn in Hq; lia)).
+  - exact (IH (S o) i q S0 B M GI f EG p (second cs) (wf_tl hw) ltac:(cbn in Hq; lia) ltac:(lia)).
+Qed.
+
+(** A step's scopes at a sort of the family. *)
+Lemma kd_eqs (t : list bool) {S0 B M K L} (y : kdesc t S0 B M K L) g : nthb g t = true -> g < n ->
+  get _ (cnt t g) K = dsc_depth _ (cnt t g) y + get n g B
+  /\ get _ (cnt t g) L = dsc_depth _ (cnt t g) y + (if nthb g S0 then get n g M else get n g B).
+Proof.
+  intros Hg Hl; destruct (dsc_eqs _ (cnt t g) _ _ _ _ _ y) as [E1 E2].
+  rewrite get_restr in E1 by exact Hg; rewrite nthb_restrS, !get_restr in E2 by assumption.
+  split; assumption.
+Qed.
+
+Lemma fnth_lt (l : list (fam n)) i g : nthb g (f_mask (fnth l i)) = true -> i < length l.
+Proof.
+  revert i; induction l as [|s l IH]; intros i H.
+  - exfalso; cbn in H; unfold f_mask in H; cbn in H.
+    assert (Hz : forall k m p, nthb p (mask_from k m []) = false)
+      by (intros k m; revert k; induction m as [|m IHm]; intros k p; [apply nthb_nil|destruct p; [reflexivity|apply IHm]]).
+    rewrite Hz in H; discriminate.
+  - destruct i as [|i]; cbn; [lia|]; apply IH in H; lia.
+Qed.
+
 (** A sort shifted past [k] more binders: its variable, moved out. *)
 Lemma shift_ok (s : fam n) g k {S0 B M K L} (x : kdesc (f_mask s) S0 B M K L) (v : var (get _ (cnt (f_mask s) g) K))
   (Hg : nthb g (f_mask s) = true) (E : nthb g S0 = true -> get n g M = k + get n g B) (Hb : Is_true_s (lbit s g S0)) :
@@ -1231,6 +1298,11 @@ Definition pres Kx L0 K L (d : dstep Kx L0 K L) (u : {k & pterm k})
     : f_fam Fi @ L :=
   kl _ _ (nsub (sh_of d) (projT1 u) (sh_ok d (projT1 u)) m) (projT2 u).
 
+(** The morphism of a raw adjustment, at [s] more binders. *)
+Definition ag0 :=
+  ggapply0 (term := pterm) (fun K : vec (cnt t n) => get _ (cnt t gi) K) (fun L : vec (cnt t n) => get _ (cnt t gi) L)
+    dstep dext (fun K L => f_fam Fi @ L) vres pres.
+
 (** The morphism of a scoped adjustment. *)
 Definition amorph {N M} (a : adj pterm N M) :=
   gtop (term := pterm) (fun K : vec (cnt t n) => get _ (cnt t gi) K) (fun L : vec (cnt t n) => get _ (cnt t gi) L)
@@ -1273,6 +1345,25 @@ Proof.
   intros _ H1 H2 K' L' x1 x2 v.
   assert (Ex : x1 = x2) by apply dsc_unique. subst x2; apply E.
 Qed.
+
+Lemma amorph_ag0 {N M} (a : adj pterm N M) : amorph a = ag0 (radj_n (adj_raw a)) N M 0 M top_HL (top_aok a).
+Proof. reflexivity. Qed.
+
+Lemma ag0_inner x Kx Mx s L0 HL0 Hx {K L} (d : dstep Kx L0 K L) v H :
+  v_label (var_raw v) = None -> v_index (var_raw v) < vd (dext _ _ _ _ d) ->
+  ag0 x Kx Mx s L0 HL0 Hx K L d v = vres K L (var_raw v) H.
+Proof. exact (ggapply0_inner (term := pterm) (fun K : vec (cnt t n) => get _ (cnt t gi) K) (fun L : vec (cnt t n) => get _ (cnt t gi) L) dstep dext (fun K L => f_fam Fi @ L) vres pres x Kx Mx s L0 HL0 Hx d v H). Qed.
+
+Lemma ag0_var x Kx Mx s L0 HL0 Hx {K L} (d : dstep Kx L0 K L) v w H :
+  outer (vd (dext _ _ _ _ d)) (var_raw v) -> napply x (rdown (vd (dext _ _ _ _ d)) (var_raw v)) = inl w ->
+  ag0 x Kx Mx s L0 HL0 Hx K L d v = vres K L (rup (s + vd (dext _ _ _ _ d)) w) H.
+Proof. exact (ggapply0_var (term := pterm) (fun K : vec (cnt t n) => get _ (cnt t gi) K) (fun L : vec (cnt t n) => get _ (cnt t gi) L) dstep dext (fun K L => f_fam Fi @ L) vres pres apres_ext x Kx Mx s L0 HL0 Hx d v w H). Qed.
+
+Lemma ag0_pay x Kx Mx s L0 HL0 Hx {K L} (d : dstep Kx L0 K L) v u ρ HL' Hρ :
+  outer (vd (dext _ _ _ _ d)) (var_raw v) -> napply x (rdown (vd (dext _ _ _ _ d)) (var_raw v)) = inr (u, ρ) ->
+  ag0 x Kx Mx s L0 HL0 Hx K L d v
+  = pres Kx L0 K L d u (ag0 ρ (projT1 u) Mx (s + vd (dext _ _ _ _ d)) (get _ (cnt t gi) L) HL' Hρ).
+Proof. exact (ggapply0_pay (term := pterm) (fun K : vec (cnt t n) => get _ (cnt t gi) K) (fun L : vec (cnt t n) => get _ (cnt t gi) L) dstep dext (fun K L => f_fam Fi @ L) vres pres apres_ext x Kx Mx s L0 HL0 Hx d v u ρ HL' Hρ). Qed.
 
 Lemma tabulate_ext m : forall f f', (forall g, g < m -> f g = f' g) -> tabulate m f = tabulate m f'.
 Proof.

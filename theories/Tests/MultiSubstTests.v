@@ -3,7 +3,7 @@
     variable shifted), and a type substituted into a term. *)
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
-From ShiftedNames.Core Require Import Multi MultiLaws MultiSubst.
+From ShiftedNames.Core Require Import Multi MultiLaws MultiSubst MultiPMap.
 Import ListNotations.
 Open Scope string_scope.
 
@@ -89,3 +89,15 @@ Proof. cbn [kl_tm]; f_equal; apply (asub_lift sysF 0 stt Bo stt csF _ ksF ty_law
 (** Each family's function on its variable constructor. *)
 Lemma sysF_vars : kl_vars sysF ksF csF.
 Proof. kleisli_vars. Qed.
+
+(** Under a type binder, a term substitution is that of the adjustment
+    whose payloads are weakened by one type binder. *)
+Lemma ne10 : plus_r 0 0 <> plus_r 0 1. Proof. discriminate. Qed.
+
+Example tmsub_tlam {N M} Bo (a : adj (pterm sysF 1 Bo) N M) (u : tm (S (first Bo)) N) :
+  kl_tm (tmsub Bo a tm_s) (tlam u)
+  = tlam (kl_tm (tmsub (Bo' 0 1 Bo) (pmap (wkp sysF stt csF ksF 1 0 stt ne10 1 Bo) a) tm_s) u).
+Proof.
+  cbn [kl_tm]; f_equal.
+  apply (asub_other sysF stt csF ksF 1 stt 0 stt ne10 1 Bo sysF_vars tm_laws a tm_s kl_tm tm_laws).
+Qed.

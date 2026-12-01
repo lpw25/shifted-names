@@ -684,3 +684,240 @@ Definition wsub (k : nat) : sub sig Fi (restr t n (upd n gi k Bo)) (restr t n (u
 Definition wkp (k : nat) (u : pterm sig i Bo k) : pterm sig i Bo' k := kget sig sig i ks _ _ (wsub k) u.
 
 End MOther.
+
+Lemma cnt_lt t n g : nthb g t = true -> g < n -> cnt t g < cnt t n.
+Proof.
+  revert t g; induction n as [|n IH]; intros t g Hg Hl; [lia|].
+  destruct g as [|g]; cbn [cnt nthb] in *; [rewrite Hg; lia|].
+  destruct (hd t); specialize (IH (tl t) g Hg ltac:(lia)); lia.
+Qed.
+
+Ltac mp_ne Hq Hqi :=
+  match goal with |- context [mpart ?l ?o ?q (aparts ?l ?o ?i ?f ?EG ?p ?cs ?hw)] =>
+    let E := fresh in destruct (mpart_aparts_ne l o i q _ _ _ _ f EG p cs hw Hq Hqi) as (? & ? & E); rewrite E; clear E end.
+
+Lemma wfs_nth {n} (l : list (fam n)) : forall o q, Is_true_s (wfs l o) -> q < length l -> nthb (plus_r o q) (f_mask (fnth l q)) = true.
+Proof.
+  induction l as [|s l IH]; intros o q H Hq; [cbn in Hq; lia|].
+  destruct q as [|q]; [exact (wf_hd H)|exact (IH (S o) q (wf_tl H) ltac:(cbn in Hq; lia))].
+Qed.
+
+Lemma plus_r_inj q q' : plus_r 0 q = plus_r 0 q' -> q = q'.
+Proof. rewrite !plus_r_spec; lia. Qed.
+
+(** *** The law *)
+Section MOther2.
+Context {n : nat} (sig : list (fam n)) (Hw : Is_true_s (wfs sig 0)) (cs : ctors sig 0) (ks : klts sig sig).
+Context (i : nat) (Ht : Is_true_s (nthb (plus_r 0 i) (f_mask (fnth sig i)))).
+Local Notation Fi := (fnth sig i).
+Local Notation gi := (plus_r 0 i).
+Local Notation t := (f_mask Fi).
+Context (jp : nat) (Hj : Is_true_s (nthb (plus_r 0 jp) (f_mask (fnth sig jp)))) (Hne : plus_r 0 jp <> plus_r 0 i).
+Local Notation j := (plus_r 0 jp).
+Local Notation tj := (f_mask (fnth sig jp)).
+Context (c : nat) (Bo : vec n).
+Context (Hv : kl_vars sig ks cs).
+Local Notation Bo' := (Bo' jp c Bo).
+Local Notation wsub := (wsub sig Hw cs i jp Hj Hne c Bo).
+
+Lemma B12 k g : g <> j -> get n g (upd n gi k Bo') = get n g (upd n gi k Bo).
+Proof.
+  intros Hg; unfold MultiPMap.Bo'; rewrite !get_upd.
+  destruct (Nat.eqb g gi); [reflexivity|].
+  apply Nat.eqb_neq in Hg; rewrite Hg; reflexivity.
+Qed.
+
+Lemma pc_j k L sh1 sh2 (Hs1 : Is_true_s (shb sig i Bo L k sh1)) (Hs2 : Is_true_s (shb sig i Bo' L k sh2)) m1 m2
+    (E : get n j sh1 = c + get n j sh2) :
+  partcomp sig (fnth sig jp) j (kget sig sig jp ks) (sf (nsub sig i Ht Bo' Hw cs sh2 k Hs2 m2))
+    (mpart sig 0 jp (sf (wsub k))) (mpart sig 0 jp (sf (nsub sig i Ht Bo' Hw cs sh2 k Hs2 m2)))
+    (mpart sig 0 jp (sf (nsub sig i Ht Bo Hw cs sh1 k Hs1 m1))).
+Proof.
+  pose proof (fnth_lt _ _ _ (Is_true_s_elim Hj)) as Hjl.
+  pose proof (Is_true_s_elim Hj) as Hjm; pose proof (f_mask_lt _ _ Hjm) as Hjn.
+  assert (Hji : jp <> i) by (intros ->; exact (Hne eq_refl)).
+  unfold MultiPMap.wsub, nsub; cbn [sf sS sB sM sx].
+  rewrite mpart_aparts_eq by exact Hjl.
+  mp_ne Hjl Hji. mp_ne Hjl Hji.
+  intros Hh K' Lm' L' xh xf xg v.
+  pose proof (dsel_spec _ (cnt tj j) _ _ _ _ _ xf (cnt_lt _ _ _ Hjm Hjn)) as Df.
+  destruct (dsel _ (cnt tj j) xf) as [Hf|co].
+  2: { exfalso; rewrite nthb_restrS, nthb_single, Nat.eqb_refl in Df by assumption; destruct Df; discriminate. }
+  pose proof (Hv jp Hjl) as HV; unfold kl_var_at in HV.
+  cbv beta delta [shift_part]; rewrite HV; clear HV; cbn [sf sS sB sM sx].
+  mp_ne Hjl Hji; cbv beta; unfold at_var_gen; cbn [sx sS sB sM sf].
+  pose proof (dsel_spec _ (cnt tj j) _ _ _ _ _ xg (cnt_lt _ _ _ Hjm Hjn)) as Dg.
+  destruct (dsel _ (cnt tj j) xg) as [Hg|co].
+  2: { exfalso; rewrite nthb_restrS, nthb_allT in Dg by assumption; destruct Dg; discriminate. }
+  cbv beta delta [shift_part]. f_equal; apply var_eq; cbn [var_raw].
+  destruct (kd_eqs tj xh j Hjm Hjn) as [H1 _].
+  destruct (kd_eqs tj xf j Hjm Hjn) as [H2 H3].
+  destruct (kd_eqs tj xg j Hjm Hjn) as [H4 _].
+  rewrite nthb_single, Nat.eqb_refl in H3.
+  assert (Ed1 : dsc_depth _ (cnt tj j) xh = dsc_depth _ (cnt tj j) xf) by lia.
+  assert (Ed2 : dsc_depth _ (cnt tj j) xg = dsc_depth _ (cnt tj j) xf) by lia.
+  rewrite Ed1, Ed2, shc_shc, E, Nat.add_comm; reflexivity.
+Qed.
+Lemma pc_o k L sh1 sh2 (Hs1 : Is_true_s (shb sig i Bo L k sh1)) (Hs2 : Is_true_s (shb sig i Bo' L k sh2)) m1 m2
+    q (Hq : q < length sig) (Hqi : q <> i) (Hqj : q <> jp) (E : get n (plus_r 0 q) sh1 = get n (plus_r 0 q) sh2) :
+  partcomp sig (fnth sig q) (plus_r 0 q) (kget sig sig q ks) (sf (nsub sig i Ht Bo' Hw cs sh2 k Hs2 m2))
+    (mpart sig 0 q (sf (wsub k))) (mpart sig 0 q (sf (nsub sig i Ht Bo' Hw cs sh2 k Hs2 m2)))
+    (mpart sig 0 q (sf (nsub sig i Ht Bo Hw cs sh1 k Hs1 m1))).
+Proof.
+  pose proof (wfs_nth sig 0 q Hw Hq) as Hqm; pose proof (f_mask_lt _ _ Hqm) as Hqn.
+  assert (Hgj : plus_r 0 q <> j) by (intros Eq; apply plus_r_inj in Eq; contradiction).
+  unfold MultiPMap.wsub, nsub; cbn [sf sS sB sM sx].
+  mp_ne Hq Hqj. mp_ne Hq Hqi. mp_ne Hq Hqi. cbv beta.
+  intros Hh K' Lm' L' xh xf xg v.
+  pose proof (dsel_spec _ (cnt (f_mask (fnth sig q)) (plus_r 0 q)) _ _ _ _ _ xf (cnt_lt _ _ _ Hqm Hqn)) as Df.
+  apply Nat.eqb_neq in Hgj as Hgj'.
+  destruct (dsel _ _ xf) as [Hf|co]; [rewrite nthb_restrS, nthb_single, Hgj' in Df by assumption; discriminate Df|].
+  intros Hg'; cbv beta delta [shift_part]; f_equal; apply var_eq; cbn [var_raw].
+  rewrite (proj2 Df v), E.
+  destruct (kd_eqs _ xh _ Hqm Hqn) as [H1 _].
+  destruct (kd_eqs _ xf _ Hqm Hqn) as [H2 H3].
+  destruct (kd_eqs _ xg _ Hqm Hqn) as [H4 _].
+  rewrite nthb_single, Hgj' in H3; rewrite (B12 k _ Hgj) in H4.
+  assert (Ed : dsc_depth _ (cnt (f_mask (fnth sig q)) (plus_r 0 q)) xh = dsc_depth _ (cnt (f_mask (fnth sig q)) (plus_r 0 q)) xg) by lia.
+  rewrite Ed; reflexivity.
+Qed.
+
+Definition cj : nat := if nthb j t then c else 0.
+
+(** The shifts of two steps, those of the first past the second's by [c] in [j]. *)
+Definition Rsh (sh1 sh2 : vec n) : Prop := forall g, g < n -> get n g sh1 = (if Nat.eqb g j then cj else 0) + get n g sh2.
+
+Lemma pc_i k L sh1 sh2 (Hs1 : Is_true_s (shb sig i Bo L k sh1)) (Hs2 : Is_true_s (shb sig i Bo' L k sh2)) m1 m2
+    (HR : Rsh sh1 sh2)
+    (Hm : forall K1 K2 L' (d1 : dstep sig i Bo k (get _ (cnt t gi) L) K1 L') (d2 : dstep sig i Bo' k (get _ (cnt t gi) L) K2 L') v1 v2,
+          var_raw v1 = var_raw v2 -> vd (dext sig i Ht Bo _ _ _ _ d1) = vd (dext sig i Ht Bo' _ _ _ _ d2) ->
+          Rsh (sh_of sig i Bo d1) (sh_of sig i Bo' d2) -> m1 K1 L' d1 v1 = m2 K2 L' d2 v2) :
+  partcomp sig Fi gi (kget sig sig i ks) (sf (nsub sig i Ht Bo' Hw cs sh2 k Hs2 m2))
+    (mpart sig 0 i (sf (wsub k))) (mpart sig 0 i (sf (nsub sig i Ht Bo' Hw cs sh2 k Hs2 m2)))
+    (mpart sig 0 i (sf (nsub sig i Ht Bo Hw cs sh1 k Hs1 m1))).
+Proof.
+  pose proof (Is_true_s_elim Ht) as Hgm; pose proof (f_mask_lt _ _ Hgm) as Hgn.
+  pose proof (fnth_lt _ _ _ Hgm) as Hil.
+  assert (Hij : i <> jp) by (intros ->; exact (Hne eq_refl)).
+  unfold MultiPMap.wsub, nsub; cbn [sf sS sB sM sx].
+  mp_ne Hil Hij. rewrite !mpart_aparts_eq by exact Hil. cbv beta.
+  intros Hh K' Lm' L' xh xf xg v.
+  pose proof (dsel_spec _ (cnt t gi) _ _ _ _ _ xf (cnt_lt _ _ _ Hgm Hgn)) as Df.
+  assert (Hgj : gi <> j) by (intros Eq; exact (Hne (eq_sym Eq))).
+  apply Nat.eqb_neq in Hgj as Hgj'.
+  destruct (dsel _ _ xf) as [Hf|co]; [rewrite nthb_restrS, nthb_single, Hgj' in Df by assumption; discriminate Df|].
+  intros Hg'; apply Hm.
+  - exact (eq_sym (proj2 Df v)).
+  - cbn [dext vd dx dS dM dsh].
+    destruct (kd_eqs _ xh _ Hgm Hgn) as [H1 _].
+    destruct (kd_eqs _ xf _ Hgm Hgn) as [H2 H3].
+    destruct (kd_eqs _ xg _ Hgm Hgn) as [H4 _].
+    rewrite nthb_single, Hgj' in H3; rewrite !get_upd, Nat.eqb_refl in H1, H2, H3, H4; lia.
+  - intros g Hg; unfold sh_of; rewrite !get_tabulate by exact Hg; cbn [dx dsh dS dM].
+    destruct (Nat.eqb g gi) eqn:Eg.
+    + apply Nat.eqb_eq in Eg; subst g; rewrite Hgj'; reflexivity.
+    + destruct (nthb g t) eqn:Et.
+      * destruct (kd_eqs _ xh _ Et Hg) as [H1 _].
+        destruct (kd_eqs _ xf _ Et Hg) as [H2 H3].
+        destruct (kd_eqs _ xg _ Et Hg) as [H4 _].
+        rewrite nthb_single in H3; rewrite (HR g Hg).
+        destruct (Nat.eqb g j) eqn:Ej.
+        -- apply Nat.eqb_eq in Ej; subst g; lia.
+        -- apply Nat.eqb_neq in Ej; rewrite (B12 k _ Ej) in H4; lia.
+      * destruct (Nat.eqb g j) eqn:Ej; [|reflexivity].
+        apply Nat.eqb_eq in Ej; subst g; unfold cj; rewrite Et; reflexivity.
+Qed.
+
+Context (HLi : kl_laws sig ks cs Fi (kget sig sig i ks)).
+Local Notation kli := (kget sig sig i ks).
+Local Notation ag Bx := (ag0 sig i Ht Bx Hw cs kli).
+Local Notation wk := (wkp sig Hw cs ks i jp Hj Hne c Bo).
+
+
+Lemma other_gen m : forall ρ, nnest ρ < m -> forall Kx Mx s L0 HL0 Hx Hx' K1 K2 L
+    (d1 : dstep sig i Bo Kx L0 K1 L) (d2 : dstep sig i Bo' Kx L0 K2 L) v1 v2,
+  var_raw v1 = var_raw v2 -> vd (dext sig i Ht Bo _ _ _ _ d1) = vd (dext sig i Ht Bo' _ _ _ _ d2) ->
+  Rsh (sh_of sig i Bo d1) (sh_of sig i Bo' d2) ->
+  ag Bo ρ Kx Mx s L0 HL0 Hx K1 L d1 v1 = ag Bo' (nmap (pmapf wk) ρ) Kx Mx s L0 HL0 Hx' K2 L d2 v2.
+Proof.
+  induction m as [|m IH]; intros ρ Hn Kx Mx s L0 HL0 Hx Hx' K1 K2 L d1 d2 v1 v2 Er Dd HR; [lia|].
+  pose proof (Is_true_s_elim Hx) as Hx0.
+  destruct (option_cases (v_label (var_raw v1))) as [[y El]|El];
+    [|destruct (lt_dec (v_index (var_raw v1)) (vd (dext sig i Ht Bo _ _ _ _ d1))) as [Hi|Hi]].
+  2: { pose proof (W_inner (dext sig i Ht Bo _ _ _ _ d1) _ El Hi) as H.
+       assert (H' : Is_true_s (wf_var (get _ (cnt t gi) L) (var_raw v2))) by (rewrite <- Er; exact H).
+       rewrite (ag0_inner sig i Ht Bo Hw cs kli _ _ _ _ _ _ _ d1 v1 H El Hi).
+       assert (El2 : v_label (var_raw v2) = None) by (rewrite <- Er; exact El).
+       assert (Hi2 : v_index (var_raw v2) < vd (dext sig i Ht Bo' _ _ _ _ d2)) by (rewrite <- Er, <- Dd; exact Hi).
+       rewrite (ag0_inner sig i Ht Bo' Hw cs kli _ _ _ _ _ _ _ d2 v2 H' El2 Hi2).
+       unfold vres; f_equal; apply var_eq; exact Er. }
+  all: assert (Hr1 : outer (vd (dext sig i Ht Bo _ _ _ _ d1)) (var_raw v1)) by (unfold outer; intros; first [lia|congruence]).
+  all: assert (Hr2 : outer (vd (dext sig i Ht Bo' _ _ _ _ d2)) (var_raw v2)) by (rewrite <- Er, <- Dd; exact Hr1).
+  all: assert (Ed : rdown (vd (dext sig i Ht Bo' _ _ _ _ d2)) (var_raw v2) = rdown (vd (dext sig i Ht Bo _ _ _ _ d1)) (var_raw v1)) by (rewrite Er, Dd; reflexivity).
+  all: pose proof (outer_down_wf (dext sig i Ht Bo _ _ _ _ d1) v1 Hr1) as Hv'.
+  all: pose proof (napply_nmap (pmapf wk) ρ (rdown (vd (dext sig i Ht Bo' _ _ _ _ d2)) (var_raw v2))) as En; rewrite Ed in En.
+  all: destruct (napply ρ (rdown (vd (dext sig i Ht Bo _ _ _ _ d1)) (var_raw v1))) as [w|[u ρ']] eqn:E; cbn [resmap] in En; rewrite <- Ed in En.
+  1,3: assert (H : Is_true_s (wf_var (get _ (cnt t gi) L) (rup (s + vd (dext sig i Ht Bo _ _ _ _ d1)) w)))
+         by (apply Is_true_s_intro, (pay_var_wf ρ Kx Mx s L0 (dext sig i Ht Bo _ _ _ _ d1) (rdown (vd (dext sig i Ht Bo _ _ _ _ d1)) (var_raw v1)) w Hx0);
+             [apply Nat.eqb_eq, Is_true_s_elim, HL0|exact Hv'|exact E]);
+       assert (H' : Is_true_s (wf_var (get _ (cnt t gi) L) (rup (s + vd (dext sig i Ht Bo' _ _ _ _ d2)) w))) by (rewrite <- Dd; exact H);
+       rewrite (ag0_var sig i Ht Bo Hw cs kli ks HLi _ _ _ _ _ _ _ d1 v1 w H Hr1 E);
+       rewrite (ag0_var sig i Ht Bo' Hw cs kli ks HLi _ _ _ _ _ _ _ d2 v2 w H' Hr2 En);
+       unfold vres; f_equal; apply var_eq; cbn [var_raw]; rewrite Dd; reflexivity.
+  all: assert (Hρ : Is_true_s (aok (projT1 u) Mx ρ')) by (apply Is_true_s_intro, (pay_payload_ok ρ Kx Mx _ u ρ' Hx0 Hv' E)).
+  all: assert (Hρ'' : Is_true_s (aok (projT1 u) Mx (nmap (pmapf wk) ρ')))
+         by (apply Is_true_s_intro; rewrite aok_nmap; exact (Is_true_s_elim Hρ)).
+  all: pose proof (W_HL Mx s (dext sig i Ht Bo' _ _ _ _ d2) HL0) as HL2.
+  all: assert (HL1 : Is_true_s (Nat.eqb (get _ (cnt t gi) L) ((s + vd (dext sig i Ht Bo _ _ _ _ d1)) + Mx))) by (rewrite Dd; exact HL2).
+  all: rewrite (ag0_pay sig i Ht Bo Hw cs kli ks HLi _ _ _ _ _ _ _ d1 v1 u ρ' HL1 Hρ Hr1 E).
+  all: rewrite (ag0_pay sig i Ht Bo' Hw cs kli ks HLi _ _ _ _ _ _ _ d2 v2 (pmapf wk u) (nmap (pmapf wk) ρ') HL2 Hρ'' Hr2 En).
+  all: assert (Es : ag Bo ρ' (projT1 u) Mx (s + vd (dext sig i Ht Bo _ _ _ _ d1)) (get _ (cnt t gi) L) HL1 Hρ
+                    = ag Bo ρ' (projT1 u) Mx (s + vd (dext sig i Ht Bo' _ _ _ _ d2)) (get _ (cnt t gi) L) HL2 Hρ)
+         by (generalize HL1; rewrite Dd; intros; reflexivity).
+  all: rewrite Es; clear Es.
+  all: pose proof (napply_depth_aok _ _ _ _ _ _ Hx0 E) as Hdep.
+  all: unfold pres; cbn [projT1 projT2 pmapf]; symmetry; unfold wkp; apply (kl_comp _ _ _ _ _ HLi); split.
+  1,3: intros g Hg; cbn [sS nsub MultiPMap.wsub]; rewrite nthb_allT by exact (f_mask_lt _ _ Hg); rewrite Bool.orb_true_r; reflexivity.
+  all: apply mcomp_intro; intros q Hq Hu.
+  all: destruct (Nat.eq_dec q i) as [->|Hqi];
+         [ apply pc_i; [exact HR|];
+           intros K1' K2' L' d1' d2' w1 w2 Ew Edw HRw; apply (IH ρ'); [lia|exact Ew|exact Edw|exact HRw]
+         | destruct (Nat.eq_dec q jp) as [->|Hqj] ].
+  1,3: apply pc_j; pose proof (f_mask_lt _ _ Hu) as Hjn; rewrite (HR _ Hjn), Nat.eqb_refl; unfold cj; rewrite Hu; reflexivity.
+  all: apply pc_o; [exact Hq|exact Hqi|exact Hqj|].
+  all: pose proof (f_mask_lt _ _ Hu) as Hgn; rewrite (HR _ Hgn).
+  all: assert (Hgj : plus_r 0 q <> j) by (intros Eq; apply plus_r_inj in Eq; contradiction).
+  all: apply Nat.eqb_neq in Hgj; rewrite Hgj; reflexivity.
+Qed.
+
+(** Under a binder of another sort: the payloads weakened. *)
+Theorem asub_other {N M} (a : adj (pterm sig i Bo) N M) (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {K L}
+    (x1 : kdesc (f_mask F) (single gi) (upd n gi N Bo) (upd n gi M Bo) K L)
+    (x2 : kdesc (f_mask F) (single gi) (upd n gi N Bo') (upd n gi M Bo') K L) tm :
+  k K L (asub_at sig i Ht Bo Hw cs kli a F x1) tm = k K L (asub_at sig i Ht Bo' Hw cs kli (pmap wk a) F x2) tm.
+Proof.
+  apply (kl_ext _ _ _ _ _ HF); split; [reflexivity|]; cbn [asub_at sf].
+  apply mext_aparts; [intros; apply off_ext|].
+  intros _ H1 H2 K' L' y1 y2 v; rewrite !amorph_ag0.
+  pose proof (Is_true_s_elim Ht) as Hgm; pose proof (f_mask_lt _ _ Hgm) as Hgn.
+  apply (other_gen (S (nnest (radj_n (adj_raw a))))); [lia|reflexivity| |].
+  - cbn [dext vd dx dS dM dsh].
+    pose proof (step_K sig i Ht Bo y1 _ Hgm) as E1; pose proof (step_K sig i Ht Bo' y2 _ Hgm) as E2.
+    rewrite Nat.eqb_refl in E1, E2; lia.
+  - intros g Hg; unfold sh_of, zeros; rewrite !get_tabulate by exact Hg; cbn [dx dsh dS dM].
+    rewrite !get_tabulate by exact Hg.
+    assert (Hgj : gi <> j) by (intros Eq; exact (Hne (eq_sym Eq))).
+    destruct (Nat.eqb g gi) eqn:Eg.
+    + apply Nat.eqb_eq in Eg; subst g; apply Nat.eqb_neq in Hgj; rewrite Hgj; reflexivity.
+    + destruct (nthb g t) eqn:Et.
+      * pose proof (step_K sig i Ht Bo y1 _ Et) as E1; pose proof (step_K sig i Ht Bo' y2 _ Et) as E2.
+        rewrite Eg in E1, E2; unfold MultiPMap.Bo' in E2 |- *; rewrite get_upd in E2.
+        destruct (Nat.eqb g j) eqn:Ej.
+        -- apply Nat.eqb_eq in Ej; subst g; unfold cj; rewrite Et.
+           assert (Hl : Nat.ltb (plus_r 0 jp) n = true) by (apply Nat.ltb_lt; exact Hg); rewrite Hl in E2; lia.
+        -- lia.
+      * destruct (Nat.eqb g j) eqn:Ej; [|reflexivity].
+        apply Nat.eqb_eq in Ej; subst g; unfold cj; rewrite Et; reflexivity.
+Qed.
+
+End MOther2.

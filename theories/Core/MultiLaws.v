@@ -245,6 +245,18 @@ Fixpoint mpart (l : list (fam n)) (o i : nat) {S0 B M} : morphs l o S0 B M -> pa
   | s :: l => fun f => match i with 0 => first f | S i => mpart l (S o) i (second f) end
   end.
 
+Lemma mcomp_intro l : forall o u S1 B1 M1 S2 B2 M2 Sh Bh Mh (pgall : morph sig S2 B2 M2) (ks' : klts l)
+    (pf : morphs l o S1 B1 M1) (pg : morphs l o S2 B2 M2) (ph : morphs l o Sh Bh Mh),
+  (forall p, p < length l -> nthb (plus_r o p) u = true ->
+     partcomp (fnth l p) (plus_r o p) (kget l p ks') pgall (mpart l o p pf) (mpart l o p pg) (mpart l o p ph)) ->
+  mcomp l o u pgall ks' pf pg ph.
+Proof.
+  induction l as [|F l IH]; intros o u S1 B1 M1 S2 B2 M2 Sh Bh Mh pgall ks' pf pg ph H; [exact I|].
+  split.
+  - intros Hu; exact (H 0 ltac:(cbn; lia) Hu).
+  - apply IH; intros p Hp Hu; exact (H (S p) ltac:(cbn; lia) Hu).
+Qed.
+
 (** A part that gives back the variable, by the constructor [c]. *)
 Definition partid (F : fam n) (o : nat) (c : ctor F o) {S0 B M} (p : part F o S0 B M (lbit F o S0)) : Prop :=
   forall H K' L' (x : kdesc (f_mask F) S0 B M K' L') v H', p H K' L' x v = c L' (mk_var (var_raw v) H').
