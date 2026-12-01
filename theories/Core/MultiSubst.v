@@ -677,6 +677,23 @@ Proof.
   all: apply vres_eq, up_down, Hr.
 Qed.
 
+(** Any adjustment whose raw form is the identity gives back the variable. *)
+Lemma gtop_ridentity {N M K L} (a : adj term N M) (E : adj_raw a = ridentity) (dx : D N M K L) v H :
+  gtop a K L dx v = vres K L (var_raw v) H.
+Proof.
+  set (e := dext _ _ _ _ dx).
+  destruct (option_cases (v_label (var_raw v))) as [[y El]|El];
+    [|destruct (lt_dec (v_index (var_raw v)) (vd e)) as [Hi|Hi]].
+  2: { exact (gtop_inner a dx v H El Hi). }
+  all: assert (Hr : outer (vd e) (var_raw v)) by (unfold outer; intros; first [lia|congruence]).
+  all: assert (Hn : napply (radj_n (adj_raw a)) (rdown (vd e) (var_raw v)) = inl (rdown (vd e) (var_raw v)))
+         by (rewrite E; apply napply_identity).
+  all: assert (H' : Is_true_s (wf_var (lout L) (rup (vd e) (rdown (vd e) (var_raw v)))))
+         by (rewrite (up_down _ _ Hr); exact H).
+  all: rewrite (gtop_var a dx v _ H' Hr Hn).
+  all: apply vres_eq, up_down, Hr.
+Qed.
+
 (** ** Under one more binder of the sort *)
 
 Ltac sq := apply Is_true_s_intro.
@@ -1652,6 +1669,48 @@ Definition msub_at (V W : vec n) (d : mdata sig 0) (Hok : Is_true_s (mok sig 0 V
 Definition msub (V W : vec n) (d : mdata sig 0) (Hok : Is_true_s (mok sig 0 V W d)) (F : fam n) :
     sub sig F (restr (f_mask F) n V) (restr (f_mask F) n (merge S0 n V W)) :=
   msub_at V W d Hok F (rhere (f_mask F) S0 n V W).
+
+(** *** Laws *)
+
+(** What every active entry satisfies. *)
+Fixpoint mall (P : forall s g, sdat s g -> Prop) (l : list (fam n)) (o : nat) : mdata l o -> Prop :=
+  match l with
+  | [] => fun _ => True
+  | s :: l => fun d =>
+      (match nthb o S0 as b return ent b s o -> Prop with true => P s o | false => fun _ => True end) (first d)
+      /\ mall P l (S o) (second d)
+  end.
+
+Lemma mall_get P l : forall o d, mall P l o d -> forall q (E : true = nthb (plus_r o q) S0), q < length l ->
+  P _ _ (ecast E (mdget l o q d)).
+Proof.
+  induction l as [|s l IH]; intros o d H q E Hq; [cbn in Hq; lia|].
+  destruct q as [|q].
+  - destruct H as [H1 _]; cbn [mdget plus_r fnth] in *; revert H1 E; unfold ecast; generalize (first d).
+    destruct (nthb o S0); intros e H1 E; [rewrite (UIP_dec Bool.bool_dec E eq_refl); exact H1|discriminate E].
+  - exact (IH (S o) (second d) (proj2 H) q E ltac:(cbn in Hq; lia)).
+Qed.
+
+Lemma okb_cast b s g V W (e : ent b s g) (H : okb b s g V W e) (E : true = b) : Is_true_s (eok s g V W (ecast E e)).
+Proof. destruct E; exact H. Qed.
+
+(** Every substituted sort by the identity: nothing changes. *)
+Theorem msub_id (HLs : forall q, q < length sig -> kl_laws sig ks cs (fnth sig q) (kget sig sig q ks))
+    V W d Hok (Hid : mall (fun s g e => adj_raw (sd_a e) = ridentity) sig 0 d)
+    (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {K} (x : kdesc (f_mask F) S0 V W K K) t :
+  k K K (msub_at V W d Hok F x) t = t.
+Proof.
+  apply (kl_id _ _ _ _ _ HF); unfold idsub; cbn [msub_at sf sS sB sM sx].
+  apply mid_intro; intros q Hq _ Hs; rewrite mpart_mbuild by exact Hq.
+  intros H K' L' y v H'; unfold pof.
+  assert (Ebt : true = nthb (plus_r 0 q) S0) by (symmetry; exact Hs).
+  pose proof (okb_cast _ _ _ V W _ (mok_get V W d Hok q) Ebt) as Hc.
+  rewrite (pofb_char q V W _ eq_refl Ebt _ _ H K' L' y v (Is_true_s_andl _ _ Hc)
+             (Is_true_s_andl _ _ (Is_true_s_andr _ _ Hc)) (Is_true_s_andr _ _ (Is_true_s_andr _ _ Hc))).
+  unfold amorph.
+  exact (gtop_ridentity _ _ (dstep q _) (dext q _ _) _ (vres q cs) (pres q _ _ Hw cs _)
+           (apres_ext q _ _ Hw cs _ ks (HLs q Hq)) _ (mall_get _ sig 0 d Hid q Ebt Hq) _ v H').
+Qed.
 
 End MSub.
 

@@ -361,6 +361,15 @@ Proof.
   split; [intros Hu; exact (H 0 ltac:(cbn; lia) Hu)|apply IH; intros q Hq Hu; exact (H (S q) ltac:(cbn; lia) Hu)].
 Qed.
 
+Lemma mid_intro l : forall o u S0 B M (c : ctors l o) (p : morphs l o S0 B M),
+  (forall q, q < length l -> nthb (plus_r o q) u = true -> nthb (plus_r o q) S0 = true ->
+     partid (fnth l q) (plus_r o q) (cget l o q c) (mpart l o q p)) ->
+  mid l o u c p.
+Proof.
+  induction l as [|F l IH]; intros o u S0 B M c p H; [exact I|].
+  split; [intros Hu Hs; exact (H 0 ltac:(cbn; lia) Hu Hs)|apply IH; intros q Hq Hu Hs; exact (H (S q) ltac:(cbn; lia) Hu Hs)].
+Qed.
+
 Lemma inact_id {F K L} (f : sub sig F K L) : inact f -> idsub f.
 Proof. intros H; apply mid_inact; [exact H|apply f_mask_lt]. Qed.
 
