@@ -40,6 +40,7 @@ theories/Core/Context.v
 theories/Core/Syntax.v
 theories/Core/Multi.v
 theories/Core/MultiLaws.v
+theories/Core/MultiSubst.v
 theories/Core/Sorts.v
 theories/Core/Pair.v
 theories/Core/Subst.v
@@ -58,3 +59,4 @@ theories/Tests/SortsTests.v
 theories/Tests/PairTests.v
 theories/Tests/SortOrderTests.v
 theories/Tests/MultiTests.v
+theories/Tests/MultiSubstTests.v

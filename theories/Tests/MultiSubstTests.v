@@ -1,0 +1,62 @@
+(** Substitution by an adjustment on the [Multi] core, on System F: a
+    term substituted under a type binder (the payload's free type
+    variable shifted), and a type substituted into a term. *)
+From Stdlib Require Import List StrictProp String.
+From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
+From ShiftedNames.Core Require Import Multi MultiLaws MultiSubst.
+Import ListNotations.
+Open Scope string_scope.
+
+Inductive ty (N : nat) : Type := tyvar (v : var N) | tyarr (A B : ty N) | tyall (B : ty (S N)).
+Inductive tm (N K : nat) : Type :=
+| tmvar (v : var K) | lam (A : ty N) (b : tm N (S K)) | app (t u : tm N K) | tlam (b : tm (S N) K) | tapp (t : tm N K) (A : ty N).
+Arguments tyvar {N} v. Arguments tyarr {N} A B. Arguments tyall {N} B.
+Arguments tmvar {N K} v. Arguments lam {N K} A b. Arguments app {N K} t u. Arguments tlam {N K} b. Arguments tapp {N K} t A.
+
+Definition ty_s : fam 2 := mkfam [0] ty.
+Definition tm_s : fam 2 := mkfam [0; 1] tm.
+Definition sysF := [ty_s; tm_s].
+
+Fixpoint kl_ty [K L] (f : sub sysF ty_s K L) (A : ty @ K) : ty @ L :=
+  match A with
+  | tyvar v => at_var 0 f tyvar v
+  | tyarr A B => tyarr (kl_ty f A) (kl_ty f B)
+  | tyall A => tyall (kl_ty (up 0 f) A)
+  end.
+
+Fixpoint kl_tm [K L] (f : sub sysF tm_s K L) (t : tm @ K) : tm @ L :=
+  match t with
+  | tmvar v => at_var 1 f tmvar v
+  | lam A u => lam (on f kl_ty A) (kl_tm (up 1 f) u)
+  | app t u => app (kl_tm f t) (kl_tm f u)
+  | tlam u => tlam (kl_tm (up 0 f) u)
+  | tapp t A => tapp (kl_tm f t) (on f kl_ty A)
+  end.
+
+Definition ksF : klts sysF sysF := pair kl_ty (pair kl_tm tt).
+Definition csF : ctors sysF 0 := @pair (ctor ty_s 0) _ (fun K v => tyvar v) (@pair (ctor tm_s 1) unit (fun K v => tmvar v) tt).
+
+(** Substitution of terms (sort 1) and of types (sort 0); [Bo] the other
+    sort's scope. *)
+Notation tmsub Bo a F := (asub sysF 1 stt Bo stt csF (kget sysF sysF 1 ksF) a F).
+Notation tysub Bo a F := (asub sysF 0 stt Bo stt csF (kget sysF sysF 0 ksF) a F).
+
+Definition Bo1 : vec 2 := pair 1 (pair 0 tt).
+Definition u1 : tm 1 0 := lam (tyvar bvar0) (tmvar (fvar "y" 0)).
+Definition a1 : adj (pterm sysF 1 Bo1) 0 0 := ⟦ "x" := u1 ⟧.
+
+Goal kl_tm (tmsub Bo1 a1 tm_s) (tlam (tmvar (fvar "x" 0))) = tlam (lam (tyvar (@bvar 2 1 stt)) (tmvar (fvar "y" 0))).
+Proof. reflexivity. Qed.
+
+Definition A2 : ty 0 := tyarr (tyvar (fvar "Z" 0)) (tyvar (fvar "Z" 0)).
+Definition Bo2 : vec 2 := pair 0 (pair 3 tt).
+Definition a2 : adj (pterm sysF 0 Bo2) 0 0 := ⟦ "X" := A2 ⟧.
+
+Goal kl_tm (tysub Bo2 a2 tm_s) (tlam (lam (tyall (tyarr (tyvar (fvar "X" 0)) (tyvar bvar0))) (tmvar bvar0)))
+     = tlam (lam (tyall (tyarr (tyarr (tyvar (fvar "Z" 0)) (tyvar (fvar "Z" 0))) (tyvar bvar0))) (tmvar bvar0)).
+Proof. reflexivity. Qed.
+
+(** The traversal goes through the structure by [cbn]. *)
+Goal forall (u : tm 1 3) (A : ty 0),
+  kl_tm (tysub Bo2 a2 tm_s) (app (tmvar bvar0) (tlam u)) = app (tmvar bvar0) (tlam (kl_tm (up 0 (tysub Bo2 a2 tm_s)) u)).
+Proof. intros; cbn; reflexivity. Qed.
