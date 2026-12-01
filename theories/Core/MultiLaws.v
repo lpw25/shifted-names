@@ -162,6 +162,20 @@ Proof.
   rewrite (sc_unique c1 c2), (IH _ _ _ _ _ x1 x2); reflexivity.
 Qed.
 
+Fixpoint const_ar (m : nat) : arity m := match m with 0 => unit | S m => fun _ => const_ar m end.
+
+Fixpoint const_val (m : nat) : forall K : vec m, uncurry m (const_ar m) K :=
+  match m with 0 => fun _ => tt | S m => fun K => const_val m (second K) end.
+
+(** The family with no sorts, for out-of-range lookups. *)
+Definition dfam (n : nat) : fam n := mkfam [] (const_ar _).
+
+(** The sort number of position [i] of a list starting at sort [o]. *)
+Fixpoint plus_r (o i : nat) : nat := match i with 0 => o | S i => plus_r (S o) i end.
+
+Lemma plus_r_spec o i : plus_r o i = o + i.
+Proof. revert o; induction i as [|i IH]; intros o; cbn; [lia|rewrite IH; lia]. Qed.
+
 (** ** The laws *)
 Section KLaws.
 Context {n : nat} (sig : list (fam n)).
@@ -204,6 +218,29 @@ Definition ctor (s : fam n) (g : nat) : Type := forall K, var (get _ (cnt (f_mas
 
 Fixpoint ctors (l : list (fam n)) (o : nat) : Type :=
   match l with [] => unit | s :: l => both (ctor s o) (ctors l (S o)) end.
+
+(** The family, constructor and function at position [i]. *)
+Fixpoint fnth (l : list (fam n)) (i : nat) : fam n :=
+  match l with [] => dfam n | s :: l => match i with 0 => s | S i => fnth l i end end.
+
+Fixpoint cget (l : list (fam n)) (o i : nat) : ctors l o -> ctor (fnth l i) (plus_r o i) :=
+  match l with
+  | [] => fun _ K _ => const_val _ K
+  | s :: l => fun cs => match i with 0 => first cs | S i => cget l (S o) i (second cs) end
+  end.
+
+Fixpoint kget (l : list (fam n)) (i : nat) : klts l -> klt (fnth l i) :=
+  match l with
+  | [] => fun _ K L _ _ => const_val _ L
+  | s :: l => fun ks => match i with 0 => first ks | S i => kget l i (second ks) end
+  end.
+
+(** A morphism's part at position [i]. *)
+Fixpoint mpart (l : list (fam n)) (o i : nat) {S0 B M} : morphs l o S0 B M -> part (fnth l i) (plus_r o i) S0 B M (lbit (fnth l i) (plus_r o i) S0) :=
+  match l with
+  | [] => fun _ _ K L _ _ => const_val _ L
+  | s :: l => fun f => match i with 0 => first f | S i => mpart l (S o) i (second f) end
+  end.
 
 (** A part that gives back the variable, by the constructor [c]. *)
 Definition partid (F : fam n) (o : nat) (c : ctor F o) {S0 B M} (p : part F o S0 B M (lbit F o S0)) : Prop :=
@@ -251,6 +288,13 @@ Record kl_laws (F : fam n) (k : klt F) : Prop := {
   kl_comp : forall K Lm L (f : sub sig F K Lm) (g : sub sig F Lm L) (h : sub sig F K L),
     is_comp f g h -> forall t, k Lm L g (k K Lm f t) = k K L h t;
   kl_ext : forall K L (f g : sub sig F K L), is_ext f g -> forall t, k K L f t = k K L g t }.
+
+(** A family's function on its variable constructor: the variable case. *)
+Definition kl_var_at (i : nat) : Prop :=
+  forall K L (f : sub sig (fnth sig i) K L) v,
+  kget sig i ks K L f (cget sig 0 i cs K v) = at_var_gen (fnth sig i) (plus_r 0 i) f (mpart sig 0 i (sf f)) (cget sig 0 i cs) v.
+
+Definition kl_vars : Prop := forall i, i < length sig -> kl_var_at i.
 
 Lemma mask_lt k m idx p : nthb p (mask_from k m idx) = true -> p < m.
 Proof.
@@ -545,6 +589,14 @@ Ltac kl_head t := lazymatch t with ?f _ => kl_head f | _ => t end.
 
 (** Through the constructors on both sides, no further. *)
 Ltac kl_congr := repeat (match goal with |- ?l = _ => let h := kl_head l in is_constructor h; f_equal end).
+
+(** Each family's function on its variable constructor, by computation. *)
+Ltac kleisli_vars :=
+  let rec go :=
+    first [ let i := fresh "i" in let Hi := fresh "Hi" in intros i Hi; exfalso; lia
+          | let i := fresh "i" in let Hi := fresh "Hi" in
+            intros [|i] Hi; [unfold kl_var_at; intros; reflexivity|apply PeanoNat.Nat.succ_lt_mono in Hi; revert i Hi; go] ] in
+  let i := fresh "i" in let Hi := fresh "Hi" in intros i Hi; cbn in Hi; revert i Hi; go.
 
 Ltac kleisli_laws :=
   constructor;

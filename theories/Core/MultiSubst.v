@@ -794,20 +794,9 @@ Proof. destruct w as [[x|] j]; unfold shc; cbn [v_label v_index]; [reflexivity|]
 
 (** ** Vectors and masks *)
 
-Fixpoint const_ar (m : nat) : arity m := match m with 0 => unit | S m => fun _ => const_ar m end.
-
-Fixpoint const_val (m : nat) : forall K : vec m, uncurry m (const_ar m) K :=
-  match m with 0 => fun _ => tt | S m => fun K => const_val m (second K) end.
-
-(** The family with no sorts, for out-of-range lookups. *)
-Definition dfam (n : nat) : fam n := mkfam [] (const_ar _).
-
 Fixpoint allT (n : nat) : list bool := match n with 0 => [] | S n => true :: allT n end.
 
 Fixpoint single (g : nat) : list bool := match g with 0 => [true] | S g => false :: single g end.
-
-(** The sort number of position [i] of a list starting at sort [o]. *)
-Fixpoint plus_r (o i : nat) : nat := match i with 0 => o | S i => plus_r (S o) i end.
 
 Fixpoint tabulate (n : nat) : (nat -> nat) -> vec n :=
   match n with 0 => fun _ => tt | S n => fun f => pair (f 0) (tabulate n (fun g => f (S g))) end.
@@ -953,9 +942,6 @@ Qed.
 Lemma nthb_allT n p : p < n -> nthb p (allT n) = true.
 Proof. revert p; induction n as [|n IH]; intros [|p] H; cbn [allT nthb hd tl]; try lia; try reflexivity; apply IH; lia. Qed.
 
-Lemma plus_r_spec o i : plus_r o i = o + i.
-Proof. revert o; induction i as [|i IH]; intros o; cbn; [lia|rewrite IH; lia]. Qed.
-
 Lemma Is_true_s_andl a b : Is_true_s (a && b)%bool -> Is_true_s a.
 Proof. destruct a; [intros; exact stt|intros []]. Qed.
 
@@ -989,21 +975,6 @@ Qed.
 
 Section ASub.
 Context {n : nat} (sig : list (fam n)).
-
-Fixpoint fnth (l : list (fam n)) (i : nat) : fam n :=
-  match l with [] => dfam n | s :: l => match i with 0 => s | S i => fnth l i end end.
-
-Fixpoint cget (l : list (fam n)) (o i : nat) : ctors l o -> ctor (fnth l i) (plus_r o i) :=
-  match l with
-  | [] => fun _ K _ => const_val _ K
-  | s :: l => fun cs => match i with 0 => first cs | S i => cget l (S o) i (second cs) end
-  end.
-
-Fixpoint kget (l : list (fam n)) (i : nat) : klts sig l -> klt sig (fnth l i) :=
-  match l with
-  | [] => fun _ K L _ _ => const_val _ L
-  | s :: l => fun ks => match i with 0 => first ks | S i => kget l i (second ks) end
-  end.
 
 (** *** Morphisms with one sort's part given, the others' built *)
 

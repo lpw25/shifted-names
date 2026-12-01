@@ -85,3 +85,7 @@ Proof. cbn [kl_tm]; f_equal; apply (asub_lift sysF 1 stt Bo stt csF _ ksF tm_law
 Example tysub_tlam {N M} Bo (a : adj (pterm sysF 0 Bo) N M) (u : tm (S N) (first (second Bo))) :
   kl_tm (tysub Bo a tm_s) (tlam u) = tlam (kl_tm (tysub Bo (lift a) tm_s) u).
 Proof. cbn [kl_tm]; f_equal; apply (asub_lift sysF 0 stt Bo stt csF _ ksF ty_laws a tm_s kl_tm tm_laws). Qed.
+
+(** Each family's function on its variable constructor. *)
+Lemma sysF_vars : kl_vars sysF ksF csF.
+Proof. kleisli_vars. Qed.
