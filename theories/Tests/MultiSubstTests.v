@@ -113,3 +113,28 @@ Example tysub_comp {N M P} Bo (a : adj (pterm sysF 0 Bo) N M) (b : adj (pterm sy
     (t : tm @ restr (f_mask tm_s) 2 (upd 2 0 N Bo)) :
   kl_tm (tysub Bo b tm_s) (kl_tm (tysub Bo a tm_s) t) = kl_tm (tysub Bo (compose b a) tm_s) t.
 Proof. exact (asub_comp sysF stt csF ksF 0 stt Bo sysF_vars ty_laws a b tm_s kl_tm tm_laws _ _ _ t). Qed.
+
+(** ** Several sorts at once: types and terms in one pass *)
+Section Both.
+Context (Nty Mty Ntm Mtm : nat) (aty : adj (pterm sysF 0 (pair Mty (pair Mtm tt))) Nty Mty)
+  (atm : adj (pterm sysF 1 (pair Mty (pair Mtm tt))) Ntm Mtm).
+Let Vb : vec 2 := pair Nty (pair Ntm tt).
+Let Wb : vec 2 := pair Mty (pair Mtm tt).
+Let db : mdata [true; true] sysF 0 :=
+  pair {| sd_Bo := Wb; sd_N := Nty; sd_M := Mty; sd_a := aty |} (pair {| sd_Bo := Wb; sd_N := Ntm; sd_M := Mtm; sd_a := atm |} tt).
+Lemma db_ok : Is_true_s (mok [true; true] sysF 0 Vb Wb db). Proof. msub_ok. Qed.
+
+(** The type annotation is substituted by the same substitution, on types. *)
+Goal forall (A : ty Nty) (u : tm Nty (S Ntm)),
+  kl_tm (msub sysF stt csF ksF [true; true] Vb Wb db db_ok tm_s) (lam A u)
+  = lam (kl_ty (msub sysF stt csF ksF [true; true] Vb Wb db db_ok ty_s) A)
+        (kl_tm (up 1 (msub sysF stt csF ksF [true; true] Vb Wb db db_ok tm_s)) u).
+Proof. intros; reflexivity. Qed.
+End Both.
+
+(** One sort: [asub] is the one-entry [msub]. *)
+Example tmsub_msub {N M} Bo (a : adj (pterm sysF 1 Bo) N M) (t : tm @ restr (f_mask tm_s) 2 (upd 2 1 N Bo)) :
+  kl_tm (tmsub Bo a tm_s) t
+  = kl_tm (msub_at sysF stt csF ksF (single 1) (upd 2 1 N Bo) (upd 2 1 M Bo) (aone sysF 1 Bo a) (aone_ok sysF 1 stt Bo a) tm_s
+             (rhere1 (f_mask tm_s) 2 1 N M Bo)) t.
+Proof. exact (asub_msub sysF stt csF ksF 1 stt Bo a tm_s kl_tm tm_laws _ t). Qed.

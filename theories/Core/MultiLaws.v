@@ -353,6 +353,14 @@ Proof.
   intros Hu; exact (H1 (Hs o Hu)).
 Qed.
 
+Lemma mext_intro l : forall o u S1 B1 M1 S2 B2 M2 (p1 : morphs l o S1 B1 M1) (p2 : morphs l o S2 B2 M2),
+  (forall q, q < length l -> nthb (plus_r o q) u = true -> partext (fnth l q) (plus_r o q) (mpart l o q p1) (mpart l o q p2)) ->
+  mext l o u p1 p2.
+Proof.
+  induction l as [|F l IH]; intros o u S1 B1 M1 S2 B2 M2 p1 p2 H; [exact I|].
+  split; [intros Hu; exact (H 0 ltac:(cbn; lia) Hu)|apply IH; intros q Hq Hu; exact (H (S q) ltac:(cbn; lia) Hu)].
+Qed.
+
 Lemma inact_id {F K L} (f : sub sig F K L) : inact f -> idsub f.
 Proof. intros H; apply mid_inact; [exact H|apply f_mask_lt]. Qed.
 

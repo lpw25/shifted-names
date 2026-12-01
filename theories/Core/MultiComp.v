@@ -28,7 +28,7 @@ Local Notation asb := (asub_at sig i Ht Bo Hw cs kli b Fi).
 (** [b] on a variable of the family: its morphism. *)
 Lemma b_var {Lm L} (xg : kdesc t (single gi) (upd n gi M Bo) (upd n gi P Bo) Lm L) w :
   kli Lm L (asb xg) (cget sig 0 i cs Lm w)
-  = ag rb M P 0 P top_HL (top_aok b) Lm L {| dS := single gi; dB := upd n gi M Bo; dM := upd n gi P Bo; dsh := zeros (n := n); dx := xg; dok := top_ok sig i Ht Bo M P |} w.
+  = ag rb M P 0 P top_HL (top_aok b) Lm L {| dS := single gi; dB := upd n gi M Bo; dM := upd n gi P Bo; dsh := zeros (n := n); dx := xg; dact := single_act i; dok := top_ok sig i Ht Bo M P |} w.
 Proof.
   pose proof (Is_true_s_elim Ht) as Hgm; pose proof (f_mask_lt _ _ Hgm) as Hgn; pose proof (fnth_lt _ _ _ Hgm) as Hil.
   pose proof (Hv i Hil) as HV; unfold kl_var_at in HV; rewrite HV; clear HV.
@@ -105,7 +105,7 @@ Proof.
   induction m as [|m IH]; intros ρ Hn Kx s L01 L02 HL1 HL2 Hx1 Hx2 K Lm L df xg dh v Dd Dsh DB; [lia|].
   pose proof (Is_true_s_elim Ht) as Hgm; pose proof (f_mask_lt _ _ Hgm) as Hgn; pose proof (fnth_lt _ _ _ Hgm) as Hil.
   pose proof (Is_true_s_elim Hx1) as Hx1b; pose proof (Is_true_s_elim Hx2) as Hx2b.
-  set (dg := {| dS := single gi; dB := upd n gi M Bo; dM := upd n gi P Bo; dsh := zeros (n := n); dx := xg; dok := top_ok sig i Ht Bo M P |} : dstep sig i Bo M P Lm L).
+  set (dg := {| dS := single gi; dB := upd n gi M Bo; dM := upd n gi P Bo; dsh := zeros (n := n); dx := xg; dact := single_act i; dok := top_ok sig i Ht Bo M P |} : dstep sig i Bo M P Lm L).
   (* the depths: [b]'s is [s] past [a]'s *)
   assert (Dg : vd (dext sig i Ht Bo _ _ _ _ dg) = s + vd (dext sig i Ht Bo _ _ _ _ df)).
   { unfold dg; cbn [dext vd dx dS dB dM dsh]. destruct (kd_eqs _ xg _ Hgm Hgn) as [E1 _].
