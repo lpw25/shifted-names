@@ -127,17 +127,17 @@ Fixpoint under (S0 : list bool) (n t : nat) : forall {B M K L}, dsc S0 n B M K L
   end.
 
 (** Whether no sort of a step is active: then a family goes unchanged. *)
+Definition cstep {m b B0 M0 K0 L0} {K L : vec m} (c : sc b B0 M0 K0 L0)
+    (r : option (forall P' : arity m, P' @ K -> P' @ L)) : option (forall P : arity (S m), (P K0) @ K -> (P L0) @ L) :=
+  match c in sc b1 B1 M1 K1 L1 return option (forall P : arity (S m), (P K1) @ K -> (P L1) @ L) with
+  | act _ => None
+  | pas _ => match r with Some c => Some (fun P p => c (P _) p) | None => None end
+  end.
+
 Fixpoint cut (n : nat) : forall {S0 B M K L}, dsc S0 n B M K L -> option (forall P : arity n, P @ K -> P @ L) :=
   match n with
   | 0 => fun _ _ _ _ _ _ => Some (fun P p => p)
-  | S n => fun S0 B M K L x =>
-      match first x in sc b B0 M0 K0 L0 return
-        option (forall P', P' @ second K -> P' @ second L) ->
-        option (forall P : arity (S n), (P K0) @ second K -> (P L0) @ second L)
-      with
-      | act _ => fun _ => None
-      | pas _ => fun r => match r with Some c => Some (fun P p => c (P _) p) | None => None end
-      end (cut n (second x))
+  | S n => fun S0 B M K L x => cstep (first x) (cut n (second x))
   end.
 
 (** A family's step narrowed to the sorts of a family inside it ([u]'s
@@ -162,16 +162,19 @@ Arguments is_act {A Bt} a.
 Arguments is_pas {A Bt} b.
 
 (** One sort's entry: active, or its scope the same on both sides. *)
+Definition csel {b B0 M0 K0 L0} (c : sc b B0 M0 K0 L0) : choice (Is_true_s b) (forall P : nat -> Type, P K0 -> P L0) :=
+  match c in sc b1 B1 M1 K1 L1 return choice (Is_true_s b1) (forall P : nat -> Type, P K1 -> P L1) with
+  | act _ => is_act stt
+  | pas _ => is_pas (fun P p => p)
+  end.
+
 Fixpoint dsel (n i : nat) : forall {S0 B M K L}, dsc S0 n B M K L ->
     choice (Is_true_s (nthb i S0)) (forall P : nat -> Type, P (get n i K) -> P (get n i L)) :=
   match n with
   | 0 => fun _ _ _ _ _ _ => is_pas (fun P p => p)
   | S n => fun S0 B M K L x =>
       match i with
-      | 0 => match first x in sc b B0 M0 K0 L0 return choice (Is_true_s b) (forall P : nat -> Type, P K0 -> P L0) with
-             | act _ => is_act stt
-             | pas _ => is_pas (fun P p => p)
-             end
+      | 0 => csel (first x)
       | S i => dsel n i (second x)
       end
   end.
@@ -204,21 +207,24 @@ Definition kdesc (t : list bool) (S0 : list bool) (B M : vec n) (K L : vec (cnt 
 Definition part (s : fam) (g : nat) (S0 : list bool) (B M : vec n) (b : bool) : Type :=
   Is_true_s b -> forall K L, kdesc (f_mask s) S0 B M K L -> var (get _ (cnt (f_mask s) g) K) -> f_fam s @ L.
 
-Fixpoint morphs (sig : list fam) (g : nat) (S0 Sc : list bool) (B M : vec n) : Type :=
+(** Sort [g]'s bit, seen from its family [s]: whether it is active. *)
+Definition lbit (s : fam) (g : nat) (S0 : list bool) : bool := nthb (cnt (f_mask s) g) (restrS (f_mask s) n S0).
+
+Fixpoint morphs (sig : list fam) (g : nat) (S0 : list bool) (B M : vec n) : Type :=
   match sig with
   | [] => unit
-  | s :: sig => both (part s g S0 B M (hd Sc)) (morphs sig (S g) S0 (tl Sc) B M)
+  | s :: sig => both (part s g S0 B M (lbit s g S0)) (morphs sig (S g) S0 B M)
   end.
 
-Definition morph (sig : list fam) (S0 : list bool) (B M : vec n) : Type := morphs sig 0 S0 S0 B M.
+Definition morph (sig : list fam) (S0 : list bool) (B M : vec n) : Type := morphs sig 0 S0 B M.
 
-Fixpoint msel (sig : list fam) (o g : nat) (S0 Sc : list bool) (B M : vec n) : Type :=
+Fixpoint msel (sig : list fam) (o g : nat) (S0 : list bool) (B M : vec n) : Type :=
   match sig with
   | [] => unit
-  | s :: sig => match g with 0 => part s o S0 B M (hd Sc) | S g => msel sig (S o) g S0 (tl Sc) B M end
+  | s :: sig => match g with 0 => part s o S0 B M (lbit s o S0) | S g => msel sig (S o) g S0 B M end
   end.
 
-Fixpoint mget (sig : list fam) (o g : nat) {S0 Sc B M} : morphs sig o S0 Sc B M -> msel sig o g S0 Sc B M :=
+Fixpoint mget (sig : list fam) (o g : nat) {S0 B M} : morphs sig o S0 B M -> msel sig o g S0 B M :=
   match sig with
   | [] => fun f => f
   | s :: sig => fun f => match g with 0 => first f | S g => mget sig (S o) g (second f) end
@@ -228,8 +234,10 @@ Fixpoint mget (sig : list fam) (o g : nat) {S0 Sc B M} : morphs sig o S0 Sc B M 
 
     From a family's scopes [K] to [L]: which sorts are substituted, their
     morphism, and the binders gone under. *)
+Set Primitive Projections.
 Record sub (sig : list fam) (F : fam) (K L : vec (cnt (f_mask F) n)) : Type := mksub {
   sS : list bool; sB : vec n; sM : vec n; sf : morph sig sS sB sM; sx : kdesc (f_mask F) sS sB sM K L }.
+Unset Primitive Projections.
 Arguments mksub {sig F K L} sS sB sM sf sx.
 Arguments sS {sig F K L} _.
 Arguments sB {sig F K L} _.
