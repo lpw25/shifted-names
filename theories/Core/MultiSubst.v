@@ -652,6 +652,22 @@ Lemma gtop_pay {N M K L} (a : adj term N M) (dx : D N M K L) v u ρ HL' Hρ :
   gtop a K L dx v = pres _ _ K L dx u (ggapply0 ρ (projT1 u) M (vd (dext _ _ _ _ dx)) (lout L) HL' Hρ).
 Proof. apply ggapply0_pay. Qed.
 
+(** The identity gives back the variable. *)
+Lemma gtop_identity {N K L} (dx : D N N K L) v H : gtop identity K L dx v = vres K L (var_raw v) H.
+Proof.
+  set (e := dext _ _ _ _ dx).
+  destruct (option_cases (v_label (var_raw v))) as [[y El]|El];
+    [|destruct (lt_dec (v_index (var_raw v)) (vd e)) as [Hi|Hi]].
+  2: { exact (gtop_inner identity dx v H El Hi). }
+  all: assert (Hr : outer (vd e) (var_raw v)) by (unfold outer; intros; first [lia|congruence]).
+  all: assert (Hn : napply (radj_n (adj_raw (@identity term N))) (rdown (vd e) (var_raw v))
+                    = inl (rdown (vd e) (var_raw v))) by apply napply_identity.
+  all: assert (H' : Is_true_s (wf_var (lout L) (rup (vd e) (rdown (vd e) (var_raw v)))))
+         by (rewrite (up_down _ _ Hr); exact H).
+  all: rewrite (gtop_var identity dx v _ H' Hr Hn).
+  all: apply vres_eq, up_down, Hr.
+Qed.
+
 (** ** Under one more binder of the sort *)
 
 Ltac sq := apply Is_true_s_intro.
@@ -968,6 +984,48 @@ Fixpoint aparts (l : list (fam n)) (o i : nat) {S0 B M GI} (f : opart S0 B M GI)
       end EG p
   end.
 
+(** *** What the relations on morphisms say of these *)
+
+Lemma mid_fparts (u : list bool) l : forall o S0 B M GI (f : opart S0 B M GI) cs hw H,
+  (forall s g c Hg Hne, nthb g u = true -> nthb g S0 = true -> partid s g c (f s g c Hg Hne)) ->
+  mid l o u cs (fparts l o f cs hw H).
+Proof.
+  induction l as [|s l IH]; intros o S0 B M GI f cs hw H Hf; [exact I|].
+  split; [apply Hf|apply IH, Hf].
+Qed.
+
+Lemma mid_aparts (u : list bool) l : forall o i S0 B M GI (f : opart S0 B M GI) EG p cs hw,
+  (forall s g c Hg Hne, nthb g u = true -> nthb g S0 = true -> partid s g c (f s g c Hg Hne)) ->
+  (nthb (plus_r o i) u = true -> nthb (plus_r o i) S0 = true -> partid (fnth l i) (plus_r o i) (cget l o i cs) p) ->
+  mid l o u cs (aparts l o i f EG p cs hw).
+Proof.
+  induction l as [|s l IH]; intros o i S0 B M GI f EG p cs hw Hf Hp; [exact I|].
+  destruct i as [|i]; split.
+  - exact Hp.
+  - apply mid_fparts, Hf.
+  - apply Hf.
+  - apply IH; [exact Hf|exact Hp].
+Qed.
+
+Lemma mext_fparts (u : list bool) l : forall o S0 B M GI (f : opart S0 B M GI) cs hw H,
+  mext l o u (fparts l o f cs hw H) (fparts l o f cs hw H).
+Proof.
+  induction l as [|s l IH]; intros o S0 B M GI f cs hw H; [exact I|].
+  split; [intros _; apply partext_same; reflexivity|apply IH].
+Qed.
+
+Lemma mext_aparts (u : list bool) l : forall o i S0 B M GI (f : opart S0 B M GI) EG p1 p2 cs hw,
+  (nthb (plus_r o i) u = true -> partext (fnth l i) (plus_r o i) p1 p2) ->
+  mext l o u (aparts l o i f EG p1 cs hw) (aparts l o i f EG p2 cs hw).
+Proof.
+  induction l as [|s l IH]; intros o i S0 B M GI f EG p1 p2 cs hw Hp; [exact I|].
+  destruct i as [|i]; split.
+  - exact Hp.
+  - apply mext_fparts.
+  - intros _; apply partext_same; reflexivity.
+  - apply IH, Hp.
+Qed.
+
 (** A sort shifted past [k] more binders: its variable, moved out. *)
 Lemma shift_ok (s : fam n) g k {S0 B M K L} (x : kdesc (f_mask s) S0 B M K L) (v : var (get _ (cnt (f_mask s) g) K))
   (Hg : nthb g (f_mask s) = true) (E : nthb g S0 = true -> get n g M = k + get n g B) (Hb : Is_true_s (lbit s g S0)) :
@@ -1138,6 +1196,30 @@ Definition asub {N M} (a : adj pterm N M) (F : fam n) :
     (aparts sig 0 i (off_part gi) eq_refl
        (fun _ K L x v => amorph a K L (mkd (single gi) (upd n gi M Bo) zeros x (top_ok M)) v) cs Hw)
     (rhere1 (f_mask F) n gi N M Bo).
+
+(** *** The laws *)
+
+Context (ks : klts sig sig) (HL : kl_laws sig ks cs Fi kl).
+
+(** A payload's result depends on its morphism only through its values. *)
+Lemma apres_ext Kx L0 K L (d : dstep Kx L0 K L) u m1 m2 :
+  (forall K' L' d' v', m1 K' L' d' v' = m2 K' L' d' v') -> pres Kx L0 K L d u m1 = pres Kx L0 K L d u m2.
+Proof.
+  intros E; unfold pres; apply (kl_ext _ _ _ _ _ HL); split; [reflexivity|].
+  apply mext_aparts; intros _ H1 H2 K' L' x1 x2 v.
+  assert (Ex : x1 = x2) by apply dsc_unique. subst x2; apply E.
+Qed.
+
+(** Substitution by the identity. *)
+Theorem asub_id {N} (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) t :
+  k _ _ (asub (N := N) identity F) t = t.
+Proof.
+  apply (kl_id _ _ _ _ _ HF); unfold idsub; cbn [asub sf].
+  apply mid_aparts.
+  - intros s g c Hg Hne _ Hs; rewrite nthb_single in Hs; apply Nat.eqb_eq in Hs; contradiction.
+  - intros _ _ H K' L' x v H'; unfold amorph.
+    exact (gtop_identity _ _ dstep dext _ vres pres apres_ext _ v H').
+Qed.
 
 End Inst.
 End ASub.

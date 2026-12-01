@@ -116,6 +116,52 @@ Proof.
   - apply IH; intros j Hj Hjt; exact (H (S j) ltac:(lia) Hjt).
 Qed.
 
+(** ** A step between given scopes is unique *)
+
+Definition pnat_dec : forall x y : nat * nat, {x = y} + {x <> y}.
+Proof. decide equality; apply Nat.eq_dec. Defined.
+
+Lemma ext_unique_gen {N M} : forall K L (e1 : ext N M K L) K' L' (e2 : ext N M K' L'),
+  ext_depth e1 = ext_depth e2 ->
+  existT (fun KL : nat * nat => ext N M (fst KL) (snd KL)) (K, L) e1 = existT _ (K', L') e2.
+Proof.
+  intros K L e1; induction e1 as [|K L e1 IH]; intros K' L' e2 Hd; destruct e2 as [|K0 L0 e2]; cbn in Hd;
+    try discriminate; [reflexivity|].
+  injection Hd as Hd; specialize (IH _ _ e2 Hd).
+  exact (f_equal (fun p : {KL : nat * nat & ext N M (fst KL) (snd KL)} =>
+                    existT (fun KL : nat * nat => ext N M (fst KL) (snd KL)) (S (fst (projT1 p)), S (snd (projT1 p))) (ext_under (projT2 p))) IH).
+Qed.
+
+Lemma ext_unique {N M K L} (e1 e2 : ext N M K L) : e1 = e2.
+Proof.
+  apply (inj_pair2_eq_dec _ pnat_dec (fun KL : nat * nat => ext N M (fst KL) (snd KL)) (K, L)).
+  apply ext_unique_gen.
+  pose proof (ext_depth_K e1); pose proof (ext_depth_K e2); lia.
+Qed.
+
+Definition scix_dec : forall x y : bool * nat * nat * nat * nat, {x = y} + {x <> y}.
+Proof. repeat decide equality. Defined.
+
+Definition scT (x : bool * nat * nat * nat * nat) : Type :=
+  match x with (b, B, M, K, L) => sc b B M K L end.
+
+Lemma sc_unique_gen {b B M K L} (c1 : sc b B M K L) {b' B' M' K' L'} (c2 : sc b' B' M' K' L') :
+  (b, B, M, K, L) = (b', B', M', K', L') -> existT scT (b, B, M, K, L) c1 = existT scT (b', B', M', K', L') c2.
+Proof.
+  destruct c1 as [B M K L e1|B M K e1], c2 as [B' M' K' L' e2|B' M' K' e2]; intros E; inversion E; subst;
+    rewrite (ext_unique e1 e2); reflexivity.
+Qed.
+
+Lemma sc_unique {b B M K L} (c1 c2 : sc b B M K L) : c1 = c2.
+Proof. exact (inj_pair2_eq_dec _ scix_dec scT (b, B, M, K, L) c1 c2 (sc_unique_gen c1 c2 eq_refl)). Qed.
+
+Lemma dsc_unique m : forall S0 B M K L (x1 x2 : dsc S0 m B M K L), x1 = x2.
+Proof.
+  induction m as [|m IH]; intros S0 B M K L x1 x2; [destruct x1, x2; reflexivity|].
+  destruct x1 as [c1 x1], x2 as [c2 x2]; cbn in *.
+  rewrite (sc_unique c1 c2), (IH _ _ _ _ _ x1 x2); reflexivity.
+Qed.
+
 (** ** The laws *)
 Section KLaws.
 Context {n : nat} (sig : list (fam n)).
@@ -176,6 +222,13 @@ Definition partext (F : fam n) (o : nat) {S1 B1 M1 S2 B2 M2}
     (p1 : part F o S1 B1 M1 (lbit F o S1)) (p2 : part F o S2 B2 M2 (lbit F o S2)) : Prop :=
   forall H1 H2 K' L' (x1 : kdesc (f_mask F) S1 B1 M1 K' L') (x2 : kdesc (f_mask F) S2 B2 M2 K' L') v,
   p1 H1 K' L' x1 v = p2 H2 K' L' x2 v.
+
+Lemma partext_same (F : fam n) (o : nat) {S0 B M} (p1 p2 : part F o S0 B M (lbit F o S0)) :
+  (forall H K' L' x v, p1 H K' L' x v = p2 H K' L' x v) -> partext F o p1 p2.
+Proof.
+  intros E H1 H2 K' L' x1 x2 v.
+  assert (Ex : x1 = x2) by apply dsc_unique. subst x2; apply E.
+Qed.
 
 Fixpoint mext (l : list (fam n)) (o : nat) (u : list bool) {S1 B1 M1 S2 B2 M2} :
     morphs l o S1 B1 M1 -> morphs l o S2 B2 M2 -> Prop :=

@@ -60,3 +60,17 @@ Proof. reflexivity. Qed.
 Goal forall (u : tm 1 3) (A : ty 0),
   kl_tm (tysub Bo2 a2 tm_s) (app (tmvar bvar0) (tlam u)) = app (tmvar bvar0) (tlam (kl_tm (up 0 (tysub Bo2 a2 tm_s)) u)).
 Proof. intros; cbn; reflexivity. Qed.
+
+(** ** Laws *)
+Lemma ty_laws : kl_laws sysF ksF csF ty_s kl_ty.
+Proof. kleisli_laws. Qed.
+
+Lemma tm_laws : kl_laws sysF ksF csF tm_s kl_tm.
+Proof. pose proof ty_laws. kleisli_laws. Qed.
+
+(** Substituting the identity, for types in terms and for terms. *)
+Example tysub_id {N} Bo (t : tm @ restr (f_mask tm_s) 2 (upd 2 0 N Bo)) : kl_tm (tysub Bo identity tm_s) t = t.
+Proof. exact (asub_id sysF 0 stt Bo stt csF _ ksF ty_laws tm_s kl_tm tm_laws t). Qed.
+
+Example tmsub_id {N} Bo (t : tm @ restr (f_mask tm_s) 2 (upd 2 1 N Bo)) : kl_tm (tmsub Bo identity tm_s) t = t.
+Proof. exact (asub_id sysF 1 stt Bo stt csF _ ksF tm_laws tm_s kl_tm tm_laws t). Qed.
