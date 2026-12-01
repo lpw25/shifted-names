@@ -1,7 +1,7 @@
 (** The full-vector design on System F: the Kleisli functions as the user
     writes them, a term-only substitution leaving the types alone, and the
     laws, each case a lemma of [MultiLaws.v] or the induction hypothesis. *)
-From Stdlib Require Import List StrictProp.
+From Stdlib Require Import List StrictProp Lia.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
 From ShiftedNames.Core Require Import Multi MultiLaws.
 Import ListNotations.
