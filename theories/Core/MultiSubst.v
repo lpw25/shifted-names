@@ -1810,6 +1810,19 @@ Proof.
     + intros u m; apply pres_eqsh, sh_of_eqL.
 Qed.
 
+(** Entries given position by position. *)
+Fixpoint mfrom (l : list (fam n)) (o : nat) (f : forall q, ent (nthb (plus_r o q) S0) (fnth l q) (plus_r o q)) {struct l} : mdata l o.
+Proof.
+  destruct l as [|s l]; [exact tt|].
+  exact (pair (f 0) (mfrom l (S o) (fun q => f (S q)))).
+Defined.
+
+Lemma mdget_mfrom l : forall o f q, q < length l -> mdget l o q (mfrom l o f) = f q.
+Proof.
+  induction l as [|s l IH]; intros o f q Hq; [cbn in Hq; lia|].
+  destruct q as [|q]; [reflexivity|exact (IH (S o) (fun q => f (S q)) q ltac:(cbn in Hq; lia))].
+Qed.
+
 End MSub.
 
 (** ** One sort: [asub] is a substitution of the one sort *)

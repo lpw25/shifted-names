@@ -928,3 +928,89 @@ Proof.
 Qed.
 
 End MOther2.
+
+(** *** Several sorts: under a binder of an inactive sort, every entry's payloads weakened *)
+Section MOther3.
+Context {n : nat} (sig : list (fam n)) (Hw : Is_true_s (wfs sig 0)) (cs : ctors sig 0) (ks : klts sig sig).
+Context (S0 : list bool) (Hv : kl_vars sig ks cs)
+  (HLs : forall q, q < length sig -> kl_laws sig ks cs (fnth sig q) (kget sig sig q ks)).
+Context (jp : nat) (Hj : Is_true_s (nthb (plus_r 0 jp) (f_mask (fnth sig jp)))) (Hjoff : nthb (plus_r 0 jp) S0 = false) (c : nat).
+Local Notation j := (plus_r 0 jp).
+
+Lemma neS q b (Eb : nthb (plus_r 0 q) S0 = b) (Ebt : b = true) : Is_true_s (negb (Nat.eqb j (plus_r 0 q))).
+Proof.
+  rewrite Ebt in Eb; apply Is_true_s_intro, Bool.negb_true_iff, Nat.eqb_neq; intros E.
+  rewrite <- E, Hjoff in Eb; discriminate.
+Qed.
+
+(** The shifts of steps from the payloads' scopes and from them past [c] more of [j]. *)
+Lemma sh_rel q Bo {Kx L0 K1 K2 L} (d1 : dstep sig q Bo Kx L0 K1 L) (d2 : dstep sig q (Bo' jp c Bo) Kx L0 K2 L)
+    g (Hg : g < n) (Eg : g <> plus_r 0 q) (Et : nthb g (f_mask (fnth sig q)) = true) :
+  get n g (sh_of sig q Bo d1) = (if Nat.eqb g j then c else 0) + get n g (sh_of sig q (Bo' jp c Bo) d2).
+Proof.
+  pose proof (sh_of_L sig q Bo d1 g Hg Eg Et) as S1; pose proof (sh_of_L sig q (Bo' jp c Bo) d2 g Hg Eg Et) as S2.
+  rewrite S1 in S2; unfold MultiPMap.Bo' in S2 |- *; rewrite get_upd in S2.
+  destruct (Nat.eqb g j) eqn:Ej; cbv beta iota in S2 |- *; [|lia].
+  apply Nat.eqb_eq in Ej; subst g; apply Nat.ltb_lt in Hg; rewrite Hg in S2; lia.
+Qed.
+
+(** An entry's payloads weakened past [c] binders of sort [j]. *)
+Definition wkentb (q : nat) (b : bool) (Eb : nthb (plus_r 0 q) S0 = b) :
+    ent b (fnth sig q) (plus_r 0 q) -> ent b (fnth sig q) (plus_r 0 q) :=
+  match b as b0 return nthb (plus_r 0 q) S0 = b0 -> ent b0 (fnth sig q) (plus_r 0 q) -> ent b0 (fnth sig q) (plus_r 0 q) with
+  | true => fun Eb e =>
+      {| sd_Bo := Bo' jp c (sd_Bo _ _ e); sd_N := sd_N _ _ e; sd_M := sd_M _ _ e;
+         sd_a := pmap (wkp sig Hw cs ks q jp Hj (neS q true Eb eq_refl) c (sd_Bo _ _ e)) (sd_a _ _ e) |}
+  | false => fun _ e => e
+  end Eb.
+
+Definition wdata (d : mdata S0 sig 0) : mdata S0 sig 0 :=
+  mfrom S0 sig 0 (fun q => wkentb q (nthb (plus_r 0 q) S0) eq_refl (mdget S0 sig 0 q d)).
+
+Lemma ecast_wkentb q b Eb (E : true = b) e (Hn : Is_true_s (negb (Nat.eqb j (plus_r 0 q)))) :
+  ecast E (wkentb q b Eb e)
+  = {| sd_Bo := Bo' jp c (sd_Bo _ _ (ecast E e)); sd_N := sd_N _ _ (ecast E e); sd_M := sd_M _ _ (ecast E e);
+       sd_a := pmap (wkp sig Hw cs ks q jp Hj Hn c (sd_Bo _ _ (ecast E e))) (sd_a _ _ (ecast E e)) |}.
+Proof. destruct E; reflexivity. Qed.
+
+Theorem msub_other V W d Hok Hok' (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {K L}
+    (x1 : kdesc (f_mask F) S0 V W K L)
+    (x2 : kdesc (f_mask F) S0 (upd n j (c + get n j V) V) (upd n j (c + get n j W) W) K L) t :
+  k K L (msub_at sig Hw cs ks S0 V W d Hok F x1) t = k K L (msub_at sig Hw cs ks S0 _ _ (wdata d) Hok' F x2) t.
+Proof.
+  apply (kl_ext _ _ _ _ _ HF); split; [reflexivity|]; cbn [msub_at sf sS sB sM sx].
+  apply mext_intro; intros q Hq _; rewrite !mpart_mbuild by exact Hq.
+  intros H1 H2 K' L' y1 y2 v.
+  destruct (nthb (plus_r 0 q) S0) eqn:Eb.
+  2: { exfalso; exact (pof_off sig Hw S0 q Eb H1). }
+  assert (Ebt : true = nthb (plus_r 0 q) S0) by (symmetry; exact Eb).
+  rewrite (pof_act sig Hw cs ks S0 q _ _ _ _ H1 K' L' y1 v Ebt), (pof_act sig Hw cs ks S0 q _ _ _ _ H2 K' L' y2 v Ebt).
+  repeat match goal with |- context [okb_cast ?a ?b ?c ?d ?e ?f ?g ?h ?i] =>
+    let Hc := fresh "Hc" in generalize (okb_cast a b c d e f g h i); intros Hc end.
+  pose proof (neS q _ Eb eq_refl) as Hn.
+  revert Hc Hc0; unfold wdata; rewrite mdget_mfrom by exact Hq.
+  rewrite (ecast_wkentb q _ eq_refl Ebt _ Hn); intros Hc Hc0.
+  set (e := ecast Ebt (mdget S0 sig 0 q d)) in *.
+  pose proof (Is_true_s_elim (Is_true_s_andl _ _ Hc)) as Hgm; pose proof (f_mask_lt _ _ Hgm) as Hgn.
+  assert (Hqj : plus_r 0 q <> j) by (pose proof (Is_true_s_elim Hn) as X; apply Bool.negb_true_iff, Nat.eqb_neq in X; congruence).
+  rewrite !amorph_ag0.
+  apply (other_gen sig Hw cs ks q (Is_true_s_andl _ _ Hc) jp Hj Hn c (sd_Bo _ _ e) Hv (HLs q Hq) (S (nnest (radj_n (adj_raw (sd_a _ _ e))))));
+    [apply Nat.lt_succ_diag_r|reflexivity| |].
+  - cbn [dext vd dx dS dB dM dsh].
+    destruct (kd_eqs _ y1 _ Hgm Hgn) as [E1 _]; destruct (kd_eqs _ y2 _ Hgm Hgn) as [E2 _].
+    apply Nat.eqb_neq in Hqj; rewrite get_upd, Hqj in E2; lia.
+  - intros g Hg; unfold Rsh, cj.
+    destruct (Nat.eqb g (plus_r 0 q)) eqn:Eg.
+    + apply Nat.eqb_eq in Eg; subst g; unfold sh_of; rewrite !get_tabulate by exact Hg; rewrite Nat.eqb_refl.
+      apply Nat.eqb_neq in Hqj; rewrite Hqj; reflexivity.
+    + apply Nat.eqb_neq in Eg.
+      destruct (nthb g (f_mask (fnth sig q))) eqn:Et.
+      * etransitivity; [eapply (sh_rel q _ _ _ g Hg Eg Et)|].
+        destruct (Nat.eqb g j) eqn:Ej; [|reflexivity].
+        apply Nat.eqb_eq in Ej; subst g; rewrite Et; reflexivity.
+      * unfold sh_of; rewrite !get_tabulate by exact Hg.
+        apply Nat.eqb_neq in Eg; rewrite Eg, Et.
+        destruct (Nat.eqb g j) eqn:Ej; [|reflexivity].
+        apply Nat.eqb_eq in Ej; subst g; rewrite Et; reflexivity.
+Qed.
+End MOther3.
