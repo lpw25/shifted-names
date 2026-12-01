@@ -874,8 +874,39 @@ Qed.
 Lemma nthb_allT n p : p < n -> nthb p (allT n) = true.
 Proof. revert p; induction n as [|n IH]; intros [|p] H; cbn [allT nthb hd tl]; try lia; try reflexivity; apply IH; lia. Qed.
 
+Lemma plus_r_spec o i : plus_r o i = o + i.
+Proof. revert o; induction i as [|i IH]; intros o; cbn; [lia|rewrite IH; lia]. Qed.
 
+Lemma Is_true_s_andl a b : Is_true_s (a && b)%bool -> Is_true_s a.
+Proof. destruct a; [intros; exact stt|intros []]. Qed.
 
+Lemma Is_true_s_andr a b : Is_true_s (a && b)%bool -> Is_true_s b.
+Proof. destruct a; [intros H; exact H|intros []]. Qed.
+
+(** Which sorts' scopes [M] are [sh] past [B] (all but [S1]'s, among [t]'s). *)
+Fixpoint dinvs (m : nat) (S1 t S0 : list bool) : vec m -> vec m -> vec m -> bool :=
+  match m with
+  | 0 => fun _ _ _ => true
+  | S m => fun B M sh =>
+      (implb (negb (hd S1) && hd t) (Nat.eqb (if hd S0 then first M else first B) (first sh + first B))
+       && dinvs m (tl S1) (tl t) (tl S0) (second B) (second M) (second sh))%bool
+  end.
+
+Lemma dinvs_spec m : forall S1 t S0 (B M sh : vec m),
+  dinvs m S1 t S0 B M sh = true <->
+  (forall g, g < m -> nthb g S1 = false -> nthb g t = true ->
+     (if nthb g S0 then get m g M else get m g B) = get m g sh + get m g B).
+Proof.
+  induction m as [|m IH]; intros S1 t S0 B M sh; [split; [intros _ g H; lia|reflexivity]|].
+  cbn [dinvs]; rewrite Bool.andb_true_iff, IH; split.
+  - intros [H1 H2] [|g] Hg E1 Et; cbn [nthb get] in *.
+    + rewrite E1, Et in H1; cbn in H1; apply Nat.eqb_eq, H1.
+    + apply H2; first [lia|assumption].
+  - intros H; split.
+    + destruct (hd S1) eqn:E1, (hd t) eqn:Et; cbn; try reflexivity.
+      apply Nat.eqb_eq, (H 0); cbn; first [lia|assumption].
+    + intros g Hg E1 Et; apply (H (S g)); cbn; first [lia|assumption].
+Qed.
 
 Section ASub.
 Context {n : nat} (sig : list (fam n)).
