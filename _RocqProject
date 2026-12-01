@@ -54,4 +54,4 @@ theories/Tests/CoreTests.v
 theories/Tests/NamesTests.v
 theories/Tests/SortsTests.v
 theories/Tests/PairTests.v
-theories/Tests/RightSortsTests.v
+theories/Tests/SortOrderTests.v
