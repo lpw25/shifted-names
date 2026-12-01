@@ -92,14 +92,13 @@ Proof. kleisli_vars. Qed.
 
 (** Under a type binder, a term substitution is that of the adjustment
     whose payloads are weakened by one type binder. *)
-Lemma ne10 : plus_r 0 0 <> plus_r 0 1. Proof. discriminate. Qed.
 
 Example tmsub_tlam {N M} Bo (a : adj (pterm sysF 1 Bo) N M) (u : tm (S (first Bo)) N) :
   kl_tm (tmsub Bo a tm_s) (tlam u)
-  = tlam (kl_tm (tmsub (Bo' 0 1 Bo) (pmap (wkp sysF stt csF ksF 1 0 stt ne10 1 Bo) a) tm_s) u).
+  = tlam (kl_tm (tmsub (Bo' 0 1 Bo) (pmap (wkp sysF stt csF ksF 1 0 stt stt 1 Bo) a) tm_s) u).
 Proof.
   cbn [kl_tm]; f_equal.
-  apply (asub_other sysF stt csF ksF 1 stt 0 stt ne10 1 Bo sysF_vars tm_laws a tm_s kl_tm tm_laws).
+  apply (asub_other sysF stt csF ksF 1 stt 0 stt stt 1 Bo sysF_vars tm_laws a tm_s kl_tm tm_laws).
 Qed.
 
 (** Substituting twice is substituting the composite, for terms and for

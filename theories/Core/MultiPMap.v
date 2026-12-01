@@ -661,7 +661,11 @@ Context (i : nat) (Ht : Is_true_s (nthb (plus_r 0 i) (f_mask (fnth sig i)))).
 Local Notation Fi := (fnth sig i).
 Local Notation gi := (plus_r 0 i).
 Local Notation t := (f_mask Fi).
-Context (jp : nat) (Hj : Is_true_s (nthb (plus_r 0 jp) (f_mask (fnth sig jp)))) (Hne : plus_r 0 jp <> plus_r 0 i).
+Context (jp : nat) (Hj : Is_true_s (nthb (plus_r 0 jp) (f_mask (fnth sig jp))))
+  (HneS : Is_true_s (negb (Nat.eqb (plus_r 0 jp) (plus_r 0 i)))).
+
+Lemma Hne : plus_r 0 jp <> plus_r 0 i.
+Proof. pose proof (Is_true_s_elim HneS) as H; apply Bool.negb_true_iff, Nat.eqb_neq in H; exact H. Qed.
 Local Notation j := (plus_r 0 jp).
 Context (c : nat) (Bo : vec n).
 
@@ -671,7 +675,7 @@ Definition Bo' : vec n := upd n j (c + get n j Bo) Bo.
 Lemma wE k : nthb j (single j) = true -> get n j (upd n gi k Bo') = c + get n j (upd n gi k Bo).
 Proof.
   intros _; unfold Bo'; pose proof (f_mask_lt _ _ (Is_true_s_elim Hj)) as Hl.
-  apply Nat.eqb_neq in Hne as Hne'; rewrite !get_upd, Hne', Nat.eqb_refl; apply Nat.ltb_lt in Hl; rewrite Hl; reflexivity.
+  pose proof Hne as Hne'; apply Nat.eqb_neq in Hne'; rewrite !get_upd, Hne', Nat.eqb_refl; apply Nat.ltb_lt in Hl; rewrite Hl; reflexivity.
 Qed.
 
 (** A payload weakened: sort [j] shifted by [c], by the family's function. *)
@@ -712,13 +716,16 @@ Context (i : nat) (Ht : Is_true_s (nthb (plus_r 0 i) (f_mask (fnth sig i)))).
 Local Notation Fi := (fnth sig i).
 Local Notation gi := (plus_r 0 i).
 Local Notation t := (f_mask Fi).
-Context (jp : nat) (Hj : Is_true_s (nthb (plus_r 0 jp) (f_mask (fnth sig jp)))) (Hne : plus_r 0 jp <> plus_r 0 i).
+Context (jp : nat) (Hj : Is_true_s (nthb (plus_r 0 jp) (f_mask (fnth sig jp))))
+  (HneS : Is_true_s (negb (Nat.eqb (plus_r 0 jp) (plus_r 0 i)))).
+
+Local Notation Hne := (Hne i jp HneS).
 Local Notation j := (plus_r 0 jp).
 Local Notation tj := (f_mask (fnth sig jp)).
 Context (c : nat) (Bo : vec n).
 Context (Hv : kl_vars sig ks cs).
 Local Notation Bo' := (Bo' jp c Bo).
-Local Notation wsub := (wsub sig Hw cs i jp Hj Hne c Bo).
+Local Notation wsub := (wsub sig Hw cs i jp Hj HneS c Bo).
 
 Lemma B12 k g : g <> j -> get n g (upd n gi k Bo') = get n g (upd n gi k Bo).
 Proof.
@@ -735,7 +742,7 @@ Lemma pc_j k L sh1 sh2 (Hs1 : Is_true_s (shb sig i Bo L k sh1)) (Hs2 : Is_true_s
 Proof.
   pose proof (fnth_lt _ _ _ (Is_true_s_elim Hj)) as Hjl.
   pose proof (Is_true_s_elim Hj) as Hjm; pose proof (f_mask_lt _ _ Hjm) as Hjn.
-  assert (Hji : jp <> i) by (intros ->; exact (Hne eq_refl)).
+  assert (Hji : jp <> i) by (intros Eji; apply Hne; rewrite Eji; reflexivity).
   unfold MultiPMap.wsub, nsub; cbn [sf sS sB sM sx].
   rewrite mpart_aparts_eq by exact Hjl.
   mp_ne Hjl Hji. mp_ne Hjl Hji.
@@ -798,7 +805,7 @@ Lemma pc_i k L sh1 sh2 (Hs1 : Is_true_s (shb sig i Bo L k sh1)) (Hs2 : Is_true_s
 Proof.
   pose proof (Is_true_s_elim Ht) as Hgm; pose proof (f_mask_lt _ _ Hgm) as Hgn.
   pose proof (fnth_lt _ _ _ Hgm) as Hil.
-  assert (Hij : i <> jp) by (intros ->; exact (Hne eq_refl)).
+  assert (Hij : i <> jp) by (intros Eji; apply Hne; rewrite Eji; reflexivity).
   unfold MultiPMap.wsub, nsub; cbn [sf sS sB sM sx].
   mp_ne Hil Hij. rewrite !mpart_aparts_eq by exact Hil. cbv beta.
   intros Hh K' Lm' L' xh xf xg v.
@@ -831,7 +838,7 @@ Qed.
 Context (HLi : kl_laws sig ks cs Fi (kget sig sig i ks)).
 Local Notation kli := (kget sig sig i ks).
 Local Notation ag Bx := (ag0 sig i Ht Bx Hw cs kli).
-Local Notation wk := (wkp sig Hw cs ks i jp Hj Hne c Bo).
+Local Notation wk := (wkp sig Hw cs ks i jp Hj HneS c Bo).
 
 
 Lemma other_gen m : forall ρ, nnest ρ < m -> forall Kx Mx s L0 HL0 Hx Hx' K1 K2 L
