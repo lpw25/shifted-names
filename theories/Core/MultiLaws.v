@@ -92,12 +92,13 @@ Qed.
 Lemma nthb_nil i : nthb i [] = false.
 Proof. induction i; [reflexivity|exact IHi]. Qed.
 
-Lemma restrS_or t n : forall Sh S1 S2, (forall j, nthb j Sh = orb (nthb j S1) (nthb j S2)) ->
+Lemma restrS_or t n : forall Sh S1 S2, (forall j, j < n -> nthb j t = true -> nthb j Sh = orb (nthb j S1) (nthb j S2)) ->
   forall i, nthb i (restrS t n Sh) = orb (nthb i (restrS t n S1)) (nthb i (restrS t n S2)).
 Proof.
   revert t; induction n as [|n IH]; intros t Sh S1 S2 H i; cbn [restrS]; [rewrite !nthb_nil; reflexivity|].
-  assert (Ht : forall j, nthb j (tl Sh) = orb (nthb j (tl S1)) (nthb j (tl S2))) by (intros j; exact (H (S j))).
-  destruct (hd t); [destruct i as [|i]; [exact (H 0)|exact (IH _ _ _ _ Ht i)]|exact (IH _ _ _ _ Ht i)].
+  assert (Ht : forall j, j < n -> nthb j (tl t) = true -> nthb j (tl Sh) = orb (nthb j (tl S1)) (nthb j (tl S2)))
+    by (intros j Hj Hjt; exact (H (S j) ltac:(lia) Hjt)).
+  destruct (hd t) eqn:E0; [destruct i as [|i]; [exact (H 0 ltac:(lia) E0)|exact (IH _ _ _ _ Ht i)]|exact (IH _ _ _ _ Ht i)].
 Qed.
 
 Lemma nthb_restrS t n : forall p S0, p < n -> nthb p t = true -> nthb (cnt t p) (restrS t n S0) = nthb p S0.
@@ -195,19 +196,21 @@ Definition partcomp (F : fam n) (o : nat) (k : klt F) {S1 B1 M1 S2 B2 M2 Sh Bh M
   | is_pas co => forall Hg, ph Hh K' L' xh v = pg Hg Lm' L' xg (co var v)
   end.
 
-Fixpoint mcomp (l : list (fam n)) (o : nat) {S1 B1 M1 S2 B2 M2 Sh Bh Mh} (pgall : morph sig S2 B2 M2) :
+Fixpoint mcomp (l : list (fam n)) (o : nat) (u : list bool) {S1 B1 M1 S2 B2 M2 Sh Bh Mh} (pgall : morph sig S2 B2 M2) :
     klts l -> morphs l o S1 B1 M1 -> morphs l o S2 B2 M2 -> morphs l o Sh Bh Mh -> Prop :=
   match l with
   | [] => fun _ _ _ _ => True
   | F :: l => fun ks pf pg ph =>
-      partcomp F o (first ks) pgall (first pf) (first pg) (first ph) /\ mcomp l (S o) pgall (second ks) (second pf) (second pg) (second ph)
+      (nthb o u = true -> partcomp F o (first ks) pgall (first pf) (first pg) (first ph))
+      /\ mcomp l (S o) u pgall (second ks) (second pf) (second pg) (second ph)
   end.
 
 Context (ks : klts sig).
 
 (** [h] is [f] then [g]. *)
 Definition is_comp {F K Lm L} (f : sub sig F K Lm) (g : sub sig F Lm L) (h : sub sig F K L) : Prop :=
-  (forall j, nthb j (sS h) = orb (nthb j (sS f)) (nthb j (sS g))) /\ mcomp sig 0 (sf g) ks (sf f) (sf g) (sf h).
+  (forall j, nthb j (f_mask F) = true -> nthb j (sS h) = orb (nthb j (sS f)) (nthb j (sS g)))
+  /\ mcomp sig 0 (f_mask F) (sf g) ks (sf f) (sf g) (sf h).
 
 (** [f] substitutes none of [F]'s sorts. *)
 Definition inact {F K L} (f : sub sig F K L) : Prop :=
@@ -329,6 +332,15 @@ Proof.
   intros Hu; exact (H1 (Hs o Hu)).
 Qed.
 
+Lemma mcomp_sub (u u' : list bool) l o S1 B1 M1 S2 B2 M2 Sh Bh Mh (pgall : morph sig S2 B2 M2) (ks' : klts l)
+    (pf : morphs l o S1 B1 M1) (pg : morphs l o S2 B2 M2) (ph : morphs l o Sh Bh Mh) :
+  (forall j, nthb j u' = true -> nthb j u = true) -> mcomp l o u pgall ks' pf pg ph -> mcomp l o u' pgall ks' pf pg ph.
+Proof.
+  revert o ks' pf pg ph; induction l as [|F l IH]; intros o ks' pf pg ph Hs H; [exact I|].
+  destruct H as [H1 H2]; split; [|exact (IH _ _ _ _ _ Hs H2)].
+  intros Hu; exact (H1 (Hs o Hu)).
+Qed.
+
 Lemma inact_id {F K L} (f : sub sig F K L) : inact f -> idsub f.
 Proof. intros H; apply mid_inact; [exact H|apply f_mask_lt]. Qed.
 
@@ -373,8 +385,8 @@ Lemma inact_or {F K Lm L K' Lm' L'} (f : sub sig F K Lm) (g : sub sig F Lm L) (h
 Proof.
   intros E1 E2 E3 [Hb _]; unfold inact; rewrite E1, E2, E3.
   split.
-  - intros H; split; intros j Hj Ht; specialize (H j Hj Ht); rewrite Hb in H; destruct (nthb j (sS f)), (nthb j (sS g)); try discriminate; reflexivity.
-  - intros [H1 H2] j Hj Ht. rewrite Hb, (H1 j Hj Ht), (H2 j Hj Ht); reflexivity.
+  - intros H; split; intros j Hj Ht; specialize (H j Hj Ht); rewrite (Hb j Ht) in H; destruct (nthb j (sS f)), (nthb j (sS g)); try discriminate; reflexivity.
+  - intros [H1 H2] j Hj Ht. rewrite (Hb j Ht), (H1 j Hj Ht), (H2 j Hj Ht); reflexivity.
 Qed.
 
 Lemma subset_bit u t m : Is_true_s (subset u t m) -> forall j, j < m -> nthb j u = true -> nthb j t = true.
@@ -433,11 +445,12 @@ Qed.
 Lemma at_var_comp (k : klt F) {K Lm L} (f : sub sig F K Lm) (g : sub sig F Lm L) (h : sub sig F K L) (Hc : is_comp f g h)
     (pf : part F o (sS f) (sB f) (sM f) (lbit F o (sS f))) (pg : part F o (sS g) (sB g) (sM g) (lbit F o (sS g)))
     (ph : part F o (sS h) (sB h) (sM h) (lbit F o (sS h)))
-    (Hpc : partcomp F o k (sf g) pf pg ph)
-    (Hk : forall v, k Lm L g (c Lm v) = at_var_gen F o g pg c v) v :
+    (Hpc : nthb o (f_mask F) = true -> partcomp F o k (sf g) pf pg ph)
+    (Hk : forall v, k Lm L g (c Lm v) = at_var_gen F o g pg c v) (Ho : nthb o (f_mask F) = true) v :
   k Lm L g (at_var_gen F o f pf c v) = at_var_gen F o h ph c v.
 Proof.
-  pose proof (restrS_or (f_mask F) n _ _ _ (proj1 Hc) (cnt (f_mask F) o)) as Hb.
+  specialize (Hpc Ho).
+  pose proof (restrS_or (f_mask F) n _ _ _ (fun j _ Hj => proj1 Hc j Hj) (cnt (f_mask F) o)) as Hb.
   unfold at_var_gen at 1 2.
   pose proof (dsel_spec _ (cnt (f_mask F) o) _ _ _ _ _ (sx f) Hi) as Df.
   pose proof (dsel_spec _ (cnt (f_mask F) o) _ _ _ _ _ (sx h) Hi) as Dh.
@@ -516,7 +529,9 @@ Proof.
   set (f' := mksub (sig := sig) (F := F') (sS f) (sB f) (sM f) (sf f) xf).
   set (g' := mksub (sig := sig) (F := F') (sS g) (sB g) (sM g) (sf g) xg).
   set (h' := mksub (sig := sig) (F := F') (sS h) (sB h) (sM h) (sf h) xh).
-  assert (Hc' : is_comp f' g' h') by exact Hc.
+  assert (Hc' : is_comp f' g' h')
+    by (split; [intros j Hj; exact (proj1 Hc j (subset_mask Hs j Hj))
+               |exact (mcomp_sub _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (subset_mask Hs) (proj2 Hc))]).
   pose proof (inact_or f' g' h' f' g' h' eq_refl eq_refl eq_refl Hc') as Hi.
   destruct (cut _ xf) as [cf|] eqn:Ef; destruct (cut _ xg) as [cg|] eqn:Eg; destruct (cut _ xh) as [ch|] eqn:Eh.
   - destruct (cut_rew _ _ _ _ _ _ _ _ Ef) as [E1 H1], (cut_rew _ _ _ _ _ _ _ _ Eg) as [E2 H2], (cut_rew _ _ _ _ _ _ _ _ Eh) as [E3 H3].
@@ -560,7 +575,7 @@ Ltac kl_scopes K :=
 (** The clause of a relation on morphisms for the sort at hand. *)
 Ltac kl_clause H :=
   lazymatch type of H with
-  | mcomp _ ?sg _ _ _ _ _ _ => let sg0 := eval red in sg in change sg with sg0 in H
+  | mcomp _ ?sg _ _ _ _ _ _ _ => let sg0 := eval red in sg in change sg with sg0 in H
   | mid ?sg _ _ _ _ => let sg0 := eval red in sg in change sg with sg0 in H
   | mext ?sg _ _ _ _ => let sg0 := eval red in sg in change sg with sg0 in H
   end;
@@ -577,7 +592,7 @@ Ltac kl_close :=
           refine (at_var_id sig (F := F) (o := o) c ltac:(cbn; lia) f p _ eq_refl v);
           let H := fresh in pose proof Hi as H; unfold idsub in H; kl_clause H
       | Hc : is_comp ?sig ?ks ?f ?g ?h |- ?k _ _ ?g (at_var_gen ?F ?o ?f ?pf ?c ?v) = at_var_gen ?F ?o ?h ?ph ?c ?v =>
-          refine (at_var_comp sig ks (F := F) (o := o) c ltac:(cbn; lia) k f g h Hc pf _ ph _ (fun v => eq_refl) v);
+          refine (at_var_comp sig ks (F := F) (o := o) c ltac:(cbn; lia) k f g h Hc pf _ ph _ (fun v => eq_refl) eq_refl v);
           let H := fresh in pose proof (proj2 Hc) as H; kl_clause H
       | |- on_gen ?f ?kl ?A ?Hs = ?A => eapply on_id; eassumption
       | |- on_gen ?f ?kl ?A ?Hs = on_gen ?g ?kl ?A ?Hs => eapply on_ext; eassumption

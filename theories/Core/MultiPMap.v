@@ -622,3 +622,65 @@ Qed.
 
 (** [pmap h a], written [h <$> a]: [h] on [a]'s payloads. *)
 Notation "h <$> a" := (pmap h a) (at level 50, left associativity).
+
+(** ** Under a binder of another sort: the payloads weakened *)
+
+(** The root step shifting sort [j] by [c]. *)
+Fixpoint wsh (t : list bool) (n j c : nat) {struct n} :
+  forall V : vec n, dsc (restrS t n (single j)) (cnt t n) (restr t n V) (restr t n (upd n j (c + get n j V) V))
+                        (restr t n V) (restr t n (upd n j (c + get n j V) V)).
+Proof.
+  destruct n as [|n]; intros V; [exact tt|].
+  destruct j as [|j]; cbn [cnt restr restrS upd single hd tl first second get] in *; destruct (hd t).
+  - exact (pair (act ext_here) (rhere0 (tl t) n (second V))).
+  - exact (rhere0 (tl t) n (second V)).
+  - exact (pair (pas ext_here) (wsh (tl t) n j c (second V))).
+  - exact (wsh (tl t) n j c (second V)).
+Defined.
+
+(** The same, in a payload's scopes: [gi] at [k]. *)
+Fixpoint rsh (t : list bool) (n gi j k c : nat) {struct n} :
+  forall (Bo : vec n), j <> gi ->
+  dsc (restrS t n (single j)) (cnt t n) (restr t n (upd n gi k Bo)) (restr t n (upd n gi k (upd n j (c + get n j Bo) Bo)))
+      (restr t n (upd n gi k Bo)) (restr t n (upd n gi k (upd n j (c + get n j Bo) Bo))).
+Proof.
+  destruct n as [|n]; intros Bo H; [exact tt|].
+  destruct gi as [|gi], j as [|j]; [exfalso; exact (H eq_refl)| | |];
+    cbn [cnt restr restrS upd single hd tl first second get] in *; destruct (hd t).
+  - exact (pair (pas ext_here) (wsh (tl t) n j c (second Bo))).
+  - exact (wsh (tl t) n j c (second Bo)).
+  - exact (pair (act ext_here) (rhere0 (tl t) n (upd n gi k (second Bo)))).
+  - exact (rhere0 (tl t) n (upd n gi k (second Bo))).
+  - exact (pair (pas ext_here) (rsh (tl t) n gi j k c (second Bo) (fun E => H (f_equal S E)))).
+  - exact (rsh (tl t) n gi j k c (second Bo) (fun E => H (f_equal S E))).
+Defined.
+
+Section MOther.
+Context {n : nat} (sig : list (fam n)) (Hw : Is_true_s (wfs sig 0)) (cs : ctors sig 0) (ks : klts sig sig).
+Context (i : nat) (Ht : Is_true_s (nthb (plus_r 0 i) (f_mask (fnth sig i)))).
+Local Notation Fi := (fnth sig i).
+Local Notation gi := (plus_r 0 i).
+Local Notation t := (f_mask Fi).
+Context (jp : nat) (Hj : Is_true_s (nthb (plus_r 0 jp) (f_mask (fnth sig jp)))) (Hne : plus_r 0 jp <> plus_r 0 i).
+Local Notation j := (plus_r 0 jp).
+Context (c : nat) (Bo : vec n).
+
+(** The other sorts' scopes, past [c] more binders of sort [j]. *)
+Definition Bo' : vec n := upd n j (c + get n j Bo) Bo.
+
+Lemma wE k : nthb j (single j) = true -> get n j (upd n gi k Bo') = c + get n j (upd n gi k Bo).
+Proof.
+  intros _; unfold Bo'; pose proof (f_mask_lt _ _ (Is_true_s_elim Hj)) as Hl.
+  apply Nat.eqb_neq in Hne as Hne'; rewrite !get_upd, Hne', Nat.eqb_refl; apply Nat.ltb_lt in Hl; rewrite Hl; reflexivity.
+Qed.
+
+(** A payload weakened: sort [j] shifted by [c], by the family's function. *)
+Definition wsub (k : nat) : sub sig Fi (restr t n (upd n gi k Bo)) (restr t n (upd n gi k Bo')) :=
+  mksub (single j) (upd n gi k Bo) (upd n gi k Bo')
+    (aparts sig 0 jp (off_part j) eq_refl
+       (shift_part (fnth sig jp) j (cget sig 0 jp cs) c (Is_true_s_elim Hj) (wE k)) cs Hw)
+    (rsh t n gi j k c Bo Hne).
+
+Definition wkp (k : nat) (u : pterm sig i Bo k) : pterm sig i Bo' k := kget sig sig i ks _ _ (wsub k) u.
+
+End MOther.
