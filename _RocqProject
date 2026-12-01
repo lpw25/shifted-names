@@ -42,6 +42,7 @@ theories/Core/Multi.v
 theories/Core/MultiLaws.v
 theories/Core/MultiSubst.v
 theories/Core/MultiPMap.v
+theories/Core/MultiComp.v
 theories/Core/Sorts.v
 theories/Core/Pair.v
 theories/Core/Subst.v

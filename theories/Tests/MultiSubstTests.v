@@ -3,7 +3,7 @@
     variable shifted), and a type substituted into a term. *)
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
-From ShiftedNames.Core Require Import Multi MultiLaws MultiSubst MultiPMap.
+From ShiftedNames.Core Require Import Multi MultiLaws MultiSubst MultiPMap MultiComp.
 Import ListNotations.
 Open Scope string_scope.
 
@@ -101,3 +101,15 @@ Proof.
   cbn [kl_tm]; f_equal.
   apply (asub_other sysF stt csF ksF 1 stt 0 stt ne10 1 Bo sysF_vars tm_laws a tm_s kl_tm tm_laws).
 Qed.
+
+(** Substituting twice is substituting the composite, for terms and for
+    types in terms. *)
+Example tmsub_comp {N M P} Bo (a : adj (pterm sysF 1 Bo) N M) (b : adj (pterm sysF 1 Bo) M P)
+    (t : tm @ restr (f_mask tm_s) 2 (upd 2 1 N Bo)) :
+  kl_tm (tmsub Bo b tm_s) (kl_tm (tmsub Bo a tm_s) t) = kl_tm (tmsub Bo (compose b a) tm_s) t.
+Proof. exact (asub_comp sysF stt csF ksF 1 stt Bo sysF_vars tm_laws a b tm_s kl_tm tm_laws _ _ _ t). Qed.
+
+Example tysub_comp {N M P} Bo (a : adj (pterm sysF 0 Bo) N M) (b : adj (pterm sysF 0 Bo) M P)
+    (t : tm @ restr (f_mask tm_s) 2 (upd 2 0 N Bo)) :
+  kl_tm (tysub Bo b tm_s) (kl_tm (tysub Bo a tm_s) t) = kl_tm (tysub Bo (compose b a) tm_s) t.
+Proof. exact (asub_comp sysF stt csF ksF 0 stt Bo sysF_vars ty_laws a b tm_s kl_tm tm_laws _ _ _ t). Qed.

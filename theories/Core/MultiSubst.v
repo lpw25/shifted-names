@@ -266,6 +266,15 @@ Qed.
 
 End Wrappers.
 
+Lemma napply_ncompose {P : Type} (a : radj P) (x : @nadj P) v :
+  nwf x ->
+  napply (Compose.compose (radj_n a) x) v
+  = match napply x v with
+    | inl w => napply (radj_n a) w
+    | inr (u, y) => inr (u, Compose.compose (radj_n a) y)
+    end.
+Proof. intros Hx; rewrite (proj2 (compose_spec _ _ (radj_wf a) Hx)); reflexivity. Qed.
+
 (** ** Substitution for a syntax *)
 
 (** ** The morphism of an adjustment, whatever its results
@@ -772,6 +781,15 @@ Qed.
 
 
 End General.
+
+Lemma outer_up d w : outer d (rup d w).
+Proof. destruct w as [[y|] i]; unfold outer, rup; cbn; [discriminate|intros _; lia]. Qed.
+
+Lemma down0 rv : rdown 0 rv = rv.
+Proof. destruct rv as [[y|] i]; unfold rdown; cbn; [reflexivity|rewrite Nat.sub_0_r; reflexivity]. Qed.
+
+Lemma up0 rv : rup 0 rv = rv.
+Proof. destruct rv as [[y|] i]; reflexivity. Qed.
 
 (** ** Shifting past binders *)
 
@@ -1382,7 +1400,7 @@ Proof.
   apply Nat.eqb_eq in Eg; subst g; pose proof gi_lt as Hl; apply Nat.ltb_lt in Hl; rewrite Hl; reflexivity.
 Qed.
 
-Lemma sh_of_eq {Kx L0 Kx' L0' K L} (d1 : dstep Kx L0 K L) (d2 : dstep Kx' L0' K L) :
+Lemma sh_of_eq {Kx L0 Kx' L0' K L L'} (d1 : dstep Kx L0 K L) (d2 : dstep Kx' L0' K L') :
   dsh d1 = dsh d2 -> sh_of d1 = sh_of d2.
 Proof.
   intros E; unfold sh_of; rewrite E; apply tabulate_ext; intros g Hg.
@@ -1390,6 +1408,34 @@ Proof.
   destruct (nthb g t) eqn:Et; [|reflexivity].
   pose proof (step_K (dx d1) g Et) as E1; pose proof (step_K (dx d2) g Et) as E2; rewrite Eg in E1, E2; lia.
 Qed.
+
+(** The shifts of a step are where its output scopes are past [Bo]. *)
+Lemma sh_of_L {Kx L0 K L} (d : dstep Kx L0 K L) g : g < n -> g <> gi -> nthb g t = true ->
+  get _ (cnt t g) L = get n g (sh_of d) + get n g Bo.
+Proof.
+  intros Hg Hne Ht'; unfold sh_of; rewrite get_tabulate by exact Hg.
+  apply Nat.eqb_neq in Hne as Hne'; rewrite Hne', Ht'.
+  destruct (kd_eqs t (dx d) g Ht' Hg) as [_ E]; rewrite E, get_upd, Hne'.
+  destruct (dok_spec d) as [_ [_ H3]]; rewrite (H3 g Hg (proj1 (Nat.eqb_neq _ _) Hne') Ht'); lia.
+Qed.
+
+Lemma sh_of_eqL {Kx L0 Kx' L0' K K' L} (d1 : dstep Kx L0 K L) (d2 : dstep Kx' L0' K' L) : sh_of d1 = sh_of d2.
+Proof.
+  unfold sh_of; apply tabulate_ext; intros g Hg.
+  destruct (Nat.eqb g gi) eqn:Eg; [reflexivity|].
+  destruct (nthb g t) eqn:Et; [|reflexivity].
+  apply Nat.eqb_neq in Eg.
+  pose proof (sh_of_L d1 g Hg Eg Et) as E1; pose proof (sh_of_L d2 g Hg Eg Et) as E2.
+  unfold sh_of in E1, E2; rewrite get_tabulate in E1, E2 by exact Hg.
+  apply Nat.eqb_neq in Eg; rewrite Eg, Et in E1, E2; lia.
+Qed.
+
+Lemma pres_eqsh {Kx L0 Kx' L0' K K' L} (d1 : dstep Kx L0 K L) (d2 : dstep Kx' L0' K' L) u m :
+  sh_of d1 = sh_of d2 -> pres Kx L0 K L d1 u m = pres Kx' L0' K' L d2 u m.
+Proof. intros E; unfold pres; generalize (sh_ok d1 (projT1 u)) (sh_ok d2 (projT1 u)); rewrite E; intros; reflexivity. Qed.
+
+Lemma ag0_s_eq x Kx Mx L0 s s' (E : s = s') HL0 HL0' Hx : ag0 x Kx Mx s L0 HL0 Hx = ag0 x Kx Mx s' L0 HL0' Hx.
+Proof. subst; reflexivity. Qed.
 
 (** A payload's result depends on its step only through the shifts. *)
 Lemma pres_eq {Kx L0 Kx' L0' K L} (d1 : dstep Kx L0 K L) (d2 : dstep Kx' L0' K L) u m :
