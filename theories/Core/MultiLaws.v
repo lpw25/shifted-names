@@ -194,10 +194,11 @@ Qed.
 
 (** ** The variable case *)
 Section AtVar.
-Context {F : fam n} {o : nat} (sel : forall S0 B M, morph sig S0 B M -> part F o S0 B M (lbit F o S0))
+Context {F : fam n} {o : nat}
   (c : forall K, var (get _ (cnt (f_mask F) o) K) -> f_fam F @ K) (Hi : cnt (f_mask F) o < cnt (f_mask F) n).
 
-Lemma at_var_unit {K} (f : sub sig F K K) (H : inact f) v : at_var_gen F o f (sel _ _ _ (sf f)) c v = c K v.
+Lemma at_var_unit {K} (f : sub sig F K K) (H : inact f) (p : part F o (sS f) (sB f) (sM f) (lbit F o (sS f))) v :
+  at_var_gen F o f p c v = c K v.
 Proof.
   unfold at_var_gen.
   pose proof (dsel_spec _ (cnt (f_mask F) o) _ _ _ _ _ (sx f) Hi) as D.
@@ -208,9 +209,11 @@ Proof.
 Qed.
 
 Lemma at_var_comp (k : klt F) {K Lm L} (f : sub sig F K Lm) (g : sub sig F Lm L) (h : sub sig F K L) (Hc : is_comp f g h)
-    (Hpc : partcomp F o k (sf g) (sel _ _ _ (sf f)) (sel _ _ _ (sf g)) (sel _ _ _ (sf h)))
-    (Hk : forall v, k Lm L g (c Lm v) = at_var_gen F o g (sel _ _ _ (sf g)) c v) v :
-  k Lm L g (at_var_gen F o f (sel _ _ _ (sf f)) c v) = at_var_gen F o h (sel _ _ _ (sf h)) c v.
+    (pf : part F o (sS f) (sB f) (sM f) (lbit F o (sS f))) (pg : part F o (sS g) (sB g) (sM g) (lbit F o (sS g)))
+    (ph : part F o (sS h) (sB h) (sM h) (lbit F o (sS h)))
+    (Hpc : partcomp F o k (sf g) pf pg ph)
+    (Hk : forall v, k Lm L g (c Lm v) = at_var_gen F o g pg c v) v :
+  k Lm L g (at_var_gen F o f pf c v) = at_var_gen F o h ph c v.
 Proof.
   pose proof (restrS_or (f_mask F) n _ _ _ (proj1 Hc) (cnt (f_mask F) o)) as Hb.
   unfold at_var_gen at 1 2.
@@ -279,3 +282,47 @@ Qed.
 End On.
 
 End KLaws.
+
+(** ** The laws of a family, by induction on the term
+
+    [kleisli_laws] proves [kl_laws sig ks F k], the laws of the families
+    inside [F] in the context: each case is the induction hypothesis, a
+    lemma above, or the same on both sides. *)
+
+(** The term's scopes, written out. *)
+Ltac kl_scopes K :=
+  let T := type of K in
+  lazymatch T with
+  | vec ?m =>
+      let m' := eval compute in m in
+      lazymatch m' with
+      | 0 => change unit in K; destruct K
+      | S ?k => change (both nat (vec k)) in K; let a := fresh "N" in let K' := fresh "K" in destruct K as [a K']; kl_scopes K'
+      end
+  end.
+
+Ltac kl_close :=
+  first
+    [ reflexivity
+    | lazymatch goal with
+      | |- at_var_gen ?F ?o ?f ?p ?c ?v = _ =>
+          lazymatch type of f with sub ?sig _ _ _ =>
+            exact (at_var_unit sig (F := F) (o := o) c ltac:(cbn; lia) f ltac:(assumption) p v) end
+      | Hc : is_comp ?sig ?ks ?f ?g ?h |- ?k _ _ ?g (at_var_gen ?F ?o ?f ?pf ?c ?v) = at_var_gen ?F ?o ?h ?ph ?c ?v =>
+          refine (at_var_comp sig ks (F := F) (o := o) c ltac:(cbn; lia) k f g h Hc pf _ ph _ (fun v => eq_refl) v);
+          let H := fresh in pose proof (proj2 Hc) as H;
+          lazymatch type of H with mcomp _ ?sg _ _ _ _ _ _ => let sg0 := eval red in sg in change sg with sg0 in H end;
+          cbn [mcomp first second] in H; decompose [and] H; eassumption
+      | |- on_gen ?f ?kl ?A ?Hs = ?A => apply on_unit; assumption
+      | |- on_gen ?g ?kl (on_gen ?f ?kl ?A ?Hs) ?Hs = on_gen ?h ?kl ?A ?Hs => eapply on_comp; eassumption
+      end
+    | match goal with IH : forall _, _ |- _ => eapply IH; eassumption end ].
+
+Ltac kleisli_laws :=
+  split;
+  [ let K := fresh "K" in let f := fresh "f" in let Hi := fresh "Hi" in let t := fresh "t" in
+    intros K f Hi t; kl_scopes K; cbn in t; revert f Hi; induction t; intros f Hi; cbn; repeat f_equal; kl_close
+  | let K := fresh "K" in let Lm := fresh "Lm" in let L := fresh "L" in
+    let f := fresh "f" in let g := fresh "g" in let h := fresh "h" in let Hc := fresh "Hc" in let t := fresh "t" in
+    intros K Lm L f g h Hc t; kl_scopes K; cbn in t; revert Lm L f g h Hc; induction t; intros Lm L f g h Hc; cbn;
+    repeat f_equal; kl_close ].
