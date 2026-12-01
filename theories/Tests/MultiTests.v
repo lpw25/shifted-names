@@ -48,9 +48,10 @@ Proof. intros. cbn. reflexivity. Qed.
 End TermOnly.
 (** ** The laws: one tactic each, given the laws of the families inside *)
 Definition ksF : klts sysF sysF := pair kl_ty (pair kl_tm tt).
+Definition csF : ctors sysF 0 := @pair (ctor ty_s 0) _ (fun K v => tyvar v) (@pair (ctor tm_s 1) unit (fun K v => tmvar v) tt).
 
-Lemma ty_laws : kl_laws sysF ksF ty_s kl_ty.
+Lemma ty_laws : kl_laws sysF ksF csF ty_s kl_ty.
 Proof. kleisli_laws. Qed.
 
-Lemma tm_laws : kl_laws sysF ksF tm_s kl_tm.
+Lemma tm_laws : kl_laws sysF ksF csF tm_s kl_tm.
 Proof. pose proof ty_laws. kleisli_laws. Qed.
