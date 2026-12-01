@@ -11,22 +11,22 @@ Inductive tm (N K : nat) : Type :=
 Arguments tyvar {N} v. Arguments tyarr {N} A B. Arguments tyall {N} B.
 Arguments tmvar {N K} v. Arguments lam {N K} A b. Arguments app {N K} t u. Arguments tlam {N K} b. Arguments tapp {N K} t A.
 
-(** Types are sort 0, terms sort 1: each family's sorts, its own sort, its variables. *)
-Definition ty_s : sort 2 := @Build_sort 2 (@Build_fam 2 [true; false] 0 ty) (fun K v => tyvar v).
-Definition tm_s : sort 2 := @Build_sort 2 (@Build_fam 2 [true; true] 1 tm) (fun K v => tmvar v).
+(** Types are sort 0, terms sort 1: each sort's family, by the sorts it has. *)
+Definition ty_s : fam 2 := mkfam [0] ty.
+Definition tm_s : fam 2 := mkfam [0; 1] tm.
 Definition sysF := [ty_s; tm_s].
 Notation sub := (Multi.sub sysF).
 
 Fixpoint kl_ty [K L] (f : sub ty_s K L) (A : ty @ K) : ty @ L :=
   match A with
-  | tyvar v => at_var f v
+  | tyvar v => at_var 0 f tyvar v
   | tyarr A B => tyarr (kl_ty f A) (kl_ty f B)
   | tyall A => tyall (kl_ty (up 0 f) A)
   end.
 
 Fixpoint kl_tm [K L] (f : sub tm_s K L) (t : tm @ K) : tm @ L :=
   match t with
-  | tmvar v => at_var f v
+  | tmvar v => at_var 1 f tmvar v
   | lam A u => lam (on f kl_ty A) (kl_tm (up 1 f) u)
   | app t u => app (kl_tm f t) (kl_tm f u)
   | tlam u => tlam (kl_tm (up 0 f) u)

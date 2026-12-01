@@ -176,51 +176,59 @@ Fixpoint dsel (n i : nat) : forall {S0 B M K L}, dsc S0 n B M K L ->
       end
   end.
 
-(** ** The syntax: families, and each sort's family and variables *)
+(** The mask of the sorts numbered in [idx], among [n] from [k]. *)
+Fixpoint mask_from (k n : nat) (idx : list nat) : list bool :=
+  match n with 0 => [] | S n => existsb (Nat.eqb k) idx :: mask_from (S k) n idx end.
+
+(** The number of the [i]th sort a mask keeps. *)
+Fixpoint glob (s : list bool) (i : nat) : nat :=
+  match s with
+  | [] => 0
+  | b :: s => if b then match i with 0 => 0 | S i => S (glob s i) end else S (glob s i)
+  end.
+
+(** ** The syntax: each sort's family, by the sorts it has *)
 Section Syn.
 Context {n : nat}.
 
-(** A family: the sorts it has, and its own sort's number when it is one
-    sort's family. *)
-Record fam : Type := { f_mask : list bool; f_pos : nat; f_fam : arity (cnt f_mask n) }.
+Record fam : Type := mkfam { f_idx : list nat; f_fam : arity (cnt (mask_from 0 n f_idx) n) }.
 
-Record sort : Type := {
-  s_info :> fam;
-  s_var : forall K : vec (cnt (f_mask s_info) n), var (get _ (cnt (f_mask s_info) (f_pos s_info)) K) -> f_fam s_info @ K }.
+Definition f_mask (F : fam) : list bool := mask_from 0 n (f_idx F).
 
 (** A family's step: the step of all the sorts, restricted to its own. *)
 Definition kdesc (t : list bool) (S0 : list bool) (B M : vec n) (K L : vec (cnt t n)) : Type :=
   dsc (restrS t n S0) (cnt t n) (restr t n B) (restr t n M) K L.
 
-(** A sort's part of a morphism, usable when the sort is active ([b]). *)
-Definition part (s : sort) (S0 : list bool) (B M : vec n) (b : bool) : Type :=
-  Is_true_s b -> forall K L, kdesc (f_mask s) S0 B M K L -> var (get _ (cnt (f_mask s) (f_pos s)) K) -> f_fam s @ L.
+(** Sort [g]'s part of a morphism (its family [s]), usable when the sort
+    is active ([b]). *)
+Definition part (s : fam) (g : nat) (S0 : list bool) (B M : vec n) (b : bool) : Type :=
+  Is_true_s b -> forall K L, kdesc (f_mask s) S0 B M K L -> var (get _ (cnt (f_mask s) g) K) -> f_fam s @ L.
 
-Fixpoint morphs (sig : list sort) (S0 Sc : list bool) (B M : vec n) : Type :=
+Fixpoint morphs (sig : list fam) (g : nat) (S0 Sc : list bool) (B M : vec n) : Type :=
   match sig with
   | [] => unit
-  | s :: sig => both (part s S0 B M (hd Sc)) (morphs sig S0 (tl Sc) B M)
+  | s :: sig => both (part s g S0 B M (hd Sc)) (morphs sig (S g) S0 (tl Sc) B M)
   end.
 
-Definition morph (sig : list sort) (S0 : list bool) (B M : vec n) : Type := morphs sig S0 S0 B M.
+Definition morph (sig : list fam) (S0 : list bool) (B M : vec n) : Type := morphs sig 0 S0 S0 B M.
 
-Fixpoint msel (sig : list sort) (g : nat) (S0 Sc : list bool) (B M : vec n) : Type :=
+Fixpoint msel (sig : list fam) (o g : nat) (S0 Sc : list bool) (B M : vec n) : Type :=
   match sig with
   | [] => unit
-  | s :: sig => match g with 0 => part s S0 B M (hd Sc) | S g => msel sig g S0 (tl Sc) B M end
+  | s :: sig => match g with 0 => part s o S0 B M (hd Sc) | S g => msel sig (S o) g S0 (tl Sc) B M end
   end.
 
-Fixpoint mget (sig : list sort) (g : nat) {S0 Sc B M} : morphs sig S0 Sc B M -> msel sig g S0 Sc B M :=
+Fixpoint mget (sig : list fam) (o g : nat) {S0 Sc B M} : morphs sig o S0 Sc B M -> msel sig o g S0 Sc B M :=
   match sig with
   | [] => fun f => f
-  | s :: sig => fun f => match g with 0 => first f | S g => mget sig g (second f) end
+  | s :: sig => fun f => match g with 0 => first f | S g => mget sig (S o) g (second f) end
   end.
 
 (** ** Substitutions
 
     From a family's scopes [K] to [L]: which sorts are substituted, their
     morphism, and the binders gone under. *)
-Record sub (sig : list sort) (F : fam) (K L : vec (cnt (f_mask F) n)) : Type := mksub {
+Record sub (sig : list fam) (F : fam) (K L : vec (cnt (f_mask F) n)) : Type := mksub {
   sS : list bool; sB : vec n; sM : vec n; sf : morph sig sS sB sM; sx : kdesc (f_mask F) sS sB sM K L }.
 Arguments mksub {sig F K L} sS sB sM sf sx.
 Arguments sS {sig F K L} _.
@@ -233,14 +241,15 @@ Arguments sx {sig F K L} _.
 Definition up {sig F K L} (i : nat) (f : sub sig F K L) : sub sig F (upd _ i (S (get _ i K)) K) (upd _ i (S (get _ i L)) L) :=
   mksub (sS f) (sB f) (sM f) (sf f) (under _ _ i (sx f)).
 
-(** A variable of the family's own sort: the morphism's image if the sort
-    is substituted, else the variable. *)
-Definition at_var_gen {sig} (s : sort) {K L} (f : sub sig s K L)
-    (p : part s (sS f) (sB f) (sM f) (nthb (cnt (f_mask s) (f_pos s)) (restrS (f_mask s) n (sS f))))
-    (v : var (get _ (cnt (f_mask s) (f_pos s)) K)) : f_fam s @ L :=
-  match dsel _ (cnt (f_mask s) (f_pos s)) (sx f) with
+(** A variable of sort [g] (the family's own): the morphism's image if
+    the sort is substituted, else the variable, by the constructor [c]. *)
+Definition at_var_gen {sig} (s : fam) (g : nat) {K L} (f : sub sig s K L)
+    (p : part s g (sS f) (sB f) (sM f) (nthb (cnt (f_mask s) g) (restrS (f_mask s) n (sS f))))
+    (c : forall K', var (get _ (cnt (f_mask s) g) K') -> f_fam s @ K')
+    (v : var (get _ (cnt (f_mask s) g) K)) : f_fam s @ L :=
+  match dsel _ (cnt (f_mask s) g) (sx f) with
   | is_act H => p H K L (sx f) v
-  | is_pas co => s_var s L (co var v)
+  | is_pas co => c L (co var v)
   end.
 
 (** A family inside: its function along the step narrowed to its sorts,
@@ -258,7 +267,7 @@ Definition on_gen {sig} {F F' : fam} {K L} (f : sub sig F K L)
 End Syn.
 
 Arguments fam : clear implicits.
-Arguments sort : clear implicits.
+Arguments mkfam {n} & f_idx f_fam.
 Arguments sub {n} sig F K L.
 Arguments mksub {n sig F K L} sS sB sM sf sx.
 Arguments sS {n sig F K L} _.
@@ -272,4 +281,6 @@ Notation on f kl A := (on_gen f kl A stt).
 
 Definition sub_fam {n sig F K L} (f : @sub n sig F K L) : fam n := F.
 
-Notation at_var f v := (at_var_gen _ f (mget _ (f_pos (sub_fam f)) (sf f) : part _ _ _ _ _) v).
+(** The variable case: [i] is the variable's sort among the family's. *)
+Notation at_var i f c v :=
+  (at_var_gen _ (glob (f_mask (sub_fam f)) i) f (mget _ 0 (glob (f_mask (sub_fam f)) i) (sf f) : part _ _ _ _ _ _) (fun _ w => c w) v).
