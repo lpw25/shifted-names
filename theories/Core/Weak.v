@@ -795,3 +795,116 @@ Proof. exact (pf_here (pair (S n) (pair f tt)) k tt _). Qed.
 End W20.
 
 
+
+(** ** The two other sorts' shifts, swapped: from the pairs' laws
+
+    [swap20_stmt] for the families at hand: the farther sort's law past
+    the nearer on the family ([CommuteF]), whose hypothesis is the law on
+    the nearer sort's carrier ([Commute]) when the carrier keeps the
+    farther sort, and holds by computation when not.  Each sort's
+    function is the user's family function, seen at each place it is
+    used ([vw_*]): the masks are the shape's, so the views agree by
+    computation, whatever the families. *)
+
+Section Swap20K.
+
+(** The nearer sort's carrier keeps the farther sort. *)
+Context {F : arity (radd 2 1)} {Cn : arity (radd 1 1)} {Cf : arity (radd 0 1)}.
+Context {ktn : FamKleisli 1 1 (true :: true :: false :: nil) Cn F} {ktf : FamKleisli 0 2 (true :: false :: false :: nil) Cf F}
+  {kcn : SortKleisli 1 0 Cn} {scn : SortSyntax 1 0 Cn} {kcf : SortKleisli 0 0 Cf} {scf : SortSyntax 0 0 Cf}
+  {ktc : FamKleisli 0 1 (true :: false :: nil) Cf Cn}.
+
+Local Notation ctn := (@svar _ _ Cn kcn scn).
+
+(** The nearer sort's function on [F], the family's sort set aside. *)
+Definition vw_n : IKl (a := 1) (b := 0) SR 0 (true :: true :: nil) Cn F :=
+  fun B mx g K L x t => @fkleisli 1 1 (true :: true :: false :: nil) Cn F ktn (zi SR 0 B) mx g (zi SR 0 K) L x t.
+(** The farther sort's function on [F]: the family's sort set aside, or
+    the nearer sort's. *)
+Definition vw_f : IKl (a := 0) (b := 1) SR 1 (true :: false :: nil) Cf F :=
+  fun B mx g K L x t => @fkleisli 0 2 (true :: false :: false :: nil) Cf F ktf (zi SR 1 B) mx g (zi SR 1 K) L x t.
+Definition vw_fn : IKl (a := 0) (b := 1) SR 0 (true :: false :: nil) Cf F :=
+  fun B mx g K L x t => @fkleisli 0 2 (true :: false :: false :: nil) Cf F ktf (zi SR 0 B) mx g (zi SR 0 K) L x t.
+(** The farther sort's function on the nearer's carrier, the carrier's
+    sort set aside. *)
+Definition vw_c : IKl (a := 0) (b := 0) SR 0 (true :: nil) Cf Cn :=
+  fun B mx g K L x t => @fkleisli 0 1 (true :: false :: nil) Cf Cn ktc (zi SR 0 B) mx g (zi SR 0 K) L x t.
+
+(** The law's hypothesis: the pair's law on the nearer sort's carrier. *)
+Definition fh_k : FHyp vw_fn ktn :=
+  fun B M g f f' => forall K L (X : step2 SR 0 B M K L) A,
+    fkleisli (kt := ktc) (zsub (true :: true :: false :: nil) (zi SR 0 (sety B (second M)))) (first M) g
+      (restrict (true :: true :: false :: nil) (viR SR 0 X))
+      (skleisli (kp := kcn) (zsub (true :: true :: false :: nil) (yz SR 0 B)) (second M) f
+         (restrict (true :: true :: false :: nil) (ydesc SR 0 (vjL SR 0 X))) A)
+    = skleisli (kp := kcn) (zsub (true :: true :: false :: nil) (yz SR 0 (setx B (first M)))) (second M) f'
+        (restrict (true :: true :: false :: nil) (ydesc SR 0 (vjR SR 0 X)))
+        (fkleisli (kt := ktc) (zsub (true :: true :: false :: nil) (zi SR 0 B)) (first M) g
+           (restrict (true :: true :: false :: nil) (viL SR 0 X)) A).
+
+Context {cF : CommuteF (kx := vw_fn) ktn (fh := fh_k)}
+  {cc : Commute (a := 0) (b := 0) SR 0 Cn (kx := vw_c) ctn}.
+
+Lemma swap20_k : swap20_stmt (F := F) (kn := vw_n) (kcn := kcn) (scn := scn) (kf := vw_f) (kcf := kcf) (scf := scf).
+Proof.
+  intros n n' f f' k Kr c d E φ u; destruct Kr; symmetry.
+  refine (@commuteF_ok 0 1 SR 0 _ _ F vw_fn _ _ ktn fh_k cF (pair ⟪[] | f | [k]⟫ n) (pair f' n')
+            (shift_m Cf (@svar _ _ Cf kcf scf) (B := zsub (true :: false :: nil) (⟪[] | f | [k]⟫ : scopes 0 1)) (ext_depth φ) (ext_depth_K φ))
+            (shift_mc Cn ctn (B := zsub (true :: true :: false :: nil) (yz SR 0 (pair ⟪[] | f | [k]⟫ n : two 0 1))) c d E)
+            (shift_mc Cn ctn (B := zsub (true :: true :: false :: nil) (yz SR 0 (setx (pair ⟪[] | f | [k]⟫ n : two 0 1) f'))) c d E)
+            _ (pair ⟪[] | f | [k]⟫ n) (pair f' n') (shere2 SR 0) u).
+  intros K L X A.
+  refine (c_move _ _ _ _ _ (@commute_ok 0 0 SR 0 _ _ Cn vw_c _ ctn cc)
+            (pair ⟪[] | f | []⟫ n : two 0 0) (pair f' n')
+            (shift_m Cf (@svar _ _ Cf kcf scf) (B := zsub (true :: false :: nil) (⟪[] | f | [k]⟫ : scopes 0 1)) (ext_depth φ) (ext_depth_K φ))
+            (fun K2 L2 y v => shift_mc Cn ctn (B := zsub (true :: true :: false :: nil) (yz SR 0 (pair ⟪[] | f | [k]⟫ n : two 0 1))) c d E
+                                (zj0 K2) L2 (jto0 y) v : Cn @ refocus (zj0 K2) L2)
+            (fun K2 L2 y v => shift_mc Cn ctn (B := zsub (true :: true :: false :: nil) (yz SR 0 (setx (pair ⟪[] | f | [k]⟫ n : two 0 1) f'))) c d E
+                                (zj0 K2) L2 (jto0 y) v : Cn @ refocus (zj0 K2) L2)
+            _ (pair (pair (zleft (first K)) (pair (focus (first K)) (second (zright (first K))))) (second K) : two 0 0) L
+            (pair (first X) (pair (first (second X)) (pair (first (second (second X))) (second (second (second (second X)))))))
+            A).
+  intros K2 L2 X2 v.
+  exact (c_var _ _ _ _ _ (@commute_ok 0 0 SR 0 _ _ Cn vw_c _ ctn cc) _ _ _ _ _ (viR SR 0 X2) _).
+Qed.
+
+End Swap20K.
+
+Section Swap20D.
+
+(** The nearer sort's carrier does not have the farther sort. *)
+Context {F : arity (radd 2 1)} {Cn : arity (radd 0 1)} {Cf : arity (radd 0 1)}.
+Context {ktn : FamKleisli 1 1 (false :: true :: false :: nil) Cn F} {ktf : FamKleisli 0 2 (true :: false :: false :: nil) Cf F}
+  {kcn : SortKleisli 0 0 Cn} {scn : SortSyntax 0 0 Cn} {kcf : SortKleisli 0 0 Cf} {scf : SortSyntax 0 0 Cf}.
+
+Local Notation ctn := (@svar _ _ Cn kcn scn).
+
+Definition vw_n' : IKl (a := 1) (b := 0) SR 0 (false :: true :: nil) Cn F :=
+  fun B mx g K L x t => @fkleisli 1 1 (false :: true :: false :: nil) Cn F ktn (zi SR 0 B) mx g (zi SR 0 K) L x t.
+Definition vw_f' : IKl (a := 0) (b := 1) SR 1 (true :: false :: nil) Cf F :=
+  fun B mx g K L x t => @fkleisli 0 2 (true :: false :: false :: nil) Cf F ktf (zi SR 1 B) mx g (zi SR 1 K) L x t.
+Definition vw_fn' : IKl (a := 0) (b := 1) SR 0 (true :: false :: nil) Cf F :=
+  fun B mx g K L x t => @fkleisli 0 2 (true :: false :: false :: nil) Cf F ktf (zi SR 0 B) mx g (zi SR 0 K) L x t.
+
+(** The law's hypothesis: the carrier left alone by the farther sort. *)
+Definition fh_d : FHyp vw_fn' ktn :=
+  fun B M g f f' => forall K L (X : step2 SR 0 B M K L) A,
+    skleisli (kp := kcn) (zsub (false :: true :: false :: nil) (yz SR 0 B)) (second M) f
+      (restrict (false :: true :: false :: nil) (ydesc SR 0 (vjL SR 0 X))) A
+    = skleisli (kp := kcn) (zsub (false :: true :: false :: nil) (yz SR 0 (setx B (first M)))) (second M) f'
+        (restrict (false :: true :: false :: nil) (ydesc SR 0 (vjR SR 0 X))) A.
+
+Context {cF : CommuteF (kx := vw_fn') ktn (fh := fh_d)}.
+
+Lemma swap20_d : swap20_stmt (F := F) (kn := vw_n') (kcn := kcn) (scn := scn) (kf := vw_f') (kcf := kcf) (scf := scf).
+Proof.
+  intros n n' f f' k Kr c d E φ u; destruct Kr; symmetry.
+  refine (@commuteF_ok 0 1 SR 0 _ _ F vw_fn' _ _ ktn fh_d cF (pair ⟪[] | f | [k]⟫ n) (pair f' n')
+            (shift_m Cf (@svar _ _ Cf kcf scf) (B := zsub (true :: false :: nil) (⟪[] | f | [k]⟫ : scopes 0 1)) (ext_depth φ) (ext_depth_K φ))
+            (shift_mc Cn ctn (B := zsub (false :: true :: false :: nil) (yz SR 0 (pair ⟪[] | f | [k]⟫ n : two 0 1))) c d E)
+            (shift_mc Cn ctn (B := zsub (false :: true :: false :: nil) (yz SR 0 (setx (pair ⟪[] | f | [k]⟫ n : two 0 1) f'))) c d E)
+            _ (pair ⟪[] | f | [k]⟫ n) (pair f' n') (shere2 SR 0) u).
+  intros K L X A; destruct K as [[[] [fK [kK []]]] nK]; reflexivity.
+Qed.
+
+End Swap20D.
