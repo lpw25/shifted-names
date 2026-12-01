@@ -12,12 +12,19 @@
        sort's own binders, the adjustment is lifted ([kl_apply_lift],
        [apply_lift_rebase]); under one of another sort's, its payloads
        are weakened along it ([kl_apply_other], [apply_other]), by the
-       sort's [sweak], with the scopes of the other sorts one up;
+       other sorts' functions on the family ([OtherKl], [wks_of]), with
+       the scopes of the other sorts one up, and shown as that sort's
+       substitution by [⟦ \ · as _ ⟧] ([wks_display]); the weakening's
+       facts the lemmas take are found for the family's shape
+       ([wk_facts_build]);
     3. ([names_node_hook]) what is left at the root is a node of the
        substitution law, by conversion: [sub0 Bo N M a t], the Kleisli
        function at [here], and [apply Bo a] at [here] on a variable [v],
        whose term is [svar_at Bo N v];
-    4. ([names_post_hook]) after [names], the sort's variables are
+    4. a substitution of the family's one other sort outside one of its
+       own is pushed inside it, by the pair's law ([comm10_sub0],
+       [comm01_sub0]);
+    5. ([names_post_hook]) after [names], the sort's variables are
        written with the user's constructor again.
     Variables written with the user's constructor are read as the
     sort's variables ([Names.var_ctor_hook]). *)

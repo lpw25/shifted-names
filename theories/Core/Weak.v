@@ -8,12 +8,16 @@
     function ([c_move]); with several other sorts, their weakenings move
     past each other by the instance of their pair.
 
-    A family's weakening is built for its shape (how many other sorts on
-    each side of the substituted one), once, here: the commuting
-    instances it needs are its parameters, found by search.  (A
-    construction for any number of other sorts would need to see the
-    same vector through two-hole zippers with different second holes,
-    which agree only at known positions.) *)
+    The weakening itself is generic ([wks_of], [Subst.v]): each other
+    sort's function on the family, its shift.  Its facts ([wk_facts])
+    are proved here for each shape (how many other sorts on each side of
+    the substituted one, up to two in all: [W10], [W01], [W20], [W02],
+    [W11]), once: the commuting instances they need are their
+    parameters, found by search, and the two other sorts' shifts move
+    past each other by the law of their pair on the family
+    ([swap20_k] … [swap11_d]).  (A proof for any number of other sorts
+    would need to see the same vector through two-hole zippers with
+    different second holes, which agree only at known positions.) *)
 
 From Stdlib Require Import Arith Lia List StrictProp.
 From ShiftedNames.Core Require Import Repr Point Deep Label Var Adjustment Scoped Indexed Sorts Subst PMap Pair.
