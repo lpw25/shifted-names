@@ -986,21 +986,22 @@ Proof. destruct a; [intros; exact stt|intros []]. Qed.
 Lemma Is_true_s_andr a b : Is_true_s (a && b)%bool -> Is_true_s b.
 Proof. destruct a; [intros H; exact H|intros []]. Qed.
 
-(** Which sorts' scopes [M] are [sh] past [B] (all but [S1]'s, among [t]'s). *)
-Fixpoint dinvs (m : nat) (S1 t S0 : list bool) : vec m -> vec m -> vec m -> bool :=
+(** Which sorts' output scopes ([M] if active, else [B]) are [sh] past
+    [Bo] (all but [S1]'s, among [t]'s). *)
+Fixpoint dinvs (m : nat) (S1 t S0 : list bool) : vec m -> vec m -> vec m -> vec m -> bool :=
   match m with
-  | 0 => fun _ _ _ => true
-  | S m => fun B M sh =>
-      (implb (negb (hd S1) && hd t) (Nat.eqb (if hd S0 then first M else first B) (first sh + first B))
-       && dinvs m (tl S1) (tl t) (tl S0) (second B) (second M) (second sh))%bool
+  | 0 => fun _ _ _ _ => true
+  | S m => fun B M sh Bo =>
+      (implb (negb (hd S1) && hd t) (Nat.eqb (if hd S0 then first M else first B) (first sh + first Bo))
+       && dinvs m (tl S1) (tl t) (tl S0) (second B) (second M) (second sh) (second Bo))%bool
   end.
 
-Lemma dinvs_spec m : forall S1 t S0 (B M sh : vec m),
-  dinvs m S1 t S0 B M sh = true <->
+Lemma dinvs_spec m : forall S1 t S0 (B M sh Bo : vec m),
+  dinvs m S1 t S0 B M sh Bo = true <->
   (forall g, g < m -> nthb g S1 = false -> nthb g t = true ->
-     (if nthb g S0 then get m g M else get m g B) = get m g sh + get m g B).
+     (if nthb g S0 then get m g M else get m g B) = get m g sh + get m g Bo).
 Proof.
-  induction m as [|m IH]; intros S1 t S0 B M sh; [split; [intros _ g H; lia|reflexivity]|].
+  induction m as [|m IH]; intros S1 t S0 B M sh Bo; [split; [intros _ g H; lia|reflexivity]|].
   cbn [dinvs]; rewrite Bool.andb_true_iff, IH; split.
   - intros [H1 H2] [|g] Hg E1 Et; cbn [nthb get] in *.
     + rewrite E1, Et in H1; cbn in H1; apply Nat.eqb_eq, H1.
@@ -1193,17 +1194,18 @@ Context (Hw : Is_true_s (wfs sig 0)) (cs : ctors sig 0) (kl : klt sig Fi).
 (** Payloads: terms of the family, the other sorts' scopes [Bo]. *)
 Definition pterm (k : nat) : Type := f_fam Fi @ restr t n (upd n gi k Bo).
 
-Definition dinv (S0 : list bool) (M sh : vec n) (L0 : nat) : bool :=
-  (nthb gi S0 && Nat.eqb (get n gi M) L0 && dinvs n (single gi) t S0 Bo M sh)%bool.
+Definition dinv (S0 : list bool) (B M sh : vec n) (Kx L0 : nat) : bool :=
+  (nthb gi S0 && Nat.eqb (get n gi B) Kx && Nat.eqb (get n gi M) L0 && dinvs n (single gi) t S0 B M sh Bo)%bool.
 
-(** A step of the family from [Kx] to [L0] in the sort: from [Bo] in the
-    others, which are inactive or [dsh] past it. *)
+(** A step of the family, from [Kx] to [L0] in the sort; the others,
+    substituted or not, end [dsh] past the payloads' scopes [Bo]. *)
 Record dstep (Kx L0 : nat) (K L : vec (cnt t n)) : Type := mkd {
-  dS : list bool; dM : vec n; dsh : vec n;
-  dx : kdesc t dS (upd n gi Kx Bo) dM K L;
-  dok : Is_true_s (dinv dS dM dsh L0) }.
-Arguments mkd {Kx L0 K L} dS dM dsh dx dok.
+  dS : list bool; dB : vec n; dM : vec n; dsh : vec n;
+  dx : kdesc t dS dB dM K L;
+  dok : Is_true_s (dinv dS dB dM dsh Kx L0) }.
+Arguments mkd {Kx L0 K L} dS dB dM dsh dx dok.
 Arguments dS {Kx L0 K L} _.
+Arguments dB {Kx L0 K L} _.
 Arguments dM {Kx L0 K L} _.
 Arguments dsh {Kx L0 K L} _.
 Arguments dx {Kx L0 K L} _.
@@ -1215,11 +1217,12 @@ Proof. exact (f_mask_lt _ _ (Is_true_s_elim Ht)). Qed.
 Lemma dok_spec {Kx L0 K L} (d : dstep Kx L0 K L) :
   nthb gi (dS d) = true /\ get n gi (dM d) = L0
   /\ (forall g, g < n -> g <> gi -> nthb g t = true ->
-       (if nthb g (dS d) then get n g (dM d) else get n g Bo) = get n g (dsh d) + get n g Bo).
+       (if nthb g (dS d) then get n g (dM d) else get n g (dB d)) = get n g (dsh d) + get n g Bo)
+  /\ get n gi (dB d) = Kx.
 Proof.
   pose proof (Is_true_s_elim (dok d)) as H; unfold dinv in H.
-  rewrite !Bool.andb_true_iff, Nat.eqb_eq, dinvs_spec in H; destruct H as [[H1 H2] H3].
-  split; [exact H1|split; [exact H2|]].
+  rewrite !Bool.andb_true_iff, !Nat.eqb_eq, dinvs_spec in H; destruct H as [[[H1 H0] H2] H3].
+  split; [exact H1|split; [exact H2|split; [|exact H0]]].
   intros g Hg Hne Ht'; apply H3; [exact Hg| |exact Ht'].
   rewrite nthb_single; apply Nat.eqb_neq, Hne.
 Qed.
@@ -1228,8 +1231,8 @@ Lemma dext_K {Kx L0 K L} (d : dstep Kx L0 K L) :
   Is_true_s (Nat.eqb (get _ (cnt t gi) K) (dsc_depth _ (cnt t gi) (dx d) + Kx)).
 Proof.
   apply Is_true_s_intro, Nat.eqb_eq; destruct (dsc_eqs _ (cnt t gi) _ _ _ _ _ (dx d)) as [E _].
-  rewrite E, get_restr, get_upd, Nat.eqb_refl by exact (Is_true_s_elim Ht).
-  pose proof gi_lt as Hl; apply Nat.ltb_lt in Hl; rewrite Hl; reflexivity.
+  destruct (dok_spec d) as [_ [_ [_ H0]]].
+  rewrite E, get_restr, H0 by exact (Is_true_s_elim Ht); reflexivity.
 Qed.
 
 Lemma dext_L {Kx L0 K L} (d : dstep Kx L0 K L) :
@@ -1260,18 +1263,17 @@ Proof.
   destruct (nthb g t) eqn:Et; [|reflexivity].
   destruct (dsc_eqs _ (cnt t g) _ _ _ _ _ (dx d)) as [_ E]; rewrite E.
   rewrite nthb_restrS, !get_restr by first [exact Et|exact Hg].
-  rewrite get_upd, Hne'.
-  destruct (dok_spec d) as [_ [_ H3]]; rewrite (H3 g Hg Hne Et); lia.
+  destruct (dok_spec d) as [_ [_ [H3 _]]]; rewrite (H3 g Hg Hne Et); lia.
 Qed.
 
 (** The shifts [sh] take the payload family's other sorts from [Bo] to [L]. *)
 Definition shb (L : vec (cnt t n)) (k : nat) (sh : vec n) : bool :=
-  dinvs n (single gi) (allT n) (allT n) Bo (ext_vec t n L (upd n gi k Bo)) sh.
+  dinvs n (single gi) (allT n) (allT n) Bo (ext_vec t n L (upd n gi k Bo)) sh Bo.
 
 Lemma shb_spec {L k sh} (Hs : Is_true_s (shb L k sh)) g : g < n -> g <> gi ->
   get n g (ext_vec t n L (upd n gi k Bo)) = get n g sh + get n g Bo.
 Proof.
-  intros Hg Hne; pose proof (proj1 (dinvs_spec _ _ _ _ _ _ _) (Is_true_s_elim Hs) g Hg) as H.
+  intros Hg Hne; pose proof (proj1 (dinvs_spec _ _ _ _ _ _ _ _) (Is_true_s_elim Hs) g Hg) as H.
   rewrite nthb_single, nthb_allT in H by exact Hg; apply Nat.eqb_neq in Hne; exact (H Hne eq_refl).
 Qed.
 
@@ -1282,11 +1284,12 @@ Proof.
 Qed.
 
 Lemma nsub_ok {L} sh k (Hs : Is_true_s (shb L k sh)) :
-  Is_true_s (dinv (allT n) (ext_vec t n L (upd n gi k Bo)) sh (get _ (cnt t gi) L)).
+  Is_true_s (dinv (allT n) (upd n gi k Bo) (ext_vec t n L (upd n gi k Bo)) sh k (get _ (cnt t gi) L)).
 Proof.
-  apply Is_true_s_intro; unfold dinv; rewrite !Bool.andb_true_iff, Nat.eqb_eq, dinvs_spec.
-  pose proof gi_lt as Hl; split; [split|].
+  apply Is_true_s_intro; unfold dinv; rewrite !Bool.andb_true_iff, !Nat.eqb_eq, dinvs_spec.
+  pose proof gi_lt as Hl; split; [split; [split|]|].
   - apply nthb_allT, Hl.
+  - rewrite get_upd, Nat.eqb_refl; apply Nat.ltb_lt in Hl; rewrite Hl; reflexivity.
   - rewrite get_ext_vec, (Is_true_s_elim Ht); reflexivity.
   - intros g Hg E1 Et; rewrite nthb_allT by exact Hg.
     rewrite nthb_single in E1; apply Nat.eqb_neq in E1; apply (shb_spec Hs); assumption.
@@ -1307,7 +1310,7 @@ Definition nsub {L} (sh : vec n) (k : nat) (Hs : Is_true_s (shb L k sh))
     (aparts sig 0 i
        (fun s g c Hg Hne => shift_part s g c (get n g sh) Hg (nsub_E sh k Hs g (f_mask_lt s g Hg) Hne))
        eq_refl
-       (fun _ K' L' x' v => m K' L' (mkd (allT n) (ext_vec t n L (upd n gi k Bo)) sh x' (nsub_ok sh k Hs)) v)
+       (fun _ K' L' x' v => m K' L' (mkd (allT n) (upd n gi k Bo) (ext_vec t n L (upd n gi k Bo)) sh x' (nsub_ok sh k Hs)) v)
        cs Hw)
     (rhere_all t n (upd n gi k Bo) L).
 
@@ -1328,13 +1331,15 @@ Definition amorph {N M} (a : adj pterm N M) :=
 
 Definition zeros : vec n := tabulate n (fun _ => 0).
 
-Lemma top_ok M : Is_true_s (dinv (single gi) (upd n gi M Bo) zeros M).
+Lemma top_ok N M : Is_true_s (dinv (single gi) (upd n gi N Bo) (upd n gi M Bo) zeros N M).
 Proof.
-  apply Is_true_s_intro; unfold dinv; rewrite !Bool.andb_true_iff, Nat.eqb_eq, dinvs_spec.
-  pose proof gi_lt as Hl; split; [split|].
+  apply Is_true_s_intro; unfold dinv; rewrite !Bool.andb_true_iff, !Nat.eqb_eq, dinvs_spec.
+  pose proof gi_lt as Hl; apply Nat.ltb_lt in Hl as Hl'; split; [split; [split|]|].
   - rewrite nthb_single; apply Nat.eqb_refl.
-  - rewrite get_upd, Nat.eqb_refl; apply Nat.ltb_lt in Hl; rewrite Hl; reflexivity.
-  - intros g Hg E1 _; rewrite E1; unfold zeros; rewrite get_tabulate by exact Hg; reflexivity.
+  - rewrite get_upd, Nat.eqb_refl, Hl'; reflexivity.
+  - rewrite get_upd, Nat.eqb_refl, Hl'; reflexivity.
+  - intros g Hg E1 _; rewrite E1; unfold zeros; rewrite get_tabulate by exact Hg.
+    rewrite nthb_single in E1; rewrite get_upd, E1; reflexivity.
 Qed.
 
 (** Substitution by [a], on any family, along a step [x] from its scopes. *)
@@ -1342,7 +1347,7 @@ Definition asub_at {N M} (a : adj pterm N M) (F : fam n) {K L}
     (x : kdesc (f_mask F) (single gi) (upd n gi N Bo) (upd n gi M Bo) K L) : sub sig F K L :=
   mksub (single gi) (upd n gi N Bo) (upd n gi M Bo)
     (aparts sig 0 i (off_part gi) eq_refl
-       (fun _ K L x v => amorph a K L (mkd (single gi) (upd n gi M Bo) zeros x (top_ok M)) v) cs Hw)
+       (fun _ K L x v => amorph a K L (mkd (single gi) (upd n gi N Bo) (upd n gi M Bo) zeros x (top_ok N M)) v) cs Hw)
     x.
 
 (** Substitution by [a], on any family. *)
@@ -1401,12 +1406,14 @@ Proof.
 Qed.
 
 Lemma sh_of_eq {Kx L0 Kx' L0' K L L'} (d1 : dstep Kx L0 K L) (d2 : dstep Kx' L0' K L') :
-  dsh d1 = dsh d2 -> sh_of d1 = sh_of d2.
+  dsh d1 = dsh d2 -> (forall g, g < n -> g <> gi -> get n g (dB d1) = get n g (dB d2)) -> sh_of d1 = sh_of d2.
 Proof.
-  intros E; unfold sh_of; rewrite E; apply tabulate_ext; intros g Hg.
+  intros E EB; unfold sh_of; rewrite E; apply tabulate_ext; intros g Hg.
   destruct (Nat.eqb g gi) eqn:Eg; [reflexivity|].
   destruct (nthb g t) eqn:Et; [|reflexivity].
-  pose proof (step_K (dx d1) g Et) as E1; pose proof (step_K (dx d2) g Et) as E2; rewrite Eg in E1, E2; lia.
+  apply Nat.eqb_neq in Eg.
+  destruct (kd_eqs t (dx d1) g Et Hg) as [E1 _]; destruct (kd_eqs t (dx d2) g Et Hg) as [E2 _].
+  rewrite (EB g Hg Eg) in E1; lia.
 Qed.
 
 (** The shifts of a step are where its output scopes are past [Bo]. *)
@@ -1415,8 +1422,8 @@ Lemma sh_of_L {Kx L0 K L} (d : dstep Kx L0 K L) g : g < n -> g <> gi -> nthb g t
 Proof.
   intros Hg Hne Ht'; unfold sh_of; rewrite get_tabulate by exact Hg.
   apply Nat.eqb_neq in Hne as Hne'; rewrite Hne', Ht'.
-  destruct (kd_eqs t (dx d) g Ht' Hg) as [_ E]; rewrite E, get_upd, Hne'.
-  destruct (dok_spec d) as [_ [_ H3]]; rewrite (H3 g Hg (proj1 (Nat.eqb_neq _ _) Hne') Ht'); lia.
+  destruct (kd_eqs t (dx d) g Ht' Hg) as [_ E]; rewrite E.
+  destruct (dok_spec d) as [_ [_ [H3 _]]]; rewrite (H3 g Hg (proj1 (Nat.eqb_neq _ _) Hne') Ht'); lia.
 Qed.
 
 Lemma sh_of_eqL {Kx L0 Kx' L0' K K' L} (d1 : dstep Kx L0 K L) (d2 : dstep Kx' L0' K' L) : sh_of d1 = sh_of d2.
@@ -1437,13 +1444,6 @@ Proof. intros E; unfold pres; generalize (sh_ok d1 (projT1 u)) (sh_ok d2 (projT1
 Lemma ag0_s_eq x Kx Mx L0 s s' (E : s = s') HL0 HL0' Hx : ag0 x Kx Mx s L0 HL0 Hx = ag0 x Kx Mx s' L0 HL0' Hx.
 Proof. subst; reflexivity. Qed.
 
-(** A payload's result depends on its step only through the shifts. *)
-Lemma pres_eq {Kx L0 Kx' L0' K L} (d1 : dstep Kx L0 K L) (d2 : dstep Kx' L0' K L) u m :
-  dsh d1 = dsh d2 -> pres Kx L0 K L d1 u m = pres Kx' L0' K L d2 u m.
-Proof.
-  intros E; unfold pres; generalize (sh_ok d1 (projT1 u)) (sh_ok d2 (projT1 u)).
-  rewrite (sh_of_eq d1 d2 E); intros; reflexivity.
-Qed.
 
 (** Under a binder of the sort: the lifted adjustment. *)
 Theorem asub_lift {N M} (a : adj pterm N M) (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {K L}
@@ -1455,9 +1455,9 @@ Proof.
   apply mext_aparts; [intros; apply off_ext|].
   intros _ H1 H2 K' L' y1 y2 v; unfold amorph.
   apply (gtop_lift2 _ _ dstep dext _ vres pres apres_ext).
-  - cbn [dext vd dx dS dM dsh]; pose proof (step_K y1 gi (Is_true_s_elim Ht)) as E1; pose proof (step_K y2 gi (Is_true_s_elim Ht)) as E2.
+  - cbn [dext vd dx dS dB dM dsh]; pose proof (step_K y1 gi (Is_true_s_elim Ht)) as E1; pose proof (step_K y2 gi (Is_true_s_elim Ht)) as E2.
     rewrite Nat.eqb_refl in E1, E2; rewrite E1 in E2; lia.
-  - intros u m; apply pres_eq; reflexivity.
+  - intros u m; apply pres_eqsh, sh_of_eqL.
 Qed.
 
 (** Substitution by the identity. *)

@@ -28,7 +28,7 @@ Local Notation asb := (asub_at sig i Ht Bo Hw cs kli b Fi).
 (** [b] on a variable of the family: its morphism. *)
 Lemma b_var {Lm L} (xg : kdesc t (single gi) (upd n gi M Bo) (upd n gi P Bo) Lm L) w :
   kli Lm L (asb xg) (cget sig 0 i cs Lm w)
-  = ag rb M P 0 P top_HL (top_aok b) Lm L {| dS := single gi; dM := upd n gi P Bo; dsh := zeros (n := n); dx := xg; dok := top_ok sig i Ht Bo P |} w.
+  = ag rb M P 0 P top_HL (top_aok b) Lm L {| dS := single gi; dB := upd n gi M Bo; dM := upd n gi P Bo; dsh := zeros (n := n); dx := xg; dok := top_ok sig i Ht Bo M P |} w.
 Proof.
   pose proof (Is_true_s_elim Ht) as Hgm; pose proof (f_mask_lt _ _ Hgm) as Hgn; pose proof (fnth_lt _ _ _ Hgm) as Hil.
   pose proof (Hv i Hil) as HV; unfold kl_var_at in HV; rewrite HV; clear HV.
@@ -47,6 +47,7 @@ Lemma pcc_i k {Lm L} sh_f sh_h (Hsf : Is_true_s (shb sig i Bo Lm k sh_f)) (Hsh :
     (Hm : forall K' Lm' L' (df' : dstep sig i Bo k (get _ (cnt t gi) Lm) K' Lm')
             (xg' : kdesc t (single gi) (upd n gi M Bo) (upd n gi P Bo) Lm' L') (dh' : dstep sig i Bo k (get _ (cnt t gi) L) K' L') v,
           vd (dext sig i Ht Bo _ _ _ _ df') = vd (dext sig i Ht Bo _ _ _ _ dh') -> dsh sig i Bo _ _ _ _ df' = dsh sig i Bo _ _ _ _ dh' ->
+          dB sig i Bo _ _ _ _ df' = dB sig i Bo _ _ _ _ dh' ->
           kli Lm' L' (asb xg') (m3 K' Lm' df' v) = m3' K' L' dh' v)
     (E : sh_f = sh_h) :
   partcomp sig Fi gi kli (sf (asb xg)) (mpart sig 0 i (sf (nsub sig i Ht Bo Hw cs sh_f k Hsf m3)))
@@ -59,9 +60,10 @@ Proof.
   destruct (dsel _ (cnt t gi) xf) as [Hf|co].
   2: { exfalso; rewrite nthb_restrS, nthb_allT in Df by assumption; destruct Df; discriminate. }
   symmetry; apply Hm.
-  - cbn [dext vd dx dS dM dsh].
+  - cbn [dext vd dx dS dB dM dsh].
     destruct (kd_eqs _ xh _ Hgm Hgn) as [H1 _]; destruct (kd_eqs _ xf _ Hgm Hgn) as [H2 _]; lia.
   - exact E.
+  - reflexivity.
 Qed.
 
 Lemma pcc_o k {Lm L} sh_f sh_h (Hsf : Is_true_s (shb sig i Bo Lm k sh_f)) (Hsh : Is_true_s (shb sig i Bo L k sh_h))
@@ -97,15 +99,16 @@ Lemma comp_gen m : forall ρ, nnest ρ < m -> forall Kx s L01 L02 HL1 HL2 Hx1 Hx
     (df : dstep sig i Bo Kx L01 K Lm) (xg : kdesc t (single gi) (upd n gi M Bo) (upd n gi P Bo) Lm L)
     (dh : dstep sig i Bo Kx L02 K L) v,
   vd (dext sig i Ht Bo _ _ _ _ df) = vd (dext sig i Ht Bo _ _ _ _ dh) -> dsh sig i Bo _ _ _ _ df = dsh sig i Bo _ _ _ _ dh ->
+  dB sig i Bo _ _ _ _ df = dB sig i Bo _ _ _ _ dh ->
   kli Lm L (asb xg) (ag ρ Kx M s L01 HL1 Hx1 K Lm df v) = ag (Compose.compose rb ρ) Kx P s L02 HL2 Hx2 K L dh v.
 Proof.
-  induction m as [|m IH]; intros ρ Hn Kx s L01 L02 HL1 HL2 Hx1 Hx2 K Lm L df xg dh v Dd Dsh; [lia|].
+  induction m as [|m IH]; intros ρ Hn Kx s L01 L02 HL1 HL2 Hx1 Hx2 K Lm L df xg dh v Dd Dsh DB; [lia|].
   pose proof (Is_true_s_elim Ht) as Hgm; pose proof (f_mask_lt _ _ Hgm) as Hgn; pose proof (fnth_lt _ _ _ Hgm) as Hil.
   pose proof (Is_true_s_elim Hx1) as Hx1b; pose proof (Is_true_s_elim Hx2) as Hx2b.
-  set (dg := {| dS := single gi; dM := upd n gi P Bo; dsh := zeros (n := n); dx := xg; dok := top_ok sig i Ht Bo P |} : dstep sig i Bo M P Lm L).
+  set (dg := {| dS := single gi; dB := upd n gi M Bo; dM := upd n gi P Bo; dsh := zeros (n := n); dx := xg; dok := top_ok sig i Ht Bo M P |} : dstep sig i Bo M P Lm L).
   (* the depths: [b]'s is [s] past [a]'s *)
   assert (Dg : vd (dext sig i Ht Bo _ _ _ _ dg) = s + vd (dext sig i Ht Bo _ _ _ _ df)).
-  { unfold dg; cbn [dext vd dx dS dM dsh]. destruct (kd_eqs _ xg _ Hgm Hgn) as [E1 _].
+  { unfold dg; cbn [dext vd dx dS dB dM dsh]. destruct (kd_eqs _ xg _ Hgm Hgn) as [E1 _].
     pose proof (vext_L (dext sig i Ht Bo _ _ _ _ df)) as E2; cbn [dext vd] in E2.
     apply Is_true_s_elim, Nat.eqb_eq in HL1.
     rewrite get_upd, Nat.eqb_refl in E1; apply Nat.ltb_lt in Hgn as Hl; rewrite Hl in E1; lia. }
@@ -164,9 +167,9 @@ Proof.
   1,3: intros g Hg; cbn [sS nsub asub_at]; rewrite nthb_allT by exact (f_mask_lt _ _ Hg); reflexivity.
   all: apply mcomp_intro; intros q Hq Hu.
   all: destruct (Nat.eq_dec q i) as [->|Hqi];
-         [ apply pcc_i; [|exact (sh_of_eq sig i Ht Bo df dh Dsh)];
-           intros K' Lm' L' df' xg' dh' w Dd' Dsh'; apply (IH ρ3); [lia|exact Dd'|exact Dsh']
-         | apply pcc_o; [exact Hq|exact Hqi|exact (sh_of_eq sig i Ht Bo df dh Dsh)] ].
+         [ apply pcc_i; [|exact (sh_of_eq sig i Bo df dh Dsh (fun g _ _ => f_equal (get n g) DB))];
+           intros K' Lm' L' df' xg' dh' w Dd' Dsh' DB'; apply (IH ρ3); [lia|exact Dd'|exact Dsh'|exact DB']
+         | apply pcc_o; [exact Hq|exact Hqi|exact (sh_of_eq sig i Bo df dh Dsh (fun g _ _ => f_equal (get n g) DB))] ].
 Qed.
 
 
@@ -203,8 +206,8 @@ Proof.
       destruct (dsel _ (cnt t gi) xf) as [Hf|co].
       2: { exfalso; rewrite nthb_restrS, nthb_single, Nat.eqb_refl in Df by assumption; destruct Df; discriminate. }
       rewrite !amorph_ag0; symmetry.
-      apply (comp_gen sig Hw cs ks i Ht Bo Hv HLi b (S (nnest (radj_n (adj_raw a))))); [lia| |reflexivity].
-      cbn [dext vd dx dS dM dsh].
+      apply (comp_gen sig Hw cs ks i Ht Bo Hv HLi b (S (nnest (radj_n (adj_raw a))))); [lia| |reflexivity|reflexivity].
+      cbn [dext vd dx dS dB dM dsh].
       destruct (kd_eqs _ xh _ Hgm Hgn) as [H1 _]; destruct (kd_eqs _ xf _ Hgm Hgn) as [H2 _]; lia.
     + pose proof (wfs_nth sig 0 q Hw Hq) as Hqm.
       assert (Hgi : plus_r 0 q <> gi) by (intros Eq; apply plus_r_inj in Eq; contradiction).
