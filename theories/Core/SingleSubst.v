@@ -152,6 +152,20 @@ Qed.
 
 End Kd.
 
+(** The depth of the same step, written with different (convertible)
+    indices in different places, written alike, for [lia]. *)
+Ltac dalign :=
+  repeat match goal with
+  | H1 : context [@dsc_depth ?m ?p ?S ?B ?M ?K ?L ?x], H2 : context [@dsc_depth ?m ?p ?S2 ?B2 ?M2 ?K2 ?L2 ?x] |- _ =>
+      tryif constr_eq (@dsc_depth m p S B M K L x) (@dsc_depth m p S2 B2 M2 K2 L2 x) then fail
+      else change (@dsc_depth m p S2 B2 M2 K2 L2 x) with (@dsc_depth m p S B M K L x) in H2
+  | H1 : context [@dsc_depth ?m ?p ?S ?B ?M ?K ?L ?x] |- context [@dsc_depth ?m ?p ?S2 ?B2 ?M2 ?K2 ?L2 ?x] =>
+      tryif constr_eq (@dsc_depth m p S B M K L x) (@dsc_depth m p S2 B2 M2 K2 L2 x) then fail
+      else change (@dsc_depth m p S2 B2 M2 K2 L2 x) with (@dsc_depth m p S B M K L x)
+  end.
+
+Ltac dlia := dalign; lia.
+
 (** ** At the root *)
 
 (** Nothing active. *)
