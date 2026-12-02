@@ -142,6 +142,14 @@ Proof.
   rewrite nthm_restrM in E2 by assumption; split; assumption.
 Qed.
 
+(** Two steps from the same scopes, from the same base in a sort, have
+    gone under the same binders of it. *)
+Lemma kd_depth_eq (t : list bool) {S1 B1 M1 S2 B2 M2 K L1 L2} (x1 : kdesc (n := n) t S1 B1 M1 K L1) (x2 : kdesc (n := n) t S2 B2 M2 K L2) g :
+  nthb g t = true -> g < n -> get n g B1 = get n g B2 -> dsc_depth _ (cnt t g) x1 = dsc_depth _ (cnt t g) x2.
+Proof.
+  intros Ht Hg EB; destruct (kd_eqs t x1 g Ht Hg) as [E1 _]; destruct (kd_eqs t x2 g Ht Hg) as [E2 _]; lia.
+Qed.
+
 End Kd.
 
 (** ** At the root *)

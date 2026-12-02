@@ -48,6 +48,7 @@ theories/Core/Single.v
 theories/Core/SingleLaws.v
 theories/Core/SingleSubst.v
 theories/Core/SingleSubstLaws.v
+theories/Core/SingleComp.v
 theories/Core/Sorts.v
 theories/Core/Pair.v
 theories/Core/Subst.v

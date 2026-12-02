@@ -1,7 +1,7 @@
 (** Substitution by an adjustment on the one-sort core, on System F. *)
 From Stdlib Require Import List StrictProp String Lia.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
-From ShiftedNames.Core Require Import Single SingleLaws SingleSubst SingleSubstLaws.
+From ShiftedNames.Core Require Import Single SingleLaws SingleSubst SingleSubstLaws SingleComp.
 From ShiftedNames.Tests Require Import SingleTests.
 Import ListNotations.
 Open Scope string_scope.
@@ -56,3 +56,15 @@ Proof. cbn [kl_tm]; f_equal; apply (asub_lift sysF 1 stt Bo csF ksF sysF_all a t
 Example tysub_tlam {N M} Bo (a : adj (pterm sysF 0 Bo) N M) (u : tm (S N) (first (second Bo))) :
   kl_tm (tysub Bo a tm_s) (tlam u) = tlam (kl_tm (tysub Bo (lift a) tm_s) u).
 Proof. cbn [kl_tm]; f_equal; apply (asub_lift sysF 0 stt Bo csF ksF sysF_all a tm_s kl_tm tm_laws). Qed.
+
+(** Substituting twice is substituting the composite, for terms and for
+    types in terms. *)
+Example tmsub_comp {N M P} Bo (a : adj (pterm sysF 1 Bo) N M) (b : adj (pterm sysF 1 Bo) M P)
+    (t : tm @ restr (f_mask tm_s) 2 (upd 2 1 N Bo)) :
+  kl_tm (tmsub Bo b tm_s) (kl_tm (tmsub Bo a tm_s) t) = kl_tm (tmsub Bo (compose b a) tm_s) t.
+Proof. exact (asub_comp sysF 1 stt Bo csF ksF sysF_all sysF_vars b a tm_s kl_tm tm_laws _ _ _ t). Qed.
+
+Example tysub_comp {N M P} Bo (a : adj (pterm sysF 0 Bo) N M) (b : adj (pterm sysF 0 Bo) M P)
+    (t : tm @ restr (f_mask tm_s) 2 (upd 2 0 N Bo)) :
+  kl_tm (tysub Bo b tm_s) (kl_tm (tysub Bo a tm_s) t) = kl_tm (tysub Bo (compose b a) tm_s) t.
+Proof. exact (asub_comp sysF 0 stt Bo csF ksF sysF_all sysF_vars b a tm_s kl_tm tm_laws _ _ _ t). Qed.
