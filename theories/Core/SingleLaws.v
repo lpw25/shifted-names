@@ -1,0 +1,370 @@
+(** * The laws of the Kleisli functions on one-sort substitutions
+
+    Two laws per family, both by induction on the term ([kleisli_laws]):
+    - [kl_id]: a substitution leaving all the family's sorts passive
+      changes nothing;
+    - [kl_sq]: two two-step paths agree on terms when they agree on every
+      sort's variables (a commuting square).
+    Composition, extensionality and commuting across sorts are instances
+    of the square. *)
+From Stdlib Require Import List StrictProp Lia Eqdep_dec PeanoNat.
+From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax Single.
+Import ListNotations.
+
+(** ** What a step's entries say *)
+
+Definition ispas (m : mode) : bool := match m with Pas => true | _ => false end.
+
+Lemma nthm_nil i : nthm i [] = Pas.
+Proof. induction i; [reflexivity|exact IHi]. Qed.
+
+Lemma nthb_nil i : nthb i [] = false.
+Proof. induction i; [reflexivity|exact IHi]. Qed.
+
+Lemma csel_spec {md B0 M0 K0 L0} (c : sc md B0 M0 K0 L0) :
+  match csel c with
+  | is_act _ => md = Act
+  | is_ren r => isact md = false /\ (md = Pas -> forall v, var_raw (r v) = var_raw v)
+  end.
+Proof. destruct c; cbn; [reflexivity|split; [reflexivity|auto]|split; [reflexivity|discriminate]]. Qed.
+
+Lemma dsel_spec n : forall i S0 B M K L (x : dsc S0 n B M K L), i < n ->
+  match dsel n i x with
+  | is_act _ => nthm i S0 = Act
+  | is_ren r => isact (nthm i S0) = false /\ (nthm i S0 = Pas -> forall v, var_raw (r v) = var_raw v)
+  end.
+Proof.
+  induction n as [|n IH]; intros i S0 B M K L x Hi; [lia|].
+  destruct i as [|i]; cbn [dsel nthm].
+  - exact (csel_spec (first x)).
+  - apply IH; lia.
+Qed.
+
+(** One entry's step of [cut]. *)
+Lemma cstep_some {m md B0 M0 K0 L0} {K L : vec m} (c : sc md B0 M0 K0 L0) (r : option (forall P' : arity m, P' @ K -> P' @ L)) c' :
+  cstep c r = Some c' ->
+  exists c0, r = Some c0 /\ exists E0 : K0 = L0, forall P p, c' P p = eq_rect K0 (fun k => (P k) @ L) (c0 (P K0) p) L0 E0.
+Proof.
+  destruct c; cbn; [discriminate| |discriminate]. destruct r as [c0|]; [|discriminate].
+  intros H; injection H as <-. exists c0; split; [reflexivity|]. exists eq_refl; reflexivity.
+Qed.
+
+Lemma cstep_none {m md B0 M0 K0 L0} {K L : vec m} (c : sc md B0 M0 K0 L0) (r : option (forall P' : arity m, P' @ K -> P' @ L)) :
+  cstep c r = None <-> ispas md = false \/ r = None.
+Proof.
+  destruct c; cbn; [split; [intros _; left; reflexivity|reflexivity]| |split; [intros _; left; reflexivity|reflexivity]].
+  destruct r; split; intros H; try discriminate; auto; destruct H; discriminate.
+Qed.
+
+(** Every entry passive: the step's scopes are the same on both sides, and
+    the coercion is along that. *)
+Lemma cut_rew n : forall S0 B M K L (x : dsc S0 n B M K L) c, cut n x = Some c ->
+  exists E : K = L, forall P p, c P p = eq_rect K (fun V => P @ V) p L E.
+Proof.
+  induction n as [|n IH]; intros S0 B M K L x c Hc.
+  - destruct K, L. cbn in Hc. injection Hc as <-. exists eq_refl; reflexivity.
+  - destruct K as [k K], L as [l L], x as [c0 x]; cbn [cut first second] in Hc |- *.
+    destruct (cstep_some c0 _ _ Hc) as (c1 & E1 & E0 & HE0).
+    destruct (IH _ _ _ _ _ x c1 E1) as [E HE].
+    cbn [first second] in *. subst l L. exists eq_refl; intros P p. rewrite HE0, HE; reflexivity.
+Qed.
+
+Lemma cut_none n : forall S0 B M K L (x : dsc S0 n B M K L), cut n x = None <-> exists i, i < n /\ ispas (nthm i S0) = false.
+Proof.
+  induction n as [|n IH]; intros S0 B M K L x.
+  - cbn; split; [discriminate|intros (i & Hi & _); lia].
+  - change (cut (S n) x) with (cstep (first x) (cut n (second x))).
+    rewrite (cstep_none (first x) (cut n (second x))), (IH (tlm S0) _ _ _ _ (second x)).
+    split.
+    + intros [Hh|(i & Hi & Ht)]; [exists 0; split; [lia|exact Hh]|exists (S i); split; [lia|exact Ht]].
+    + intros ([|i] & Hi & Ht); [left; exact Ht|right; exists i; split; [lia|exact Ht]].
+Qed.
+
+(** Equal scopes: a coercion along an equality of a vector with itself is
+    the identity. *)
+Fixpoint vec_eq_dec (n : nat) : forall x y : vec n, {x = y} + {x <> y}.
+Proof.
+  destruct n as [|n]; intros x y.
+  - left; destruct x, y; reflexivity.
+  - destruct x as [a x], y as [b y]. destruct (Nat.eq_dec a b) as [<-|Hab]; [|right; intros H; apply Hab; exact (f_equal first H)].
+    destruct (vec_eq_dec n x y) as [<-|Hxy]; [left; reflexivity|right; intros H; apply Hxy; exact (f_equal second H)].
+Defined.
+
+Lemma rew_self {n} (P : vec n -> Type) (x : vec n) (E : x = x) (p : P x) : eq_rect x P p x E = p.
+Proof. rewrite (UIP_dec (vec_eq_dec n) E eq_refl); reflexivity. Qed.
+
+(** ** Masks *)
+
+(** A local entry is a global one. *)
+Lemma restrM_bit t n : forall S0 i, i < cnt t n -> exists j, j < n /\ nthb j t = true /\ nthm i (restrM t n S0) = nthm j S0.
+Proof.
+  revert t; induction n as [|n IH]; intros t S0 i Hi; cbn in Hi |- *; [lia|].
+  destruct (hd t) eqn:Ht.
+  - destruct i as [|i].
+    + exists 0; split; [lia|]; split; [exact Ht|reflexivity].
+    + destruct (IH (tl t) (tlm S0) i ltac:(lia)) as (j & Hj & Hjt & E). exists (S j); split; [lia|]; split; [exact Hjt|exact E].
+  - destruct (IH (tl t) (tlm S0) i Hi) as (j & Hj & Hjt & E). exists (S j); split; [lia|]; split; [exact Hjt|exact E].
+Qed.
+
+Lemma nthm_restrM t n : forall p S0, p < n -> nthb p t = true -> nthm (cnt t p) (restrM t n S0) = nthm p S0.
+Proof.
+  revert t; induction n as [|n IH]; intros t p S0 Hp H; [lia|].
+  destruct p as [|p]; cbn [nthb cnt restrM] in *; [rewrite H; reflexivity|].
+  destruct (hd t); cbn [nthm tlm]; apply IH; first [lia|exact H].
+Qed.
+
+Lemma cnt_lt t n : forall p, p < n -> nthb p t = true -> cnt t p < cnt t n.
+Proof.
+  revert t; induction n as [|n IH]; intros t p Hp H; [lia|].
+  destruct p as [|p]; cbn [nthb cnt] in *; [rewrite H; lia|].
+  specialize (IH (tl t) p ltac:(lia) H). destruct (hd t); lia.
+Qed.
+
+Lemma mask_lt k m idx p : nthb p (mask_from k m idx) = true -> p < m.
+Proof.
+  revert k p; induction m as [|m IH]; intros k p H; [cbn in H; rewrite nthb_nil in H; discriminate|].
+  destruct p as [|p]; [lia|]; cbn in H; apply IH in H; lia.
+Qed.
+
+Lemma subset_bit u t m : Is_true_s (subset u t m) -> forall j, j < m -> nthb j u = true -> nthb j t = true.
+Proof.
+  revert u t; induction m as [|m IH]; intros u t H j Hj Hu; [lia|].
+  cbn [subset] in H. destruct j as [|j]; cbn [nthb] in *.
+  - rewrite Hu in H. destruct (hd t); [reflexivity|destruct H].
+  - destruct (implb (hd u) (hd t)); [exact (IH _ _ H j ltac:(lia) Hu)|destruct H].
+Qed.
+
+(** Sort numbers, and the equalities between them computing. *)
+Fixpoint plus_r (o i : nat) : nat := match i with 0 => o | S i => plus_r (S o) i end.
+Fixpoint add_0 (o : nat) : o = o + 0 := match o with 0 => eq_refl | S o => f_equal S (add_0 o) end.
+Fixpoint add_S (o i : nat) : S (o + i) = o + S i := match o with 0 => eq_refl | S o => f_equal S (add_S o i) end.
+Fixpoint pr_eq (o i : nat) : plus_r o i = o + i :=
+  match i with 0 => add_0 o | S i => eq_trans (pr_eq (S o) i) (add_S o i) end.
+
+Fixpoint const_val (m : nat) : forall K : vec m, uncurry m (const_ar m) K :=
+  match m with 0 => fun _ => tt | S m => fun K => const_val m (second K) end.
+
+(** ** The laws *)
+Section KLaws.
+Context {n : nat} (sig : list (fam n)).
+
+Definition klt (F : fam n) : Type := forall g K L, sub sig F g K L -> f_fam F @ K -> f_fam F @ L.
+
+Fixpoint klts (l : list (fam n)) : Type := match l with [] => unit | F :: l => both (klt F) (klts l) end.
+
+Fixpoint kget (l : list (fam n)) (i : nat) : klts l -> klt (fnth l i) :=
+  match l with
+  | [] => fun _ _ K L _ _ => const_val _ L
+  | s :: l => fun ks => match i with 0 => first ks | S i => kget l i (second ks) end
+  end.
+
+(** A sort's variable constructor, in its family. *)
+Definition ctor (s : fam n) (g : nat) : Type := forall K, var (get _ (cnt (f_mask s) g) K) -> f_fam s @ K.
+
+Fixpoint ctors (l : list (fam n)) (o : nat) : Type :=
+  match l with [] => unit | s :: l => both (ctor s o) (ctors l (S o)) end.
+
+Fixpoint cget (l : list (fam n)) (o i : nat) : ctors l o -> ctor (fnth l i) (plus_r o i) :=
+  match l with
+  | [] => fun _ K _ => const_val _ K
+  | s :: l => fun cs => match i with 0 => first cs | S i => cget l (S o) i (second cs) end
+  end.
+
+(** The constructor of sort [i]. *)
+Definition cg (cs : ctors sig 0) (i : nat) : ctor (fnth sig i) i :=
+  match pr_eq 0 i in _ = k return ctor (fnth sig i) k with eq_refl => cget sig 0 i cs end.
+
+(** A substitution without its descent. *)
+Set Primitive Projections.
+Record raw (g : nat) : Type := mkraw {
+  rS : list mode; rB : vec n; rM : vec n; rp : part sig g rS rB rM; rok : Is_true_s (only g rS n) }.
+Unset Primitive Projections.
+Arguments mkraw {g} rS rB rM rp rok.
+Arguments rS {g} _.
+Arguments rB {g} _.
+Arguments rM {g} _.
+Arguments rp {g} _.
+Arguments rok {g} _.
+
+Definition rsub {g} (r : raw g) {F K L} (x : kdesc (f_mask F) (rS r) (rB r) (rM r) K L) : sub sig F g K L :=
+  mksub (rS r) (rB r) (rM r) (rp r) x (rok r).
+
+Definition sraw {F g K L} (f : sub sig F g K L) : raw g := mkraw (sS f) (sB f) (sM f) (sp f) (sok f).
+
+Context (ks : klts sig) (cs : ctors sig 0).
+
+(** The square on the variables of the sorts [u]: [f] then [g] is [f']
+    then [g'], at every descent. *)
+Definition sq_rel (u : list bool) {i j i' j'} (rf : raw i) (rg : raw j) (rf' : raw i') (rg' : raw j') : Prop :=
+  forall o, nthb o u = true -> forall (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) K Lm Lm' L
+    (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm) (xg : kdesc (f_mask (fnth sig o)) (rS rg) (rB rg) (rM rg) Lm L)
+    (xf' : kdesc (f_mask (fnth sig o)) (rS rf') (rB rf') (rM rf') K Lm') (xg' : kdesc (f_mask (fnth sig o)) (rS rg') (rB rg') (rM rg') Lm' L) v,
+  kget sig o ks j Lm L (rsub rg xg) (at_var_gen o (rsub rf xf) Ho (cg cs o) v)
+  = kget sig o ks j' Lm' L (rsub rg' xg') (at_var_gen o (rsub rf' xf') Ho (cg cs o) v).
+
+(** All the sorts of [t] passive. *)
+Definition allpas (t : list bool) (S0 : list mode) : Prop := forall j, j < n -> nthb j t = true -> nthm j S0 = Pas.
+
+Record kl_laws (F : fam n) (k : klt F) : Prop := {
+  kl_id : forall g (r : raw g) K (x : kdesc (f_mask F) (rS r) (rB r) (rM r) K K),
+    allpas (f_mask F) (rS r) -> forall t, k g K K (rsub r x) t = t;
+  kl_sq : forall i j i' j' (rf : raw i) (rg : raw j) (rf' : raw i') (rg' : raw j'), sq_rel (f_mask F) rf rg rf' rg' ->
+    forall K Lm Lm' L (xf : kdesc (f_mask F) (rS rf) (rB rf) (rM rf) K Lm) (xg : kdesc (f_mask F) (rS rg) (rB rg) (rM rg) Lm L)
+      (xf' : kdesc (f_mask F) (rS rf') (rB rf') (rM rf') K Lm') (xg' : kdesc (f_mask F) (rS rg') (rB rg') (rM rg') Lm' L) t,
+    k j Lm L (rsub rg xg) (k i K Lm (rsub rf xf) t) = k j' Lm' L (rsub rg' xg') (k i' K Lm' (rsub rf' xf') t) }.
+
+(** A family's function on its variable constructor: the variable case. *)
+Definition kl_var_at (i : nat) : Prop :=
+  forall (Ho : Is_true_s (nthb i (f_mask (fnth sig i)))) g K L (f : sub sig (fnth sig i) g K L) v,
+  kget sig i ks g K L f (cg cs i K v) = at_var_gen i f Ho (cg cs i) v.
+
+Definition kl_vars : Prop := forall i, i < length sig -> kl_var_at i.
+
+Lemma f_mask_lt (s : fam n) p : nthb p (f_mask s) = true -> p < n.
+Proof. apply mask_lt. Qed.
+
+Lemma sq_rel_sub (u u' : list bool) {i j i' j'} (rf : raw i) (rg : raw j) (rf' : raw i') (rg' : raw j') :
+  (forall o, nthb o u' = true -> nthb o u = true) -> sq_rel u rf rg rf' rg' -> sq_rel u' rf rg rf' rg'.
+Proof. intros Hs H o Ho; exact (H o (Hs o Ho)). Qed.
+
+(** All passive: no step entry other than passive. *)
+Lemma allpas_cut {t S0 B M K L} (x : dsc (restrM t n S0) (cnt t n) (restr t n B) (restr t n M) K L) :
+  allpas t S0 -> exists c, cut _ x = Some c.
+Proof.
+  intros H. destruct (cut _ x) as [c|] eqn:E; [exists c; reflexivity|].
+  apply cut_none in E as (i & Hi & Ht).
+  destruct (restrM_bit t n S0 i Hi) as (j & Hj & Hjt & Ej).
+  rewrite Ej, (H j Hj Hjt) in Ht; discriminate.
+Qed.
+
+Lemma cut_allpas {t S0 B M K L} (x : dsc (restrM t n S0) (cnt t n) (restr t n B) (restr t n M) K L) c :
+  cut _ x = Some c -> allpas t S0.
+Proof.
+  intros Hc j Hj Hjt. destruct (nthm j S0) eqn:E; [exfalso|reflexivity|exfalso];
+  (assert (Hn : cut _ x = None); [|congruence]);
+  apply cut_none; exists (cnt t j); split; [apply cnt_lt; assumption| |apply cnt_lt; assumption|];
+  rewrite nthm_restrM by assumption; rewrite E; reflexivity.
+Qed.
+
+(** ** The variable case, all passive *)
+Lemma at_var_pas (o : nat) (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) {g K} (f : sub sig (fnth sig o) g K K)
+    (H : allpas (f_mask (fnth sig o)) (sS f)) c v :
+  at_var_gen o f Ho c v = c K v.
+Proof.
+  pose proof (Is_true_s_elim Ho) as Hb. pose proof (f_mask_lt _ _ Hb) as Hlt.
+  unfold at_var_gen.
+  pose proof (dsel_spec _ (cnt (f_mask (fnth sig o)) o) _ _ _ _ _ (sx f) (cnt_lt _ _ _ Hlt Hb)) as D.
+  pose proof (nthm_restrM (f_mask (fnth sig o)) n o (sS f) Hlt Hb) as E. rewrite (H o Hlt Hb) in E.
+  destruct (dsel _ _ (sx f)) as [Ha|r].
+  - rewrite E in D; discriminate.
+  - f_equal; apply var_eq; exact (proj2 D E v).
+Qed.
+
+(** ** A family inside *)
+Section On.
+Context {F F' : fam n} (kl : klt F') (HL : kl_laws F' kl).
+
+(** The unit law, between different scopes: along the coercion. *)
+Lemma unit_het {g} (r : raw g) {K L} (x : kdesc (f_mask F') (rS r) (rB r) (rM r) K L) c :
+  cut _ x = Some c -> forall t, kl g K L (rsub r x) t = c (f_fam F') t.
+Proof.
+  intros Hc t. pose proof (cut_allpas x c Hc) as Hi.
+  destruct (cut_rew _ _ _ _ _ _ x c Hc) as [E HE]. subst L.
+  rewrite HE; cbn. exact (kl_id _ _ HL g r K x Hi t).
+Qed.
+
+(** [on] is the function along the narrowed step, cut or not. *)
+Lemma on_kl {g K L} (f : sub sig F g K L) A Hs :
+  on_gen f kl A Hs = kl g _ _ (rsub (sraw f) (nar n (f_mask F) (f_mask F') (sS f) (sB f) (sM f) K L Hs (sx f))) A.
+Proof.
+  unfold on_gen.
+  destruct (cut _ (nar n (f_mask F) (f_mask F') (sS f) (sB f) (sM f) K L Hs (sx f))) as [c|] eqn:Hc; [|reflexivity].
+  symmetry; exact (unit_het (sraw f) _ c Hc A).
+Qed.
+
+Lemma subset_mask (Hs : Is_true_s (subset (f_mask F') (f_mask F) n)) :
+  forall j, nthb j (f_mask F') = true -> nthb j (f_mask F) = true.
+Proof. intros j Hj; exact (subset_bit _ _ _ Hs j (f_mask_lt F' j Hj) Hj). Qed.
+
+Lemma on_id {g K} (f : sub sig F g K K) (H : allpas (f_mask F) (sS f)) A Hs : on_gen f kl A Hs = A.
+Proof.
+  rewrite on_kl. apply (kl_id _ _ HL g (sraw f)).
+  intros j Hj Ht; exact (H j Hj (subset_mask Hs j Ht)).
+Qed.
+
+Lemma on_sq {i j i' j'} (rf : raw i) (rg : raw j) (rf' : raw i') (rg' : raw j') (Hr : sq_rel (f_mask F) rf rg rf' rg')
+    {K Lm Lm' L} (xf : kdesc (f_mask F) (rS rf) (rB rf) (rM rf) K Lm) (xg : kdesc (f_mask F) (rS rg) (rB rg) (rM rg) Lm L)
+    (xf' : kdesc (f_mask F) (rS rf') (rB rf') (rM rf') K Lm') (xg' : kdesc (f_mask F) (rS rg') (rB rg') (rM rg') Lm' L) A Hs :
+  on_gen (rsub rg xg) kl (on_gen (rsub rf xf) kl A Hs) Hs = on_gen (rsub rg' xg') kl (on_gen (rsub rf' xf') kl A Hs) Hs.
+Proof.
+  rewrite !on_kl. apply (kl_sq _ _ HL).
+  exact (sq_rel_sub _ _ rf rg rf' rg' (subset_mask Hs) Hr).
+Qed.
+
+End On.
+
+End KLaws.
+
+Arguments mkraw {n sig g} rS rB rM rp rok.
+Arguments rS {n sig g} _.
+Arguments rB {n sig g} _.
+Arguments rM {n sig g} _.
+Arguments rp {n sig g} _.
+Arguments rok {n sig g} _.
+Arguments rsub {n sig g} r {F K L} x.
+Arguments sraw {n sig F g K L} f.
+
+(** ** The laws of a family, by induction on the term
+
+    [kleisli_laws] proves [kl_laws sig ks cs F k], given the laws of the
+    families inside [F] in the context: each case is the induction
+    hypothesis, a lemma above, or the same on both sides. *)
+
+(** The term's scopes, written out. *)
+Ltac kl_scopes K :=
+  let T := type of K in
+  lazymatch T with
+  | vec ?m =>
+      let m' := eval compute in m in
+      lazymatch m' with
+      | 0 => change unit in K; destruct K
+      | S ?k => change (both nat (vec k)) in K; let a := fresh "N" in let K' := fresh "K" in destruct K as [a K']; kl_scopes K'
+      end
+  end.
+
+Ltac kl_close :=
+  first
+    [ reflexivity
+    | lazymatch goal with
+      | Hr : sq_rel _ _ _ _ _ _ _ _ |- _ = _ _ _ _ _ (at_var_gen ?o _ _ _ _) =>
+          refine (Hr o eq_refl _ _ _ _ _ _ _ _ _ _)
+      | |- @at_var_gen _ ?sig ?o _ _ _ ?f ?Ho ?c ?v = _ => exact (at_var_pas sig o Ho f ltac:(assumption) c v)
+      | |- on_gen ?f ?kl ?A ?Hs = ?A => eapply on_id; eassumption
+      | |- on_gen _ ?kl (on_gen _ ?kl ?A ?Hs) ?Hs = on_gen _ ?kl (on_gen _ ?kl ?A ?Hs) ?Hs => eapply on_sq; eassumption
+      end
+    | match goal with IH : forall _, _ |- _ => eapply IH; eassumption end ].
+
+Ltac kl_head t := lazymatch t with ?f _ => kl_head f | _ => t end.
+
+(** Through the constructors on both sides, no further. *)
+Ltac kl_congr := repeat (match goal with |- ?l = _ => let h := kl_head l in is_constructor h; f_equal end).
+
+(** Each family's function on its variable constructor, by computation. *)
+Ltac kleisli_vars :=
+  let rec go :=
+    first [ let i := fresh "i" in let Hi := fresh "Hi" in intros i Hi; exfalso; lia
+          | let i := fresh "i" in let Hi := fresh "Hi" in
+            intros [|i] Hi; [unfold kl_var_at; intros; reflexivity|apply PeanoNat.Nat.succ_lt_mono in Hi; revert i Hi; go] ] in
+  let i := fresh "i" in let Hi := fresh "Hi" in intros i Hi; cbn in Hi; revert i Hi; go.
+
+Ltac kleisli_laws :=
+  constructor;
+  [ let g := fresh "g" in let r := fresh "r" in let K := fresh "K" in let x := fresh "x" in
+    let Hp := fresh "Hp" in let t := fresh "t" in
+    intros g r K x Hp t; kl_scopes K; cbn in t; revert x Hp; induction t; intros x Hp; cbn; kl_congr; kl_close
+  | let i := fresh "i" in let j := fresh "j" in let i' := fresh "i'" in let j' := fresh "j'" in
+    let rf := fresh "rf" in let rg := fresh "rg" in let rf' := fresh "rf'" in let rg' := fresh "rg'" in
+    let Hr := fresh "Hr" in let K := fresh "K" in let Lm := fresh "Lm" in let Lm' := fresh "Lm'" in let L := fresh "L" in
+    let xf := fresh "xf" in let xg := fresh "xg" in let xf' := fresh "xf'" in let xg' := fresh "xg'" in let t := fresh "t" in
+    intros i j i' j' rf rg rf' rg' Hr K Lm Lm' L xf xg xf' xg' t; kl_scopes K; cbn in t;
+    revert Lm Lm' L xf xg xf' xg'; induction t; intros Lm Lm' L xf xg xf' xg'; cbn; kl_congr; kl_close ].

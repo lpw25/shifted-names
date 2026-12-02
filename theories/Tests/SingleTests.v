@@ -1,7 +1,7 @@
 (** The single-active-sort core on System F. *)
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
-From ShiftedNames.Core Require Import Single.
+From ShiftedNames.Core Require Import Single SingleLaws.
 Import ListNotations.
 Open Scope string_scope.
 
@@ -59,3 +59,16 @@ Definition fp : sub sysF tm_s 1 (pair 0 (pair 0 tt)) (pair 0 (pair 0 tt)) :=
 
 Goal forall A : ty 0, kl_tm fp (lam A (tmvar (fvar "x" 0))) = lam A (tmvar (fvar "y" 0)).
 Proof. intros; reflexivity. Qed.
+
+(** ** Laws *)
+Definition ksF : klts sysF sysF := pair kl_ty (pair kl_tm tt).
+Definition csF : ctors sysF 0 := @pair (ctor ty_s 0) _ (fun K v => tyvar v) (@pair (ctor tm_s 1) unit (fun K v => tmvar v) tt).
+
+Lemma ty_laws : kl_laws sysF ksF csF ty_s kl_ty.
+Proof. kleisli_laws. Qed.
+
+Lemma tm_laws : kl_laws sysF ksF csF tm_s kl_tm.
+Proof. pose proof ty_laws. kleisli_laws. Qed.
+
+Lemma sysF_vars : kl_vars sysF ksF csF.
+Proof. kleisli_vars. Qed.
