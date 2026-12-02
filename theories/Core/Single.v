@@ -7,6 +7,8 @@
     become, terms of [g]'s family. *)
 From Stdlib Require Import List StrictProp Arith Lia.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
+From Ltac2 Require Import Ltac2.
+Set Default Proof Mode "Classic".
 Import ListNotations.
 
 Set Primitive Projections.
@@ -382,5 +384,17 @@ Notation as_fam F f := (@mksub _ _ F _ _ _ (sS f) (sB f) (sM f) (sp f) (sx f) (s
 
 Definition sub_fam {n sig F g K L} (f : @sub n sig F g K L) : fam n := F.
 
-(** The variable case: [i] is the variable's sort among the family's. *)
-Notation at_var i f c v := (at_var_gen (glob (f_mask (sub_fam f)) i) f stt (fun _ w => c w) v).
+(** The variable's sort, [i]th among the family's, among all the sorts. *)
+Definition glob_of_sub {n sig F g K L} (i : nat) (f : @sub n sig F g K L) : nat := glob (f_mask F) i.
+
+(** The variable case: [i] is the variable's sort among the family's.
+    Its number among all the sorts is computed as the function is
+    elaborated, so that the function holds a numeral: computing it at
+    each variable instead, from [f], would cost reduction ([cbn]) the
+    size of the substitution there. *)
+Notation at_var i f c v :=
+  ltac2:(Control.refine (fun () =>
+    let ff := Constr.pretype f in
+    let ii := Constr.pretype i in
+    let o := Std.eval_vm None constr:(glob_of_sub $ii $ff) in
+    open_constr:(at_var_gen $o $ff stt (fun _ w => $preterm:c w) $preterm:v))) (only parsing).

@@ -35,6 +35,13 @@ Import ListNotations.
     at every copy of an adjustment (one at each variable a substitution
     reaches) only to fold them back. *)
 Arguments identity : simpl never.
+(** [cbn] stops at a variable's substitution, the morphism [amorph] of
+    the adjustment: evaluating it on a composite adjustment only to give
+    up would cost the size of the adjustment at each variable; likewise
+    its descent at the root, [top_step], which [cbn] cannot make a
+    constructor of. *)
+Arguments amorph : simpl never.
+Arguments top_step : simpl never.
 Arguments compose : simpl never.
 Arguments out_bound : simpl never.
 Arguments out_free : simpl never.
@@ -479,6 +486,41 @@ Ltac2 univs_fam (a0 : constr) (a1 : constr) (a2 : constr) (a3 : constr) (a4 : co
   let _ := constr:(@ffch_fuse $a0 $a1 $a2 $a3 $a4 $a5) in
   ().
 
+(** The sort's terms [pterm n sig gi Bo], written as the user's family
+    at the payloads' scopes, [fun K => f B0 … K … Bk] (eta-reduced when
+    [K] is the last): what its terms are typed with, so that the
+    kernel need not unfold [pterm] at each of them.  [None] when the
+    family is not made with [mkfam]. *)
+Ltac2 fam_carrier (fc : constr) (comps : constr list) (p : int) : constr option :=
+  match is_app constr:(@mkfam) 3 (unfold_const fc) with
+  | Some y =>
+      let f := Array.get y 2 in
+      let k := List.length comps in
+      if Int.equal p (Int.sub k 1) then
+        Some (match List.firstn p comps with [] => f | xs => Names.app f xs end)
+      else
+        let args := List.mapi (fun j x => if Int.equal j p then Constr.Unsafe.make (Constr.Unsafe.Rel 1) else x) comps in
+        Some (Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make None constr:(nat)) (Names.app f args)))
+  | None => None
+  end.
+
+Ltac2 carrier (g : gs) (bi : constr list) : constr option :=
+  match fam_of (g.(g_sig)) (g.(g_gii)) with
+  | Some fc => fam_carrier fc bi (cnt_before (g.(g_ti)) (g.(g_gii)))
+  | None => None
+  end.
+
+(** Likewise [G]'s terms at [KG], the sort's scope varying. *)
+Ltac2 gcarrier (g : gs) (bi : constr list) (kg : constr list) : constr option :=
+  let comps := List.concat (List.init (g.(g_nint)) (fun o =>
+    if nth_bool (g.(g_tg)) o then
+      [if Int.equal o (g.(g_gii)) then constr:(O)
+       else if nth_bool (g.(g_ti)) o then
+         (match List.nth_opt bi (cnt_before (g.(g_ti)) o) with Some x => x | None => constr:(O) end)
+       else (match List.nth_opt kg (cnt_before (g.(g_tg)) o) with Some x => x | None => constr:(O) end)]
+    else [])) in
+  fam_carrier (g.(g_g)) comps (cnt_before (g.(g_tg)) (g.(g_gii))).
+
 (** The node [f … gi K L (gsub … a G KG) t] is. *)
 Ltac2 node_of (sc : ((constr * constr) * syn) list ref) (f : constr) (g : gs) (t : constr) : constr :=
   let s := syn_get sc (g.(g_n)) (g.(g_sig)) (g.(g_cs)) in
@@ -489,15 +531,17 @@ Ltac2 node_of (sc : ((constr * constr) * syn) list ref) (f : constr) (g : gs) (t
   let tv := Names.app constr:(@tv) [n; sig; gi; ht; bo; cs] in
   let sub := Names.app constr:(@SingleNamesLaws.lsub) [n; sig; gi; ht; bo; cs; ks] in
   let l := Names.app constr:(@subst_law) [n; sig; gi; ht; bo; cs; ks; syn_all s; syn_vars s] in
-  if Constr.equal f (g.(g_kl)) then Names.app constr:(@csubst) [term; tv; sub; l; g.(g_nn); g.(g_mm); g.(g_a); t]
+  let termc := match carrier g bi with Some c => c | None => term end in
+  if Constr.equal f (g.(g_kl)) then Names.app constr:(@csubst) [termc; tv; sub; l; g.(g_nn); g.(g_mm); g.(g_a); t]
   else
     let kg := build_vec (canon_kg g) in
     let fl := Names.app constr:(@gfam_law)
                 [n; sig; gi; ht; build_vec bi; cs; ks; syn_all s; syn_vars s; g.(g_g); f; fam_laws s (g.(g_g)) f; kg] in
     let (_, ta) := Names.split_app (Constr.type fl) in
     let (tT, ts) := (Array.get ta 4, Array.get ta 5) in
-    univs_fam term tv sub l tT ts;
-    Names.app constr:(@fsubst) [term; tv; sub; l; tT; ts; fl; g.(g_nn); g.(g_mm); g.(g_a); t].
+    let tT := match gcarrier g bi (canon_kg g) with Some c => c | None => tT end in
+    univs_fam termc tv sub l tT ts;
+    Names.app constr:(@fsubst) [termc; tv; sub; l; tT; ts; fl; g.(g_nn); g.(g_mm); g.(g_a); t].
 
 Ltac2 to_node (sc : ((constr * constr) * syn) list ref) (c : constr) : constr option :=
   match kl_app c with
@@ -1253,7 +1297,51 @@ Ltac2 rec back_deep (li : inductive list) (ps : pattern list) (d : int) (c : con
               (fun d x => if Int.equal d 0 then (if has ps x then back_deep li ps d x else x) else x) d c
   end.
 
+(** The body of the user's variable constructor for sort [gi] in [cs]
+    ([fun K v => c … v]), under its two binders. *)
+Ltac2 ctor_body (cs : constr) (gi : constr) : constr option :=
+  match int_of_nat gi with
+  | Some gii =>
+      match nth_pair (unfold_const cs) gii with
+      | Some c =>
+          match Constr.Unsafe.kind c with
+          | Constr.Unsafe.Lambda _ b1 =>
+              match Constr.Unsafe.kind b1 with
+              | Constr.Unsafe.Lambda _ b2 => Some b2
+              | _ => None
+              end
+          | _ => None
+          end
+      | None => None
+      end
+  | None => None
+  end.
+
+(** The law's variables [tv … K v], with the user's constructor (by
+    conversion: [var] has primitive projections). *)
+Ltac2 unfold_tvs () : unit :=
+  let cache := { contents := [] } in
+  let body cs gi :=
+    match List.find_opt (fun ((c, g), _) => if Constr.equal c cs then Constr.equal g gi else false) (cache.(contents)) with
+    | Some (_, b) => b
+    | None => let b := ctor_body cs gi in cache.(contents) := ((cs, gi), b) :: cache.(contents); b
+    end in
+  change_all pat:(@tv ?a ?b ?c ?d ?e ?f ?g ?h)
+    (fun x =>
+       let c := Names.app constr:(@tv) (Array.to_list x) in
+       if Constr.Unsafe.is_closed c then
+         match body (Array.get x 5) (Array.get x 2) with
+         | Some b =>
+             let (n, sig, gi, bo, k) := (Array.get x 0, Array.get x 1, Array.get x 2, Array.get x 4, Array.get x 6) in
+             let mask := Names.app constr:(@f_mask) [n; Names.app constr:(@fnth) [n; sig; gi]] in
+             let kv := Names.app constr:(@restr) [mask; n; Names.app constr:(@upd) [n; gi; k; bo]] in
+             Constr.Unsafe.substnl [Array.get x 7; kv] 0 b
+         | None => c
+         end
+       else c).
+
 Ltac2 post () : unit :=
+  unfold_tvs ();
   let li := Names.lit_inds () in
   let ps := [pat:(@kget _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)] in
   change_all pat:(@kget ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j)

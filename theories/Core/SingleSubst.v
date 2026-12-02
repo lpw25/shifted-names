@@ -427,11 +427,6 @@ Definition amorph {N M} (a : adj pterm N M) :=
   gtop (term := pterm) (fun K : vec (cnt t n) => get _ (cnt t gi) K) (fun L : vec (cnt t n) => get _ (cnt t gi) L)
     dstep dext (fun K L => f_fam Fi @ L) vres pres a.
 
-(** [cbn] stops at the morphism: evaluating it on a composite adjustment
-    only to give up would cost the size of the adjustment at each
-    variable. *)
-Arguments amorph : simpl never.
-
 (** The raw substitution by [a]. *)
 Definition araw {N M} (a : adj pterm N M) : raw sig gi :=
   mkraw (actat gi) (upd n gi N Bo) (upd n gi M Bo) (fun K' L' x v => amorph a K' L' (top_step x) v) (only_actat gi n).
