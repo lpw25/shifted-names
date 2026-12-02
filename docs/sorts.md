@@ -76,13 +76,19 @@ a `FamKl` instance. Mutually recursive functions prove their laws together
 by the combined induction scheme (`CBPV.v`, `vc_id` and `vc_sq`, one line
 each).
 
-Substitutions are notations over `gsub` (below), one per sort and
-family:
+Substitutions are notations, one per sort and family: on a sort's own
+family `asub` (below), on another family `gsub`; and maps of a
+substitution over another's payloads, `a <&> {{ b }}` (`a`, then `b` on
+its payloads, in sequence as `⨾` and postfix substitution read):
 
 ```coq
 Notation "t {{ a }}" := (kl_tm (gsub sysF 0 stt (pair 0 tt) csF kl_ty (a : adj ty _ _) tm_s (pair 0 (pair _ tt))) t : tm _ _).
-Notation "t [[ a ]]" := (kl_tm (gsub sysF 1 stt (pair _ (pair 0 tt)) csF kl_tm (a : adj (tm _) _ _) tm_s (pair 0 (pair 0 tt))) t : tm _ _).
+Notation "t [[ a ]]" := (kl_tm (asub sysF 1 stt (pair _ (pair 0 tt)) csF kl_tm (a : adj (tm _) _ _) tm_s) t : tm _ _).
+Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => kl_tm (gsub sysF 0 stt (pair 0 tt) csF kl_ty b tm_s (pair 0 (pair k tt))) u) _ _ a).
 ```
+
+with printing-only versions, so that what `names` leaves reads the same
+way: `(tlam b) [[a]] = tlam (b [[ a <&> {{ ⟦ \ · as _ ⟧ }} ]])`.
 
 The order of the sorts is immaterial: nothing assumes a sort's variables
 come before or after another's.
@@ -141,10 +147,14 @@ Its payloads are terms of `gi`'s family at scopes `Bo` (`pterm`): each
 payload is substituted by its own adjustment there, the other sorts
 shifted out to where it is used (`nsub`, all at once).
 
-`gsub sig gi Ht Bi cs kl a G KG` is the same, written for the user: `Bi`
-the payloads' scopes of `gi`'s family's sorts, `KG` the scopes of `G`'s
-other sorts (`rgen` the descent between them). The user's notations are
-`gsub`, and so is everything `names` shows.
+`gsub sig gi Ht Bi cs kl a G KG` is the same on a family `G` other than
+`gi`'s own: `Bi` the payloads' scopes of `gi`'s family's sorts, `KG` the
+scopes of `G`'s other sorts (`rgen` the descent between them). A sort's
+own family is written with `asub`, exactly as its law (below) has it, so
+a substitution is its node by unfolding the law's constant alone; with
+`gsub` there, the kernel had to compute both descents to compare them,
+and with substitutions nested in payloads that compounded (NS 8: 23 s
+of `Qed`).
 
 The laws (`theories/Core/Single*.v`):
 
@@ -157,7 +167,10 @@ The laws (`theories/Core/Single*.v`):
 - commuting: a substitution `b` of sort `gj` after one of `gi`, when
   `gj`'s payloads have no `gi`, is `b` first, then `a` with `b` on its
   payloads (`asub_commute`; `bmap`, which is `b`'s own substitution when
-  `a`'s payloads are at `b`'s scope, `bmap_asub`);
+  `a`'s payloads are at `b`'s scope, `bmap_asub`, and `b` lifted when they
+  are past it, `bmap_liftn`); when neither's payloads have the other's
+  sort, the two swap, neither changing the other's payloads
+  (`asub_swap`);
 - along any descent: the substitution at the root, `a` lifted past the
   sort's binders crossed and its payloads weakened past the others'
   (`asub_liftn`, `asub_empty`); weakening past one binder of sort `j` is
@@ -177,33 +190,43 @@ its substitution then a shift (`lroot`).
 unchanged. Before `names` normalises:
 
 1. **Emptying.** What `cbn` leaves under binders, the user's function
-   along `up`s of a `gsub` (or the record `on` computes to, or the
-   adjustment's morphism at a variable), is written as the substitution
-   at the root, with `asub_liftn` or `asub_empty`, the weakening shown as
-   per-sort substitutions by a shift: under a type binder, a term
-   substitution's payloads are `(fun k u => u {{ ⟦ \ · as _ ⟧ }}) <$> a`.
-   The binders crossed are read from the scopes, which `cbn` leaves
-   written out. At the root it is by conversion.
+   along `up`s of a substitution (or the record `on` computes to), is
+   written as the substitution at the root, with `asub_liftn` or
+   `asub_empty`, the weakening shown as a map a sort, by its
+   substitution by a shift: under a region binder and a type binder, a
+   term substitution's payloads are
+   `a <&> ⦃⦃ ⟦ \ · as _ ⟧ ⦄⦄ <&> {{ ⟦ \ · as _ ⟧ }}`. The binders crossed
+   are read from the scopes, which `cbn` leaves written out.
 2. **Commuting.** A substitution of `gj` outside one of `gi`, when `gj`'s
-   payloads have no `gi` and `gi`'s payloads are at `b`'s scope, goes
-   inside, `a`'s payloads mapped by `b` (`asub_commute`, `bmap_asub`):
-   `t [[a]] {{b}} = t {{b}} [[ (fun k u => u {{ b }}) <$> a ]]`.
-3. **Nodes.** Each `gsub` application is a node by conversion: of
-   `subst_law` when the function is the substituted sort's own, of
-   `gfam_law` otherwise. The laws are found by instance search (`Syn`,
-   once per syntax in a pass; `FamKl` for a family no sort's own).
-4. After `names`, the nodes are written back as `gsub` applications, with
-   the user's functions and families.
+   payloads have no `gi`, goes inside, `a`'s payloads mapped by `b`
+   (lifted when they are past `b`'s scope): `t [[a]] {{b}} =
+   t {{b}} [[ a <&> {{ b }} ]]`. When neither's payloads have the other's
+   sort, the lower sort goes inside, both unchanged. These are all the
+   commutations the laws give: when each sort's payloads have the other's
+   (dependent types), neither order has a law, and the two stay as
+   written; two substitutions of one sort fuse.
+3. **Nodes.** Each substitution application is a node by conversion: of
+   `subst_law` on the sort's own family, of `gfam_law` on another. A
+   variable, or the record `on` computes to, with nothing crossed, is a
+   node by conversion too, with no rewrite. The laws are found by
+   instance search (`Syn`, once per syntax in a pass; `FamKl` for a
+   family no sort's own).
+4. After `names`, the nodes are written back as the user's
+   substitutions, with the user's functions and families.
 
 The hooks find substitutions with the matcher (`Pattern.matches_subterm`,
 `Std.change` with a pattern), not with Ltac2 traversals: a goal is mostly
-labels, and an Ltac2 traversal costs microseconds a node. `pmap h a` is
-read by the reification hook (from the old `PMap.v`): `a` reified on its
-own, its terms mapped.
+labels, and an Ltac2 traversal costs microseconds a node. A node's term
+and adjustment are converted in the same pass, top-down, the adjustment
+only when the matcher finds a substitution in it; and nested
+substitutions likewise when written back. `pmap h a` is read by the
+reification hook (from the old `PMap.v`): `a` reified on its own, its
+terms mapped; maps over maps are fused for the reading, and each atom is
+shown with the maps as written, `x <&> h₁ <&> h₂`, proved equal to the
+fused map by `pmap_pmap`.
 
-What `names` does not do on this core: commute a substitution whose
-payloads are not at the other's scope, or one whose sort the other's
-payloads do not have (both left as they are).
+For users of the core, `cbn` leaves an adjustment's morphism (`amorph`)
+and the adjustments' builders alone.
 
 ## Costs
 
@@ -215,18 +238,24 @@ rest is the normaliser and the kernel working on the nodes, which it
 converts to their laws through the descents (`gsub` against the law's
 `asub`). The examples compile in 1.6–4.6 s each.
 
-**Extracted code** (`tests/bench/run.sh`), against the same:
+**Extracted code** (`tests/bench/run.sh`; the sizes as `run.sh depth
+width church`), against the same, on one machine:
 
 | | multi-sort layer | one-sort core |
 |---|---|---|
-| open/close 400 binders | 0.15 s | 0.25 s |
-| compose 200 singletons | 2.6 s | 2.5 s |
-| compose 200 renamings | 4.3 s | 4.1 s |
-| 200 substitutions one by one | 0.011 s | 0.018 s |
-| normalise mult 30 30 | 0.004 s | 0.009 s |
-| normalise mult 30 30 (de Bruijn) | 0.002 s | 0.007 s |
+| open/close 100 / 200 / 400 / 800 / 1600 binders | 0.015 / 0.034 / 0.11 / 0.41 / 2.0 s | 0.016 / 0.076 / 0.21 / 0.92 / 3.5 s |
+| normalise mult 20 / 30 / 40 / 60 | 0.001 / 0.002 / 0.006 / 0.022 s | 0.002 / 0.007 / 0.014 / 0.051 s |
+| compose 100 / 200 / 400 singletons | 0.45 / 2.3 / 11.0 s | 0.49 / 2.4 / 14.2 s |
+| compose 100 / 200 / 400 renamings | 0.80 / 4.0 / 18.4 s | 0.87 / 4.0 / 19.4 s |
+| 100 / 200 / 400 substitutions one by one | 0.002 / 0.007 / 0.031 s | 0.003 / 0.011 / 0.047 s |
 
-A traversal carries the scope vectors a user's function takes and
-updates them at each binder; a family stores its mask (`mkfam` computes
-it once) and a step's scopes are erased (`Extraction.v`), but the
-vectors are not. Composition, which is the adjustments' own, is the same.
+Both grow the same way (open/close is quadratic: each binder opened
+over the rest of the body); the traversal is about twice the multi-sort
+layer's. Composition is the adjustments' own and the same. Run time
+goes to what a traversal carries: a user's function takes its scopes as
+a vector and updates it at each binder, and the counts of a family's
+sorts are recomputed with it. A family stores its mask (`mkfam` computes
+it once), and a step's scopes, and those of a depth read at a variable,
+are erased (`Extraction.v`); the vectors themselves are not, since the
+user's function takes them. Erasing them would mean a user's function
+whose scopes are only in its type, a change to what the user writes.

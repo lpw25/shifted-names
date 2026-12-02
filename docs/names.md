@@ -50,8 +50,10 @@ goal, and its output needs nothing from the steps before it.
    morphism at a variable), is written as the substitution at the root:
    the adjustment lifted past the sort's own binders, its payloads
    weakened past the others', shown as those sorts' substitutions by a
-   shift mapped over it (`pmap`). A substitution of one sort outside one
-   of another is pushed inside when the law allows. The rewrites are
+   shift mapped over it, one map a sort (`a <&> {{ ⟦ \ · as _ ⟧ }}`). A
+   substitution of one sort outside one of another is pushed inside, its
+   payloads mapped (`t [[a]] {{b}} = t {{b}} [[ a <&> {{ b }} ]]`), or the
+   two swapped when neither's payloads have the other's sort. The rewrites are
    collected and made together (`rewrite_many`, below).
 2. **Nodes.** A substitution `t [a]` becomes the node `csubst L a t`,
    which carries the syntax's law `L` (`Names.SubstLaw`, the library's
