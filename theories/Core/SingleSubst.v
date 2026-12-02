@@ -178,6 +178,32 @@ Proof.
   - exact (rhere1 (tl t) n g N M (second B)).
 Defined.
 
+(** A family's scopes [K], with sort [g]'s set to [k]. *)
+Fixpoint kset (t : list bool) (n g k : nat) {struct n} : vec (cnt t n) -> vec (cnt t n) :=
+  match n with
+  | 0 => fun K => K
+  | S n =>
+      match hd t as b return vec (if b then S (cnt (tl t) n) else cnt (tl t) n) -> vec (if b then S (cnt (tl t) n) else cnt (tl t) n) with
+      | true => fun K => match g with 0 => pair k (second K) | S g => pair (first K) (kset (tl t) n g k (second K)) end
+      | false => fun K => match g with 0 => K | S g => kset (tl t) n g k K end
+      end
+  end.
+
+(** The sort [g] alone active, from [N] to [M]; the others passive, from
+    scope [0] to [K]'s. *)
+Fixpoint rz (t : list bool) (n g : nat) {struct n} :
+  forall (N M : nat) (K : vec (cnt t n)),
+  dsc (restrM t n (actat g)) (cnt t n) (restr t n (upd n g N (zeros n))) (restr t n (upd n g M (zeros n)))
+      (kset t n g N K) (kset t n g M K).
+Proof.
+  destruct n as [|n]; intros N M K; [exact tt|].
+  destruct g as [|g]; cbn [cnt restr restrM upd actat kset zeros hd hdm tlm first second] in *; revert K; destruct (hd t); intros K.
+  - exact (pair (act ext_here) (pz (tl t) n (second K))).
+  - exact (pz (tl t) n K).
+  - exact (pair (pas (ext0 (first K))) (rz (tl t) n g N M (second K))).
+  - exact (rz (tl t) n g N M K).
+Defined.
+
 (** The others' scopes [L] are past [B] (all but [g]'s; positions from [p]). *)
 Fixpoint geb (g : nat) (t : list bool) (n p : nat) : vec n -> vec (cnt t n) -> bool :=
   match n with

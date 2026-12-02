@@ -1,7 +1,7 @@
 (** Substitution by an adjustment on the one-sort core, on System F. *)
 From Stdlib Require Import List StrictProp String Lia.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
-From ShiftedNames.Core Require Import GPMap Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak.
+From ShiftedNames.Core Require Import GPMap Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak SingleCommute.
 From ShiftedNames.Tests Require Import SingleTests.
 Import ListNotations.
 Open Scope string_scope.
@@ -80,3 +80,30 @@ Proof. cbn [kl_tm]; f_equal; apply (asub_other sysF 1 stt csF ksF sysF_all sysF_
 Goal kl_tm (tmsub (upd 2 0 (S (get 2 0 Bo1)) Bo1) (pmap (wkp sysF 1 csF ksF Bo1 _ (lebo_S 1 0 Bo1)) a1) tm_s) (tmvar (fvar "x" 0))
      = lam (tyvar (@bvar 2 1 stt)) (tmvar (fvar "y" 0)).
 Proof. reflexivity. Qed.
+
+(** ** Types and terms commute
+
+    [t[u/x]{A/X} = t{A/X}[u{A/X}/x]]: a term substitution [a] (payloads
+    at type scope [NT]) then a type substitution [b], or [b] then [a] with
+    [b] on its payloads.  The type substitution's payloads, types, have
+    no term scope: it starts from scope [0] there. *)
+Section Commute.
+Context {NT MT Na Ma : nat} (b : adj (pterm sysF 0 (zeros 2)) NT MT) (a : adj (pterm sysF 1 (pair NT (pair 0 tt))) Na Ma).
+
+Notation tysubz b K := (rsub (araw sysF 0 stt (zeros 2) csF kl_ty b) (rz (f_mask tm_s) 2 0 NT MT K)).
+
+Let Ba : vec 2 := pair NT (pair 0 tt).
+Let Ba' : vec 2 := pair MT (pair 0 tt).
+Lemma Hn : NT <= get 2 0 Ba. Proof. cbn; lia. Qed.
+Lemma Hj : get 2 0 Ba' = get 2 0 Ba - NT + MT. Proof. cbn; lia. Qed.
+Lemma Hle : forall o, o <> 0 -> get 2 o Ba <= get 2 o Ba'. Proof. intros [|[|o]] H; cbn; lia. Qed.
+Lemma Hbb : forall o, nthb o (f_mask ty_s) = true -> o <> 0 -> get 2 o (zeros 2) <= get 2 o Ba.
+Proof. intros [|[|o]] H1 H2; cbn in *; lia. Qed.
+
+Definition bonA := bmap sysF 1 0 stt ltac:(lia) eq_refl csF ksF (zeros 2) Ba Ba' b Hn Hj Hle Hbb.
+
+Example sysF_commute (t : tm NT Na) :
+  kl_tm (tysubz b (pair NT (pair Ma tt))) (kl_tm (tmsub Ba a tm_s) t)
+  = kl_tm (tmsub Ba' (pmap bonA a) tm_s) (kl_tm (tysubz b (pair NT (pair Na tt))) t).
+Proof. exact (asub_commute sysF 1 0 stt stt ltac:(lia) eq_refl csF ksF sysF_all sysF_vars _ _ _ b Hn Hj Hle Hbb tm_s kl_tm tm_laws a (K := pair NT (pair Na tt)) (Lm := pair NT (pair Ma tt)) (Lm' := pair MT (pair Na tt)) (L := pair MT (pair Ma tt)) _ _ _ _ t). Qed.
+End Commute.
