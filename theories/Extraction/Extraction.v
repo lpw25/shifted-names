@@ -14,7 +14,7 @@
 
 From Stdlib Require Extraction.
 From Stdlib Require Import PArith Arith ExtrOcamlBasic ExtrOcamlNatBigInt ExtrOcamlNativeString.
-From ShiftedNames.Core Require Import Label Syntax Lookup Single.
+From ShiftedNames.Core Require Import Label Syntax Lookup Single SingleSubst.
 
 (** Comparisons on [nat] that [ExtrOcamlNatBigInt] does not cover. *)
 Extract Inlined Constant Nat.ltb => "Big_int_Z.lt_big_int".
@@ -86,3 +86,5 @@ Extraction Implicit sc_under [m B M K L].
 Extraction Implicit under [S0 B M K L].
 Extraction Implicit csel [md B0 M0 K0 L0].
 Extraction Implicit dsel [S0 B M K L].
+Extraction Implicit sc_depth [md B M K L].
+Extraction Implicit dsc_depth [S0 B M K L].
