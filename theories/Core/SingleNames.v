@@ -83,12 +83,16 @@ Definition g_pmap_def {T U : nat -> Type} (h : forall K, T K -> U K) {N M} (a : 
   eq_trans (f_equal (rmap (pmapf h)) Hd) (eq_sym (proj1 (aedenB_map (pmapf h) Le la aa te ael ot oa Ht Ha) e Hb)).
 
 
+Lemma cons_eq {A} (x y : A) xs ys : x = y -> xs = ys -> x :: xs = y :: ys.
+Proof. intros -> ->; reflexivity. Qed.
+
 (** The payloads' families are in [fam]'s universe: the constraints
     the lemmas [names] uses on them need, once. *)
 Definition univ_pterm {n} (sig : list (fam n)) gi (B B' : vec n) :=
   (@pmap_ext (pterm sig gi B) (pterm sig gi B'), @pmap (pterm sig gi B) (pterm sig gi B'),
    @pmapf (pterm sig gi B) (pterm sig gi B'), @g_pmap_def (pterm sig gi B) (pterm sig gi B'),
-   @pmap_pmap (pterm sig gi B) (pterm sig gi B) (pterm sig gi B')).
+   @pmap_pmap (pterm sig gi B) (pterm sig gi B) (pterm sig gi B'),
+   @cons_eq (radj {K & pterm sig gi B K})).
 
 (** The side conditions of the commuting law, when [a]'s payloads are
     at [b]'s scope ([get n gj B = N]) and [b]'s payloads at [a]'s. *)
@@ -750,11 +754,47 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
       let hdisp := lam2 (fun k u => let (w, _) := walk k u in w) in
       let e := lam2 (fun k u => match walk k u with (_, Some q) => q | (_, None) => Control.throw Not_found end) in
       let pe := Names.app constr:(@pmap_ext) [tT; tU; wk; hdisp; e; nn; mm; a] in
+      (* shown one map a step: [a <&> h₁ <&> … <&> hₘ], one map by [pmap_pmap] *)
+      let lam_at (ti : constr) (body : constr -> constr -> constr) :=
+        Constr.in_context fresh_k constr:(nat) (fun () =>
+          let k := Control.hyp fresh_k in
+          let fresh_u := Names.fresh @u in
+          let ut := Std.eval_cbn RedFlags.all (Names.app ti [k]) in
+          let b := Constr.in_context fresh_u ut (fun () => let u := Control.hyp fresh_u in Control.refine (fun () => body k u)) in
+          Control.refine (fun () => b)) in
+      let rec maps ch prevT acc g q :=
+        match ch with
+        | [] => (acc, q)
+        | (j, prev, b, _) :: ch =>
+            let tI := pterm_u n sig gi (build_vec b) in
+            let h := lam_at prevT (fun k u => let (w, _, _) := shift_step r ks j prev k u in w) in
+            let acc' := Names.app constr:(@pmap) [prevT; tI; h; nn; mm; acc] in
+            let g' := lam_at tT (fun k u => Names.app h [k; Names.app g [k; u]]) in
+            let q' := match q with
+                      | None => Names.app constr:(@eq_refl) [Names.app constr:(@adj) [tI; nn; mm]; acc']
+                      | Some q =>
+                          let fe := Names.app constr:(@f_equal)
+                                      [Names.app constr:(@adj) [prevT; nn; mm]; Names.app constr:(@adj) [tI; nn; mm];
+                                       Names.app constr:(@pmap) [prevT; tI; h; nn; mm]; acc;
+                                       Names.app constr:(@pmap) [tT; prevT; g; nn; mm; a]; q] in
+                          let pp := Names.app constr:(@pmap_pmap) [tT; prevT; tI; h; g; nn; mm; a] in
+                          Names.app constr:(@eq_trans) [Names.app constr:(@adj) [tI; nn; mm]; acc';
+                                                        Names.app constr:(@pmap) [prevT; tI; h; nn; mm; Names.app constr:(@pmap) [tT; prevT; g; nn; mm; a]];
+                                                        Names.app constr:(@pmap) [tT; tI; g'; nn; mm; a]; fe; pp]
+                      end in
+            maps ch tI acc' g' (Some q')
+        end in
+      let id_k := lam_at tT (fun _ u => u) in
+      let (a1, qopt) := maps chain tT a id_k None in
+      let q := match qopt with Some q => q | None => Control.throw Not_found end in
+      (* [pmap wk a = pmap hdisp a = a1] *)
+      let pe := Names.app constr:(@eq_trans) [Names.app constr:(@adj) [tU; nn; mm];
+                  Names.app constr:(@pmap) [tT; tU; wk; nn; mm; a]; Names.app constr:(@pmap) [tT; tU; hdisp; nn; mm; a]; a1;
+                  pe; Names.app constr:(@eq_sym) [Names.app constr:(@adj) [tU; nn; mm]; a1; Names.app constr:(@pmap) [tT; tU; hdisp; nn; mm; a]; q]] in
       let fa := Names.fresh @a0 in
       let lam := Constr.in_context fa (Names.app constr:(@adj) [tU; nn; mm]) (fun () =>
                    Control.refine (fun () => disp (Control.hyp fa))) in
       let p1 := Names.app constr:(@asub_empty) [n; sig; gi; ht; cs; ks; syn_all s; syn_vars s; fF; f; hf; bov; bov'; hm; dc; nn; mm; a; kv; lv; r.(r_x); x'; t] in
-      let a1 := Names.app constr:(@pmap) [tT; tU; hdisp; nn; mm; a] in
       let rhs := disp a1 in
       let ty := fam_ty n fF lv in
       let mid := disp (Names.app constr:(@pmap) [tT; tU; wk; nn; mm; a]) in
@@ -1194,7 +1234,7 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
           end
       | _ => Names.app f [k; u]
       end in
-    let rec fuse tT h a0 eqs :=
+    let rec fuse tT h a0 eqs steps :=
       let (f0, ar0) := Names.split_app a0 in
       if (if Constr.equal f0 constr:(@pmap) then Int.equal (Array.length ar0) 6 else false) then
         let (tT', g, a00) := (Array.get ar0 0, Array.get ar0 2, Array.get ar0 5) in
@@ -1205,13 +1245,36 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
                       let u := Control.hyp iu in Control.refine (fun () => beta2 h k (beta2 g k u))) in
                     Control.refine (fun () => body)) in
         let e := constr:(@pmap_pmap $tT' $tT $tU $h $g $n $m $a00) in
-        fuse tT' h' a00 (e :: eqs)
-      else (tT, h, a0, eqs) in
-    let (tT, h, a0, eqs) := fuse tT h a0 [] in
+        fuse tT' h' a00 (e :: eqs) ((tT', tT, h, g) :: steps)
+      else (tT, h, a0, eqs, List.rev steps) in
+    let (tT0, h0) := (tT, h) in
+    let (tT, h, a0, eqs, steps) := fuse tT h a0 [] [] in
     (* the original, the fused: equal *)
     let chain := match List.rev eqs with
                  | [] => None
                  | e1 :: rest => Some (List.fold_left (fun acc e2 => constr:(eq_trans $acc $e2)) e1 rest) end in
+    (* an atom [x] of [a0], mapped as written ([x <&> g₁ <&> … <&> h]), and
+       that it is mapped by the fused map *)
+    let nested_of n' m' x :=
+      let rec inner sts := match sts with
+                           | [] => x
+                           | (ti, to, _, g) :: sts => Names.app constr:(@pmap) [ti; to; g; n'; m'; inner sts]
+                           end in
+      Names.app constr:(@pmap) [tT0; tU; h0; n'; m'; inner steps] in
+    let nested_eq n' m' x :=
+      let rec go sts := match sts with
+                        | [] => []
+                        | (ti, to, hh, g) :: sts =>
+                            let rec inner sts := match sts with
+                                                 | [] => x
+                                                 | (ti', to', _, g') :: sts => Names.app constr:(@pmap) [ti'; to'; g'; n'; m'; inner sts]
+                                                 end in
+                            Names.app constr:(@pmap_pmap) [ti; to; tU; hh; g; n'; m'; inner sts] :: go sts
+                        end in
+      match go steps with
+      | [] => None
+      | e1 :: rest => Some (List.fold_left (fun acc e2 => constr:(eq_trans $acc $e2)) e1 rest)
+      end in
     Names.attempt (fun () =>
       (* [a0] on its own, with the node's labels *)
       let s' := { Names.labs := s.(Names.labs); Names.terms := Names.new_tbl (); Names.atoms := Names.new_tbl ();
@@ -1236,11 +1299,33 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
       List.iter (fun x => let (k, u) := Names.term_parts x in
                           let _ := Names.tbl_push (s.(Names.terms)) (Names.raw_term tU k (happ k u)) in ()) la;
       let oa := (s.(Names.atoms)).(Names.size) in
+      let ha := { contents := [] } in
       List.iter (fun y => let (_, ya) := Names.split_app y in
                           let (n', m', x) := (Array.get ya 1, Array.get ya 2, Array.get ya 3) in
-                          let _ := Names.tbl_push (s.(Names.atoms))
-                                     (Names.app constr:(@adj_raw) [tU; n'; m'; Names.app constr:(@pmap) [tT; tU; h; n'; m'; x]]) in
+                          let (shown, pf) :=
+                            match nested_eq n' m' x with
+                            | Some q =>
+                                let nx := nested_of n' m' x in
+                                (nx, Some (Names.app constr:(@f_equal)
+                                             [Names.app constr:(@adj) [tU; n'; m']; Names.app constr:(@radj) [Names.raw_ty tU];
+                                              Names.app constr:(@adj_raw) [tU; n'; m']; nx;
+                                              Names.app constr:(@pmap) [tT; tU; h; n'; m'; x]; q]))
+                            | None => (Names.app constr:(@pmap) [tT; tU; h; n'; m'; x], None)
+                            end in
+                          let ra := Names.app constr:(@adj_raw) [tU; n'; m'; shown] in
+                          ha.(contents) := (ra, Names.app constr:(@rmap) [Names.raw_ty tT; Names.raw_ty tU; Names.app constr:(@pmapf) [tT; tU; h];
+                                                                          Names.app constr:(@adj_raw) [tT; n'; m'; x]], pf) :: ha.(contents);
+                          let _ := Names.tbl_push (s.(Names.atoms)) ra in
                           ()) aa;
+      let pRU := Names.app constr:(@radj) [Names.raw_ty tU] in
+      let ha_pf := List.fold_left (fun acc (l, r, pf) =>
+                     let (accp, xs, ys) := acc in
+                     let p := match pf with Some p => p | None => Names.refl pRU l end in
+                     (Names.app constr:(@cons_eq) [pRU; l; r; xs; ys; p; accp],
+                      Names.app constr:(@cons) [pRU; l; xs], Names.app constr:(@cons) [pRU; r; ys]))
+                   (Names.refl (Names.app constr:(@list) [pRU]) (Names.app constr:(@nil) [pRU]),
+                    Names.app constr:(@nil) [pRU], Names.app constr:(@nil) [pRU]) (ha.(contents)) in
+      let (ha_pf, _, _) := ha_pf in
       let k := Names.tbl_push (s.(Names.atoms)) (Names.app constr:(@adj_raw) [tU; n; m; a]) in
       let (otc, oac) := (Names.n_lit ot, Names.n_lit oa) in
       s.(Names.sdefs) := FMap.add k (Names.app constr:(@ashift) [otc; oac; e]) (s.(Names.sdefs));
@@ -1255,9 +1340,7 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
           Names.app constr:(@g_pmap_def)
             [tT; tU; h; n; m; a0; lt; lac; aac; te; ael; otc; oac; e;
              Names.refl (Names.app constr:(@list) [pU]) (Names.app constr:(@map) [pT; pU; Names.app constr:(@pmapf) [tT; tU; h]; lac]);
-             Names.refl (Names.app constr:(@list) [Names.app constr:(@radj) [pU]])
-               (Names.app constr:(@map) [Names.app constr:(@radj) [pT]; Names.app constr:(@radj) [pU];
-                                        Names.app constr:(@rmap) [pT; pU; Names.app constr:(@pmapf) [tT; tU; h]]; aac]);
+             ha_pf;
              Names.refl constr:(bool) constr:(true);
              Names.refl (Names.app constr:(@radj) [pT]) (Names.app constr:(@adj_raw) [tT; n; m; a0])])) (s.(Names.sproofs));
       Some (Names.app constr:(NAtom) [Names.n_lit k])) (fun _ => None)

@@ -125,11 +125,23 @@ Notation "t [[ a ]]" := (kl_tm (asub _ 2 _ _ _ _ a _) t) (at level 1, left assoc
 Notation "t {{ a }}" := (kl_tm (gsub _ 1 _ _ _ _ a _ _) t) (at level 1, left associativity, format "t  {{ a }}", only printing).
 Notation "t ⦃⦃ r ⦄⦄" := (kl_tm (gsub _ 0 _ _ _ _ r _ _) t) (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
 
+(** Payloads mapped by a substitution of another sort: [a <&> ⦃ r ⦄]
+    (types), [a <&> ⦃⦃ r ⦄⦄] and [a <&> {{ b }}] (terms). *)
+Notation "a <&> ⦃ r ⦄" := (@pmap (ty _) (ty _) (fun k u => kl_ty (gsub rgS 0 stt (pair 0 tt) csR kl_rg r ty_s (pair 0 (pair k tt))) u) _ _ a)
+  (at level 50, left associativity, only parsing).
+Notation "a <&> ⦃⦃ r ⦄⦄" := (@pmap (tm _ _) (tm _ _) (fun k u => kl_tm (gsub rgS 0 stt (pair 0 tt) csR kl_rg r tm_s (pair 0 (pair _ (pair k tt)))) u) _ _ a)
+  (at level 50, left associativity, only parsing).
+Notation "a <&> {{ b }}" := (@pmap (tm _ _) (tm _ _) (fun k u => kl_tm (gsub rgS 1 stt (pair _ (pair 0 tt)) csR kl_ty b tm_s (pair 0 (pair 0 (pair k tt)))) u) _ _ a)
+  (at level 50, left associativity, only parsing).
+Notation "a <&> ⦃ r ⦄" := (pmap (fun k u => kl_ty (gsub _ 0 _ _ _ _ r _ _) u) a) (at level 50, left associativity, format "a  <&>  ⦃ r ⦄", only printing).
+Notation "a <&> ⦃⦃ r ⦄⦄" := (pmap (fun k u => kl_tm (gsub _ 0 _ _ _ _ r _ _) u) a) (at level 50, left associativity, format "a  <&>  ⦃⦃ r ⦄⦄", only printing).
+Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub _ 1 _ _ _ _ b _ _) u) a) (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
+
 (** ** Under binders of the other sorts
 
     Going under a binder of another sort, a substitution's payloads are
-    weakened past it: [names] maps them ([<$>]) by that sort's
-    substitution by [⟦ \ · as _ ⟧]. *)
+    weakened past it: [names] maps them by that sort's substitution
+    by [⟦ \ · as _ ⟧], [a <&> ⦃ ⟦ \ · as _ ⟧ ⦄]. *)
 
 (** Regions in types, under a region binder: lifted. *)
 Example rsub_tyrall {R R' N} (r : rsub R R') (A : ty (S R) N) :
@@ -138,26 +150,31 @@ Proof. cbn; names; reflexivity. Qed.
 
 (** Types under a region binder: the payloads' regions weakened. *)
 Example tsub_tyrall {R N M} (a : tsub R N M) (A : ty (S R) N) :
-  (tyrall A) [ a ] = tyrall (A [ (fun k (B : ty R k) => B ⦃ ⟦ \ · as _ ⟧ ⦄) <$> a ]).
+  (tyrall A) [ a ] = tyrall (A [ a <&> ⦃ ⟦ \ · as _ ⟧ ⦄ ]).
 Proof. cbn; names; reflexivity. Qed.
 
 (** Types in terms, under a region binder (a sort the carrier, types,
     keeps): the same. *)
 Example tsub_rlam {R N M K} (a : tsub R N M) (b : tm (S R) N K) :
-  (rlam b) {{ a }} = rlam (b {{ (fun k (B : ty R k) => B ⦃ ⟦ \ · as _ ⟧ ⦄) <$> a }}).
+  (rlam b) {{ a }} = rlam (b {{ a <&> ⦃ ⟦ \ · as _ ⟧ ⦄ }}).
 Proof. cbn; names; reflexivity. Qed.
 
 (** Terms under a region binder, and under a type binder: the payloads
     weakened past it by that sort's substitution. *)
 Example sub_rlam {R N K K'} (a : sub R N K K') (b : tm (S R) N K) :
-  (rlam b) [[ a ]] = rlam (b [[ (fun k (u : tm R N k) => u ⦃⦃ ⟦ \ · as _ ⟧ ⦄⦄) <$> a ]]).
+  (rlam b) [[ a ]] = rlam (b [[ a <&> ⦃⦃ ⟦ \ · as _ ⟧ ⦄⦄ ]]).
 Proof. cbn; names; reflexivity. Qed.
 
 Example sub_tlam {R N K K'} (a : sub R N K K') (b : tm R (S N) K) :
-  (tlam b) [[ a ]] = tlam (b [[ (fun k (u : tm R N k) => u {{ ⟦ \ · as _ ⟧ }}) <$> a ]]).
+  (tlam b) [[ a ]] = tlam (b [[ a <&> {{ ⟦ \ · as _ ⟧ }} ]]).
 Proof. cbn; names; reflexivity. Qed.
 
-(** Under both, composed: the two weakenings, one map. *)
+(** Under both: the payloads mapped past each, in turn. *)
+Example sub_rlam_tlam {R N K K'} (a : sub R N K K') (b : tm (S R) (S N) K) :
+  (rlam (tlam b)) [[ a ]] = rlam (tlam (b [[ a <&> ⦃⦃ ⟦ \ · as _ ⟧ ⦄⦄ <&> {{ ⟦ \ · as _ ⟧ }} ]])).
+Proof. cbn; names; reflexivity. Qed.
+
+(** Under both, composed. *)
 Example sub_rlam_compose {R N K K' K''} (a1 : sub R N K K') (a2 : sub R N K' K'') (b : tm (S R) (S N) K) :
   (rlam (tlam b)) [[a1]] [[a2]] = (rlam (tlam b)) [[a1 ⨾ a2]].
 Proof. cbn; names; reflexivity. Qed.

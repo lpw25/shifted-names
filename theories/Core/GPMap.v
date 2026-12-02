@@ -620,5 +620,6 @@ Proof.
 Qed.
 #[global] Opaque pmap.
 
-(** [pmap h a], written [h <$> a]: [h] on [a]'s payloads. *)
-Notation "h <$> a" := (pmap h a) (at level 50, left associativity).
+(** [pmap h a], written [a <&> h]: [a], then [h] on its payloads (in
+    sequence, as composition [⨾] and postfix substitution read). *)
+Notation "a <&> h" := (pmap h a) (at level 50, left associativity).

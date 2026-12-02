@@ -92,6 +92,13 @@ Notation "t {{ a }}" := (kl_tm (gsub _ 0 _ _ _ _ a _ _) t)
 Notation "t [[ a ]]" := (kl_tm (asub _ 1 _ _ _ _ a _) t)
   (at level 1, left associativity, format "t  [[ a ]]", only printing).
 
+(** A term substitution's payloads mapped by a type substitution:
+    [a <&> {{ b }}], [a] then [b] on its payloads. *)
+Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => kl_tm (gsub sysF 0 stt (pair 0 tt) csF kl_ty b tm_s (pair 0 (pair k tt))) u) _ _ a)
+  (at level 50, left associativity, only parsing).
+Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub _ 0 _ _ _ _ b _ _) u) a)
+  (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
+
 (** ** Type substitution in terms *)
 
 Example tsub_tlam {N M K} (a : tsub N M) (b : tm (S N) K) :
@@ -154,7 +161,7 @@ Proof. reflexivity. Qed.
 (** ** Term substitution under type binders
 
     Going under a type binder, the payloads are weakened past it: [names]
-    shows them mapped ([<$>]) by the type substitution [⟦ \ · as _ ⟧]. *)
+    shows them mapped by the type substitution [⟦ \ · as _ ⟧]: [a <&> {{ ⟦ \ · as _ ⟧ }}]. *)
 Example sub_tlam_compose {N K K' K''} (a1 : sub N K K') (a2 : sub N K' K'') (b : tm (S N) K) :
   (tlam b) [[a1]] [[a2]] = (tlam b) [[a1 ⨾ a2]].
 Proof. cbn; names; reflexivity. Qed.
@@ -179,10 +186,9 @@ Example sub_tlam_inst x (u : tm 0 0) (b : tm 1 0) :
   (tlam b) [[ ⟦ x := u ⟧ ]] = tlam (b [[ ⟦ x := (u {{ ⟦ \ · as _ ⟧ }}) ⟧ ]]).
 Proof. cbn; names; reflexivity. Qed.
 
-(** Any substitution: its payloads mapped ([<$>]) by that type
-    substitution. *)
+(** Any substitution: its payloads mapped by that type substitution. *)
 Example sub_tlam {N K K'} (a : sub N K K') (b : tm (S N) K) :
-  (tlam b) [[a]] = tlam (b [[ (fun k (u : tm N k) => u {{ ⟦ \ · as _ ⟧ }}) <$> a ]]).
+  (tlam b) [[a]] = tlam (b [[ a <&> {{ ⟦ \ · as _ ⟧ }} ]]).
 Proof. cbn; names; reflexivity. Qed.
 
 (** ** Commuting
@@ -190,9 +196,9 @@ Proof. cbn; names; reflexivity. Qed.
     A type substitution outside a term substitution: pushed inside it,
     the term substitution's payloads type-substituted. *)
 Example comm_sub {N M K K'} (b : tsub N M) (a : sub N K K') (t : tm N K) :
-  t [[a]] {{b}} = t {{b}} [[ (fun k (u : tm N k) => u {{ b }}) <$> a ]].
+  t [[a]] {{b}} = t {{b}} [[ a <&> {{ b }} ]].
 Proof. names; reflexivity. Qed.
 
 Example comm_sub_lam {N M K K'} (b : tsub N M) (a : sub N K K') (A : ty N) (t : tm N (S K)) :
-  (lam A t) [[a]] {{b}} = lam (A [b]) (t {{b}} [[ (fun k (u : tm N k) => u {{ b }}) <$> lift a ]]).
+  (lam A t) [[a]] {{b}} = lam (A [b]) (t {{b}} [[ lift a <&> {{ b }} ]]).
 Proof. cbn; names; reflexivity. Qed.
