@@ -8,13 +8,16 @@
     it, or along the record [up] and [on] compute to; at a variable of
     [gi], the adjustment's morphism.  Before [names] normalises, this
     file's hook writes them back:
-    1. the records and morphisms, as the substitution along their descent
-       ([fold_subs]), by conversion;
-    2. the descents emptied: a substitution along binders is the one at
-       the root, [a] lifted past the sort's own binders and its payloads
-       weakened past the others' ([asub_liftn], [asub_empty]), the
-       weakening shown as the other sorts' substitutions by
-       [⟦ \ · as _ ⟧] ([wkp_shift1], [wkp_comp]);
+    1. the descents emptied: a substitution along binders (as [up]s, the
+       record [on] computes to, or the morphism at a variable) is the one
+       at the root, [a] lifted past the sort's own binders and its
+       payloads weakened past the others' ([asub_liftn], [asub_empty]),
+       the weakening shown as the other sorts' substitutions by
+       [⟦ \ · as _ ⟧] ([wkp_shift1], [wkp_comp]); at the root, by
+       conversion;
+    2. a substitution of another sort outside one, pushed inside when its
+       payloads have no variable of the inner one's sort
+       ([asub_commute], [bmap_asub]);
     3. the substitutions at the root as nodes of the laws of
        [SingleNamesLaws], by conversion;
     and after, ([post]) the nodes as the user's substitutions again.  The
@@ -388,17 +391,6 @@ Ltac2 node_of (sc : ((constr * constr) * syn) list ref) (f : constr) (g : gs) (t
     univs_fam term tv sub l tT ts;
     Names.app constr:(@fsubst) [term; tv; sub; l; tT; ts; fl; g.(g_nn); g.(g_mm); g.(g_a); t].
 
-(** [c] with [f] applied bottom-up at its closed subterms. *)
-Ltac2 rec map_up (li : inductive list) (f : constr -> constr option) (c : constr) : constr :=
-  if Names.is_lit li c then c else
-  let c := Constr.Unsafe.map (map_up li f) c in
-  match f c with Some c' => if Constr.Unsafe.is_closed c then c' else c | None => c end.
-
-Ltac2 change_up (f : constr -> constr option) : unit :=
-  let g := Control.goal () in
-  let g' := map_up (Names.lit_inds ()) f g in
-  if Constr.equal g g' then () else Std.change None (fun _ => g') (Names.concl ()).
-
 Ltac2 rec to_node (sc : ((constr * constr) * syn) list ref) (c : constr) : constr option :=
   match kl_app c with
   | Some (f, _, _, _, sb, t) =>
@@ -726,15 +718,6 @@ Ltac2 empty_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr
       end
   end.
 
-Ltac2 rec collect (li : inductive list) (f : constr -> 'b option) (c : constr) (acc : (constr * 'b) list ref) : unit :=
-  if Names.is_lit li c then () else
-  (Constr.Unsafe.iter (fun x => collect li f x acc) c;
-   if List.exist (fun (y, _) => Constr.equal y c) (acc.(contents)) then () else
-   match f c with
-   | Some b => if Constr.Unsafe.is_closed c then acc.(contents) := (c, b) :: acc.(contents) else ()
-   | None => ()
-   end).
-
 Ltac2 rec empty_subs () : unit :=
   let sc := { contents := [] } in
   let app5 b sb := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; sb; Array.get b (Int.sub (Array.length b) 1)] in
@@ -760,14 +743,6 @@ Ltac2 rec empty_subs () : unit :=
     When [gj]'s payloads have no [gi] ([nthb gi tj = false]) and [gi]'s
     payloads are at [b]'s scope in [gj]: [t [a] [b] = t [b] [h <$> a]],
     [h] substituting [b] in a payload ([asub_commute], [bmap_asub]). *)
-
-(** A [gsub]'s family's scopes, before ([nn]) or after: the family's sorts. *)
-Ltac2 fam_scopes (g : gs) (at_gi : constr) : constr list :=
-  let all := List.init (g.(g_nint)) (fun o =>
-    if Int.equal o (g.(g_gii)) then at_gi else
-    if nth_bool (g.(g_ti)) o then nth_c (g.(g_bi)) (cnt_before (g.(g_ti)) o) else
-    nth_c (g.(g_kg)) (cnt_before (g.(g_tg)) o)) in
-  restr_l (g.(g_tg)) all.
 
 Ltac2 kg_for (nint : int) (tg : bool list) (ti : bool list) (gii : int) (full : int -> constr) : constr :=
   build_vec (restr_l tg (List.init nint (fun o => if Int.equal o gii then constr:(O) else if nth_bool ti o then constr:(O) else full o))).

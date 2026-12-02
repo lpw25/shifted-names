@@ -49,16 +49,20 @@ condition.
     proofs (`docs/comprehension.md`, `docs/hnorm.md`).
   - `Names.v`: the `names` tactic, which rewrites adjustments to their
     normal forms, shown as context forms.
-  - `PMap.v`: maps over the payloads of an adjustment, for substitution
-    under a binder of another sort, and `names` on them.
-  - `Syntax.v`, `Subst.v`: the structure a syntax provides (one Kleisli
-    extension and its laws), declared canonical, and substitution for any
-    such structure.
+  - `GApply.v`, `GPMap.v`: an adjustment's morphism, generic in the
+    syntax, and maps over an adjustment's payloads.
+  - `Single.v` and `Single*.v`: syntaxes with any number of sorts of
+    variable, a substitution acting on one sort; the user's Kleisli
+    functions and their laws (`SingleLaws.v`), substitution by an
+    adjustment and its laws, and `names` on it (`SingleNames.v`).  See
+    `docs/sorts.md`.
 - `theories/Examples/Lambda.v`: the λ-calculus as a client of the library;
   `STLC.v`: its simply typed version, weakening and the substitution
   lemma; `SystemF.v`: System F's types and terms, with type substitution
   in both (`t {{ a }}` in terms) and term substitution in terms, under
-  type binders too.
+  type binders too, and commuting; `Regions.v`: System F with regions
+  (three sorts); `CBPV.v`: call-by-push-value (mutually inductive
+  families).
 - `theories/Extraction/Extraction.v`: extraction settings (Zarith numbers,
   native strings); `tests/extraction/run.sh` extracts the λ example,
   compiles it and runs a smoke test.

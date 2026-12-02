@@ -42,41 +42,25 @@ definition.
 goal, and its output needs nothing from the steps before it.
 
 0. **The user's `cbn`.** This is not part of `names`. Substitution is the
-   Kleisli extension of the library's `apply`, so `cbn` pushes it through
-   the syntax's constructors, and `names` knows nothing about them.
-1. **Folding, then `names_pre`.** What `cbn` leaves is the syntax's own
-   `kleisli`, which `cbn` reached by unfolding the syntax's instance; it
-   is written back as the class's `kleisli` (`syntax_fold`: the instances
-   in the goal, from the uses of `apply`, which `cbn` leaves alone, and
-   one `change` each). Another family's Kleisli function (terms over
-   types) is written back the same way: an application of a function
-   other than the syntax's own, with `apply a` as its morphism, is
-   unified with the class's `kleisli`, and unification finds the
-   instance, canonical and keyed on that function. `kl_at` (`t {{ a }}`)
-   is unfolded. Then `names_pre` rewrites with the monad
-   laws the library adds:
-   - **Going under a binder lifts the adjustment.** This puts what `cbn`
-     leaves under a binder, a Kleisli extension at a shifted extension,
-     back in the form `t [lift a]`.
-
-   The rewrites are plain `autorewrite`, with no setoid rewriting.
-2. **Nodes** (`subst_nodes`, in `Subst.v`). A substitution `t [a]`
-   becomes the node `csubst L a t`, which carries the syntax's law `L`
-   (`Names.SubstLaw`, the library's `subst_law` at the syntax's
-   instances). It is `t [a]` by conversion, so this is `change`, with a
-   whole chain `t [a] [b] …` converted at once. What `cbn` leaves of a
-   substitution into a variable becomes the node `csubst L a (tvar v)`,
-   by conversion too when the syntax's `kleisli` computes on variables
-   (otherwise by the lemma `apply_here_node`). A substitution into
-   another family `T` becomes the node `fsubst FL a t`, which carries
-   the family's law `FL` (`Names.FamLaw`: `fl_rel`, `fl_id`, `fl_comp`,
-   the library's `fam_law` at the instances, its `Family` instance
-   found by instance resolution), by conversion too. Going under one of
-   the family's binders lifts the adjustment as for the syntax
-   (`names_fam`, rewritten only when there is such a binder, after
-   `names_pre`). Under a binder of another sort, what `cbn` leaves,
-   `kleisli (mmap h (apply a))`, is rewritten before `names_pre` to
-   `kleisli (apply (pmap h a))` (`PMap.v`).
+   user's Kleisli function along `gsub`, so `cbn` pushes it through the
+   syntax's constructors, and `names` knows nothing about them.
+1. **Emptying and commuting** (`SingleNames.v`, the node hook; see
+   `docs/sorts.md`). What `cbn` leaves under binders, the function along
+   `up`s of a `gsub` (or the record `on` computes to, or the adjustment's
+   morphism at a variable), is written as the substitution at the root:
+   the adjustment lifted past the sort's own binders, its payloads
+   weakened past the others', shown as those sorts' substitutions by a
+   shift mapped over it (`pmap`). A substitution of one sort outside one
+   of another is pushed inside when the law allows. The rewrites are
+   collected and made together (`rewrite_many`, below).
+2. **Nodes.** A substitution `t [a]` becomes the node `csubst L a t`,
+   which carries the syntax's law `L` (`Names.SubstLaw`, the library's
+   `subst_law`, found from the syntax's `Syn` instance). It is `t [a]` by
+   conversion, so this is `change`, with a whole chain `t [a] [b] …`
+   converted at once. A substitution into another family becomes the node
+   `fsubst FL a t`, which carries the family's law `FL` (`Names.FamLaw`:
+   `fl_rel`, `fl_id`, `fl_comp`; the library's `gfam_law`), by conversion
+   too.
 3. **Normalise** (`names_norm`). This covers every node that is not inside
    an adjustment, and every other adjustment that is not inside one.
    Nodes on variables go first. A shared adjustment is handled once.
@@ -132,7 +116,7 @@ goal, and its output needs nothing from the steps before it.
    the syntax, so 3.3 does not arise. Its adjustment's terms are the
    syntax's, converted and materialised as for the syntax's nodes.
 
-   An adjustment `pmap h a` (`PMap.v`, its terms mapped by `h`) is read
+   An adjustment `pmap h a` (`GPMap.v`, its terms mapped by `h`) is read
    through a hook (`reify_hook`): `a` is reified on its own, its terms
    and atoms are put, mapped, at the end of the node's tables, and
    `pmap h a` is an atom with that definition. Its equation is not by
@@ -154,8 +138,8 @@ goal, and its output needs nothing from the steps before it.
    own) at the match's `N M a t`; `change` finds the matches and checks
    the conversion itself. A node `fsubst FL a t` goes back to the
    family's substitution the same way, and then (`names_post_hook`,
-   `Subst.v`) to `t {{ a }}` when the family is `fun K => F K b`. What step 3 rewrites to it already builds this
-   way. A
+   `SingleNames.v`) to the user's function along `gsub`. What step 3
+   rewrites to it already builds this way. A
    materialised term under a shared definition's binder is in the
    syntax's form too; step 3 reads it back as a node (`as_node`), so a
    second `names` sees the same goal.
@@ -479,7 +463,12 @@ machine vary by about 10% between runs.
 | MO: n opaque subterms under one n-entry substitution | 10 / 20 | 0.81 + 0.08 / 3.2 + 0.33 s | 1.4 + 0.20 / 8.0 + 1.1 s | n = 7: > 150 s |
 | MV: n variables under one n-entry substitution | 10 / 20 | 0.64 + 0.13 / 3.6 + 0.47 s | 1.5 + 0.31 / 8.5 + 1.4 s | n = 7: > 150 s |
 
-**With the sorts' classes** (`SubstNames.v`, the examples on `Sorts`):
+**On the one-sort core** (`SingleNames.v`): SN 100 1.1 + 0.4 s, MO 20
+1.0 + 0.1 s, MV 20 1.7 + 0.6 s, VT 300 0.75 + 0.5 s, PN 20 0.36 + 0.45 s
+(`docs/sorts.md`: the hooks are 0.3 s of SN 100, the rest the normaliser
+and the kernel converting the nodes to their laws through the descents).
+
+**With the sorts' classes** (the multi-sort layer this replaced):
 D 100 0.18 + 0.17 s, PC 50 1.15 + 0.80 s, VT 100 0.28 + 0.14 s, NS 30
 0.66 + 0.83 s, SN 100 0.64 + 0.18 s, MO 20 0.77 + 0.07 s, MV 20 0.98 +
 0.39 s, VR 300 0.30 + 0.12 s, PN 30 0.69 + 0.69 s. The hooks match the
@@ -493,8 +482,7 @@ the law.
 
 Step 2 was `autorewrite` with the syntax's hints, and most of SN, MO and
 MV (SN 100 2.8 of 3.2 s, MO 20 2.4 of 3.2 s, MV 20 2.5 of 3.6 s). With
-the law read from the syntax's instances, step 2 is `change` (see
-`docs/syntax.md`): SN 100 0.68 + 0.18 s, SN 200
+the law read from the syntax's instances, step 2 is `change`: SN 100 0.68 + 0.18 s, SN 200
 2.0 + 0.34 s (about 14 s before), MO 20 1.3 + 0.06 s, MV 20 1.4 + 0.36 s,
 NS 60 0.69 + 1.2 s.
 

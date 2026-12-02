@@ -23,48 +23,36 @@ git log.
 
 ## The user interface
 
-```coq
-Inductive ext (N M : nat) : nat -> nat -> Type :=
-| ext_here : ext N M N M
-| ext_under {K L} : ext N M K L -> ext N M (S K) (S L).
-
-Definition morph N M := forall K L, ext N M K L -> var K -> term L.
-```
-
-A syntax is two instances (`Core/Syntax.v`, `docs/syntax.md`):
-
-- `Kleisli term term`: `kleisli : morph N M -> ext N M K L -> term K ->
-  term L`, structural on terms, going under a binder with `ext_under`;
-- `Syntax term`: `tvar : var N -> term N` and the laws, each a routine
-  induction on terms: `kleisli_var`, `kleisli_ext` (pointwise-equal
-  morphisms), `kleisli_rebase` (witness composition), `kleisli_unit` and
-  `kleisli_assoc`.
-
-The instances are declared canonical too, so that unification finds them
-from the syntax's own constructor and `kleisli` (what `cbn` leaves), and
-the library's lemmas rewrite goals as written:
+A syntax is its families, each with the sorts of variable it has, and one
+Kleisli function per family, structural on terms: at a variable
+`at_var`, under a binder `up`, on a subterm of a family inside `on`. The
+laws are one tactic per family (`kleisli_laws`), and the syntax's instance
+`Syn` (`kleisli_syntax`). The λ-calculus (`Examples/Lambda.v`):
 
 ```coq
-#[export] Instance lambda_kleisli : Kleisli tm tm := {| Syntax.kleisli := @LambdaSyntax.kleisli |}.
-#[export] Instance lambda_syntax : Syntax tm := {| Syntax.tvar := @tvar; … |}.
-Canonical Structure lambda_kleisli.
-Canonical Structure lambda_syntax.
+Definition tm_s : fam 1 := mkfam [0] tm.
+Definition lamS := [tm_s].
+
+Fixpoint kl [g K L] (f : sub lamS tm_s g K L) (t : tm @ K) : tm @ L :=
+  match t with
+  | tvar v => at_var 0 f tvar v
+  | tconst n => tconst n
+  | tapp t1 t2 => tapp (kl f t1) (kl f t2)
+  | tlam b => tlam (kl (up 0 f) b)
+  end.
 ```
 
 Declare the scope as a non-uniform *parameter*
 (`Inductive tm (N : nat) := ... | tlam (b : tm (S N))`), not an index.
-Constructors then store no scope, and `kleisli` needs no convoy pattern.
+Constructors then store no scope.
 
-`Core/Subst.v` gives, for any `Syntax`:
-
-- `apply a : morph N M`, by structural recursion on the adjustment;
-- substitution `t [a] := kleisli (apply a) ext_here t` (notation);
-- rewrite rules that make `(tlam b) [a] = tlam b [lift a]` hold
-  by `cbn`, for any binder constructor;
-- `subst_identity` and `subst_compose`.
-
-`Examples/Lambda.v` is a complete client: the λ-calculus with open, close
-and instantiation and their inverse laws.
+Substitution `t [a]` is a notation for the function along `gsub`, the
+substitution of a sort by an adjustment; its laws (identity, lifting,
+composition, weakening past other sorts' binders, commuting across
+sorts) and `names` on it are in `docs/sorts.md`. `Examples/Lambda.v` is a
+complete client: the λ-calculus with open, close and instantiation and
+their inverse laws; `SystemF.v`, `Regions.v` and `CBPV.v` have several
+sorts and families.
 
 ### Context forms
 
@@ -168,12 +156,12 @@ and `u` with `c` against `u [c]` with the identity, also inside payloads
 terms) and in steps. `sl_rel` says adjustments whose results on each
 variable are related give the same substitution; `sl_res` says that
 related results of two adjustments on two variables give the same term
-when the variables are substituted. The `Subst` functor proves both
-(`Subst.subst_rel`, `Subst.subst_res`) by showing that each step keeps
-the term a well-scoped result gives (`Subst.rv_le`): one composition
-lemma for the functor (`comp_gapply`) covers the first two bases, and a
-step inside a payload keeps the payload scoped because a variable result
-is related only to itself (`drel_inl`).
+when the variables are substituted. `SingleNamesLaws.v` proves both
+(`sub_rel`, `sub_res`) by showing that each step keeps the term a
+well-scoped result gives (`rv_le`): a payload at depth `d` is its
+substitution then a shift (`lroot`), and a step inside a payload keeps
+the payload scoped because a variable result is related only to itself
+(`drel_inl`).
 
 For each adjustment, steps 3 to 5 reify the syntax as it is written, with no
 reduction (label, adjustment and term atoms, `share`d definitions as
@@ -329,7 +317,7 @@ O(log n), and the entry is rebuilt only when the strip fires.
 `compose_spec`: for `nwf` inputs, the composite is `nwf` and means
 `rcomp a ∘ napply b`. It is proved by strong induction on nesting depth.
 
-### Lookup and substitution (`Lookup.v`, `Subst.v`)
+### Lookup and substitution (`Lookup.v`, `GApply.v`)
 
 `aget_with` and `knth_with` pass what they find to a continuation, with
 its location as a strict proposition. The guard checker therefore sees a

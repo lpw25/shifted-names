@@ -1,466 +1,232 @@
-# Several sorts of variable (design)
+# Sorts of variable: the one-sort core (design)
 
 The library's design for syntaxes with any number of sorts of variable
-(types and terms in System F, regions, values and computations, …):
-`theories/Core/Sorts.v` (zippers, descents, the classes and their laws),
-`Subst.v` (substitution over descents), `PMap.v` (under another sort's
-binder), `Pair.v` (the commuting law of a pair of sorts), `Weak.v` (the
-weakening's facts it gives) and `SubstNames.v` (`names` on all of it). The
-examples are `Lambda.v`, `STLC.v`, `SystemF.v`, `CBPV.v` and `Regions.v`
-(System F with regions: three sorts, a carrier keeping a sort other than
-its focus); `Tests/SortsTests.v`, `Tests/PairTests.v` and
-`Tests/SortOrderTests.v` (System F and regions with their sorts in other
-orders) have shapes they do not.
+(types and terms in System F, regions, values and computations, …). A
+substitution acts on **one** sort, its *active* sort; every other sort is
+passive (left alone) or shifted (its variables moved out, for weakening in
+the same pass). The files, in order:
+
+- `Core/Single.v`: scopes, families, substitutions (`sub`), and what a
+  user's function uses (`at_var`, `up`, `on`, `as_fam`);
+- `Core/SingleLaws.v`: the laws of a user's function (`kl_laws`), proved by
+  `kleisli_laws`, and their corollaries;
+- `Core/SingleSubst.v`, `SingleSubstLaws.v`, `SingleComp.v`,
+  `SingleWeak.v`, `SingleCommute.v`, `SingleEmpty.v`: substitution by an
+  adjustment (`asub`, `gsub`) and its laws;
+- `Core/SingleNamesLaws.v`: the laws `names` takes (`SubstLaw`,
+  `FamLaw`);
+- `Core/SingleNames.v`: `names` on it (the hooks), and the classes `Syn`
+  and `FamKl` it finds the laws by.
+
+The examples are `Lambda.v`, `STLC.v`, `SystemF.v`, `Regions.v` (three
+sorts: regions, types over regions, terms over both) and `CBPV.v`
+(mutually inductive families); `Tests/SingleTests.v` and
+`Tests/SingleSubstTests.v` build substitutions by hand and state the laws
+directly.
 
 ## What the user writes
 
-Their own curried families, with plain constructors, one Kleisli function
-per family and sort, and the laws (each by induction on the term). Sorts are counted
-from the left (System F: types 0, terms 1). For terms, substituting term
-variables:
+Their own curried families with plain constructors, the families' sorts,
+and one Kleisli function per family. System F:
 
 ```coq
-Fixpoint kl_tm {B M} (f : morph 1 0 tm B M) {K L} (x : descent 1 0 B M K L)
-    (t : tm @ K) : tm @ out K L :=
+Definition ty_s : fam 2 := mkfam [0] ty.        (* types: sort 0 *)
+Definition tm_s : fam 2 := mkfam [0; 1] tm.     (* terms: sorts 0 and 1 *)
+Definition sysF := [ty_s; tm_s].                (* sort i's own family *)
+
+Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm @ L :=
   match t with
-  | tmvar v => f K L x v
-  | lam A u => lam A (kl_tm f (under 1 x) u)     (* annotation untouched *)
-  | app t u => app (kl_tm f x t) (kl_tm f x u)
-  | tlam u => tlam (kl_tm f (under 0 x) u)
-  | tapp t A => tapp (kl_tm f x t) A
+  | tmvar v => at_var 1 f tmvar v
+  | lam A u => lam (on f kl_ty A) (kl_tm (up 1 f) u)
+  | app t u => app (kl_tm f t) (kl_tm f u)
+  | tlam u => tlam (kl_tm (up 0 f) u)
+  | tapp t A => tapp (kl_tm f t) (on f kl_ty A)
   end.
 ```
 
-and for terms substituting type variables, where the types inside are a
-family over fewer sorts:
+- `at_var i f c v`: the variable case, `i` the variable's sort among the
+  family's, `c` its constructor;
+- `up i f`: under a binder of the family's `i`th sort;
+- `on f kl A`: a subterm of a family inside, by its function along `f`
+  narrowed to its sorts; when all of those are passive, `A` itself, so a
+  term substitution does not visit the types in a term;
+- `as_fam F f`: `f` at another family with the same sorts, for mutually
+  inductive families (CBPV's values and computations call each other's
+  function with it).
+
+Then the functions and constructors as tuples, the laws by one tactic
+each (with the laws of the families inside in the context), and the
+syntax's instance:
 
 ```coq
-Fixpoint kl_tmty {B M : scopes 0 1} (f : morph 0 0 ty _ _) {K L} (x : descent 0 1 B M K L)
-    (t : tm @ K) : tm @ out K L :=
-  match t with
-  | tmvar v => tmvar v
-  | lam A u => lam (kl_ty f x‹+ -› A) (kl_tmty f (under 1 x) u)
-  | app t u => app (kl_tmty f x t) (kl_tmty f x u)
-  | tlam u => tlam (kl_tmty f (under 0 x) u)
-  | tapp t A => tapp (kl_tmty f x t) (kl_ty f x‹+ -› A)
-  end.
+Definition ksF : klts sysF sysF := pair kl_ty (pair kl_tm tt).
+Definition csF : ctors sysF 0 := … (fun K v => tyvar v) … (fun K v => tmvar v) ….
+
+Lemma ty_laws : kl_laws sysF ksF csF ty_s kl_ty.
+Proof. kleisli_laws. Qed.
+Lemma tm_laws : kl_laws sysF ksF csF tm_s kl_tm.
+Proof. pose proof ty_laws. kleisli_laws. Qed.
+
+#[export] Instance sysF_syn : Syn sysF ksF csF.
+Proof. pose proof ty_laws; pose proof tm_laws; kleisli_syntax. Qed.
 ```
 
-`x‹+ -›` is the witness for the types inside: of the terms' sorts in order,
-keep the first and skip the second. `f`'s bases are left for Coq to infer
-from that use (they print as `B‹+-›`, `M‹+-›`).
+A family that is no sort's own (CBPV's computations) declares its laws as
+a `FamKl` instance. Mutually recursive functions prove their laws together
+by the combined induction scheme (`CBPV.v`, `vc_id` and `vc_sq`, one line
+each).
 
-The helpers, all of which compute away since the sorts are concrete:
-
-* `F @ K`: the family `F` at the zipper of scopes `K`;
-* `out K L`: the zipper `K` with `L`'s focus (the output of a
-  substitution);
-* `under t x`: the witness under a binder of sort `t`, whichever sort is
-  focused;
-* `x‹+ - …›`: the witness for a family inside another, saying which of the
-  sorts, in order, it has, whichever sort is focused (split at the focus,
-  the left part nearest first, by computation);
-* `here`: the witness at the root (`kl_tm f here t`).
-
-## A substitution is focused on its sort
-
-A family over `n` sorts is seen through a vector of scopes (`uncurry`).
-Substituting sort `i`, the scopes are a *zipper* (`scopes a b`): the `a` sorts
-to the left of `i` (nearest first), `i`'s scope (the focus), and the `b`
-sorts to the right; the family is at the zipper plugged back (`plug`,
-putting the left part back onto the right one sort at a time).
-
-The witness (`descent a b B M K L`) is a step, from the scopes `B` (all
-sorts) and the focus's output scope `M` (a number) to `K` and `L`: the
-focus's `ext` (input and output scopes), and for each other sort the `ext`
-of its one scope (the other sorts are not substituted, so they have no
-other side). In the extracted code it is a number for each sort, the
-binders of that sort gone under. `under t x` is one more binder of sort
-`t`. A Kleisli function
-goes from `K` to `out K L`, `K` with the focus's output scope: the other
-sorts are the same on both sides, so nothing containing only them is
-visited.
-
-The order of binders of different sorts is not kept: weakening a payload
-in `apply` is along the whole step at once, and the weakening's laws say
-that along two steps it is along one then the other (`wks_app`, below).
-
-The focus is at a fixed place in each step, read by a projection, so
-nothing is cut out of a vector or put back, and there are no casts:
-
-* composing witnesses (rebase) is composing each sort's `ext`; splitting
-  through a middle scope (assoc) is on the focus alone;
-* a family inside another is focused on the same sort, over thinnings of
-  each side; its witness is the step restricted;
-* moving the focus one sort along leaves the plugged vector the same by
-  computation (`plug_right1`, `reflexivity` for any number of sorts).
-
-## Morphisms, Kleisli functions, laws
+Substitutions are notations over `gsub` (below), one per sort and
+family:
 
 ```coq
-morph a b F B M := forall K L, descent a b B M K L -> var (focus K) -> F @ out K L
-sort_kl a b F := … (f : morph a b F B M) … (x : descent a b B M K L), F @ K -> F @ out K L
-fam_kl a b F tl tr T := … (f : morph a b F (zrestr tl tr B) M) … (x : descent aT bT B M K L),
-  T @ K -> T @ out K L
+Notation "t {{ a }}" := (kl_tm (gsub sysF 0 stt (pair 0 tt) csF kl_ty (a : adj ty _ _) tm_s (pair 0 (pair _ tt))) t : tm _ _).
+Notation "t [[ a ]]" := (kl_tm (gsub sysF 1 stt (pair _ (pair 0 tt)) csF kl_tm (a : adj (tm _) _ _) tm_s (pair 0 (pair 0 tt))) t : tm _ _).
 ```
 
-`F` is the user's own family (`ty`, `tm`), and the user's Kleisli function
-itself (`@kl_ty`) is the `sort_kl`.
+The order of the sorts is immaterial: nothing assumes a sort's variables
+come before or after another's.
 
-Laws, per family and sort: `var`, `ext`, `rebase`, `unit`, `assoc`. The user
-proves each as a separate lemma about their own function, stated with the
-scopes as numbers (`⟪ l | k | r ⟫`: the sorts left of the focus, nearest
-first, the focus, the sorts right of it), and by plain induction:
+## Scopes, families and substitutions
 
-```coq
-Lemma kl_ty_assoc {B M} Mi (g : morph 0 0 ty (refocus B Mi) M) (f : morph 0 0 ty B Mi) :
-  forall n (A : ty n) l (x : descent 0 0 B M ⟪[] | n | []⟫ l),
-  kl_ty (comp_m 0 0 ty (@kl_ty) Mi g f) x A = kl_ty g (fright Mi x) (kl_ty f (fleft Mi x) A).
-Proof. intros n A; induction A; intros; cbn; f_equal; easy. Qed.
-```
+The scopes of `n` sorts are a vector `vec n` (nested pairs); a family is
+its *mask* (which sorts it has) and its type, curried over its own sorts
+(`F @ K`, `K : vec (cnt mask n)`). `mkfam [0; 1] tm` computes the mask
+from the indices.
 
-The term comes before the output scope and the witness, which vary under
-a binder, so `induction` generalises them. Unit is over
-`descent B (focus B) K (focus K)`; rebase is
-`kp (rebase_m x1 f) x t = kp f (fapp x1 x) t`. The lemmas are then packed
-into the law record, by conversion alone:
+A substitution `sub sig F g K L` takes `F` at `K` to `F` at `L`, active on
+sort `g`. It is a record:
 
-```coq
-Definition ty_laws : sort_laws 0 0 ty (fun K v => tyvar v) (@kl_ty) :=
-  {| s_var _ _ _ _ _ _ _ := eq_refl; s_ext := @kl_ty_ext; s_rebase := @kl_ty_rebase;
-     s_unit := kl_ty_unit; s_assoc := @kl_ty_assoc |}.
-```
+- `sS`: a mode for each sort, `Act` (only `g`), `Pas` or `Shf`;
+- `sB`, `sM`: the bases, the scopes of all the sorts where it starts;
+- `sp`: its part, what `g`'s variables become (terms of `g`'s family, at
+  every descent);
+- `sx`: the descent from the bases to `K` and `L`, one step per sort of
+  `F` (`act`/`pas`/`shf` of an `ext`, the binders crossed);
+- `sok`: that only `g` is active.
 
-The record states each law over the scopes one sort at a time (`sall`),
-which at concrete sorts computes to the lemma's `forall n …`; vectors
-appear only there. `var` is a primitive record, so the unit law's variable
-case holds by computation.
+`up` extends one sort's step; `at_var` reads the variable's sort's step:
+active, the part; passive, the variable; shifted, the variable moved out
+by `M - B` past the binders crossed (`shc`). `on` narrows the descent to a
+family's sorts (`nar`) and cuts when they are all passive.
 
-A family's laws also use its carrier's where it calls the carrier's
-Kleisli function, from the carrier's record: ext and unit directly
-(`kp_ext ty_laws`, `kp_unit ty_laws`), rebase and assoc through the
-restriction (`rebase_restrict ty_laws`, `assoc_restrict ty_laws`;
-restricting a step commutes with composing and splitting it). Each such case is one `simple apply` of one of them:
+## Laws
 
-```coq
-Lemma kl_tmty_rebase {B : scopes 0 1} {M} (f : morph_in ty_in_tm B M ty) {K1 L1} (x1 : descent 0 1 B M K1 L1) :
-  forall n k (t : tm n k) n' (x : descent 0 1 K1 L1 ⟪[] | n | [k]⟫ n'),
-  kl_tmty (rebase_m 0 0 (restrict ty_in_tm x1) f) x t = kl_tmty f (fapp x1 x) t.
-Proof. intros n k t; induction t; intros; cbn; f_equal; first [easy | simple apply (rebase_restrict ty_laws)]. Qed.
-```
+A function's laws (`kl_laws sig ks cs F k`) are two, stated over *raw*
+substitutions (`raw g`: the record without the descent, `rsub r x` with
+it):
 
-### All at once
+- `kl_id`: along a substitution passive on all `F`'s sorts, the function
+  is the identity;
+- `kl_sq`: the square. Two pairs of substitutions agreeing on every
+  variable of `F`'s sorts (`sq_rel`: the variable's image under one pair
+  is its image under the other) agree on every term.
 
-`kleisli_induction` (and `kleisli_induction using ty_laws` for a family)
-proves a whole law record, each law exactly as by hand:
+`kleisli_laws` proves both by induction on the term: each case is the
+induction hypothesis, a variable (`sq_rel` itself, or the passive case),
+a family inside (`on_id`, `on_sq`, from that family's laws), or the same
+on both sides. `kleisli_vars` proves that each function on its variable
+constructor is the variable case, by computation.
 
-```coq
-Definition tm_laws : sort_laws 1 0 tm (fun K v => tmvar v) (@kl_tm).
-Proof. kleisli_induction. Defined.
+From the square: two substitutions agreeing on variables agree on terms
+(`kl_eq`), and one then another is a third when it is on variables
+(`kl_comp`). Every law below is one of these, at variables.
 
-Definition tmty_laws : fam_laws 0 1 ty_in_tm ty (fun K v => tyvar v) (@kl_ty) tm (@kl_tmty).
-Proof. kleisli_induction using ty_laws. Defined.
-```
+## Substitution by an adjustment
 
-For each field it puts the record's statement into the hand-written
-lemma's form (`cbn [sall vall]` unfolds the scopes to numbers, `cbn in t`
-computes the term's type to `tm n k`), then does `induction t; intros; cbn;
-f_equal` and closes each case by `easy` or one `simple apply` of one of the
-carrier's four laws, tried in a fixed order. There is no search beyond
-that, so a case either is one of those or the tactic fails on it, and the
-user writes that law by hand instead.
+`asub sig gi Ht Bo cs kl a F` is substitution of sort `gi` by the
+adjustment `a`, on any family `F`: its part is the adjustment's morphism
+(`amorph`, the generic `gtop` of `GApply.v`), its other sorts passive.
+Its payloads are terms of `gi`'s family at scopes `Bo` (`pterm`): each
+payload is substituted by its own adjustment there, the other sorts
+shifted out to where it is used (`nsub`, all at once).
 
-It suffices when the Kleisli function is structural: its variable case is
-the morphism at the witness; every other case is a constructor whose
-arguments are each a recursive call at the witness or `under t` of it,
-the carrier's Kleisli function at `x‹…›`, or the argument unchanged. After
-`f_equal` each argument is then a goal of one of these kinds:
-- both sides the same: `easy`;
-- a recursive call: the induction hypothesis, its output scope and witness
-  quantified, so `easy` instantiates them by matching (under a binder,
-  `under t x`, whose scope is a plain zipper by computation);
-- a call of the carrier: the carrier's law of the same name.
-The variable case of each law is computation (unit's because `var` is a
-primitive record).
+`gsub sig gi Ht Bi cs kl a G KG` is the same, written for the user: `Bi`
+the payloads' scopes of `gi`'s family's sorts, `KG` the scopes of `G`'s
+other sorts (`rgen` the descent between them). The user's notations are
+`gsub`, and so is everything `names` shows.
 
-Two `Arguments` declarations make `cbn` leave a family's goals over
-`restrict_lr` and `zrestr`, the form the carrier's laws are stated in
-(`restrict` and `zsub` unfold), so that `simple apply` matches them
-syntactically.
+The laws (`theories/Core/Single*.v`):
 
-### Mutually inductive families (`Examples/CBPV.v`)
+- identity: `asub_id` (`a` the identity);
+- under a binder of `gi`: the lifted adjustment (`asub_lift`);
+- under a binder of another sort: the payloads weakened past it, one pass
+  of their family's function with every sort shifted (`wkp`;
+  `asub_other`);
+- composition: `asub_comp`;
+- commuting: a substitution `b` of sort `gj` after one of `gi`, when
+  `gj`'s payloads have no `gi`, is `b` first, then `a` with `b` on its
+  payloads (`asub_commute`; `bmap`, which is `b`'s own substitution when
+  `a`'s payloads are at `b`'s scope, `bmap_asub`);
+- along any descent: the substitution at the root, `a` lifted past the
+  sort's binders crossed and its payloads weakened past the others'
+  (`asub_liftn`, `asub_empty`); weakening past one binder of sort `j` is
+  `j`'s substitution by `⟦ \ · as _ ⟧` (`wkp_shift1`), past several, those
+  one after another (`wkp_comp`).
 
-Call-by-push-value: values and computations are mutually inductive, with
-one sort of variable (value variables). Values are that sort's family;
-computations are an ordinary family (`fam_laws`) over the mask keeping
-every sort, with values as their carrier. Restricting by a mask that keeps
-every sort is the witness itself by computation (the thinning is `tid`,
-which `restrict_lr` passes through), so `kl_comp` hands its own `x` to
-`kl_val`, and the carrier's own laws apply as they are.
+`SingleNamesLaws.v` gives the laws `names` takes: `subst_law` (`SubstLaw`:
+variables, related adjustments, identity, composition) for `gi`'s own
+family at `Bo`, and `gfam_law` (`FamLaw`) for any other family by `gsub`.
+The relations `names` uses are justified by showing that each step keeps
+the term a well-scoped result gives (`rv_le`), with a payload at depth `d`
+its substitution then a shift (`lroot`).
 
-Nothing in the library is about mutual recursion. The two Kleisli
-functions are mutually recursive, so the user proves each law of both at
-once, by their mutual induction scheme (`Scheme … with …`, `Combined
-Scheme`), one line each:
+## `names`
 
-```coq
-Lemma kl_vc_rebase {B M} (f : morph 0 0 val B M) {K1 L1} (x1 : descent 0 0 B M K1 L1) :
-  forall n, (forall (v : val n) l (x : descent 0 0 K1 L1 ⟪[] | n | []⟫ ⟪[] | l | []⟫),
-     kl_val (rebase_m 0 0 x1 f) x v = kl_val f (fapp x1 x) v)
-  /\ (forall (c : comp n) l (x : descent 0 0 K1 L1 ⟪[] | n | []⟫ ⟪[] | l | []⟫),
-     kl_comp (rebase_m 0 0 x1 f) x c = kl_comp f (fapp x1 x) c).
-Proof. apply val_comp_mut; intros; cbn; f_equal; easy. Qed.
-```
+`SingleNames.v` sets `names`'s hooks; `names` itself (`Names.v`) is
+unchanged. Before `names` normalises:
 
-and each record takes its half (`s_rebase B M f K1 L1 x1 n := proj1
-(kl_vc_rebase f x1 n)`, and `proj2` for the computations').
+1. **Emptying.** What `cbn` leaves under binders, the user's function
+   along `up`s of a `gsub` (or the record `on` computes to, or the
+   adjustment's morphism at a variable), is written as the substitution
+   at the root, with `asub_liftn` or `asub_empty`, the weakening shown as
+   per-sort substitutions by a shift: under a type binder, a term
+   substitution's payloads are `(fun k u => u {{ ⟦ \ · as _ ⟧ }}) <$> a`.
+   The binders crossed are read from the scopes, which `cbn` leaves
+   written out. At the root it is by conversion.
+2. **Commuting.** A substitution of `gj` outside one of `gi`, when `gj`'s
+   payloads have no `gi` and `gi`'s payloads are at `b`'s scope, goes
+   inside, `a`'s payloads mapped by `b` (`asub_commute`, `bmap_asub`):
+   `t [[a]] {{b}} = t {{b}} [[ (fun k u => u {{ b }}) <$> a ]]`.
+3. **Nodes.** Each `gsub` application is a node by conversion: of
+   `subst_law` when the function is the substituted sort's own, of
+   `gfam_law` otherwise. The laws are found by instance search (`Syn`,
+   once per syntax in a pass; `FamKl` for a family no sort's own).
+4. After `names`, the nodes are written back as `gsub` applications, with
+   the user's functions and families.
 
-All at once, on the two records together:
+The hooks find substitutions with the matcher (`Pattern.matches_subterm`,
+`Std.change` with a pattern), not with Ltac2 traversals: a goal is mostly
+labels, and an Ltac2 traversal costs microseconds a node. `pmap h a` is
+read by the reification hook (from the old `PMap.v`): `a` reified on its
+own, its terms mapped.
 
-```coq
-Goal sort_laws 0 0 val (fun K v => vvar v) (@kl_val)
-     /\ fam_laws 0 0 all_sorts val (fun K v => vvar v) (@kl_val) comp (@kl_comp).
-Proof. kleisli_induction with val_comp_mut. Qed.
-```
+What `names` does not do on this core: commute a substitution whose
+payloads are not at the other's scope, or one whose sort the other's
+payloads do not have (both left as they are).
 
-The tactic takes any number of law records joined by `/\`, and splits
-them first. Without `with`, each record is proved by its own induction
-(`using Lc` adding the carrier's laws, for families); with `with S`, all of
-them together by `S`. A goal that is not law records, or a case none of
-the expected kinds, fails saying so: for instance proving the values'
-laws alone stops at `kl_comp f x c = kl_comp g x c` and says a call of
-another family's Kleisli function needs its laws. Three mutually
-inductive families (values, computations, stacks) are checked the same
-way, in `CBPV.v`.
+## Costs
 
-With `with S`, the tactic builds every record from four joint laws, each
-the conjunction of every record's in the goal's shape (split at each
-conjunction by `sall_proj1`, `sall_proj2`), and proves each joint law by
-one `apply` of the scheme, whose cases have every family's induction
-hypotheses, closed as for one family.
+**`names`** (tactic + `Qed`, `tests/bench/names`), against the multi-sort
+layer this replaces (`docs/names.md`): SN 100 1.1 + 0.4 s (0.64 + 0.18),
+MO 20 1.0 + 0.1 s (0.77 + 0.07), MV 20 1.7 + 0.6 s (0.98 + 0.39), VT 300
+0.75 + 0.5 s, PN 20 0.36 + 0.45 s. The hooks are 0.3 s of SN 100; the
+rest is the normaliser and the kernel working on the nodes, which it
+converts to their laws through the descents (`gsub` against the law's
+`asub`). The examples compile in 1.6–4.6 s each.
 
-## Moving a substitution of one sort past one of another (`Core/Pair.v`)
+**Extracted code** (`tests/bench/run.sh`), against the same:
 
-Two sorts of a family are two foci at once. The first sort (`x`) is the
-focus of a zipper; the second (`y`) is inserted at position `q` of its
-right part (side `SR`) or of its left part (side `SL`), its scope held
-apart (`two a b`: `x`'s zipper and `y`'s scope; `zi d q Z` is the
-family's zipper). Nothing depends on which side: every definition takes
-the side `d`, and matches on it only where the vector is built. A step of
-the witness (`step2 d q B M K L`) has, for each of the two, its input and
-output scopes, and for every other sort its scope. Each substitution sees
-the witness with the other at its input or at its output scope (`viL`,
-`viR` from `x`; `vjL`, `vjR` from `y`). Moving `y`'s entry one sort
-toward `x`, or seen from `y` when it is next, is computation on the vector
-(`zmv`, `zj0`, `jto0` on the right; `zunmv`, `zjL0`, `jtoL0` on the left),
-so `y`'s Kleisli function on the family is the user's, transported by
-recursion on `q` (`tr_kl`) and found by search one sort at a time
-(`JKl`).
+| | multi-sort layer | one-sort core |
+|---|---|---|
+| open/close 400 binders | 0.15 s | 0.25 s |
+| compose 200 singletons | 2.6 s | 2.5 s |
+| compose 200 renamings | 4.3 s | 4.1 s |
+| 200 substitutions one by one | 0.011 s | 0.018 s |
+| normalise mult 30 30 | 0.004 s | 0.009 s |
+| normalise mult 30 30 (de Bruijn) | 0.002 s | 0.007 s |
 
-`x`'s function on the family is taken without `y` (`IKl`): its carrier does
-not have `y`, so its morphisms are at the zipper without it, whatever
-`y`'s scope. It is the user's family function (`FamKleisli`), by
-conversion, and its laws the family's (`IKlLaws`): both found by search.
-
-The law (`Commute d q T tv`, its proof `commute_proof`): `x`'s substitution
-`g` keeps `y`'s variables, and moves past `y`'s (`f`, becoming `f'`) on any
-term whenever it does so at each variable:
-
-```coq
-c_move : … (forall K L X v, kx g (viR d q X) (f (vjL d q X) v) = f' (vjR d q X) v) ->
-         forall K L X t, kx g (viR d q X) (ky f (vjL d q X) t) = ky f' (vjR d q X) (kx g (viL d q X) t)
-```
-
-When `y`'s function on the family is a family function (the family is
-neither sort's own: regions past types, on terms), the law is `CommuteF`;
-its hypothesis is the law on `y`'s carrier, at the views restricted to it
-(`FHyp`, written at the user's sorts by search, where the restrictions
-compute), so the proof (`commuteF_proof`) uses it at the carrier's
-positions. For the regions example (regions 0, types 1, terms 2; the
-family's own sort, the second, is to the right of the first: `SR`):
-
-```coq
-#[export] Instance ty_rg_commute : Commute (a := 0) (b := 0) SR 0 ty (fun K v => tyvar v).
-Proof. commute_proof. Qed.
-#[export] Instance tm_ty_commute : Commute (a := 1) (b := 0) SR 0 tm (fun K v => tmvar v).
-Proof. commute_proof. Qed.
-#[export] Instance tm_rg_commute : Commute (a := 0) (b := 1) SR 1 tm (fun K v => tmvar v).
-Proof. commute_proof. Qed.
-#[export] Instance tm_rg_ty_commute : CommuteF (a := 0) (b := 1) (d := SR) (q := 0) (T := tm) tmty_kl.
-Proof. commuteF_proof. Qed.
-```
-
-With the sorts the other way (terms 0, types 1, regions 2) the same laws
-are at `SL`, the positions read from the other side; with terms between
-types and regions, one of each (`Tests/SortOrderTests.v`).
-
-These instances hold the only proofs of how two Kleisli functions
-interact; what needs them (a weakening, `names`) takes them as instance
-parameters, found by search.
-
-## Substitution over descents (`Core/Subst.v`, `Core/PMap.v`)
-
-`apply Bo a` is the morphism of an adjustment `a` of the focused sort,
-its payloads terms at `Bo`'s other scopes (`F @ refocus Bo k`), along any
-descent. It is the library's `ggapply` (characterised once in `Subst.v`,
-now over separate index types for a descent's start and target) with: the
-depth is that of the sort's own `ext` in the descent (`main`); a variable
-result is built at the output scopes; a payload result is weakened along
-the other sorts' binders crossed, step by step in the descent's order
-(`wk`, a fold of the weakening along one step).
-
-The weakening is the other sorts' substitutions of the shift, so it is
-built from their Kleisli functions on the family, and nothing else:
-`OtherKl a b F`, found by search, holds for each other sort its family
-function on `F` seen with `F`'s sort set aside (`IKl`, the user's
-`FamKleisli` by conversion) and its carrier's classes; `wks_of` walks the
-sorts to the left, nearest first, then those to the right, each shifting
-by its part of the step (`ok_shift`, at the two-hole zipper whose first
-sort it is: `frmL`, `frmR`). With no other sorts it is the identity.
-
-What the laws use of it is a statement, `wk_facts F tv kp (wks_of o)`:
-along no binders it is nothing; along two steps it is along one then the
-other (for System F's terms, two shifts are one); it keeps the focused
-sort's variables; and it moves past the focused sort's substitution at the
-root. The lemmas that need it take it as an argument (`WF`); `names` finds
-it for the family's shape (`wk_facts_build`, `Core/Weak.v`, below), and a
-proof that uses a lemma directly passes `wk_found`, which does the same
-once the lemma's other arguments have fixed the family:
-
-```coq
-Example subst_fuse {N M K} (a : sub M K) (b : sub N M) (t : tm N) : t [b] [a] = t [b ⨾ a].
-Proof. exact (subst_compose wk_found tmB a b t). Qed.
-```
-
-`Subst.v`'s laws are proved directly over descents, with no one-sorted
-layer. The device is the *natural* morphism: one whose result along a
-descent is the result along the sort's own binders, weakened along the
-others (`wkm h`). `apply` is one (`gapply0_natural`); for natural
-morphisms a substitution along a descent of a weakened term is the
-weakening of one at the root (`kl_wk`, from `wks_kleisli`). Proved:
-
-* the identity adjustment is the unit (`apply_identity`, `subst_identity`);
-* under a binder of the sort, the lifted adjustment (`kl_apply_lift`);
-* under another sort's binder, the adjustment with its payloads weakened
-  (`kl_apply_other`, by `pmap`);
-* composition (`apply_compose`, `subst_compose`);
-* related results substitute alike (`subst_rel`, `subst_res`), and a
-  substitution into a variable evaluates (`subst_tvar_eval`): together
-  `names`' `SubstLaw` (`subst_law Bo`);
-* a family's substitution and its `FamLaw` (`fam_law Bt`).
-
-## The weakening's facts, from the pairs' commuting laws (`Core/Weak.v`)
-
-The facts are proved once per shape (how many other sorts on each side),
-generic in the families, masks and carriers, taking the pairs' laws as
-instance parameters; a proof for any number of other sorts would compare
-two different inserted entries in one vector, which does not compute for
-abstract positions. The shapes are those with up to two other sorts, in
-any arrangement:
-
-* none: nothing to weaken (`w00_facts`);
-* one, to the left (`w10_facts`) or to the right (`w01_facts`): each fact
-  is the case of a shift of the pair's law (`Commute`): the shift keeps the
-  family's variables (`c_var`), and moves past the family's substitution at
-  the root (`c_move` at the empty witness; its hypothesis at each variable,
-  along the views of any witness, is that a payload's shifts commute);
-* two, both to the left (`w20_facts`), both to the right (`w02_facts`), or
-  one on each side (`w11_facts`): the weakening is one sort's shift, then
-  the other's. Each fact is the case of a shift of each sort's law on the
-  family, and the two shifts' interchange: the second sort's substitution
-  moves past the first's lifted shift (`swap20_stmt`, `swap02_stmt`,
-  `swap11_stmt`). The interchange is a lemma, from the second sort's law
-  past the first on the family (`CommuteF`, the first next to it or, for
-  one on each side, beyond the family: `q = 1`) and the first sort's
-  carrier's own law of the pair (`Commute`), or by computation when the
-  carrier does not have the second sort (`swap20_k`, `swap20_d`, and the
-  same for the other two shapes). Each sort's function is the user's family
-  function, seen at each place it is used: at the shape's masks the views
-  agree by computation, whatever the families.
-
-`wk_facts_build` tries the shapes' lemmas in turn; the instances they need
-are found by search. Along one binder of another sort, the weakening is
-that sort's substitution by `⟦ \ · as _ ⟧` (`xsh_wkext`, with the shape's
-equation: `wks_display`), which is how `names` shows it.
-
-## Sorts in any order
-
-Nothing in the library depends on the order of the sorts: the frames take
-the side, the weakening walks both sides, and each shape's facts are
-proved for either side. `Tests/SortOrderTests.v` runs `SystemF.v`'s and
-`Regions.v`'s examples with the sorts reversed, and System F with regions
-with terms between types and regions. For System F with terms as sort 0
-and types as sort 1:
-
-```coq
-#[local] Instance tm_ty_commute : Commute (a := 0) (b := 0) SL 0 tm (fun K v => tmvar v).
-Proof. commute_proof. Qed.
-#[local] Instance tm_sy : SortSyntax 0 1 tm := {| svar K v := tmvar v; slaws := tm_laws |}.
-```
-
-## `names` on the sorts (`Core/SubstNames.v`)
-
-What `cbn` leaves of a substitution `sub0 Bo N M a t` is the sort's Kleisli
-function along `apply Bo a`, pushed through the term's constructors: under
-each binder the descent is one `under` longer, and at a variable it is
-`apply Bo a` itself on the descent. `SubstNames.v` sets `names`' hooks:
-
-1. the user's Kleisli function, as `cbn` unfolds it, is written as the
-   class's `skleisli` (by conversion);
-2. the descents are emptied, the root binder first, each round in one
-   rewrite: under one of the sort's own binders the adjustment is lifted
-   (`kl_apply_lift`, `apply_lift_rebase`); under another sort's binder its
-   payloads are weakened along it (`kl_apply_other`, `apply_other`, by
-   `pmap` of the weakening, shown as that sort's substitution by
-   `⟦ \ · as _ ⟧`); a family's function is rebased along
-   its carrier's (`fk_rebase_apply`), the carrier's `apply` lifted under the
-   family's focus and left alone under a sort the carrier does not have
-   (`apply_shere`);
-3. what is left at the root is a node of the substitution law, by
-   conversion: `sub0`, the Kleisli function at `here`, `apply` at `here` on
-   a variable (whose term is `svar_at Bo N v`), and their family forms
-   (`fsub0`, `fkleisli`, nodes of `fam_law`, with the carrier's own law);
-4. a substitution of another sort outside a term substitution is pushed
-   inside it: `t [[a]] {{b}} = t {{b}} [[(fun k u => u {{b}}) <$> a]]`
-   (`comm10_sub0`, `comm01_sub0`: the family's one other sort to its left
-   or right, from the pair's law with a substitution where the weakening
-   takes a shift). The term family's other sorts' functions name the law
-   (when the outer substitution's is theirs); the payload map is written
-   with the user's family and the other sort's Kleisli function, so it
-   prints with the user's notations. One rewrite per round, a round per
-   nesting;
-5. after `names`, the sort's variables are written with the user's
-   constructor.
-
-`names` compares laws syntactically, so the bases in the laws the hook
-builds are written one way (`⟪l | k | r⟫` with `vec n` types), whatever
-`cbn` or the user wrote (`refocus`, `zup`, `zsub`, `zrestr` of written-out
-bases are computed), and their other sorts' functions are the ones search
-finds at the sort counts written out, not the goal's (which `cbn` may have
-changed). A variable written with the user's constructor is read
-as the sort's (`Names.var_ctor_hook`). The hooks are set `#[global]`, so
-requiring a syntax installs them.
-
-A syntax's notation parses as the substitution and prints as what `names`
-leaves (two notations in different scopes, as in the examples): parsed, the
-result is given the user's type (`: tm _`), so that the context notations
-for adjustments find their instances. In a `format`, a single space is not
-printed: `"t  {{ a }}"` prints `t {{a}}`.
-
-## Extracted code
-
-A descent is a step, so in the extracted code a number for each sort:
-going under a binder adds one to its sort's, composing adds them, and the
-focus's is read by a projection: opening and closing every binder of
-λ⁴⁰⁰ (`tests/bench/run.sh`) takes 0.12 s (100 binders: 0.016 s; 200:
-0.033 s). (When descents were paths of steps,
-`apply` walked the path at every variable: opening and closing every
-binder of λ⁴⁰⁰ took 2.1 s, against 0.14 s with the one-sorted witness.)
-
-## Still to do
-
-1. `names`' commuting (item 4 above) covers the families with one other
-   sort; with two, it needs each sort's substitution along a descent of a
-   payload weakened by both.
-2. The weakening's facts for more than two other sorts.
-3. `names`' remaining slowdowns (NS's and PN's `Qed`, PC; `docs/names.md`).
+A traversal carries the scope vectors a user's function takes and
+updates them at each binder; a family stores its mask (`mkfam` computes
+it once) and a step's scopes are erased (`Extraction.v`), but the
+vectors are not. Composition, which is the adjustments' own, is the same.
