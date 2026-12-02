@@ -10,7 +10,7 @@
 
 From Stdlib Require Import Arith List StrictProp Lia String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap
-  Single SingleLaws SingleSubst SingleNames.
+  Single SingleLaws SingleSubst SingleNamesLaws SingleNames.
 Import ListNotations.
 
 (** ** The syntax *)
@@ -79,24 +79,24 @@ Proof. pose proof ty_laws; pose proof tm_laws; kleisli_syntax. Qed.
 Notation tsub N M := (adj ty N M).
 Notation sub N K K' := (adj (tm N) K K').
 
-Notation "A [ a ]" := (kl_ty (asub sysF 0 stt (pair 0 (pair 0 tt)) csF kl_ty (a : adj ty _ _) ty_s) A : ty _)
+Notation "A [ a ]" := (lsub sysF 0 stt (pair 0 (pair 0 tt)) csF ksF _ _ (a : adj ty _ _) A : ty _)
   (at level 1, left associativity, only parsing).
-Notation "t {{ a }}" := (kl_tm (gsub sysF 0 stt (pair 0 tt) csF kl_ty (a : adj ty _ _) tm_s (pair 0 (pair _ tt))) t : tm _ _)
+Notation "t {{ a }}" := (gfsub sysF 0 stt (pair 0 tt) csF ksF tm_s kl_tm (pair 0 (pair _ tt)) _ _ (a : adj ty _ _) t : tm _ _)
   (at level 1, left associativity, only parsing).
-Notation "t [[ a ]]" := (kl_tm (asub sysF 1 stt (pair _ (pair 0 tt)) csF kl_tm (a : adj (tm _) _ _) tm_s) t : tm _ _)
+Notation "t [[ a ]]" := (lsub sysF 1 stt (pair _ (pair 0 tt)) csF ksF _ _ (a : adj (tm _) _ _) t : tm _ _)
   (at level 1, left associativity, only parsing).
-Notation "A [ a ]" := (kl_ty (asub _ 0 _ _ _ _ a _) A)
+Notation "A [ a ]" := (lsub _ 0 _ _ _ _ _ _ a A)
   (at level 1, left associativity, format "A  [ a ]", only printing).
-Notation "t {{ a }}" := (kl_tm (gsub _ 0 _ _ _ _ a _ _) t)
+Notation "t {{ a }}" := (gfsub _ 0 _ _ _ _ _ _ _ _ _ a t)
   (at level 1, left associativity, format "t  {{ a }}", only printing).
-Notation "t [[ a ]]" := (kl_tm (asub _ 1 _ _ _ _ a _) t)
+Notation "t [[ a ]]" := (lsub _ 1 _ _ _ _ _ _ a t)
   (at level 1, left associativity, format "t  [[ a ]]", only printing).
 
 (** A term substitution's payloads mapped by a type substitution:
     [a <&> {{ b }}], [a] then [b] on its payloads. *)
-Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => kl_tm (gsub sysF 0 stt (pair 0 tt) csF kl_ty b tm_s (pair 0 (pair k tt))) u) _ _ a)
+Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => gfsub sysF 0 stt (pair 0 tt) csF ksF tm_s kl_tm (pair 0 (pair k tt)) _ _ b u) _ _ a)
   (at level 50, left associativity, only parsing).
-Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub _ 0 _ _ _ _ b _ _) u) a)
+Notation "a <&> {{ b }}" := (pmap (fun k u => gfsub _ 0 _ _ _ _ _ _ _ _ _ b u) a)
   (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
 
 (** ** Type substitution in terms *)

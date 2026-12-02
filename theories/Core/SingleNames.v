@@ -357,6 +357,53 @@ Ltac2 sub_sort (sb : constr) : constr option :=
   | None => match is_app constr:(@asub) 11 sb with Some x => Some (Array.get x 2) | None => None end
   end.
 
+(** A substitution application as the user writes it: [lsub … a t] on a
+    sort's own family, [gfsub … a t] on another (the laws' own
+    substitutions, so a node is one by unfolding [csubst] alone): the
+    family's function, the substitution read, the term. *)
+Ltac2 app_of (c : constr) : (constr * gs * constr) option :=
+  match is_app constr:(@lsub) 11 c with
+  | Some x =>
+      match int_of_nat (Array.get x 0), int_of_nat (Array.get x 2), list_of_vec (Array.get x 4) with
+      | Some nint, Some gii, Some bo =>
+          match kl_of (Array.get x 6) gii, fam_of (Array.get x 1) gii with
+          | Some kl, Some fi =>
+              let ti := mask_of fi in
+              Some (kl, { g_n := Array.get x 0; g_sig := Array.get x 1; g_gi := Array.get x 2; g_gii := gii; g_ht := Array.get x 3;
+                          g_bi := keep_bits ti bo; g_cs := Array.get x 5; g_kl := kl; g_nn := Array.get x 7; g_mm := Array.get x 8;
+                          g_a := uncast (Array.get x 9); g_g := fi; g_kg := keep_bits ti (List.init nint (fun _ => constr:(O)));
+                          g_ti := ti; g_tg := ti; g_nint := nint }, Array.get x 10)
+          | _, _ => None
+          end
+      | _, _, _ => None
+      end
+  | None =>
+      match is_app constr:(@gfsub) 14 c with
+      | Some x =>
+          match int_of_nat (Array.get x 0), int_of_nat (Array.get x 2), list_of_vec (Array.get x 4), list_of_vec (Array.get x 9) with
+          | Some nint, Some gii, Some bi, Some kg =>
+              match kl_of (Array.get x 6) gii with
+              | Some kl =>
+                  let fi := Names.app constr:(@fnth) [Array.get x 0; Array.get x 1; Array.get x 2] in
+                  Some (Array.get x 8, { g_n := Array.get x 0; g_sig := Array.get x 1; g_gi := Array.get x 2; g_gii := gii;
+                                         g_ht := Array.get x 3; g_bi := bi; g_cs := Array.get x 5; g_kl := kl; g_nn := Array.get x 10;
+                                         g_mm := Array.get x 11; g_a := uncast (Array.get x 12); g_g := Array.get x 7; g_kg := kg;
+                                         g_ti := mask_of fi; g_tg := mask_of (Array.get x 7); g_nint := nint }, Array.get x 13)
+              | None => None
+              end
+          | _, _, _, _ => None
+          end
+      | None => None
+      end
+  end.
+
+(** The sort of an [lsub] or [gfsub] application, read cheaply. *)
+Ltac2 app_sort (c : constr) : constr option :=
+  match is_app constr:(@lsub) 11 c with
+  | Some x => Some (Array.get x 2)
+  | None => match is_app constr:(@gfsub) 14 c with Some x => Some (Array.get x 2) | None => None end
+  end.
+
 (** The payloads' scopes, the substituted sort's at [0]. *)
 Ltac2 canon_bi (g : gs) : constr list := set_nth (g.(g_bi)) (cnt_before (g.(g_ti)) (g.(g_gii))) constr:(O).
 
@@ -468,7 +515,8 @@ Ltac2 has (ps : pattern list) (c : constr) : bool :=
   List.exist (fun p => match Control.case (fun () => Pattern.matches_subterm p c) with Val _ => true | Err _ => false end) ps.
 
 Ltac2 sub_pats () : pattern list :=
-  [pat:(@asub _ _ _ _ _ _ _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)].
+  [pat:(@lsub _ _ _ _ _ _ _ _ _ _ _); pat:(@gfsub _ _ _ _ _ _ _ _ _ _ _ _ _ _);
+   pat:(@asub _ _ _ _ _ _ _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)].
 
 (** ** Emptying the descents *)
 
@@ -633,7 +681,8 @@ Ltac2 shift_step (r : rs) (ks : constr) (j : int) (bo : constr list) (k : constr
   let gs := Names.app constr:(@gsub) [n; sig; jc; constr:(stt); bjv; cs; klj; nj; Names.app constr:(S) [nj]; sh; fi; kgjv] in
   let xj := Names.app constr:(@rgen) [Names.app constr:(@f_mask) [n; fj]; Names.app constr:(@f_mask) [n; Names.app constr:(@fnth) [n; sig; gi]];
                                       n; jc; nj; Names.app constr:(S) [nj]; bjv; kgjv] in
-  (Names.app (r.(r_kl)) [jc; k1; l1; gs; w], xj, bjfull).
+  let _ := (k1, l1, gs) in
+  (Names.app constr:(@gfsub) [n; sig; jc; constr:(stt); bjv; cs; ks; fi; r.(r_kl); kgjv; nj; Names.app constr:(S) [nj]; sh; w], xj, bjfull).
 
 Ltac2 nth_c (l : constr list) (i : int) : constr := match List.nth_opt l i with Some x => x | None => constr:(O) end.
 
@@ -652,6 +701,15 @@ Ltac2 mk_sub (n : constr) (sig : constr) (gi : constr) (gii : int) (ht : constr)
   if own_fam sig gii g then
     Names.app constr:(@asub) [n; sig; gi; ht; bo_full nint ti gii bi; cs; kl; nn; mm; a; g]
   else Names.app constr:(@gsub) [n; sig; gi; ht; build_vec bi; cs; kl; nn; mm; a; g; build_vec kg].
+
+(** The user's substitution application: [lsub] on the sort's own
+    family, [gfsub] on another ([f] its function). *)
+Ltac2 mk_app (n : constr) (sig : constr) (gi : constr) (gii : int) (ht : constr) (ti : bool list) (nint : int)
+    (bi : constr list) (cs : constr) (ks : constr) (nn : constr) (mm : constr) (a : constr) (g : constr) (kg : constr list)
+    (f : constr) (t : constr) : constr :=
+  if own_fam sig gii g then
+    Names.app constr:(@lsub) [n; sig; gi; ht; bo_full nint ti gii bi; cs; ks; nn; mm; a; t]
+  else Names.app constr:(@gfsub) [n; sig; gi; ht; build_vec bi; cs; ks; g; f; build_vec kg; nn; mm; a; t].
 
 Ltac2 mk_desc (n : constr) (sig : constr) (gi : constr) (gii : int) (ti : bool list) (nint : int)
     (bi : constr list) (nn : constr) (mm : constr) (g : constr) (kg : constr list) : constr :=
@@ -694,7 +752,7 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
   let fi := Names.app constr:(@fnth) [n; sig; gi] in
   let x' := mk_desc n sig gi gii ti nint bi' dn dm fF kg' in
   let hf := fam_laws s fF f in
-  let disp a0 := Names.app f [gi; kv; lv; mk_sub n sig gi gii ht ti nint bi' cs (r.(r_kl)) dn dm (liftn_c d a0) fF kg'; t] in
+  let disp a0 := mk_app n sig gi gii ht ti nint bi' cs ks dn dm (liftn_c d a0) fF kg' f t in
   match steps with
   | [] =>
       let rhs := disp a in
@@ -891,6 +949,12 @@ Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive li
   if Names.is_lit li c then c else
   let as_node :=
     if Int.equal d 0 then
+      match app_of c with
+      | Some (f, g, t) =>
+          let t' := node_deep sc li ps 0 t in
+          let a' := if has ps (g.(g_a)) then node_deep sc li ps 0 (g.(g_a)) else g.(g_a) in
+          Some (node_of sc f { g with g_a := a' } t')
+      | None =>
       match amorph_parts c with
       | Some _ =>
           (* a variable's substitution at the root, by conversion *)
@@ -924,6 +988,7 @@ Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive li
       | None => None
       end
       end
+      end
     else None in
   match as_node with
   | Some n => n
@@ -934,6 +999,12 @@ Ltac2 nodes () : unit :=
   let sc := { contents := [] } in
   let li := Names.lit_inds () in
   let ps := sub_pats () in
+  change_all pat:(@lsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11)
+    (fun b => let c := Names.app constr:(@lsub) (Array.to_list b) in
+              if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
+  change_all pat:(@gfsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14)
+    (fun b => let c := Names.app constr:(@gfsub) (Array.to_list b) in
+              if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
   change_all pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
     (fun b =>
        let gsb := Names.app constr:(@gsub) (sub_arr b 4 12) in
@@ -963,14 +1034,14 @@ Ltac2 kg_for (nint : int) (tg : bool list) (ti : bool list) (gii : int) (full : 
   build_vec (restr_l tg (List.init nint (fun o => if Int.equal o gii then constr:(O) else if nth_bool ti o then constr:(O) else full o))).
 
 Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr * constr) option :=
-  match kl_app c with
+  match app_of c with
   | None => None
-  | Some (f, _, _, _, sbo, inner) =>
-  match kl_app inner with
+  | Some (f, gj0, inner) =>
+  match app_of inner with
   | None => None
-  | Some (f', _, _, _, sbi, tm) =>
+  | Some (f', gi0, tm) =>
   if Bool.neg (Constr.equal f f') then None else
-  match gs_of sbo, gs_of sbi with
+  match Some gj0, Some gi0 with
   | Some gj, Some gi =>
     let (gii, gji, nint) := (gi.(g_gii), gj.(g_gii), gi.(g_nint)) in
     let (ti, tj, tf) := (gi.(g_ti), gj.(g_ti), gi.(g_tg)) in
@@ -1023,8 +1094,8 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
     let hfr := Names.app constr:(@eq_refl) [constr:(bool); constr:(false)] in
     let hf := fam_laws s fF f in
     let kli := gi.(g_kl) in
-    let inner' := Names.app f [gjc; kv; lm'v; mk_sub n sig gjc gji (gj.(g_ht)) tj nint bjl cs (gj.(g_kl)) nb mb b fF kg3; tm] in
-    let disp a0 := Names.app f [gic; lm'v; lv; mk_sub n sig gic gii (gi.(g_ht)) ti nint bil' cs kli na ma a0 fF kg4; inner'] in
+    let inner' := mk_app n sig gjc gji (gj.(g_ht)) tj nint bjl cs ks nb mb b fF kg3 f tm in
+    let disp a0 := mk_app n sig gic gii (gi.(g_ht)) ti nint bil' cs ks na ma a0 fF kg4 f inner' in
     let ty := fam_ty n fF lv in
     if indep then
       let pf := Names.app constr:(@asub_swap)
@@ -1061,7 +1132,8 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
         Control.refine (fun () => bd)) in
     let hdisp := lam2 (fun k u =>
       let (kk, lk) := at_k k in
-      Names.app kli [gjc; kk; lk; mk_sub n sig gjc gji (gj.(g_ht)) tj nint bjl cs (gj.(g_kl)) dn dm bl fi (kgk k); u]) in
+      let _ := (kk, lk) in
+      Names.app constr:(@gfsub) [n; sig; gjc; gj.(g_ht); build_vec bjl; cs; ks; fi; kli; build_vec (kgk k); dn; dm; bl; u]) in
     let e := lam2 (fun k u =>
       let xk := mk_desc n sig gjc gji tj nint bjl dn dm fi (kgk k) in
       Names.app constr:(@bmap_liftn) [n; sig; gic; gjc; gj.(g_ht); hij; hfr; cs; ks; syn_all s; bbv; bav; ba'v; nb; mb; b; hn; hj; hle; hbb;
@@ -1083,10 +1155,10 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
 
 (** The number of sorts of the syntax of some substitution in the goal. *)
 Ltac2 goal_sorts () : int option :=
-  match Control.case (fun () => Pattern.matches_subterm pat:(@asub ?n _ _ _ _ _ _ _ _ _ _) (Control.goal ())) with
+  match Control.case (fun () => Pattern.matches_subterm pat:(@lsub ?n _ _ _ _ _ _ _ _ _ _) (Control.goal ())) with
   | Val ((_, b), _) => (match b with (_, n) :: _ => int_of_nat n | [] => None end)
   | Err _ =>
-      match Control.case (fun () => Pattern.matches_subterm pat:(@gsub ?n _ _ _ _ _ _ _ _ _ _ _) (Control.goal ())) with
+      match Control.case (fun () => Pattern.matches_subterm pat:(@gfsub ?n _ _ _ _ _ _ _ _ _ _ _ _ _) (Control.goal ())) with
       | Val ((_, b), _) => (match b with (_, n) :: _ => int_of_nat n | [] => None end)
       | Err _ => None
       end
@@ -1098,20 +1170,18 @@ Ltac2 rec commute_subs () : unit :=
 with commute_subs_go () : unit :=
   let sc := { contents := [] } in
   (* the term a substitution of another sort *)
-  let other b k s := match kl_app (Array.get b k) with
-                     | Some (_, _, _, _, sbi, _) => (match sub_sort sbi with Some gi => Bool.neg (Constr.equal s gi) | None => false end)
-                     | None => false end in
+  let other b k s := match app_sort (Array.get b k) with Some gi => Bool.neg (Constr.equal s gi) | None => false end in
   let cs := List.append
     (matches_where
-      pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
-      [@a; @b; @c; @d; @e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @z]
-      (fun b => other b 16 (Array.get b 6))
-      (fun b => app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@gsub) (sub_arr b 4 12); Array.get b 16]))
+      pat:(@lsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11)
+      [@e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11]
+      (fun b => other b 10 (Array.get b 2))
+      (fun b => Names.app constr:(@lsub) (Array.to_list b)))
     (matches_where
-      pat:(?a ?b ?c ?d (@asub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11) ?z)
-      [@a; @b; @c; @d; @e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @z]
-      (fun b => other b 15 (Array.get b 6))
-      (fun b => app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@asub) (sub_arr b 4 11); Array.get b 15])) in
+      pat:(@gfsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14)
+      [@e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @e13; @e14]
+      (fun b => other b 13 (Array.get b 2))
+      (fun b => Names.app constr:(@gfsub) (Array.to_list b))) in
   let xs := List.flat_map (fun c => match comm_one sc c with Some (r, pf) => [(c, r, pf)] | None => [] end) cs in
   match xs with
   | [] => ()
@@ -1124,77 +1194,99 @@ with commute_subs_go () : unit :=
 
 (** ** Back: the nodes as the user's substitutions *)
 
-(** [kget sig sig gi ks gi K L S t], [S] an [asub] or a [gsub], as the
-    user's function along [gsub]. *)
-Ltac2 to_user (c : constr) : constr option :=
+(** A substitution as the laws unfold it, folded back as the user writes
+    it: [kget sig sig gi ks gi K L (asub … a F) t] as [lsub … a t]; a
+    function along [gsub … (kget sig sig gi ks) a G KG] as [gfsub … a t]. *)
+Ltac2 fold_back (c : constr) : constr option :=
   let (h, a) := Names.split_app c in
   if (if Constr.equal h constr:(@kget) then Int.equal (Array.length a) 10 else false) then
-    let (n, sig, gi, ks) := (Array.get a 0, Array.get a 1, Array.get a 3, Array.get a 4) in
-    match int_of_nat gi with
-    | Some gii =>
-        match kl_of ks gii with
-        | Some kl =>
-            let sb := Array.get a 8 in
-            let sb' :=
-              match is_app constr:(@asub) 11 sb with
-              | Some x =>
-                  (* [asub n sig gi Ht Bo cs kl N M a F], with the user's function and family *)
-                  let fi := match fam_of sig gii with Some f => f | None => Array.get x 10 end in
-                  Array.set x 6 kl; Array.set x 10 fi;
-                  Some (Names.app constr:(@asub) (Array.to_list x))
-              | None =>
-                  match is_app constr:(@gsub) 12 sb with
-                  | Some x => Array.set x 6 kl; Some (Names.app constr:(@gsub) (Array.to_list x))
-                  | None => None
-                  end
-              end in
-            match sb' with
-            | Some sb' => Some (Names.app kl [gi; Array.get a 6; Array.get a 7; sb'; Array.get a 9])
+    match is_app constr:(@asub) 11 (Array.get a 8) with
+    | Some x =>
+        (* [asub n sig gi Ht Bo cs kl N M a F] *)
+        Some (Names.app constr:(@lsub) [Array.get x 0; Array.get x 1; Array.get x 2; Array.get x 3; Array.get x 4; Array.get x 5;
+                                        Array.get a 4; Array.get x 7; Array.get x 8; Array.get x 9; Array.get a 9])
+    | None => None
+    end
+  else
+    match kl_app c with
+    | Some (f, _, _, _, sb, t) =>
+        match is_app constr:(@gsub) 12 sb with
+        | Some x =>
+            (* [gsub n sig gi Ht Bi cs kl N M a G KG], [kl] the laws' [kget sig sig gi ks] *)
+            match is_app constr:(@kget) 5 (Array.get x 6) with
+            | Some y =>
+                Some (Names.app constr:(@gfsub) [Array.get x 0; Array.get x 1; Array.get x 2; Array.get x 3; Array.get x 4; Array.get x 5;
+                                                 Array.get y 4; Array.get x 10; f; Array.get x 11; Array.get x 7; Array.get x 8;
+                                                 Array.get x 9; t])
             | None => None
             end
         | None => None
         end
     | None => None
-    end
-  else None.
+    end.
 
 (** Top-down, as [node_deep]: the term, and the adjustment when there is
-    a node in it. *)
-Ltac2 rec user_deep (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
+    something to fold in it. *)
+Ltac2 rec back_deep (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
   if Names.is_lit li c then c else
+  let deep_in x := if has ps x then back_deep li ps 0 x else x in
   let r :=
     if Int.equal d 0 then
-      match is_app constr:(@kget) 10 c with
-      | Some x =>
-          let sb := Array.get x 8 in
-          let sb' := match is_app constr:(@asub) 11 sb with
-                     | Some y => (if has ps (Array.get y 9) then Array.set y 9 (user_deep li ps 0 (Array.get y 9)) else ());
-                                 Names.app constr:(@asub) (Array.to_list y)
-                     | None =>
-                         match is_app constr:(@gsub) 12 sb with
-                         | Some y => (if has ps (Array.get y 9) then Array.set y 9 (user_deep li ps 0 (Array.get y 9)) else ());
-                                     Names.app constr:(@gsub) (Array.to_list y)
-                         | None => sb
-                         end
-                     end in
-          Array.set x 8 sb';
-          (if has ps (Array.get x 9) then Array.set x 9 (user_deep li ps 0 (Array.get x 9)) else ());
-          to_user (Names.app constr:(@kget) (Array.to_list x))
+      match fold_back c with
+      | Some u =>
+          (match is_app constr:(@lsub) 11 u with
+           | Some x => Array.set x 9 (deep_in (Array.get x 9)); Array.set x 10 (deep_in (Array.get x 10));
+                       Some (Names.app constr:(@lsub) (Array.to_list x))
+           | None =>
+               match is_app constr:(@gfsub) 14 u with
+               | Some x => Array.set x 12 (deep_in (Array.get x 12)); Array.set x 13 (deep_in (Array.get x 13));
+                           Some (Names.app constr:(@gfsub) (Array.to_list x))
+               | None => Some u
+               end
+           end)
       | None => None
       end
     else None in
   match r with
   | Some u => u
   | None => Constr.Unsafe.map_with_binders (fun d _ => Int.add d 1)
-              (fun d x => if Int.equal d 0 then (if has ps x then user_deep li ps d x else x) else x) d c
+              (fun d x => if Int.equal d 0 then (if has ps x then back_deep li ps d x else x) else x) d c
   end.
 
 Ltac2 post () : unit :=
   let li := Names.lit_inds () in
-  let ps := [pat:(@kget _ _ _ _ _)] in
+  let ps := [pat:(@kget _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)] in
   change_all pat:(@kget ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j)
     (fun b => let c := Names.app constr:(@kget) (Array.to_list b) in
-              if Constr.Unsafe.is_closed c then user_deep li ps 0 c else c).
+              if Constr.Unsafe.is_closed c then back_deep li ps 0 c else c);
+  change_all pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 (@kget ?e07a ?e07b ?e07c ?e07d ?e07e) ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
+    (fun b =>
+       let kg := Names.app constr:(@kget) (sub_arr b 10 5) in
+       let gsb := Names.app constr:(@gsub) (List.concat [sub_arr b 4 6; [kg]; sub_arr b 15 5]) in
+       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; gsb; Array.get b 20] in
+       if Constr.Unsafe.is_closed c then back_deep li ps 0 c else c).
+
+(** The roots [cbn] leaves, [f … (asub …) t] and [f … (gsub …) t], as
+    the user's [lsub] and [gfsub], by conversion. *)
+Ltac2 fold_roots () : unit :=
+  let sc := { contents := [] } in
+  change_all pat:(?a ?b ?c ?d (@asub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11) ?z)
+    (fun b =>
+       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@asub) (sub_arr b 4 11); Array.get b 15] in
+       if Constr.Unsafe.is_closed c then
+         let s := syn_get sc (Array.get b 4) (Array.get b 5) (Array.get b 9) in
+         Names.app constr:(@lsub) [Array.get b 4; Array.get b 5; Array.get b 6; Array.get b 7; Array.get b 8; Array.get b 9;
+                                   s.(s_ks); Array.get b 11; Array.get b 12; Array.get b 13; Array.get b 15]
+       else c);
+  change_all pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
+    (fun b =>
+       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@gsub) (sub_arr b 4 12); Array.get b 16] in
+       if Constr.Unsafe.is_closed c then
+         let s := syn_get sc (Array.get b 4) (Array.get b 5) (Array.get b 9) in
+         Names.app constr:(@gfsub) [Array.get b 4; Array.get b 5; Array.get b 6; Array.get b 7; Array.get b 8; Array.get b 9;
+                                    s.(s_ks); Array.get b 14; app_flat (Array.get b 0) []; Array.get b 15; Array.get b 11;
+                                    Array.get b 12; Array.get b 13; Array.get b 16]
+       else c).
 
 (** The user's variable constructor for the law's [tv]. *)
 Ltac2 var_ctor (vr : constr) : constr list :=
@@ -1349,7 +1441,7 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
 #[global] Ltac2 Set Names.reify_hook := reify_pmap.
 
 #[global] Ltac2 Set Names.var_ctor_hook := var_ctor.
-Ltac2 subst_nodes () : unit := empty_subs (); commute_subs (); nodes ().
+Ltac2 subst_nodes () : unit := empty_subs (); fold_roots (); commute_subs (); nodes ().
 
 #[global] Ltac2 Set Names.names_node_hook := subst_nodes.
 #[global] Ltac2 Set Names.names_post_hook := post.

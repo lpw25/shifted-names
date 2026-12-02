@@ -3,7 +3,7 @@
     The user's side is this file's first two sections: an indexed
     inductive, one Kleisli function, and its laws, by one tactic.
     Everything about substitution then comes from the library: the
-    substitution of the one sort by an adjustment ([gsub]), its laws
+    substitution of the one sort by an adjustment ([lsub]), its laws
     ([SingleNamesLaws]) and [names] ([SingleNames]). *)
 
 From Stdlib Require Import Arith List Lia Bool StrictProp.
@@ -56,10 +56,10 @@ Proof. pose proof tm_laws; kleisli_syntax. Qed.
 Notation sub N M := (adj tm N M).
 
 Declare Scope tm_scope.
-Notation "t [ a ]" := (kl (asub lamS 0 stt (pair 0 tt) csL kl (a : adj tm _ _) tm_s) t : tm _)
+Notation "t [ a ]" := (lsub lamS 0 stt (pair 0 tt) csL ksL _ _ (a : adj tm _ _) t : tm _)
   (at level 1, left associativity, only parsing) : tm_scope.
 Open Scope tm_scope.
-Notation "t [ a ]" := (kl (asub _ _ _ _ _ _ a _) t)
+Notation "t [ a ]" := (lsub _ _ _ _ _ _ _ _ a t)
   (at level 1, left associativity, format "t  [ a ]", only printing).
 
 (** The substitution law: [t [a]] is its substitution, by conversion. *)

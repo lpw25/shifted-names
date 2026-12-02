@@ -10,7 +10,7 @@
 
 From Stdlib Require Import Arith List StrictProp Lia.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap
-  Single SingleLaws SingleSubst SingleNames.
+  Single SingleLaws SingleSubst SingleNamesLaws SingleNames.
 Import ListNotations.
 
 (** ** The syntax *)
@@ -117,13 +117,13 @@ Proof. pose proof val_laws; kleisli_syntax. Qed.
 Notation vsub N M := (adj val N M).
 
 Declare Scope cbpv_scope.
-Notation "v [ a ]" := (kl_val (asub cbS 0 stt (pair 0 tt) csC kl_val (a : adj val _ _) val_s) v : val _)
+Notation "v [ a ]" := (lsub cbS 0 stt (pair 0 tt) csC ksC _ _ (a : adj val _ _) v : val _)
   (at level 1, left associativity, only parsing) : cbpv_scope.
-Notation "c {{ a }}" := (kl_comp (gsub cbS 0 stt (pair 0 tt) csC kl_val (a : adj val _ _) comp_s (pair 0 tt)) c : comp _)
+Notation "c {{ a }}" := (gfsub cbS 0 stt (pair 0 tt) csC ksC comp_s kl_comp (pair 0 tt) _ _ (a : adj val _ _) c : comp _)
   (at level 1, left associativity, only parsing) : cbpv_scope.
 Open Scope cbpv_scope.
-Notation "v [ a ]" := (kl_val (asub _ _ _ _ _ _ a _) v) (at level 1, left associativity, format "v  [ a ]", only printing).
-Notation "c {{ a }}" := (kl_comp (gsub _ _ _ _ _ _ a _ _) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
+Notation "v [ a ]" := (lsub _ _ _ _ _ _ _ _ a v) (at level 1, left associativity, format "v  [ a ]", only printing).
+Notation "c {{ a }}" := (gfsub _ _ _ _ _ _ _ _ _ _ _ a c) (at level 1, left associativity, format "c  {{ a }}", only printing).
 
 (** ** [names] *)
 
