@@ -49,6 +49,7 @@ theories/Core/SingleWeak.v
 theories/Core/SingleCommute.v
 theories/Core/SingleNamesLaws.v
 theories/Core/SingleEmpty.v
+theories/Core/SingleNames.v
 theories/Core/Sorts.v
 theories/Core/Pair.v
 theories/Core/Subst.v

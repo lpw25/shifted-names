@@ -86,6 +86,28 @@ Proof.
     rewrite E1, E2; f_equal; apply var_eq; rewrite R1, R2; reflexivity.
 Qed.
 
+(** Under binders of the sort only: [a] lifted past them. *)
+Theorem asub_liftn (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {Bo : vec n} (d : nat) {N M}
+    (a : adj (pterm sig gi Bo) N M) {K L}
+    (x : kdesc (f_mask F) (actat gi) (upd n gi N Bo) (upd n gi M Bo) K L)
+    (x' : kdesc (f_mask F) (actat gi) (upd n gi (d + N) Bo) (upd n gi (d + M) Bo) K L) tm :
+  k gi K L (rsub (araw sig gi Ht Bo cs kl a) x) tm = k gi K L (rsub (araw sig gi Ht Bo cs kl (liftn d a)) x') tm.
+Proof.
+  apply (kl_eq sig ks cs HA HF).
+  intros o Ho Hb K' Lm y1 y2 v.
+  destruct (Nat.eq_dec o gi) as [->|Hne].
+  - rewrite (asub_var_gi sig gi Ht Bo cs ks a y1), (asub_var_gi sig gi Ht Bo cs ks _ y2).
+    pose proof (Is_true_s_elim Ht) as Hgm; pose proof (gi_lt2 sig gi Ht) as Hgn.
+    apply amorph_liftn; cbn [de top_step vd].
+    destruct (kd_eqs _ y1 gi Hgm Hgn) as [E1 _]; destruct (kd_eqs _ y2 gi Hgm Hgn) as [E2 _].
+    cbn [SingleSubst.araw rB] in E1, E2; rewrite (get_gi sig gi Ht) in E1, E2.
+    pose proof (eq_trans (eq_sym E1) E2) as Z.
+    match goal with |- _ = _ + _ => match type of Z with ?a' + _ = ?b' + _ => change (a' = d + b') end end; lia.
+  - destruct (asub_var_o sig gi Ht Bo cs ks a y1 Hb (cg sig cs o) v Hne) as (w1 & E1 & R1).
+    destruct (asub_var_o sig gi Ht Bo cs ks (liftn d a) y2 Hb (cg sig cs o) v Hne) as (w2 & E2 & R2).
+    rewrite E1, E2; f_equal; apply var_eq; rewrite R1, R2; reflexivity.
+Qed.
+
 (** ** Weakening a payload *)
 
 Lemma lebo_get {Bo Bo' : vec n} (H : Is_true_s (lebo gi Bo Bo')) o : o < n -> o <> gi -> get n o Bo <= get n o Bo'.
@@ -189,4 +211,10 @@ Proof.
 Qed.
 
 End Empty.
+
+Lemma lebo_trans {n} gi (B1 B2 B3 : vec n) : Is_true_s (lebo gi B1 B2) -> Is_true_s (lebo gi B2 B3) -> Is_true_s (lebo gi B1 B3).
+Proof.
+  intros H1 H2; apply Is_true_s_intro, allle_spec; intros o Ho.
+  pose proof (proj1 (allle_spec _ _ _) (Is_true_s_elim H1) o Ho); pose proof (proj1 (allle_spec _ _ _) (Is_true_s_elim H2) o Ho); lia.
+Qed.
 
