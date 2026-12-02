@@ -164,3 +164,38 @@ Proof.
 Qed.
 
 End ASubLaws.
+
+(** ** A payload's substitution on variables *)
+Section NSubVar.
+Context {n : nat} (sig : list (fam n)) (gi : nat).
+Local Notation Fi := (fnth sig gi).
+Local Notation t := (f_mask Fi).
+Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n).
+
+(** The payload's sort: its morphism. *)
+Lemma nsub_var_gi {L k} (Hg : Is_true_s (geb gi t n 0 Bo L)) m {K' L'}
+    (x : kdesc t (amodes gi 0 n) (upd n gi k Bo) (ext_vec t n L (upd n gi k Bo)) K' L') Ho c v :
+  at_var_gen gi (rsub (sraw (nsub sig gi Ht Bo k Hg m)) x) Ho c v = m K' L' (pay_step sig gi Ht Bo Hg x) v.
+Proof.
+  apply at_var_act; cbn [sraw rS rsub sS SingleSubst.nsub]; rewrite nthm_amodes, Nat.add_0_r, Nat.eqb_refl.
+  pose proof (f_mask_lt _ _ (Is_true_s_elim Ht)) as Hl; apply Nat.ltb_lt in Hl; rewrite Hl; reflexivity.
+Qed.
+
+(** Another sort of the family: shifted from [Bo] out to [L]. *)
+Lemma nsub_var_o {o L k} (Hg : Is_true_s (geb gi t n 0 Bo L)) m {K' L'}
+    (x : kdesc (f_mask (fnth sig o)) (amodes gi 0 n) (upd n gi k Bo) (ext_vec t n L (upd n gi k Bo)) K' L') Ho c v :
+  o <> gi -> nthb o t = true ->
+  exists w, at_var_gen o (rsub (sraw (nsub sig gi Ht Bo k Hg m)) x) Ho c v = c L' w
+  /\ var_raw w = shc (get _ (cnt t o) L - get n o Bo) (dsc_depth _ (cnt (f_mask (fnth sig o)) o) x) (var_raw v).
+Proof.
+  intros Hne Hto. pose proof (f_mask_lt _ _ (Is_true_s_elim Ho)) as Hon.
+  assert (Hm : nthm o (amodes gi 0 n) = Shf)
+    by (rewrite nthm_amodes, Nat.add_0_r; apply Nat.eqb_neq in Hne; rewrite Hne; apply Nat.ltb_lt in Hon; rewrite Hon; reflexivity).
+  destruct (at_var_ren sig (rsub (sraw (nsub sig gi Ht Bo k Hg m)) x) Ho c v) as (w & E & R);
+    [cbn [sraw rS rsub sS SingleSubst.nsub]; rewrite Hm; reflexivity|].
+  exists w; split; [exact E|]; rewrite R; cbn [sraw rS rB rM rsub sS sB sM sx SingleSubst.nsub]; rewrite Hm.
+  rewrite get_ext_vec, Hto, !get_upd; apply Nat.eqb_neq in Hne; rewrite Hne; reflexivity.
+Qed.
+
+End NSubVar.
+
