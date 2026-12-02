@@ -42,6 +42,11 @@ Arguments identity : simpl never.
     constructor of. *)
 Arguments amorph : simpl never.
 Arguments top_step : simpl never.
+(** At a variable, [cbn] stops at the user's [at_var] (its [at_var_gen]):
+    computing which sorts a substitution acts on, through the descent's
+    types, would cost [cbn] milliseconds at each variable.  [names] puts
+    it back as the user's function on the variable, by conversion. *)
+Arguments at_var_gen : simpl never.
 Arguments compose : simpl never.
 Arguments out_bound : simpl never.
 Arguments out_free : simpl never.
@@ -1537,6 +1542,45 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
 #[global] Ltac2 Set Names.reify_hook := reify_pmap.
 
 #[global] Ltac2 Set Names.var_ctor_hook := var_ctor.
+(** [f x₁ … xₖ], beta-reduced when [f] is a [fun]. *)
+Ltac2 rec beta_app (f : constr) (xs : constr list) : constr :=
+  match xs with
+  | [] => f
+  | x :: xs' =>
+      match Constr.Unsafe.kind f with
+      | Constr.Unsafe.Lambda _ b => beta_app (Constr.Unsafe.substnl [x] 0 b) xs'
+      | _ => Names.app f xs
+      end
+  end.
+
+(** What [cbn] leaves at a variable, [at_var_gen o f Ho c v], as the
+    user's function of sort [o] on it, [kl f (c K v)] (by conversion). *)
+Ltac2 at_vars () : unit :=
+  let cache := { contents := [] } in
+  let ks_of n sig :=
+    match List.find_opt (fun (a, _) => Constr.equal a sig) (cache.(contents)) with
+    | Some (_, k) => k
+    | None =>
+        let inst := constr:(_ : @Syn $n $sig _ _) in
+        let (_, ta) := Names.split_app (Constr.type inst) in
+        let k := Array.get ta 2 in
+        cache.(contents) := (sig, k) :: cache.(contents); k
+    end in
+  change_all pat:(@at_var_gen ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j)
+    (fun hit x =>
+       let c := Names.app constr:(@at_var_gen) (Array.to_list x) in
+       match int_of_nat (Array.get x 2) with
+       | Some o =>
+           (match kl_of (ks_of (Array.get x 0) (Array.get x 1)) o with
+            | Some kl =>
+                hit ();
+                Names.app kl [Array.get x 3; Array.get x 4; Array.get x 5; Array.get x 6;
+                              beta_app (Array.get x 8) [Array.get x 4; Array.get x 9]]
+            | None => c
+            end)
+       | None => c
+       end).
+
 (** [p] (a constant, or a pattern with no variables) occurs in the
     goal: one traversal. *)
 Ltac2 occurs (p : pattern) (c : constr) : bool :=
@@ -1550,6 +1594,7 @@ Ltac2 occurs (p : pattern) (c : constr) : bool :=
     [amorph].  Each pass that matches such residue runs only when some
     is there. *)
 Ltac2 subst_nodes () : unit :=
+  (if occurs pat:(@at_var_gen) constr:(@at_var_gen) then Control.plus at_vars (fun _ => ()) else ());
   let rs := if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub) in
   let rm := occurs pat:(@amorph) constr:(@amorph) in
   (if rs then empty_subs_if true rm else if rm then empty_subs_if false true else ());
