@@ -203,11 +203,12 @@ Proof. intros [W1 V1] [W2 V2]; split; auto. Qed.
 
 (** Adjustments whose results are the same at every depth substitute
     alike, on any family. *)
-Theorem asub_rv (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {N M} (a a' : adj term N M) :
+Theorem asub_rv_x (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {N M} (a a' : adj term N M) :
   (forall v : var N, rv_le M (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
-  forall tm, k gi _ _ (asub a F) tm = k gi _ _ (asub a' F) tm.
+  forall {K L} (x : kdesc (f_mask F) (actat gi) (upd n gi N Bo) (upd n gi M Bo) K L) tm,
+  k gi K L (rsub (araw a) x) tm = k gi K L (rsub (araw a') x) tm.
 Proof.
-  intros H tm; apply (kl_eq sig ks cs HA HF).
+  intros H K L x tm; apply (kl_eq sig ks cs HA HF).
   intros o Ho Hb K' Lm y1 y2 v.
   destruct (Nat.eq_dec o gi) as [->|Hne].
   - assert (Ey : y2 = y1) by apply dsc_unique. subst y2.
@@ -227,6 +228,11 @@ Proof.
     destruct (asub_var_o sig gi Ht Bo cs ks a' y2 Hb (cg sig cs o) v Hne) as (w2 & E2 & R2).
     rewrite E1, E2; f_equal; apply var_eq; rewrite R1, R2; reflexivity.
 Qed.
+
+Theorem asub_rv (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {N M} (a a' : adj term N M) :
+  (forall v : var N, rv_le M (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
+  forall tm, k gi _ _ (asub a F) tm = k gi _ _ (asub a' F) tm.
+Proof. intros H tm; exact (asub_rv_x F k HF a a' H _ tm). Qed.
 
 (** ** Substitution at the root *)
 
@@ -467,3 +473,42 @@ Definition fam_law : FamLaw subst_law (fun k => f_fam G @ restr (f_mask G) n (up
 End Fam.
 
 End NLaws.
+
+(** ** Another family, at its own scopes
+
+    Substitution by [gsub]: the payloads at [Bi]'s scopes, the family's
+    other sorts at [KG]'s. *)
+Section GFam.
+Context {n : nat} (sig : list (fam n)) (gi : nat).
+Local Notation Fi := (fnth sig gi).
+Local Notation t := (f_mask Fi).
+Context (Ht : Is_true_s (nthb gi t)) (Bi : vec (cnt t n)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
+  (Hv : kl_vars sig ks cs).
+Local Notation kl := (kget sig sig gi ks).
+Local Notation Bo := (ext_vec t n Bi (zeros n)).
+Local Notation term := (pterm sig gi Bo).
+Context (G : fam n) (kG : klt sig G) (HG : kl_laws sig ks cs G kG) (KG : vec (cnt (f_mask G) n)).
+Local Notation V := (ext_vec t n Bi (ext_vec (f_mask G) n KG (zeros n))).
+
+Definition gfsub (N M : nat) (a : adj term N M) (tm : f_fam G @ restr (f_mask G) n (upd n gi N V)) : f_fam G @ restr (f_mask G) n (upd n gi M V) :=
+  kG gi _ _ (gsub sig gi Ht Bi cs kl a G KG) tm.
+
+Lemma gfam_rel {N M} (a a' : adj term N M) :
+  (forall v : var N, drel (lawbase (tv sig gi Ht Bo cs) (sub sig gi Ht Bo cs ks)) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
+  forall tm, gfsub N M a tm = gfsub N M a' tm.
+Proof.
+  intros H tm; unfold gfsub, gsub.
+  apply (asub_rv_x sig gi Ht Bo cs ks HA G kG HG a a'); intros v; apply (drel_rv sig gi Ht Bo cs ks HA Hv), H.
+Qed.
+
+Lemma gfam_id {N} tm : gfsub N N identity tm = tm.
+Proof. exact (asub_id_x sig gi Ht Bo cs ks HA G kG HG _ tm). Qed.
+
+Lemma gfam_comp {N M P'} (a : adj term M P') (b : adj term N M) tm : gfsub M P' a (gfsub N M b tm) = gfsub N P' (compose a b) tm.
+Proof. exact (asub_comp sig gi Ht Bo cs ks HA Hv a b G kG HG _ _ _ tm). Qed.
+
+Definition gfam_law : FamLaw (subst_law sig gi Ht Bo cs ks HA Hv) (fun k => f_fam G @ restr (f_mask G) n (upd n gi k V)) gfsub :=
+  {| fl_rel := @gfam_rel; fl_id := @gfam_id; fl_comp := @gfam_comp |}.
+
+End GFam.
+

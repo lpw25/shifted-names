@@ -123,10 +123,10 @@ Proof.
 Qed.
 
 (** Substitution by the identity. *)
-Theorem asub_id {N} (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) tm :
-  k gi _ _ (asub (@identity pterm N) F) tm = tm.
+Theorem asub_id_x {N} (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {K}
+    (x : kdesc (f_mask F) (actat gi) (upd n gi N Bo) (upd n gi N Bo) K K) tm :
+  k gi K K (rsub (araw (@identity pterm N)) x) tm = tm.
 Proof.
-  set (K := restr (f_mask F) n (upd n gi N Bo)).
   assert (Hp : allpas (n := n) (f_mask F) (rS (praw sig cs gi))) by (intros j _ _; apply nthm_nil).
   transitivity (k gi K K (rsub (praw sig cs gi) (pz _ n K)) tm); [|exact (kl_id _ _ _ _ _ HF gi (praw sig cs gi) K (pz _ n K) Hp tm)].
   apply (kl_eq sig ks cs HA HF).
@@ -140,6 +140,10 @@ Proof.
   - destruct (asub_var_o identity xf Hb (cg sig cs o) v Hne) as (w & Ew & Rw).
     rewrite Ew; f_equal; apply var_eq; exact Rw.
 Qed.
+
+Theorem asub_id {N} (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) tm :
+  k gi _ _ (asub (@identity pterm N) F) tm = tm.
+Proof. exact (asub_id_x F k HF _ tm). Qed.
 
 (** Under a binder of the sort: the lifted adjustment. *)
 Theorem asub_lift {N M} (a : adj pterm N M) (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {K L}

@@ -218,6 +218,44 @@ Proof.
   - exact (rz (tl t) n g N M K).
 Defined.
 
+(** Every sort passive: those of [ti] at [Bi]'s scopes, the others from
+    scope [0] to [KG]'s. *)
+Fixpoint rpasv (ti tg : list bool) (n : nat) {struct n} :
+  forall (Bi : vec (cnt ti n)) (KG : vec (cnt tg n)),
+  dsc (restrM tg n []) (cnt tg n) (restr tg n (ext_vec ti n Bi (zeros n))) (restr tg n (ext_vec ti n Bi (zeros n)))
+      (restr tg n (ext_vec ti n Bi (ext_vec tg n KG (zeros n)))) (restr tg n (ext_vec ti n Bi (ext_vec tg n KG (zeros n)))).
+Proof.
+  destruct n as [|n]; intros Bi KG; [exact tt|].
+  cbn [cnt restr restrM ext_vec zeros hd hdm tlm first second] in *; revert Bi KG; destruct (hd ti), (hd tg); intros Bi KG.
+  - exact (pair (pas ext_here) (rpasv (tl ti) (tl tg) n (second Bi) (second KG))).
+  - exact (rpasv (tl ti) (tl tg) n (second Bi) KG).
+  - exact (pair (pas (ext0 (first KG))) (rpasv (tl ti) (tl tg) n Bi (second KG))).
+  - exact (rpasv (tl ti) (tl tg) n Bi KG).
+Defined.
+
+(** A substitution of sort [gi], its payloads' family's sorts [ti] at
+    [Bi]'s scopes, on a family with sorts [tg] at [KG]'s: at the root, the
+    other sorts passive, those not the payloads' from scope [0]. *)
+Fixpoint rgen (ti tg : list bool) (n gi : nat) {struct n} :
+  forall (N M : nat) (Bi : vec (cnt ti n)) (KG : vec (cnt tg n)),
+  dsc (restrM tg n (actat gi)) (cnt tg n)
+    (restr tg n (upd n gi N (ext_vec ti n Bi (zeros n)))) (restr tg n (upd n gi M (ext_vec ti n Bi (zeros n))))
+    (restr tg n (upd n gi N (ext_vec ti n Bi (ext_vec tg n KG (zeros n)))))
+    (restr tg n (upd n gi M (ext_vec ti n Bi (ext_vec tg n KG (zeros n))))).
+Proof.
+  destruct n as [|n]; intros N M Bi KG; [exact tt|].
+  destruct gi as [|gi]; cbn [cnt restr restrM upd actat ext_vec zeros hd hdm tlm first second] in *;
+    revert Bi KG; destruct (hd ti), (hd tg); intros Bi KG.
+  - exact (pair (act ext_here) (rpasv (tl ti) (tl tg) n (second Bi) (second KG))).
+  - exact (rpasv (tl ti) (tl tg) n (second Bi) KG).
+  - exact (pair (act ext_here) (rpasv (tl ti) (tl tg) n Bi (second KG))).
+  - exact (rpasv (tl ti) (tl tg) n Bi KG).
+  - exact (pair (pas ext_here) (rgen (tl ti) (tl tg) n gi N M (second Bi) (second KG))).
+  - exact (rgen (tl ti) (tl tg) n gi N M (second Bi) KG).
+  - exact (pair (pas (ext0 (first KG))) (rgen (tl ti) (tl tg) n gi N M Bi (second KG))).
+  - exact (rgen (tl ti) (tl tg) n gi N M Bi KG).
+Defined.
+
 (** The others' scopes [L] are past [B] (all but [g]'s; positions from [p]). *)
 Fixpoint geb (g : nat) (t : list bool) (n p : nat) : vec n -> vec (cnt t n) -> bool :=
   match n with
@@ -403,3 +441,14 @@ End ASub.
 Arguments mkd {n sig gi Bo Kx L0 K L} de dge.
 Arguments de {n sig gi Bo Kx L0 K L} _.
 Arguments dge {n sig gi Bo Kx L0 K L} _.
+
+(** Substitution by [a] on a family [G] at scopes [KG], the payloads at
+    [Bi]'s (the other sorts of [G] from scope [0]). *)
+Definition gsub {n} (sig : list (fam n)) (gi : nat) (Ht : Is_true_s (nthb gi (f_mask (fnth sig gi))))
+    (Bi : vec (cnt (f_mask (fnth sig gi)) n)) (cs : ctors sig 0) (kl : klt sig (fnth sig gi)) {N M}
+    (a : adj (pterm sig gi (ext_vec (f_mask (fnth sig gi)) n Bi (zeros n))) N M) (G : fam n) (KG : vec (cnt (f_mask G) n)) :
+    sub sig G gi
+      (restr (f_mask G) n (upd n gi N (ext_vec (f_mask (fnth sig gi)) n Bi (ext_vec (f_mask G) n KG (zeros n)))))
+      (restr (f_mask G) n (upd n gi M (ext_vec (f_mask (fnth sig gi)) n Bi (ext_vec (f_mask G) n KG (zeros n))))) :=
+  rsub (araw sig gi Ht (ext_vec (f_mask (fnth sig gi)) n Bi (zeros n)) cs kl a) (rgen (f_mask (fnth sig gi)) (f_mask G) n gi N M Bi KG).
+
