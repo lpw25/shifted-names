@@ -93,6 +93,55 @@ Defined.
 Lemma rew_self {n} (P : vec n -> Type) (x : vec n) (E : x = x) (p : P x) : eq_rect x P p x E = p.
 Proof. rewrite (UIP_dec (vec_eq_dec n) E eq_refl); reflexivity. Qed.
 
+(** ** A step between given scopes is unique *)
+
+Definition pnat_dec : forall x y : nat * nat, {x = y} + {x <> y}.
+Proof. decide equality; apply Nat.eq_dec. Defined.
+
+Lemma ext_unique_gen {N M} : forall K L (e1 : ext N M K L) K' L' (e2 : ext N M K' L'),
+  ext_depth e1 = ext_depth e2 ->
+  existT (fun KL : nat * nat => ext N M (fst KL) (snd KL)) (K, L) e1 = existT _ (K', L') e2.
+Proof.
+  intros K L e1; induction e1 as [|K L e1 IH]; intros K' L' e2 Hd; destruct e2 as [|K0 L0 e2]; cbn in Hd;
+    try discriminate; [reflexivity|].
+  injection Hd as Hd; specialize (IH _ _ e2 Hd).
+  exact (f_equal (fun p : {KL : nat * nat & ext N M (fst KL) (snd KL)} =>
+                    existT (fun KL : nat * nat => ext N M (fst KL) (snd KL)) (S (fst (projT1 p)), S (snd (projT1 p))) (ext_under (projT2 p))) IH).
+Qed.
+
+Lemma ext_unique {N M K L} (e1 e2 : ext N M K L) : e1 = e2.
+Proof.
+  apply (inj_pair2_eq_dec _ pnat_dec (fun KL : nat * nat => ext N M (fst KL) (snd KL)) (K, L)).
+  apply ext_unique_gen.
+  pose proof (ext_depth_K e1); pose proof (ext_depth_K e2); lia.
+Qed.
+
+Definition mode_dec : forall x y : mode, {x = y} + {x <> y}.
+Proof. decide equality. Defined.
+
+Definition scix_dec : forall x y : mode * nat * nat * nat * nat, {x = y} + {x <> y}.
+Proof. repeat decide equality. Defined.
+
+Definition scT (x : mode * nat * nat * nat * nat) : Type :=
+  match x with (md, B, M, K, L) => sc md B M K L end.
+
+Lemma sc_unique_gen {md B M K L} (c1 : sc md B M K L) {md' B' M' K' L'} (c2 : sc md' B' M' K' L') :
+  (md, B, M, K, L) = (md', B', M', K', L') -> existT scT (md, B, M, K, L) c1 = existT scT (md', B', M', K', L') c2.
+Proof.
+  destruct c1 as [B M K L e1|B M K e1|B M K L e1 H1], c2 as [B' M' K' L' e2|B' M' K' e2|B' M' K' L' e2 H2];
+    intros E; inversion E; subst; rewrite (ext_unique e1 e2); reflexivity.
+Qed.
+
+Lemma sc_unique {md B M K L} (c1 c2 : sc md B M K L) : c1 = c2.
+Proof. exact (inj_pair2_eq_dec _ scix_dec scT (md, B, M, K, L) c1 c2 (sc_unique_gen c1 c2 eq_refl)). Qed.
+
+Lemma dsc_unique m : forall S0 B M K L (x1 x2 : dsc S0 m B M K L), x1 = x2.
+Proof.
+  induction m as [|m IH]; intros S0 B M K L x1 x2; [destruct x1, x2; reflexivity|].
+  destruct x1 as [c1 x1], x2 as [c2 x2]; cbn in *.
+  rewrite (sc_unique c1 c2), (IH _ _ _ _ _ x1 x2); reflexivity.
+Qed.
+
 (** ** Masks *)
 
 (** A local entry is a global one. *)
@@ -134,6 +183,11 @@ Proof.
   - destruct (implb (hd u) (hd t)); [exact (IH _ _ H j ltac:(lia) Hu)|destruct H].
 Qed.
 
+Fixpoint allT (n : nat) : list bool := match n with 0 => [] | S n => true :: allT n end.
+
+Lemma nthb_allT n p : p < n -> nthb p (allT n) = true.
+Proof. revert p; induction n as [|n IH]; intros [|p] H; cbn [allT nthb hd tl]; try lia; try reflexivity; apply IH; lia. Qed.
+
 (** Sort numbers, and the equalities between them computing. *)
 Fixpoint plus_r (o i : nat) : nat := match i with 0 => o | S i => plus_r (S o) i end.
 Fixpoint add_0 (o : nat) : o = o + 0 := match o with 0 => eq_refl | S o => f_equal S (add_0 o) end.
@@ -143,6 +197,36 @@ Fixpoint pr_eq (o i : nat) : plus_r o i = o + i :=
 
 Fixpoint const_val (m : nat) : forall K : vec m, uncurry m (const_ar m) K :=
   match m with 0 => fun _ => tt | S m => fun K => const_val m (second K) end.
+
+(** ** A passive step, from scopes [0] *)
+Fixpoint zeros (m : nat) : vec m := match m with 0 => tt | S m => pair 0 (zeros m) end.
+
+Fixpoint ext0 (k : nat) : ext 0 0 k k := match k with 0 => ext_here | S k => ext_under (ext0 k) end.
+
+Fixpoint pz (t : list bool) (m : nat) {struct m} :
+  forall K : vec (cnt t m), dsc (restrM t m []) (cnt t m) (restr t m (zeros m)) (restr t m (zeros m)) K K.
+Proof.
+  destruct m as [|m]; [intros K; exact tt|].
+  cbn [cnt restr restrM zeros hd hdm tlm first second]; destruct (hd t); intros K.
+  - exact (pair (pas (ext0 (first K))) (pz (tl t) m (second K))).
+  - exact (pz (tl t) m K).
+Defined.
+
+Lemma nthm_restrM_nil t m : forall i, nthm i (restrM t m []) = Pas.
+Proof.
+  revert t; induction m as [|m IH]; intros t i; cbn [restrM]; [apply nthm_nil|].
+  destruct (hd t); [destruct i; [reflexivity|apply IH]|apply IH].
+Qed.
+
+Lemma pas_absurd t m i : Is_true_s (isact (nthm i (restrM t m []))) -> sEmpty.
+Proof. rewrite nthm_restrM_nil; intros []. Qed.
+
+Lemma only_nil g m : Is_true_s (only g [] m).
+Proof.
+  apply Is_true_s_intro; revert g; induction m as [|m IH]; intros g; [reflexivity|].
+  assert (Hn : forall k, noact [] k = true) by (induction k; [reflexivity|exact IHk]).
+  destruct g; [apply Hn|apply IH].
+Qed.
 
 (** ** The laws *)
 Section KLaws.
@@ -174,6 +258,14 @@ Fixpoint cget (l : list (fam n)) (o i : nat) : ctors l o -> ctor (fnth l i) (plu
 Definition cg (cs : ctors sig 0) (i : nat) : ctor (fnth sig i) i :=
   match pr_eq 0 i in _ = k return ctor (fnth sig i) k with eq_refl => cget sig 0 i cs end.
 
+(** The part of a passive substitution: the variable, renamed. *)
+Definition idpart (cs : ctors sig 0) (g : nat) : part sig g [] (zeros n) (zeros n) :=
+  fun K L x v =>
+    match dsel _ (cnt (f_mask (fnth sig g)) g) x with
+    | is_ren r => cg cs g L (r v)
+    | is_act H => match pas_absurd _ _ _ H with end
+    end.
+
 (** A substitution without its descent. *)
 Set Primitive Projections.
 Record raw (g : nat) : Type := mkraw {
@@ -204,6 +296,12 @@ Definition sq_rel (u : list bool) {i j i' j'} (rf : raw i) (rg : raw j) (rf' : r
 
 (** All the sorts of [t] passive. *)
 Definition allpas (t : list bool) (S0 : list mode) : Prop := forall j, j < n -> nthb j t = true -> nthm j S0 = Pas.
+
+(** A passive substitution. *)
+Definition praw (g : nat) : raw g := mkraw [] (zeros n) (zeros n) (idpart cs g) (only_nil g n).
+
+Lemma praw_pas g : allpas (allT n) (rS (praw g)).
+Proof. intros j _ _; apply nthm_nil. Qed.
 
 Record kl_laws (F : fam n) (k : klt F) : Prop := {
   kl_id : forall g (r : raw g) K (x : kdesc (f_mask F) (rS r) (rB r) (rM r) K K),
@@ -302,6 +400,99 @@ Proof.
 Qed.
 
 End On.
+
+(** ** Squares with a passive side *)
+
+(** A step leaving all a family's sorts passive has the same scopes on
+    both sides. *)
+Lemma allpas_eq {t S0 B M K L} (x : dsc (restrM t n S0) (cnt t n) (restr t n B) (restr t n M) K L) :
+  allpas t S0 -> K = L.
+Proof. intros H; destruct (allpas_cut x H) as [c Hc]; destruct (cut_rew _ _ _ _ _ _ x c Hc) as [E _]; exact E. Qed.
+
+(** The laws of every family. *)
+Definition kl_all : Prop := forall o, o < length sig -> kl_laws (fnth sig o) (kget sig o ks).
+
+Lemma const_val_eq m : forall (K : vec m) (t : uncurry m (const_ar m) K), t = const_val m K.
+Proof. induction m as [|m IH]; intros K t; [destruct t; reflexivity|exact (IH (second K) t)]. Qed.
+
+Lemma kl_beyond (l : list (fam n)) : forall o (kl : klts l), length l <= o -> kl_laws (fnth l o) (kget l o kl).
+Proof.
+  induction l as [|s l IH]; intros o kl Hl.
+  - constructor.
+    + intros g r K x _ u; symmetry; apply const_val_eq.
+    + intros; reflexivity.
+  - destruct o as [|o]; [cbn in Hl; lia|]. apply (IH o (second kl)); cbn in Hl; lia.
+Qed.
+
+Lemma kl_all_get (H : kl_all) o : kl_laws (fnth sig o) (kget sig o ks).
+Proof. destruct (Nat.lt_ge_cases o (length sig)) as [Ho|Ho]; [exact (H o Ho)|exact (kl_beyond sig o ks Ho)]. Qed.
+
+(** [f] then a passive step is [f'] then a passive step, when [f] and
+    [f'] agree on every variable. *)
+Lemma sq_pas (HA : kl_all) (u : list bool) {i j i' j'} (rf : raw i) (rg : raw j) (rf' : raw i') (rg' : raw j')
+    (Hg : allpas (allT n) (rS rg)) (Hg' : allpas (allT n) (rS rg'))
+    (H : forall o, nthb o u = true -> forall Ho K Lm (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
+           (xf' : kdesc (f_mask (fnth sig o)) (rS rf') (rB rf') (rM rf') K Lm) v,
+         at_var_gen o (rsub rf xf) Ho (cg cs o) v = at_var_gen o (rsub rf' xf') Ho (cg cs o) v) :
+  sq_rel u rf rg rf' rg'.
+Proof.
+  intros o Hu Ho K Lm Lm' L xf xg xf' xg' v.
+  assert (Hp : forall S0, allpas (allT n) S0 -> allpas (f_mask (fnth sig o)) S0)
+    by (intros S0 HS q Hq _; apply HS; [exact Hq|apply nthb_allT; exact Hq]).
+
+  pose proof (allpas_eq xg (Hp _ Hg)) as E1; pose proof (allpas_eq xg' (Hp _ Hg')) as E2. subst Lm Lm'.
+  rewrite (kl_id _ _ (kl_all_get HA o) j rg L xg (Hp _ Hg)), (kl_id _ _ (kl_all_get HA o) j' rg' L xg' (Hp _ Hg')).
+  exact (H o Hu Ho K L xf xf' v).
+Qed.
+
+(** [f] then [g] is [h] then a passive step. *)
+Lemma sq_comp (HA : kl_all) (u : list bool) {i j i' j'} (rf : raw i) (rg : raw j) (rh : raw i') (rp : raw j')
+    (Hp' : allpas (allT n) (rS rp))
+    (H : forall o, nthb o u = true -> forall Ho K Lm L (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
+           (xg : kdesc (f_mask (fnth sig o)) (rS rg) (rB rg) (rM rg) Lm L) (xh : kdesc (f_mask (fnth sig o)) (rS rh) (rB rh) (rM rh) K L) v,
+         kget sig o ks j Lm L (rsub rg xg) (at_var_gen o (rsub rf xf) Ho (cg cs o) v) = at_var_gen o (rsub rh xh) Ho (cg cs o) v) :
+  sq_rel u rf rg rh rp.
+Proof.
+  intros o Hu Ho K Lm Lm' L xf xg xf' xg' v.
+  assert (Hp : allpas (f_mask (fnth sig o)) (rS rp)) by (intros j0 Hj _; apply Hp'; [exact Hj|apply nthb_allT; exact Hj]).
+  pose proof (allpas_eq xg' Hp) as E2. subst Lm'.
+  rewrite (kl_id _ _ (kl_all_get HA o) j' rp L xg' Hp).
+  exact (H o Hu Ho K Lm L xf xg xf' v).
+Qed.
+
+(** The square's corollaries: two substitutions agreeing on every
+    variable agree on terms; [f] then [g] agreeing with [h] on every
+    variable agrees on terms. *)
+Section Cor.
+Context (HA : kl_all) {F : fam n} {k : klt F} (HF : kl_laws F k).
+
+Lemma kl_eq {i i'} (rf : raw i) (rf' : raw i') {K L} (xf : kdesc (f_mask F) (rS rf) (rB rf) (rM rf) K L)
+    (xf' : kdesc (f_mask F) (rS rf') (rB rf') (rM rf') K L)
+    (H : forall o, nthb o (f_mask F) = true -> forall Ho K Lm (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
+           (xf' : kdesc (f_mask (fnth sig o)) (rS rf') (rB rf') (rM rf') K Lm) v,
+         at_var_gen o (rsub rf xf) Ho (cg cs o) v = at_var_gen o (rsub rf' xf') Ho (cg cs o) v) t :
+  k i K L (rsub rf xf) t = k i' K L (rsub rf' xf') t.
+Proof.
+  pose proof (kl_sq _ _ HF i 0 i' 0 rf (praw 0) rf' (praw 0)
+                (sq_pas HA _ rf (praw 0) rf' (praw 0) (praw_pas 0) (praw_pas 0) H) K L L L xf (pz _ n L) xf' (pz _ n L) t) as E.
+  assert (Hp : allpas (f_mask F) (rS (praw 0))) by (intros j _ _; apply nthm_nil).
+  rewrite !(kl_id _ _ HF 0 (praw 0) L (pz _ n L) Hp) in E; exact E.
+Qed.
+
+Lemma kl_comp {i j i'} (rf : raw i) (rg : raw j) (rh : raw i') {K Lm L} (xf : kdesc (f_mask F) (rS rf) (rB rf) (rM rf) K Lm)
+    (xg : kdesc (f_mask F) (rS rg) (rB rg) (rM rg) Lm L) (xh : kdesc (f_mask F) (rS rh) (rB rh) (rM rh) K L)
+    (H : forall o, nthb o (f_mask F) = true -> forall Ho K Lm L (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
+           (xg : kdesc (f_mask (fnth sig o)) (rS rg) (rB rg) (rM rg) Lm L) (xh : kdesc (f_mask (fnth sig o)) (rS rh) (rB rh) (rM rh) K L) v,
+         kget sig o ks j Lm L (rsub rg xg) (at_var_gen o (rsub rf xf) Ho (cg cs o) v) = at_var_gen o (rsub rh xh) Ho (cg cs o) v) t :
+  k j Lm L (rsub rg xg) (k i K Lm (rsub rf xf) t) = k i' K L (rsub rh xh) t.
+Proof.
+  pose proof (kl_sq _ _ HF i j i' 0 rf rg rh (praw 0)
+                (sq_comp HA _ rf rg rh (praw 0) (praw_pas 0) H) K Lm L L xf xg xh (pz _ n L) t) as E.
+  assert (Hp : allpas (f_mask F) (rS (praw 0))) by (intros j0 _ _; apply nthm_nil).
+  rewrite (kl_id _ _ HF 0 (praw 0) L (pz _ n L) Hp) in E; exact E.
+Qed.
+
+End Cor.
 
 End KLaws.
 

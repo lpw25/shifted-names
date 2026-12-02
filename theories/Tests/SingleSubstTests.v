@@ -1,7 +1,7 @@
 (** Substitution by an adjustment on the one-sort core, on System F. *)
-From Stdlib Require Import List StrictProp String.
+From Stdlib Require Import List StrictProp String Lia.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
-From ShiftedNames.Core Require Import Single SingleLaws SingleSubst.
+From ShiftedNames.Core Require Import Single SingleLaws SingleSubst SingleSubstLaws.
 From ShiftedNames.Tests Require Import SingleTests.
 Import ListNotations.
 Open Scope string_scope.
@@ -35,3 +35,24 @@ Proof. intros; cbn; reflexivity. Qed.
 (** A term substitution does not enter a type annotation. *)
 Goal forall (A : ty 1), kl_tm (tmsub Bo1 a1 tm_s) (lam A (tmvar bvar0)) = lam A (tmvar bvar0).
 Proof. intros; reflexivity. Qed.
+
+(** ** Laws *)
+Lemma sysF_all : kl_all sysF ksF csF.
+Proof. intros [|[|o]] Ho; [exact ty_laws|exact tm_laws|cbn in Ho; lia]. Qed.
+
+(** Substituting the identity, for types in terms and for terms. *)
+Example tysub_id {N} Bo (t : tm @ restr (f_mask tm_s) 2 (upd 2 0 N Bo)) : kl_tm (tysub Bo identity tm_s) t = t.
+Proof. exact (asub_id sysF 0 stt Bo csF ksF sysF_all tm_s kl_tm tm_laws t). Qed.
+
+Example tmsub_id {N} Bo (t : tm @ restr (f_mask tm_s) 2 (upd 2 1 N Bo)) : kl_tm (tmsub Bo identity tm_s) t = t.
+Proof. exact (asub_id sysF 1 stt Bo csF ksF sysF_all tm_s kl_tm tm_laws t). Qed.
+
+(** Under a binder of the substituted sort, the lifted adjustment; the
+    type annotation is not entered. *)
+Example tmsub_lam {N M} Bo (a : adj (pterm sysF 1 Bo) N M) (A : ty (first Bo)) (u : tm (first Bo) (S N)) :
+  kl_tm (tmsub Bo a tm_s) (lam A u) = lam A (kl_tm (tmsub Bo (lift a) tm_s) u).
+Proof. cbn [kl_tm]; f_equal; apply (asub_lift sysF 1 stt Bo csF ksF sysF_all a tm_s kl_tm tm_laws). Qed.
+
+Example tysub_tlam {N M} Bo (a : adj (pterm sysF 0 Bo) N M) (u : tm (S N) (first (second Bo))) :
+  kl_tm (tysub Bo a tm_s) (tlam u) = tlam (kl_tm (tysub Bo (lift a) tm_s) u).
+Proof. cbn [kl_tm]; f_equal; apply (asub_lift sysF 0 stt Bo csF ksF sysF_all a tm_s kl_tm tm_laws). Qed.

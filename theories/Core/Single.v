@@ -230,19 +230,14 @@ Fixpoint glob (s : list bool) (i : nat) : nat :=
   | b :: s => if b then match i with 0 => 0 | S i => S (glob s i) end else S (glob s i)
   end.
 
-(** Sort numbers compared, the equality computing to [eq_refl]. *)
-Fixpoint neq (g o : nat) : option (g = o) :=
-  match g, o with
-  | 0, 0 => Some eq_refl
-  | S g, S o => match neq g o with Some e => Some (f_equal S e) | None => None end
-  | _, _ => None
+(** Sort numbers equal by [Nat.eqb], the equality computing to [eq_refl]. *)
+Fixpoint eqb_eq (g o : nat) : Is_true_s (Nat.eqb g o) -> g = o :=
+  match g, o return Is_true_s (Nat.eqb g o) -> g = o with
+  | 0, 0 => fun _ => eq_refl
+  | S g, S o => fun H => f_equal S (eqb_eq g o H)
+  | 0, S _ => fun H => match H with end
+  | S _, 0 => fun H => match H with end
   end.
-
-Lemma neq_refl g : neq g g = Some eq_refl.
-Proof. induction g as [|g IH]; cbn; [reflexivity|rewrite IH; reflexivity]. Qed.
-
-Lemma neq_none g o : neq g o = None -> g <> o.
-Proof. intros H <-; rewrite neq_refl in H; discriminate. Qed.
 
 (** A sort active in a family's step is active among all the sorts. *)
 Lemma restrM_act n s S0 o :
@@ -317,12 +312,11 @@ Arguments sok {sig F g K L} _.
 Definition up {sig F g K L} (i : nat) (f : sub sig F g K L) : sub sig F g (upd _ i (S (get _ i K)) K) (upd _ i (S (get _ i L)) L) :=
   mksub (sS f) (sB f) (sM f) (sp f) (under _ _ i (sx f)) (sok f).
 
-Lemma act_only {o g S0 s} : Is_true_s (only g S0 n) -> Is_true_s (nthb o s) ->
-  Is_true_s (isact (nthm (cnt s o) (restrM s n S0))) -> neq g o = None -> sEmpty.
+Lemma act_eqb {o g S0 s} : Is_true_s (only g S0 n) -> Is_true_s (nthb o s) ->
+  Is_true_s (isact (nthm (cnt s o) (restrM s n S0))) -> Is_true_s (Nat.eqb g o).
 Proof.
-  intros H1 H2 H3 H4; apply Is_true_s_elim in H1, H2, H3.
-  destruct (restrM_act _ _ _ _ H3 H2) as [Ho Ha].
-  destruct (neq_none _ _ H4 (only_spec _ _ _ _ H1 Ho Ha)).
+  intros H1 H2 H3; apply Is_true_s_elim in H1, H2, H3; apply Is_true_s_intro, Nat.eqb_eq.
+  destruct (restrM_act _ _ _ _ H3 H2) as [Ho Ha]. exact (only_spec _ _ _ _ H1 Ho Ha).
 Qed.
 
 (** A variable of sort [o], in [o]'s own family: the part's image if [o]
@@ -335,10 +329,8 @@ Definition at_var_gen {sig} (o : nat) {g K L} (f : sub sig (fnth sig o) g K L)
   match dsel _ (cnt (f_mask (fnth sig o)) o) (sx f) with
   | is_ren r => c L (r v)
   | is_act H =>
-      match neq g o as r return neq g o = r -> _ with
-      | Some e => fun _ => (match e in _ = o' return part sig o' (sS f) (sB f) (sM f) with eq_refl => sp f end) K L (sx f) v
-      | None => fun E => match act_only (sok f) Ho H E with end
-      end eq_refl
+      (match eqb_eq g o (act_eqb (sok f) Ho H) in _ = o' return part sig o' (sS f) (sB f) (sM f) with eq_refl => sp f end)
+        K L (sx f) v
   end.
 
 (** A family inside: its function along the step narrowed to its sorts,

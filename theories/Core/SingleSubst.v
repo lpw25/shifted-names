@@ -351,3 +351,7 @@ Definition asub {N M} (a : adj pterm N M) (F : fam n) :
   rsub (araw a) (rhere1 (f_mask F) n gi N M Bo).
 
 End ASub.
+
+Arguments mkd {n sig gi Bo Kx L0 K L} de dge.
+Arguments de {n sig gi Bo Kx L0 K L} _.
+Arguments dge {n sig gi Bo Kx L0 K L} _.
