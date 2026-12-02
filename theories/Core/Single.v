@@ -363,6 +363,10 @@ Arguments at_var_gen {n sig} o {g K L} f Ho c v.
 Arguments on_gen {n sig F F' g K L} f kl A H.
 Notation on f kl A := (on_gen f kl A stt).
 
+(** A substitution on a family with the same sorts as [F] (a mutually
+    inductive family): the same record, at [F], by conversion. *)
+Notation as_fam F f := (@mksub _ _ F _ _ _ (sS f) (sB f) (sM f) (sp f) (sx f) (sok f)).
+
 Definition sub_fam {n sig F g K L} (f : @sub n sig F g K L) : fam n := F.
 
 (** The variable case: [i] is the variable's sort among the family's. *)

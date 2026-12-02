@@ -75,7 +75,7 @@ Proof. rewrite get_root; exact (var_ok v). Qed.
 Definition tv (K : nat) (v : var K) : term K := cg sig cs gi _ (mk_var (var_raw v) (tv_ok v)).
 
 (** Substitution by an adjustment, on the sort's family. *)
-Definition sub (N M : nat) (a : adj term N M) (tm : term N) : term M := kl gi _ _ (asub a Fi) tm.
+Definition lsub (N M : nat) (a : adj term N M) (tm : term N) : term M := kl gi _ _ (asub a Fi) tm.
 
 Lemma dstep_eq {Kx L0 K L} (d1 d2 : dstep Kx L0 K L) : vd (de d1) = vd (de d2) -> d1 = d2.
 Proof. destruct d1 as [[v1 a1 b1] g1], d2 as [[v2 a2 b2] g2]; cbn; intros ->; reflexivity. Qed.
@@ -247,9 +247,9 @@ Qed.
 
 (** What substituting into a variable gives, read at the root. *)
 Lemma sub_tv_rvn {N M} (a : adj term N M) (v : var N) :
-  rvn M (lower (rapply (adj_raw a) (var_raw v))) 0 (restr t n (upd n gi M Bo)) (root_HL M) (root_ge M) (sub N M a (tv N v)).
+  rvn M (lower (rapply (adj_raw a) (var_raw v))) 0 (restr t n (upd n gi M Bo)) (root_HL M) (root_ge M) (lsub N M a (tv N v)).
 Proof.
-  unfold sub, tv, SingleSubst.asub; rewrite (kl_var_o sig cs ks Hv _ Ht), (asub_var_gi sig gi Ht Bo cs ks).
+  unfold lsub, tv, SingleSubst.asub; rewrite (kl_var_o sig cs ks Hv _ Ht), (asub_var_gi sig gi Ht Bo cs ks).
   set (y := rhere1 t n gi N M Bo).
   assert (E0 : vd (dext _ _ _ _ (top_step sig gi Ht Bo y)) = 0).
   { cbn [SingleSubst.dext de top_step vd]; destruct (kd_eqs t y gi (Is_true_s_elim Ht) gi_n) as [E1 _].
@@ -280,7 +280,7 @@ Qed.
 
 (** ** The base relations *)
 
-Local Notation lawbase := (lawbase tv sub).
+Local Notation lawbase := (lawbase tv lsub).
 
 Lemma lawbase_not_inl w r' : ~ lawbase (inl w) r'.
 Proof.
@@ -307,13 +307,13 @@ Lemma aok_identity M : aok M M (radj_n (@ridentity P)) = true.
 Proof. rewrite aok_scoped; apply scoped_identity. Qed.
 
 Lemma root_sub_comp {K M P'} (a : adj term M P') (b : adj term K M) (u : term K) :
-  sub M P' a (sub K M b u) = sub K P' (compose a b) u.
+  lsub M P' a (lsub K M b u) = lsub K P' (compose a b) u.
 Proof. exact (asub_comp sig gi Ht Bo cs ks HA Hv a b Fi kl (kl_all_get sig ks cs HA gi) _ _ _ u). Qed.
 
-Lemma root_sub_id {K} (u : term K) : sub K K identity u = u.
+Lemma root_sub_id {K} (u : term K) : lsub K K identity u = u.
 Proof. exact (asub_id sig gi Ht Bo cs ks HA Fi kl (kl_all_get sig ks cs HA gi) u). Qed.
 
-Lemma matbase_rv M r r' : matbase sub r r' -> rv_le M r r'.
+Lemma matbase_rv M r r' : matbase lsub r r' -> rv_le M r r'.
 Proof.
   intros [K [M' [u [c [-> ->]]]]].
   assert (Hc := adj_scoped c).
@@ -325,11 +325,11 @@ Proof.
     assert (EM := scoped_unique K M' M _ Hc Hs); subst M'.
     exists (aok_identity M).
     refine (eq_trans (lroot c Hg HL (Is_true_s_intro Hρ) u)
-              (eq_trans _ (eq_sym (lroot identity Hg HL (Is_true_s_intro (aok_identity M)) (sub K M c u))))).
+              (eq_trans _ (eq_sym (lroot identity Hg HL (Is_true_s_intro (aok_identity M)) (lsub K M c u))))).
     f_equal; symmetry; apply root_sub_id.
 Qed.
 
-Lemma nbase_rv M r r' : nbase sub r r' -> rv_le M r r'.
+Lemma nbase_rv M r r' : nbase lsub r r' -> rv_le M r r'.
 Proof.
   intros [K [M' [u [c [W [-> ->]]]]]].
   assert (Hc := adj_scoped c).
@@ -342,7 +342,7 @@ Proof.
       by (rewrite aok_scoped; exact (scoped_compose K M' M W _ Hs Hc)).
     exists Hz.
     set (W' := mk_adj (T := term) (N := M') (M := M) W (Is_true_s_intro Hs)).
-    refine (eq_trans (lroot W' Hg HL (Is_true_s_intro Hρ) (sub K M' c u))
+    refine (eq_trans (lroot W' Hg HL (Is_true_s_intro Hρ) (lsub K M' c u))
               (eq_trans _ (eq_sym (lroot (compose W' c) Hg HL (Is_true_s_intro Hz) u)))).
     f_equal; apply root_sub_comp.
 Qed.
@@ -422,19 +422,19 @@ Qed.
 
 Theorem sub_rel {N M} (a a' : adj term N M) :
   (forall v : var N, drel lawbase (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
-  forall tm, sub N M a tm = sub N M a' tm.
+  forall tm, lsub N M a tm = lsub N M a' tm.
 Proof. intros H; apply (asub_rv Fi kl (kl_all_get sig ks cs HA gi)); intros v; apply drel_rv, H. Qed.
 
 Theorem sub_res {N N' M} (a : adj term N M) (v : var N) (a' : adj term N' M) (v' : var N') :
   drel lawbase (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v')) ->
-  sub N M a (tv N v) = sub N' M a' (tv N' v').
+  lsub N M a (tv N v) = lsub N' M a' (tv N' v').
 Proof.
   intros H; destruct (drel_rv M _ _ H) as [_ Hrv].
   exact (rvn_det _ _ _ _ _ _ _ _ _ _ (Hrv _ _ _ _ _ (sub_tv_rvn a v)) (sub_tv_rvn a' v')).
 Qed.
 
 Theorem sub_var {N M} (a : adj term N M) (v : var N) :
-  sub N M a (tv N v) = Indexed.eval (tv M) (fun K ρ u => sub K M ρ u) a v.
+  lsub N M a (tv N v) = Indexed.eval (tv M) (fun K ρ u => lsub K M ρ u) a v.
 Proof.
   pose proof (sub_tv_rvn a v) as R.
   unfold Indexed.eval, Indexed.apply_var.
@@ -446,7 +446,7 @@ Proof.
     apply shraw_root.
 Qed.
 
-Definition subst_law : SubstLaw term tv sub :=
+Definition subst_law : SubstLaw term tv lsub :=
   {| sl_var := @sub_var; sl_rel := @sub_rel; sl_res := @sub_res; sl_id := @root_sub_id; sl_comp := @root_sub_comp |}.
 
 (** Another family [G] having the sort. *)
@@ -494,7 +494,7 @@ Definition gfsub (N M : nat) (a : adj term N M) (tm : f_fam G @ restr (f_mask G)
   kG gi _ _ (gsub sig gi Ht Bi cs kl a G KG) tm.
 
 Lemma gfam_rel {N M} (a a' : adj term N M) :
-  (forall v : var N, drel (lawbase (tv sig gi Ht Bo cs) (sub sig gi Ht Bo cs ks)) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
+  (forall v : var N, drel (lawbase (tv sig gi Ht Bo cs) (lsub sig gi Ht Bo cs ks)) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
   forall tm, gfsub N M a tm = gfsub N M a' tm.
 Proof.
   intros H tm; unfold gfsub, gsub.

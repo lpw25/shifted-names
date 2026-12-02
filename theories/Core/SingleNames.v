@@ -90,6 +90,17 @@ Proof.
   rewrite get_upd; apply Nat.eqb_neq in H2; rewrite H2; lia.
 Qed.
 
+(** The laws of a syntax: each sort's function's (proved, or in the
+    context), and the variables'. *)
+Ltac kleisli_all :=
+  let rec go :=
+    first [ let o := fresh "o" in let Ho := fresh "Ho" in intros o Ho; exfalso; cbn in Ho; lia
+          | let o := fresh "o" in let Ho := fresh "Ho" in
+            intros [|o] Ho; [first [assumption | kleisli_laws] | apply PeanoNat.Nat.succ_lt_mono in Ho; revert o Ho; go] ] in
+  let o := fresh "o" in let Ho := fresh "Ho" in intros o Ho; cbn in Ho; revert o Ho; go.
+
+Ltac kleisli_syntax := constructor; [kleisli_all | kleisli_vars].
+
 (** ** Reading terms *)
 
 Ltac2 is_app (h : constr) (n : int) (c : constr) : constr array option :=
@@ -265,7 +276,7 @@ Ltac2 node_of (f : constr) (g : gs) (t : constr) : constr :=
   let bo := bo_of g bi in
   let term := Names.app constr:(@pterm) [n; sig; gi; bo] in
   let tv := Names.app constr:(@tv) [n; sig; gi; ht; bo; cs] in
-  let sub := Names.app constr:(@SingleNamesLaws.sub) [n; sig; gi; ht; bo; cs; ks] in
+  let sub := Names.app constr:(@SingleNamesLaws.lsub) [n; sig; gi; ht; bo; cs; ks] in
   let l := Names.app constr:(@subst_law) [n; sig; gi; ht; bo; cs; ks; syn_all s; syn_vars s] in
   if Constr.equal f (g.(g_kl)) then Names.app constr:(@csubst) [term; tv; sub; l; g.(g_nn); g.(g_mm); g.(g_a); t]
   else

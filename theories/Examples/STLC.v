@@ -7,7 +7,7 @@
     name. *)
 
 From Stdlib Require Import String StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Subst Names Context.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Context Single SingleSubst SingleNames.
 From ShiftedNames.Examples Require Import Lambda.
 Open Scope ctx_scope.
 

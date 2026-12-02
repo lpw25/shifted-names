@@ -2,14 +2,16 @@
 
     Values and computations are mutually inductive, with one sort of
     variable (value variables).  Values are that sort's family;
-    computations are a family over the same sort (the mask keeping it),
-    with values as their carrier.  The two Kleisli functions are mutually
-    recursive, so their laws are proved together, by the combined
-    induction scheme.  Substitution is [v [a]] on values and [c {{ a }}]
-    on computations. *)
+    computations a family over the same sort.  The two Kleisli functions
+    are mutually recursive, each passing its substitution to the other at
+    the other family ([as_fam]), so their laws are proved together, by
+    the combined induction scheme.  Substitution is [v [a]] on values and
+    [c {{ a }}] on computations. *)
 
-From Stdlib Require Import Arith List StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed Syntax Sorts Subst Names SubstNames.
+From Stdlib Require Import Arith List StrictProp Lia.
+From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap
+  Single SingleLaws SingleSubst SingleNames.
+Import ListNotations.
 
 (** ** The syntax *)
 
@@ -40,57 +42,88 @@ Arguments csplit {N} v c.
 Scheme val_mut := Induction for val Sort Prop with comp_mut := Induction for comp Sort Prop.
 Combined Scheme val_comp_mut from val_mut, comp_mut.
 
+(** One sort, values; computations a family over it. *)
+Definition val_s : fam 1 := mkfam [0] val.
+Definition comp_s : fam 1 := mkfam [0] comp.
+Definition cbS := [val_s].
+
 (** ** The user's two Kleisli functions, mutually recursive *)
 
-Fixpoint kl_val {B M} (f : morph 0 0 val B M) {K L} (x : descent 0 0 B M K L) (v : val @ K) : val @ out K L :=
+Fixpoint kl_val [g K L] (f : sub cbS val_s g K L) (v : val @ K) : val @ L :=
   match v with
-  | vvar v => f K L x v
+  | vvar v => at_var 0 f vvar v
   | vunit => vunit
-  | vpair a b => vpair (kl_val f x a) (kl_val f x b)
-  | vthunk c => vthunk (kl_comp f x c)
+  | vpair a b => vpair (kl_val f a) (kl_val f b)
+  | vthunk c => vthunk (kl_comp (as_fam comp_s f) c)
   end
-with kl_comp {B M} (f : morph 0 0 val B M) {K L} (x : descent 0 0 B M K L) (c : comp @ K) : comp @ out K L :=
+with kl_comp [g K L] (f : sub cbS comp_s g K L) (c : comp @ K) : comp @ L :=
   match c with
-  | cret v => cret (kl_val f x v)
-  | cbind c k => cbind (kl_comp f x c) (kl_comp f (under 0 x) k)
-  | clam c => clam (kl_comp f (under 0 x) c)
-  | capp c v => capp (kl_comp f x c) (kl_val f x v)
-  | cforce v => cforce (kl_val f x v)
-  | csplit v c => csplit (kl_val f x v) (kl_comp f (under 0 (under 0 x)) c)
+  | cret v => cret (kl_val (as_fam val_s f) v)
+  | cbind c k => cbind (kl_comp f c) (kl_comp (up 0 f) k)
+  | clam c => clam (kl_comp (up 0 f) c)
+  | capp c v => capp (kl_comp f c) (kl_val (as_fam val_s f) v)
+  | cforce v => cforce (kl_val (as_fam val_s f) v)
+  | csplit v c => csplit (kl_val (as_fam val_s f) v) (kl_comp (up 0 (up 0 f)) c)
   end.
+
+Definition ksC : klts cbS cbS := pair kl_val tt.
+Definition csC : ctors cbS 0 := @pair (ctor val_s 0) unit (fun K v => vvar v) tt.
 
 (** ** Their laws, together *)
 
-(** Computations are over the one sort, kept. *)
-Definition all_sorts : mask := cons true nil.
-#[export] Typeclasses Transparent all_sorts.
+Lemma vc_id N :
+  (forall (v : val N) g (r : raw cbS g) (x : kdesc (f_mask val_s) (rS r) (rB r) (rM r) (pair N tt) (pair N tt)),
+     allpas (n := 1) (f_mask val_s) (rS r) -> @kl_val g _ _ (rsub r x) v = v)
+  /\ (forall (c : comp N) g (r : raw cbS g) (x : kdesc (f_mask comp_s) (rS r) (rB r) (rM r) (pair N tt) (pair N tt)),
+     allpas (n := 1) (f_mask comp_s) (rS r) -> @kl_comp g _ _ (rsub r x) c = c).
+Proof. revert N; apply val_comp_mut; intros; cbn; kl_congr; kl_close. Qed.
 
-Definition vc_laws :
-  sort_laws 0 0 val (fun K v => vvar v) (@kl_val)
-  /\ fam_laws 0 0 all_sorts val (fun K v => vvar v) (@kl_val) comp (@kl_comp).
-Proof. kleisli_induction with val_comp_mut. Defined.
+Lemma vc_sq {i j i' j'} (rf : raw cbS i) (rg : raw cbS j) (rf' : raw cbS i') (rg' : raw cbS j')
+    (Hr : sq_rel cbS ksC csC (f_mask val_s) rf rg rf' rg') N :
+  (forall (v : val N) Lm Lm' L (xf : kdesc (f_mask val_s) (rS rf) (rB rf) (rM rf) (pair N tt) Lm)
+     (xg : kdesc (f_mask val_s) (rS rg) (rB rg) (rM rg) Lm L) (xf' : kdesc (f_mask val_s) (rS rf') (rB rf') (rM rf') (pair N tt) Lm')
+     (xg' : kdesc (f_mask val_s) (rS rg') (rB rg') (rM rg') Lm' L),
+     @kl_val j _ _ (rsub rg xg) (@kl_val i _ _ (rsub rf xf) v) = @kl_val j' _ _ (rsub rg' xg') (@kl_val i' _ _ (rsub rf' xf') v))
+  /\ (forall (c : comp N) Lm Lm' L (xf : kdesc (f_mask comp_s) (rS rf) (rB rf) (rM rf) (pair N tt) Lm)
+     (xg : kdesc (f_mask comp_s) (rS rg) (rB rg) (rM rg) Lm L) (xf' : kdesc (f_mask comp_s) (rS rf') (rB rf') (rM rf') (pair N tt) Lm')
+     (xg' : kdesc (f_mask comp_s) (rS rg') (rB rg') (rM rg') Lm' L),
+     @kl_comp j _ _ (rsub rg xg) (@kl_comp i _ _ (rsub rf xf) c) = @kl_comp j' _ _ (rsub rg' xg') (@kl_comp i' _ _ (rsub rf' xf') c)).
+Proof. revert N; apply val_comp_mut; intros; cbn; kl_congr; kl_close. Qed.
 
-(** ** The instances *)
+Lemma val_laws : kl_laws cbS ksC csC val_s kl_val.
+Proof.
+  constructor.
+  - intros g r K x Hp t; kl_scopes K; exact (proj1 (vc_id _) t g r x Hp).
+  - intros i j i' j' rf rg rf' rg' Hr K Lm Lm' L xf xg xf' xg' t; kl_scopes K.
+    exact (proj1 (vc_sq rf rg rf' rg' Hr _) t Lm Lm' L xf xg xf' xg').
+Qed.
 
-#[export] Instance val_kl : SortKleisli 0 0 val := @kl_val.
-#[export] Instance val_sy : SortSyntax 0 0 val := {| svar K v := vvar v; slaws := proj1 vc_laws |}.
-#[export] Instance comp_kl : FamKleisli 0 0 all_sorts val comp := @kl_comp.
-#[export] Instance comp_sy : FamSyntax 0 0 all_sorts val comp := proj2 vc_laws.
+Lemma comp_laws : kl_laws cbS ksC csC comp_s kl_comp.
+Proof.
+  constructor.
+  - intros g r K x Hp t; kl_scopes K; exact (proj2 (vc_id _) t g r x Hp).
+  - intros i j i' j' rf rg rf' rg' Hr K Lm Lm' L xf xg xf' xg' t; kl_scopes K.
+    exact (proj2 (vc_sq rf rg rf' rg' Hr _) t Lm Lm' L xf xg xf' xg').
+Qed.
+
+#[export] Instance cbpv_syn : Syn cbS ksC csC.
+Proof. pose proof val_laws; kleisli_syntax. Qed.
+
+(** Computations: a family no sort's own, its laws found by instance. *)
+#[export] Instance comp_kl : FamKl cbS ksC csC comp_s kl_comp := comp_laws.
 
 (** ** Substitutions *)
 
 Notation vsub N M := (adj val N M).
 
 Declare Scope cbpv_scope.
-Notation "v [ a ]" := ((sub0 (na := 0) (nb := 0) (F := val) ⟪[] | 0 | []⟫ _ _ (a : adj val _ _) v : val _))
+Notation "v [ a ]" := (kl_val (gsub cbS 0 stt (pair 0 tt) csC kl_val (a : adj val _ _) val_s (pair 0 tt)) v : val _)
   (at level 1, left associativity, only parsing) : cbpv_scope.
-Notation "c {{ a }}" := ((fsub0 (aT := 0) (bT := 0) (s := all_sorts) (F := val) (T := comp) ⟪[] | 0 | []⟫ _ _ (a : adj val _ _) c : comp _))
+Notation "c {{ a }}" := (kl_comp (gsub cbS 0 stt (pair 0 tt) csC kl_val (a : adj val _ _) comp_s (pair 0 tt)) c : comp _)
   (at level 1, left associativity, only parsing) : cbpv_scope.
 Open Scope cbpv_scope.
-Notation "v [ a ]" := (skleisli _ _ (apply (na := 0) (nb := 0) (F := val) _ a) here v)
-  (at level 1, left associativity, format "v  [ a ]", only printing).
-Notation "c {{ a }}" := (fkleisli (T := comp) _ _ (apply (F := val) _ a) here c)
-  (at level 1, left associativity, format "c  {{ a }}", only printing).
+Notation "v [ a ]" := (kl_val (gsub _ _ _ _ _ _ a _ _) v) (at level 1, left associativity, format "v  [ a ]", only printing).
+Notation "c {{ a }}" := (kl_comp (gsub _ _ _ _ _ _ a _ _) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
 
 (** ** [names] *)
 

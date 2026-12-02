@@ -2,14 +2,15 @@
 
     Regions ([rg R]), types over regions ([ty R N]: references [tyref r
     A], quantification over types and over regions) and terms over both
-    ([tm R N K]: abstraction over each sort, application to each).  The
-    types' substitution has a carrier, types, that keeps a sort other
-    than its focus: regions.  So a term substitution's payloads are
+    ([tm R N K]: abstraction over each sort, application to each).  A
+    type's payloads have regions: so a term substitution's payloads are
     weakened along region and type binders, and a type substitution's
     payloads along region binders. *)
 
-From Stdlib Require Import Arith List StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed Syntax Sorts Subst PMap Pair Weak Names SubstNames.
+From Stdlib Require Import Arith List StrictProp Lia.
+From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap
+  Single SingleLaws SingleSubst SingleNames.
+Import ListNotations.
 
 (** ** The syntax *)
 
@@ -48,135 +49,57 @@ Arguments tapp {R N K} t A.
 Arguments rlam {R N K} b.
 Arguments rapp {R N K} t r.
 
-(** ** The user's Kleisli functions
+(** The sorts: regions [0], types [1], terms [2]. *)
+Definition rg_s : fam 3 := mkfam [0] rg.
+Definition ty_s : fam 3 := mkfam [0; 1] ty.
+Definition tm_s : fam 3 := mkfam [0; 1; 2] tm.
+Definition rgS := [rg_s; ty_s; tm_s].
 
-    Sorts: regions 0, types 1, terms 2. *)
+(** ** The user's Kleisli functions *)
 
-Definition kl_rg {B M} (f : morph 0 0 rg B M) {K L} (x : descent 0 0 B M K L) (r : rg @ K) : rg @ out K L :=
+Definition kl_rg [g K L] (f : sub rgS rg_s g K L) (r : rg @ K) : rg @ L :=
   match r with
-  | rvar v => f K L x v
+  | rvar v => at_var 0 f rvar v
   | rheap => rheap
   end.
 
-(** Regions inside types. *)
-Fixpoint kl_tyrg {B : scopes 0 1} {M} (f : morph 0 0 rg _ M) {K L} (x : descent 0 1 B M K L) (A : ty @ K) : ty @ out K L :=
+Fixpoint kl_ty [g K L] (f : sub rgS ty_s g K L) (A : ty @ K) : ty @ L :=
   match A with
-  | tyvar v => tyvar v
-  | tyarr A A' => tyarr (kl_tyrg f x A) (kl_tyrg f x A')
-  | tyref r A => tyref (kl_rg f x‹+ -› r) (kl_tyrg f x A)
-  | tyall A => tyall (kl_tyrg f (under 1 x) A)
-  | tyrall A => tyrall (kl_tyrg f (under 0 x) A)
+  | tyvar v => at_var 1 f tyvar v
+  | tyarr A A' => tyarr (kl_ty f A) (kl_ty f A')
+  | tyref r A => tyref (on f kl_rg r) (kl_ty f A)
+  | tyall A => tyall (kl_ty (up 1 f) A)
+  | tyrall A => tyrall (kl_ty (up 0 f) A)
   end.
 
-Fixpoint kl_ty {B M} (f : morph 1 0 ty B M) {K L} (x : descent 1 0 B M K L) (A : ty @ K) : ty @ out K L :=
-  match A with
-  | tyvar v => f K L x v
-  | tyarr A A' => tyarr (kl_ty f x A) (kl_ty f x A')
-  | tyref r A => tyref r (kl_ty f x A)
-  | tyall A => tyall (kl_ty f (under 1 x) A)
-  | tyrall A => tyrall (kl_ty f (under 0 x) A)
-  end.
-
-Fixpoint kl_tm {B M} (f : morph 2 0 tm B M) {K L} (x : descent 2 0 B M K L) (t : tm @ K) : tm @ out K L :=
+Fixpoint kl_tm [g K L] (f : sub rgS tm_s g K L) (t : tm @ K) : tm @ L :=
   match t with
-  | tmvar v => f K L x v
-  | lam A u => lam A (kl_tm f (under 2 x) u)
-  | app t u => app (kl_tm f x t) (kl_tm f x u)
-  | tlam u => tlam (kl_tm f (under 1 x) u)
-  | tapp t A => tapp (kl_tm f x t) A
-  | rlam u => rlam (kl_tm f (under 0 x) u)
-  | rapp t r => rapp (kl_tm f x t) r
+  | tmvar v => at_var 2 f tmvar v
+  | lam A u => lam (on f kl_ty A) (kl_tm (up 2 f) u)
+  | app t u => app (kl_tm f t) (kl_tm f u)
+  | tlam u => tlam (kl_tm (up 1 f) u)
+  | tapp t A => tapp (kl_tm f t) (on f kl_ty A)
+  | rlam u => rlam (kl_tm (up 0 f) u)
+  | rapp t r => rapp (kl_tm f t) (on f kl_rg r)
   end.
 
-(** Types inside terms. *)
-Fixpoint kl_tmty {B : scopes 1 1} {M} (f : morph 1 0 ty _ M) {K L} (x : descent 1 1 B M K L) (t : tm @ K) : tm @ out K L :=
-  match t with
-  | tmvar v => tmvar v
-  | lam A u => lam (kl_ty f x‹+ + -› A) (kl_tmty f (under 2 x) u)
-  | app t u => app (kl_tmty f x t) (kl_tmty f x u)
-  | tlam u => tlam (kl_tmty f (under 1 x) u)
-  | tapp t A => tapp (kl_tmty f x t) (kl_ty f x‹+ + -› A)
-  | rlam u => rlam (kl_tmty f (under 0 x) u)
-  | rapp t r => rapp (kl_tmty f x t) r
-  end.
-
-(** Regions inside terms: in the types inside, and directly. *)
-Fixpoint kl_tmrg {B : scopes 0 2} {M} (f : morph 0 0 rg _ M) {K L} (x : descent 0 2 B M K L) (t : tm @ K) : tm @ out K L :=
-  match t with
-  | tmvar v => tmvar v
-  | lam A u => lam (kl_tyrg f x‹+ + -› A) (kl_tmrg f (under 2 x) u)
-  | app t u => app (kl_tmrg f x t) (kl_tmrg f x u)
-  | tlam u => tlam (kl_tmrg f (under 1 x) u)
-  | tapp t A => tapp (kl_tmrg f x t) (kl_tyrg f x‹+ + -› A)
-  | rlam u => rlam (kl_tmrg f (under 0 x) u)
-  | rapp t r => rapp (kl_tmrg f x t) (kl_rg f x‹+ - -› r)
-  end.
+Definition ksR : klts rgS rgS := pair kl_rg (pair kl_ty (pair kl_tm tt)).
+Definition csR : ctors rgS 0 :=
+  @pair (ctor rg_s 0) _ (fun K v => rvar v) (@pair (ctor ty_s 1) _ (fun K v => tyvar v) (@pair (ctor tm_s 2) unit (fun K v => tmvar v) tt)).
 
 (** ** Their laws *)
 
-Definition rg_laws : sort_laws 0 0 rg (fun K v => rvar v) (@kl_rg).
-Proof. kleisli_induction. Defined.
+Lemma rg_laws : kl_laws rgS ksR csR rg_s kl_rg.
+Proof. kleisli_laws. Qed.
 
-Definition rg_in_ty : mask := true :: false :: nil.
-Definition ty_in_tm : mask := true :: true :: false :: nil.
-Definition rg_in_tm : mask := true :: false :: false :: nil.
-#[export] Typeclasses Transparent rg_in_ty ty_in_tm rg_in_tm.
+Lemma ty_laws : kl_laws rgS ksR csR ty_s kl_ty.
+Proof. pose proof rg_laws. kleisli_laws. Qed.
 
-Definition tyrg_laws : fam_laws 0 1 rg_in_ty rg (fun K v => rvar v) (@kl_rg) ty (@kl_tyrg).
-Proof. kleisli_induction using rg_laws. Defined.
+Lemma tm_laws : kl_laws rgS ksR csR tm_s kl_tm.
+Proof. pose proof rg_laws; pose proof ty_laws. kleisli_laws. Qed.
 
-Definition ty_laws : sort_laws 1 0 ty (fun K v => tyvar v) (@kl_ty).
-Proof. kleisli_induction. Defined.
-
-Definition tm_laws : sort_laws 2 0 tm (fun K v => tmvar v) (@kl_tm).
-Proof. kleisli_induction. Defined.
-
-Definition tmty_laws : fam_laws 1 1 ty_in_tm ty (fun K v => tyvar v) (@kl_ty) tm (@kl_tmty).
-Proof. kleisli_induction using ty_laws. Defined.
-
-Definition tmrg_laws : fam_laws 0 2 rg_in_tm rg (fun K v => rvar v) (@kl_rg) tm (@kl_tmrg).
-Proof. kleisli_induction using rg_laws and tyrg_laws. Defined.
-
-(** ** The instances *)
-
-#[export] Instance rg_kl : SortKleisli 0 0 rg := @kl_rg.
-#[export] Instance rg_sy : SortSyntax 0 0 rg := {| svar K v := rvar v; slaws := rg_laws |}.
-#[export] Instance tyrg_kl : FamKleisli 0 1 rg_in_ty rg ty := @kl_tyrg.
-#[export] Instance tyrg_sy : FamSyntax 0 1 rg_in_ty rg ty := tyrg_laws.
-#[export] Instance ty_kl : SortKleisli 1 0 ty := @kl_ty.
-
-(** Regions past types, on types. *)
-#[export] Instance ty_rg_commute : Commute (a := 0) (b := 0) SR 0 ty (fun K v => tyvar v).
-Proof. commute_proof. Qed.
-
-(** Type substitution: its payloads weakened past region binders. *)
-#[export] Instance ty_sy : SortSyntax 1 0 ty :=
-  {| svar K v := tyvar v; slaws := ty_laws |}.
-
-#[export] Instance tmty_kl : FamKleisli 1 1 ty_in_tm ty tm := @kl_tmty.
-#[export] Instance tmty_sy : FamSyntax 1 1 ty_in_tm ty tm := tmty_laws.
-#[export] Instance tmrg_kl : FamKleisli 0 2 rg_in_tm rg tm := @kl_tmrg.
-#[export] Instance tmrg_sy : FamSyntax 0 2 rg_in_tm rg tm := tmrg_laws.
-#[export] Instance tm_kl : SortKleisli 2 0 tm := @kl_tm.
-
-(** Types past terms, and regions past terms, on terms. *)
-#[export] Instance tm_ty_commute : Commute (a := 1) (b := 0) SR 0 tm (fun K v => tmvar v).
-Proof. commute_proof. Qed.
-
-#[export] Instance tm_rg_commute : Commute (a := 0) (b := 1) SR 1 tm (fun K v => tmvar v).
-Proof. commute_proof. Qed.
-
-(** Regions past types, on terms (a family neither sort's own): at the
-    types inside, the pair's law on types. *)
-#[export] Instance tm_rg_ty_commute : CommuteF (a := 0) (b := 1) (d := SR) (q := 0) (T := tm) tmty_kl.
-Proof. commuteF_proof. Qed.
-
-
-(** Term substitution: its payloads weakened past type binders, then
-    region binders.  The two weakenings' interchange comes from the
-    instances above. *)
-#[export] Instance tm_sy : SortSyntax 2 0 tm :=
-  {| svar K v := tmvar v; slaws := tm_laws |}.
+#[export] Instance rg_syn : Syn rgS ksR csR.
+Proof. pose proof rg_laws; pose proof ty_laws; pose proof tm_laws; kleisli_syntax. Qed.
 
 (** ** Substitutions *)
 
@@ -184,36 +107,29 @@ Notation rsub R R' := (adj rg R R').
 Notation tsub R N M := (adj (ty R) N M).
 Notation sub R N K K' := (adj (tm R N) K K').
 
-(** Parsed as the substitutions ([sub0], [fsub0]); printed as what [cbn]
-    and [names] leave, the Kleisli functions along [apply] at the root. *)
 Declare Scope rg_scope.
-Notation "A [ a ]" := ((sub0 (na := 1) (nb := 0) (F := ty) ⟪[_] | 0 | []⟫ _ _ (a : adj (ty _) _ _) A : ty _ _))
+Notation "A [ a ]" := (kl_ty (gsub rgS 1 stt (pair _ (pair 0 tt)) csR kl_ty (a : adj (ty _) _ _) ty_s (pair 0 (pair 0 tt))) A : ty _ _)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "A ⦃ r ⦄" := ((fsub0 (aT := 0) (bT := 1) (s := rg_in_ty) (F := rg) (T := ty) ⟪[] | 0 | [_]⟫ _ _ (r : adj rg _ _) A : ty _ _))
+Notation "A ⦃ r ⦄" := (kl_ty (gsub rgS 0 stt (pair 0 tt) csR kl_rg (r : adj rg _ _) ty_s (pair 0 (pair _ tt))) A : ty _ _)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t [[ a ]]" := ((sub0 (na := 2) (nb := 0) (F := tm) ⟪[_; _] | 0 | []⟫ _ _ (a : adj (tm _ _) _ _) t : tm _ _ _))
+Notation "t [[ a ]]" := (kl_tm (gsub rgS 2 stt (pair _ (pair _ (pair 0 tt))) csR kl_tm (a : adj (tm _ _) _ _) tm_s (pair 0 (pair 0 (pair 0 tt)))) t : tm _ _ _)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t {{ a }}" := ((fsub0 (aT := 1) (bT := 1) (s := ty_in_tm) (F := ty) (T := tm) ⟪[_] | 0 | [_]⟫ _ _ (a : adj (ty _) _ _) t : tm _ _ _))
+Notation "t {{ a }}" := (kl_tm (gsub rgS 1 stt (pair _ (pair 0 tt)) csR kl_ty (a : adj (ty _) _ _) tm_s (pair 0 (pair 0 (pair _ tt)))) t : tm _ _ _)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t ⦃⦃ r ⦄⦄" := ((fsub0 (aT := 0) (bT := 2) (s := rg_in_tm) (F := rg) (T := tm) ⟪[] | 0 | [_; _]⟫ _ _ (r : adj rg _ _) t : tm _ _ _))
+Notation "t ⦃⦃ r ⦄⦄" := (kl_tm (gsub rgS 0 stt (pair 0 tt) csR kl_rg (r : adj rg _ _) tm_s (pair 0 (pair _ (pair _ tt)))) t : tm _ _ _)
   (at level 1, left associativity, only parsing) : rg_scope.
 Open Scope rg_scope.
-Notation "A [ a ]" := (skleisli _ _ (apply (na := 1) (nb := 0) (F := ty) _ a) here A)
-  (at level 1, left associativity, format "A  [ a ]", only printing).
-Notation "A ⦃ r ⦄" := (fkleisli (T := ty) _ _ (apply (F := rg) _ r) here A)
-  (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
-Notation "t [[ a ]]" := (skleisli _ _ (apply (na := 2) (nb := 0) (F := tm) _ a) here t)
-  (at level 1, left associativity, format "t  [[ a ]]", only printing).
-Notation "t {{ a }}" := (fkleisli (T := tm) _ _ (apply (F := ty) _ a) here t)
-  (at level 1, left associativity, format "t  {{ a }}", only printing).
-Notation "t ⦃⦃ r ⦄⦄" := (fkleisli (T := tm) _ _ (apply (F := rg) _ r) here t)
-  (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
+Notation "A [ a ]" := (kl_ty (gsub _ 1 _ _ _ _ a _ _) A) (at level 1, left associativity, format "A  [ a ]", only printing).
+Notation "A ⦃ r ⦄" := (kl_ty (gsub _ 0 _ _ _ _ r _ _) A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
+Notation "t [[ a ]]" := (kl_tm (gsub _ 2 _ _ _ _ a _ _) t) (at level 1, left associativity, format "t  [[ a ]]", only printing).
+Notation "t {{ a }}" := (kl_tm (gsub _ 1 _ _ _ _ a _ _) t) (at level 1, left associativity, format "t  {{ a }}", only printing).
+Notation "t ⦃⦃ r ⦄⦄" := (kl_tm (gsub _ 0 _ _ _ _ r _ _) t) (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
 
 (** ** Under binders of the other sorts
 
     Going under a binder of another sort, a substitution's payloads are
-    weakened past it (the class's weakening): [names] maps them, as
-    [pmap], written as that sort's substitution. *)
+    weakened past it: [names] maps them ([<$>]) by that sort's
+    substitution by [⟦ \ · as _ ⟧]. *)
 
 (** Regions in types, under a region binder: lifted. *)
 Example rsub_tyrall {R R' N} (r : rsub R R') (A : ty (S R) N) :
