@@ -1758,8 +1758,16 @@ Ltac2 rewrite_with (pf : constr) : unit :=
 (** A term that is a node [csubst L a t] as written, or as materialising
     writes it under a shared definition's binder: the body of the law's [sub] (a constant) at [N M a t].  The
     match is syntactic, with the body's four arguments as holes. *)
+Ltac2 mutable sub_keep_hook : constr -> bool := fun _ => false.
+
+(** [sub]'s body under its four binders: [sub] itself applied to them
+    when [sub_keep_hook] keeps it (a syntax's substitution as the user
+    writes it), else the constant unfolded. *)
 Ltac2 sub_body (sub : constr) : constr option :=
   let (h, _) := split_app sub in
+  if sub_keep_hook sub then
+    Some (app sub (List.map (fun i => Constr.Unsafe.make (Constr.Unsafe.Rel i)) [4; 3; 2; 1]))
+  else
   match Constr.Unsafe.kind h with
   | Constr.Unsafe.Constant k _ =>
       let rec strip n c := if Int.equal n 0 then Some c else

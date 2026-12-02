@@ -483,6 +483,14 @@ Ltac2 rec change_all (p : pattern) (f : (unit -> unit) -> constr array -> constr
 Ltac2 change_once (p : pattern) (f : constr array -> constr) : unit :=
   Std.change (Some p) f (Names.concl ()).
 
+(** [p] (a constant, or a pattern with no variables) occurs in the
+    goal: one traversal. *)
+Ltac2 occurs (p : pattern) (c : constr) : bool :=
+  let hit := { contents := false } in
+  let _ := Control.case (fun () =>
+    Std.change (Some p) (fun _ => hit.(contents) := true; c) (Names.concl ()); Control.zero Not_found) in
+  hit.(contents).
+
 (** ** Nodes *)
 
 (** The universe constraints [names]'s lemmas on a family's nodes need
@@ -1353,6 +1361,10 @@ Ltac2 unfold_tvs () : unit :=
 
 Ltac2 post () : unit :=
   unfold_tvs ();
+  (* the nodes are written back as [lsub] and [gfsub] by [names]
+     ([sub_keep_hook]); what is left to fold is the laws' functions
+     ([kget]) written out *)
+  if Bool.neg (occurs pat:(@kget) constr:(@kget)) then () else
   let li := Names.lit_inds () in
   let ps := [pat:(@kget _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)] in
   change_all pat:(@kget ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j)
@@ -1581,14 +1593,6 @@ Ltac2 at_vars () : unit :=
        | None => c
        end).
 
-(** [p] (a constant, or a pattern with no variables) occurs in the
-    goal: one traversal. *)
-Ltac2 occurs (p : pattern) (c : constr) : bool :=
-  let hit := { contents := false } in
-  let _ := Control.case (fun () =>
-    Std.change (Some p) (fun _ => hit.(contents) := true; c) (Names.concl ()); Control.zero Not_found) in
-  hit.(contents).
-
 (** What [cbn] leaves of the laws' constants (in the goal as written,
     only [lsub] and [gfsub]): an [asub] or [gsub], or a variable's
     [amorph].  Each pass that matches such residue runs only when some
@@ -1604,3 +1608,8 @@ Ltac2 subst_nodes () : unit :=
 
 #[global] Ltac2 Set Names.names_node_hook := subst_nodes.
 #[global] Ltac2 Set Names.names_post_hook := post.
+(** Nodes are written back as [lsub] and [gfsub] themselves, not their
+    bodies. *)
+#[global] Ltac2 Set Names.sub_keep_hook := fun s =>
+  let (h, _) := Names.split_app s in
+  if Constr.equal h constr:(@SingleNamesLaws.lsub) then true else Constr.equal h constr:(@gfsub).
