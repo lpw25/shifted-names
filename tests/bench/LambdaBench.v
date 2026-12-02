@@ -3,8 +3,8 @@
 From Stdlib Require Import String Arith List.
 From ShiftedNames.Extraction Require Import Extraction.
 From ShiftedNames.Core Require Import Label Var Indexed.
+From ShiftedNames.Core Require Import Adjustment Scoped Syntax Single SingleSubst SingleNames.
 From ShiftedNames.Examples Require Import Lambda.
-From ShiftedNames.Core Require Import Adjustment Laws Scoped Syntax Subst.
 Open Scope string_scope.
 
 Definition tsubst {N M} (a : sub N M) (t : tm N) : tm M := t [a].

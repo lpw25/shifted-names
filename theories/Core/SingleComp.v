@@ -16,7 +16,7 @@ Proof. revert k p; induction m as [|m IH]; intros k [|p]; cbn; try reflexivity; 
 Lemma fnth_lt_gen {n} (l : list (fam n)) p g : nthb p (f_mask (fnth l g)) = true -> g < length l.
 Proof.
   revert g; induction l as [|s l IH]; intros g H.
-  - cbn in H; unfold f_mask in H; cbn in H; rewrite mask_from_nil in H; discriminate.
+  - cbn in H; rewrite nthb_nil in H; discriminate.
   - destruct g as [|g]; cbn; [lia|]. apply IH in H; lia.
 Qed.
 

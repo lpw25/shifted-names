@@ -270,9 +270,9 @@ Qed.
 Section Syn.
 Context {n : nat}.
 
-Record fam : Type := mkfam { f_idx : list nat; f_fam : arity (cnt (mask_from 0 n f_idx) n) }.
-
-Definition f_mask (F : fam) : list bool := mask_from 0 n (f_idx F).
+(** A family: the sorts it has (its mask, no longer than the sorts),
+    and its type at their scopes. *)
+Record fam : Type := mkfamM { f_mask : list bool; f_fam : arity (cnt f_mask n); f_len : Is_true_s (Nat.leb (length f_mask) n) }.
 
 (** A family's step: the step of all the sorts, restricted to its own. *)
 Definition kdesc (t : list bool) (S0 : list mode) (B M : vec n) (K L : vec (cnt t n)) : Type :=
@@ -280,7 +280,7 @@ Definition kdesc (t : list bool) (S0 : list mode) (B M : vec n) (K L : vec (cnt 
 
 Fixpoint const_ar (m : nat) : arity m := match m with 0 => unit | S m => fun _ => const_ar m end.
 
-Definition dfam : fam := mkfam [] (const_ar _).
+Definition dfam : fam := mkfamM [] (const_ar _) stt.
 
 (** Sort [g]'s family. *)
 Fixpoint fnth (sig : list fam) (g : nat) : fam :=
@@ -348,7 +348,20 @@ Definition on_gen {sig} {F F' : fam} {g K L} (f : sub sig F g K L)
 End Syn.
 
 Arguments fam : clear implicits.
-Arguments mkfam {n} & f_idx f_fam.
+Arguments mkfamM {n} & f_mask f_fam f_len.
+Arguments f_mask {n} _.
+Arguments f_fam {n} _.
+
+Lemma mask_from_len k m idx : Is_true_s (Nat.leb (length (mask_from k m idx)) m).
+Proof.
+  apply Is_true_s_intro, Nat.leb_le; revert k; induction m as [|m IH]; intros k; [reflexivity|].
+  cbn [mask_from length]; specialize (IH (S k)); lia.
+Qed.
+
+(** A family by the indices of its sorts. *)
+Definition mkfam {n} (idx : list nat) (f : arity (cnt (mask_from 0 n idx) n)) : fam n :=
+  mkfamM (mask_from 0 n idx) f (mask_from_len 0 n idx).
+Arguments mkfam {n} & idx f.
 Arguments dfam {n}.
 Arguments sub {n} sig F g K L.
 Arguments mksub {n sig F g K L} sS sB sM sp sx sok.

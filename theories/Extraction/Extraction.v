@@ -14,7 +14,7 @@
 
 From Stdlib Require Extraction.
 From Stdlib Require Import PArith Arith ExtrOcamlBasic ExtrOcamlNatBigInt ExtrOcamlNativeString.
-From ShiftedNames.Core Require Import Label Syntax Lookup.
+From ShiftedNames.Core Require Import Label Syntax Lookup Single.
 
 (** Comparisons on [nat] that [ExtrOcamlNatBigInt] does not cover. *)
 Extract Inlined Constant Nat.ltb => "Big_int_Z.lt_big_int".
@@ -75,3 +75,14 @@ Extraction Implicit aget_with' [k0 t0 B0].
 Extraction Implicit ktnth_with' [i0 s0 B0].
 Extraction Implicit spnth_with' [i0 s0 B0].
 Extraction Implicit knth_with' [i0 s0 B0].
+
+(** The one-sort core: a step's scopes only type it; a shift keeps what
+    it shifts by. *)
+Extraction Implicit act [B M K L].
+Extraction Implicit pas [B M K].
+Extraction Implicit shf [K L].
+Extraction Implicit shf_var [K L].
+Extraction Implicit sc_under [m B M K L].
+Extraction Implicit under [S0 B M K L].
+Extraction Implicit csel [md B0 M0 K0 L0].
+Extraction Implicit dsel [S0 B M K L].

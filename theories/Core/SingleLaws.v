@@ -318,8 +318,14 @@ Definition kl_var_at (i : nat) : Prop :=
 
 Definition kl_vars : Prop := forall i, i < length sig -> kl_var_at i.
 
+Lemma nthb_length l p : nthb p l = true -> p < length l.
+Proof.
+  revert p; induction l as [|b l IH]; intros p H; [rewrite nthb_nil in H; discriminate|].
+  destruct p as [|p]; cbn [length]; [lia|]; cbn in H; apply IH in H; lia.
+Qed.
+
 Lemma f_mask_lt (s : fam n) p : nthb p (f_mask s) = true -> p < n.
-Proof. apply mask_lt. Qed.
+Proof. intros H; pose proof (Is_true_s_elim (f_len s)) as E; apply Nat.leb_le in E; apply nthb_length in H; lia. Qed.
 
 Lemma sq_rel_sub (u u' : list bool) {i j i' j'} (rf : raw i) (rg : raw j) (rf' : raw i') (rg' : raw j') :
   (forall o, nthb o u' = true -> nthb o u = true) -> sq_rel u rf rg rf' rg' -> sq_rel u' rf rg rf' rg'.

@@ -50,12 +50,6 @@ theories/Core/SingleCommute.v
 theories/Core/SingleNamesLaws.v
 theories/Core/SingleEmpty.v
 theories/Core/SingleNames.v
-theories/Core/Sorts.v
-theories/Core/Pair.v
-theories/Core/Subst.v
-theories/Core/PMap.v
-theories/Core/Weak.v
-theories/Core/SubstNames.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
 theories/Examples/SystemF.v
@@ -64,8 +58,5 @@ theories/Examples/CBPV.v
 theories/Extraction/Extraction.v
 theories/Tests/CoreTests.v
 theories/Tests/NamesTests.v
-theories/Tests/SortsTests.v
-theories/Tests/PairTests.v
-theories/Tests/SortOrderTests.v
 theories/Tests/SingleTests.v
 theories/Tests/SingleSubstTests.v

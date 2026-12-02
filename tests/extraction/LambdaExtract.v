@@ -2,8 +2,8 @@
     settings (run by [tests/extraction/run.sh]). *)
 From ShiftedNames.Extraction Require Import Extraction.
 From ShiftedNames.Core Require Import Label Var Indexed.
+From ShiftedNames.Core Require Import Adjustment Scoped Syntax Single SingleSubst SingleNames.
 From ShiftedNames.Examples Require Import Lambda.
-From ShiftedNames.Core Require Import Adjustment Laws Scoped Syntax Subst.
 
 (** Substitution [t [a]] is notation; these are functions to extract. *)
 Definition tsubst {N M} (a : sub N M) (t : tm N) : tm M := t [a].
