@@ -8,7 +8,7 @@ Open Scope string_scope.
 Section S. Context {T : nat -> Type}.
 '''
 hdrL = '''From Stdlib Require Import String StrictProp NArith.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Subst Names.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames.
 From ShiftedNames.Examples Require Import Lambda.
 Open Scope string_scope.
 Section S.
