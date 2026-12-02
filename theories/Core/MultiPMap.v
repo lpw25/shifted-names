@@ -7,7 +7,7 @@
     on adjustments. (The generic part of [PMap.v], over [MultiSubst].) *)
 
 From Stdlib Require Import PArith NArith Arith Lia List Bool StrictProp.
-From ShiftedNames.Core Require Import Normalise HShow Braun HShowB Trie Label Var Counts Based Skew ATrie Repr Point
+From ShiftedNames.Core Require Import Normalise HShow Braun HShowB Trie Label Var Counts Based Skew ATrie Repr Point GApply
   Deep Adjustment Laws Scoped Indexed Syntax Multi MultiLaws MultiSubst.
 Import ListNotations.
 

@@ -38,6 +38,7 @@ theories/Core/MatShow.v
 theories/Core/Names.v
 theories/Core/Context.v
 theories/Core/Syntax.v
+theories/Core/GApply.v
 theories/Core/Multi.v
 theories/Core/MultiLaws.v
 theories/Core/MultiSubst.v
