@@ -25,6 +25,7 @@ From Stdlib Require Import PArith NArith Arith Lia List StrictProp.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax Names GPMap Trie Counts Based Skew ATrie Repr Point Deep Normalise HShow Braun HShowB Laws
   Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak SingleCommute SingleNamesLaws SingleEmpty.
 From Ltac2 Require Import Ltac2 RedFlags.
+Set Default Proof Mode "Classic".
 Import ListNotations.
 
 (** ** The laws a syntax gives *)
@@ -62,6 +63,32 @@ Definition univ_pterm {n} (sig : list (fam n)) gi (B B' : vec n) :=
   (@pmap_ext (pterm sig gi B) (pterm sig gi B'), @pmap (pterm sig gi B) (pterm sig gi B'),
    @pmapf (pterm sig gi B) (pterm sig gi B'), @g_pmap_def (pterm sig gi B) (pterm sig gi B'),
    @pmap_pmap (pterm sig gi B) (pterm sig gi B) (pterm sig gi B')).
+
+(** The side conditions of the commuting law, when [a]'s payloads are
+    at [b]'s scope ([get n gj B = N]) and [b]'s payloads at [a]'s. *)
+Section CommSide.
+Context {n : nat} (gj : nat) (B : vec n) {N : nat} (HN : get n gj B = N).
+
+Lemma comm_hn : N <= get n gj B.
+Proof. lia. Qed.
+
+Lemma comm_hj M : Nat.ltb gj n = true -> get n gj (upd n gj M B) = get n gj B - N + M.
+Proof. intros H; rewrite get_upd, Nat.eqb_refl, H; lia. Qed.
+
+End CommSide.
+
+Lemma comm_hle {n} gj M (B : vec n) : forall o, o <> gj -> get n o B <= get n o (upd n gj M B).
+Proof. intros o H; rewrite get_upd; apply Nat.eqb_neq in H; rewrite H; lia. Qed.
+
+Lemma comm_same {n} gj M (B : vec n) : forall o, o <> gj -> get n o (upd n gj M B) = get n o B.
+Proof. intros o H; rewrite get_upd; apply Nat.eqb_neq in H; rewrite H; reflexivity. Qed.
+
+Lemma comm_hbb {n} tj gj (B : vec n) :
+  forall o, nthb o tj = true -> o <> gj -> get n o (ext_vec tj n (restr tj n (upd n gj 0 B)) (zeros n)) <= get n o B.
+Proof.
+  intros o H1 H2; rewrite get_ext_vec, H1, get_restr by exact H1.
+  rewrite get_upd; apply Nat.eqb_neq in H2; rewrite H2; lia.
+Qed.
 
 (** ** Reading terms *)
 
@@ -586,6 +613,140 @@ Ltac2 rec empty_subs () : unit :=
       empty_subs ()
   end.
 
+(** ** Commuting: a substitution of [gj] outside one of [gi], pushed in
+
+    When [gj]'s payloads have no [gi] ([nthb gi tj = false]) and [gi]'s
+    payloads are at [b]'s scope in [gj]: [t [a] [b] = t [b] [h <$> a]],
+    [h] substituting [b] in a payload ([asub_commute], [bmap_asub]). *)
+
+(** A [gsub]'s family's scopes, before ([nn]) or after: the family's sorts. *)
+Ltac2 fam_scopes (g : gs) (at_gi : constr) : constr list :=
+  let all := List.init (g.(g_nint)) (fun o =>
+    if Int.equal o (g.(g_gii)) then at_gi else
+    if nth_bool (g.(g_ti)) o then nth_c (g.(g_bi)) (cnt_before (g.(g_ti)) o) else
+    nth_c (g.(g_kg)) (cnt_before (g.(g_tg)) o)) in
+  restr_l (g.(g_tg)) all.
+
+Ltac2 kg_for (nint : int) (tg : bool list) (ti : bool list) (gii : int) (full : int -> constr) : constr :=
+  build_vec (restr_l tg (List.init nint (fun o => if Int.equal o gii then constr:(O) else if nth_bool ti o then constr:(O) else full o))).
+
+Ltac2 comm_one (c : constr) : (constr * constr) option :=
+  match kl_app c with
+  | None => None
+  | Some (f, _, _, _, sbo, inner) =>
+  match kl_app inner with
+  | None => None
+  | Some (f', _, _, _, sbi, tm) =>
+  match gs_of sbo, gs_of sbi with
+  | Some gj, Some gi =>
+    let (gii, gji, nint) := (gi.(g_gii), gj.(g_gii), gi.(g_nint)) in
+    let (ti, tj, tf) := (gi.(g_ti), gj.(g_ti), gi.(g_tg)) in
+    if Bool.neg (Constr.equal f f') then None else
+    if Bool.neg (Constr.equal (gi.(g_g)) (gj.(g_g))) then None else
+    if Int.equal gii gji then None else
+    if nth_bool tj gii then None else
+    if Bool.neg (nth_bool ti gji) then None else
+    let ba := set_nth (ext_l nint ti (gi.(g_bi)) (fun _ => constr:(O))) gii constr:(O) in
+    let (nb, mb, b) := (gj.(g_nn), gj.(g_mm), gj.(g_a)) in
+    if Bool.neg (Constr.equal (nth_c ba gji) nb) then None else
+    (* [b]'s payloads at [a]'s scopes *)
+    let bb := List.init nint (fun o => if Int.equal o gji then constr:(O) else if nth_bool tj o then nth_c ba o else constr:(O)) in
+    let bj_ok := List.for_all (fun o => if nth_bool tj o then Constr.equal (nth_c bb o) (nth_c (ext_l nint tj (gj.(g_bi)) (fun _ => constr:(O))) o) else true)
+                   (List.filter (fun o => Bool.neg (Int.equal o gji)) (List.init nint (fun o => o))) in
+    if Bool.neg bj_ok then None else
+    let ba' := set_nth ba gji mb in
+    let (n, sig, cs) := (gi.(g_n), gi.(g_sig), gi.(g_cs)) in
+    let s := syn_of n sig cs in
+    let ks := s.(s_ks) in
+    let (gic, gjc) := (gi.(g_gi), gj.(g_gi)) in
+    let (bav, ba'v, bbv) := (build_vec ba, build_vec ba', build_vec bb) in
+    let (na, ma, a) := (gi.(g_nn), gi.(g_mm), gi.(g_a)) in
+    let fF := gi.(g_g) in
+    (* the scopes: [K] of [tm], [Lm] after [a], [L] after both, [Lm'] after [b] *)
+    let kfull o := if Int.equal o gii then na else if nth_bool ti o then nth_c (gi.(g_bi)) (cnt_before ti o) else nth_c (gi.(g_kg)) (cnt_before tf o) in
+    let kl := List.init nint kfull in
+    let lml := set_nth kl gii ma in
+    let ll := set_nth lml gji mb in
+    let lm'l := set_nth kl gji mb in
+    let (kv, lmv, lv, lm'v) := (build_vec (restr_l tf kl), build_vec (restr_l tf lml), build_vec (restr_l tf ll), build_vec (restr_l tf lm'l)) in
+    let bjv := build_vec (restr_l tj bb) in
+    let bi'v := build_vec (restr_l ti ba') in
+    let kg3 := kg_for nint tf tj gji (fun o => nth_c kl o) in
+    let kg4 := kg_for nint tf ti gii (fun o => nth_c lm'l o) in
+    let mti := Names.app constr:(@f_mask) [n; Names.app constr:(@fnth) [n; sig; gic]] in
+    let mtj := Names.app constr:(@f_mask) [n; Names.app constr:(@fnth) [n; sig; gjc]] in
+    let mtf := Names.app constr:(@f_mask) [n; fF] in
+    let x1 := Names.app constr:(@rgen) [mti; mtf; n; gic; na; ma; build_vec (gi.(g_bi)); build_vec (gi.(g_kg))] in
+    let x2 := Names.app constr:(@rgen) [mtj; mtf; n; gjc; nb; mb; build_vec (gj.(g_bi)); build_vec (gj.(g_kg))] in
+    let x3 := Names.app constr:(@rgen) [mtj; mtf; n; gjc; nb; mb; bjv; kg3] in
+    let x4 := Names.app constr:(@rgen) [mti; mtf; n; gic; na; ma; bi'v; kg4] in
+    let refl_n := Names.app constr:(@eq_refl) [constr:(nat); nb] in
+    let hn := Names.app constr:(@comm_hn) [n; gjc; bav; nb; refl_n] in
+    let hj := Names.app constr:(@comm_hj) [n; gjc; bav; nb; refl_n; mb; Names.app constr:(@eq_refl) [constr:(bool); constr:(true)]] in
+    let hle := Names.app constr:(@comm_hle) [n; gjc; mb; bav] in
+    let hbb := Names.app constr:(@comm_hbb) [n; mtj; gjc; bav] in
+    let hij := Names.app constr:(@neq_eqb) [gic; gjc; Names.app constr:(@eq_refl) [constr:(bool); constr:(false)]] in
+    let hfr := Names.app constr:(@eq_refl) [constr:(bool); constr:(false)] in
+    let hf := fam_laws s fF f in
+    let p1 := Names.app constr:(@asub_commute)
+                [n; sig; gic; gjc; gi.(g_ht); gj.(g_ht); hij; hfr; cs; ks; syn_all s; syn_vars s; bbv; bav; ba'v; nb; mb; b;
+                 hn; hj; hle; hbb; fF; f; hf; na; ma; a; kv; lmv; lm'v; lv; x1; x2; x3; x4; tm] in
+    let bm := Names.app constr:(@bmap) [n; sig; gic; gjc; gj.(g_ht); hij; hfr; cs; ks; bbv; bav; ba'v; nb; mb; b; hn; hj; hle; hbb] in
+    (* [h]: [b] on a payload at [k] *)
+    let kli := gi.(g_kl) in
+    let fi := match fam_of sig gii with Some x => x | None => Control.throw Not_found end in
+    let tT := Names.app constr:(@pterm) [n; sig; gic; bav] in
+    let tU := Names.app constr:(@pterm) [n; sig; gic; ba'v] in
+    let at_k k :=
+      let kk := build_vec (restr_l ti (set_nth ba gii k)) in
+      let lk := build_vec (restr_l ti (set_nth ba' gii k)) in
+      let kgk := kg_for nint ti tj gji (fun o => if Int.equal o gii then k else nth_c ba o) in
+      (kk, lk, kgk) in
+    let lam2 (body : constr -> constr -> constr) :=
+      let fk := Names.fresh @k in
+      Constr.in_context fk constr:(nat) (fun () =>
+        let k := Control.hyp fk in
+        let fu := Names.fresh @u in
+        let ut := Std.eval_cbn RedFlags.all (Names.app tT [k]) in
+        let bd := Constr.in_context fu ut (fun () => let u := Control.hyp fu in Control.refine (fun () => body k u)) in
+        Control.refine (fun () => bd)) in
+    let hdisp := lam2 (fun k u =>
+      let (kk, lk, kgk) := at_k k in
+      Names.app kli [gjc; kk; lk; Names.app constr:(@gsub) [n; sig; gjc; gj.(g_ht); bjv; cs; gj.(g_kl); nb; mb; b; fi; kgk]; u]) in
+    let e := lam2 (fun k u =>
+      let (_, _, kgk) := at_k k in
+      let xk := Names.app constr:(@rgen) [mtj; mti; n; gjc; nb; mb; bjv; kgk] in
+      Names.app constr:(@bmap_asub) [n; sig; gic; gjc; gj.(g_ht); hij; hfr; cs; ks; syn_all s; bbv; bav; ba'v; nb; mb; b; hn; hj; hle; hbb;
+                                     refl_n; Names.app constr:(@comm_same) [n; gjc; mb; bav]; k; u; xk]) in
+    let pe := Names.app constr:(@pmap_ext) [tT; tU; bm; hdisp; e; na; ma; a] in
+    let inner' := Names.app f [gjc; kv; lm'v; Names.app constr:(@gsub) [n; sig; gjc; gj.(g_ht); bjv; cs; gj.(g_kl); nb; mb; b; fF; kg3]; tm] in
+    let disp a0 := Names.app f [gic; lm'v; lv; Names.app constr:(@gsub) [n; sig; gic; gi.(g_ht); bi'v; cs; kli; na; ma; a0; fF; kg4]; inner'] in
+    let fa := Names.fresh @a0 in
+    let lam := Constr.in_context fa (Names.app constr:(@adj) [tU; na; ma]) (fun () => Control.refine (fun () => disp (Control.hyp fa))) in
+    let a1 := Names.app constr:(@pmap) [tT; tU; hdisp; na; ma; a] in
+    let am := Names.app constr:(@pmap) [tT; tU; bm; na; ma; a] in
+    let rhs := disp a1 in
+    let ty := Constr.type c in
+    let pf := Names.app constr:(@eq_trans) [ty; c; disp am; rhs; p1;
+                Names.app constr:(@f_equal) [Names.app constr:(@adj) [tU; na; ma]; ty; lam; am; a1; pe]] in
+    Some (rhs, pf)
+  | _, _ => None
+  end
+  end
+  end.
+
+Ltac2 rec commute_subs () : unit :=
+  let acc := { contents := [] } in
+  collect (Names.lit_inds ()) comm_one (Control.goal ()) acc;
+  match acc.(contents) with
+  | [] => ()
+  | xs =>
+      let bt := Names.new_rb () in
+      List.iter (fun (c, (r, pf)) => Names.rb_push bt c r pf) (List.rev xs);
+      Names.rb_flush bt;
+      commute_subs ()
+  end.
+
 (** ** Back: the nodes as the user's substitutions *)
 
 (** [kget sig sig gi ks gi K L S t], [S] an [asub] or a [gsub], as the
@@ -741,7 +902,7 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
 #[global] Ltac2 Set Names.reify_hook := reify_pmap.
 
 #[global] Ltac2 Set Names.var_ctor_hook := var_ctor.
-Ltac2 subst_nodes () : unit := empty_subs (); nodes ().
+Ltac2 subst_nodes () : unit := empty_subs (); commute_subs (); nodes ().
 
 #[global] Ltac2 Set Names.names_node_hook := subst_nodes.
 #[global] Ltac2 Set Names.names_post_hook := post.

@@ -283,6 +283,9 @@ Proof. intros -> -> -> -> H; split; [reflexivity|apply shc_not_outer, H]. Qed.
 Lemma shc_two c1 c2 c d1 d2 d rv : d1 = d -> d2 = d -> c = c1 + c2 -> shc c d rv = shc c1 d1 (shc c2 d2 rv).
 Proof. intros -> -> ->; symmetry; apply shc_shc. Qed.
 
+Lemma dstep_eq0 {n} {sig : list (fam n)} {gi Bo Kx L0 K L} (d1 d2 : dstep sig gi Bo Kx L0 K L) : vd (de d1) = vd (de d2) -> d1 = d2.
+Proof. destruct d1 as [[v1 a1 b1] g1], d2 as [[v2 a2 b2] g2]; cbn; intros ->; reflexivity. Qed.
+
 (** ** Substituting [a] for [gi], then [b] for [gj] *)
 Section Comm.
 Context {n : nat} (sig : list (fam n)) (gi gj : nat).
@@ -518,6 +521,37 @@ Proof.
       rewrite E2, E3, (kl_var_o sig cs ks Hv _ Hb).
       destruct (asub_var_o sig gi Hti Ba' cs ks (pmap bmap a) y4 Hb (cg sig cs o) w3 Hoi) as (w4 & E4 & R4).
       rewrite E4; f_equal; apply var_eq; rewrite R2, R1, R4, R3; reflexivity.
+Qed.
+
+(** When [a]'s payloads are at [b]'s scope in [gj], and [b] changes no
+    other: [b] on a payload is [b]'s substitution. *)
+Lemma bmap_asub (HN : get n gj Ba = N) (Hsame : forall o, o <> gj -> get n o Ba' = get n o Ba) k u
+    (x : kdesc ti (actat gj) (upd n gj N Bb) (upd n gj M Bb) (restr ti n (upd n gi k Ba)) (restr ti n (upd n gi k Ba'))) :
+  bmap k u = kli gj _ _ (rsub arawb x) u.
+Proof.
+  unfold bmap; apply (kl_eq sig ks cs HA (kl_all_get sig ks cs HA gi)).
+  intros o Ho Hb K' Lm y1 y2 v.
+  pose proof (f_mask_lt _ _ (Is_true_s_elim Hb)) as Hon; pose proof (Is_true_s_elim Hb) as Hbo.
+  assert (Ngij : Nat.eqb gj gi = false) by (apply Nat.eqb_neq; auto).
+  destruct (Nat.eq_dec o gj) as [->|Hoj].
+  - rewrite (at_var_act sig (rsub (braw_k k) y1) Hb (cg sig cs gj) v) by (cbn [rsub sS braw_k braw rS]; exact (bmode sig gj Htj)).
+    rewrite (asub_var_gi sig gj Htj Bb cs ks b y2).
+    cbn [rsub sp sx braw_k braw rp].
+    rewrite (dstep_eq0 (bstep sig gj Htj Bb (bok_k k) y1) (top_step sig gj Htj Bb y2)); [reflexivity|].
+    cbn [bstep top_step de vd].
+    rewrite get_upd, Ngij, HN, Nat.sub_diag, Nat.add_0_r.
+    apply (kd_depth_eq _ y1 y2 gj Hbo Hon); cbn [braw_k braw araw rB]; rewrite !get_upd, Ngij, Nat.eqb_refl.
+    apply Nat.ltb_lt in Hon; rewrite Hon; exact HN.
+  - assert (Hm : isact (nthm o (sS (rsub (braw_k k) y1))) = false)
+      by (cbn [rsub sS braw_k braw rS]; rewrite nthm_amodes, Nat.add_0_r; apply Nat.eqb_neq in Hoj; rewrite Hoj; destruct (Nat.ltb o n); reflexivity).
+    destruct (at_var_ren sig (rsub (braw_k k) y1) Hb (cg sig cs o) v Hm) as (w1 & E1 & R1).
+    destruct (asub_var_o sig gj Htj Bb cs ks b y2 Hb (cg sig cs o) v Hoj) as (w2 & E2 & R2).
+    rewrite E1, E2; f_equal; apply var_eq; rewrite R1, R2.
+    cbn [rsub sS sB sM braw_k braw rS rB rM]; rewrite nthm_amodes, Nat.add_0_r.
+    apply Nat.eqb_neq in Hoj as Hoj'; rewrite Hoj'.
+    destruct (Nat.ltb o n); [|reflexivity].
+    rewrite !get_upd; destruct (Nat.eqb o gi); [rewrite Nat.sub_diag, shc_0; reflexivity|].
+    rewrite (Hsame o Hoj), Nat.sub_diag, shc_0; reflexivity.
 Qed.
 
 End Comm.
