@@ -46,8 +46,8 @@ Proof. reflexivity. Qed.
     entered only for the shift. *)
 Definition B1 : vec 2 := pair 1 (pair 0 tt).
 Definition fs : sub sysF tm_s 1 (pair 1 (pair 0 tt)) (pair 2 (pair 0 tt)) :=
-  @mksub 2 sysF tm_s 1 (pair 1 (pair 0 tt)) (pair 2 (pair 0 tt)) [Shf 1; Act] B1 B1 (fun K L x v => tmvar (fvar "y" 0))
-    (pair (shf 1 ext_here) (pair (act ext_here) tt)) stt.
+  @mksub 2 sysF tm_s 1 (pair 1 (pair 0 tt)) (pair 2 (pair 0 tt)) [Shf; Act] B1 (pair 2 (pair 0 tt)) (fun K L x v => tmvar (fvar "y" 0))
+    (pair (@shf 1 2 1 2 ext_here stt) (pair (act ext_here) tt)) stt.
 
 Goal kl_tm fs (tlam (lam (tyall (tyarr (tyvar bvar0) (tyvar (@bvar 3 2 stt)))) (tmvar (fvar "x" 0))))
      = tlam (lam (tyall (tyarr (tyvar bvar0) (tyvar (@bvar 4 3 stt)))) (tmvar (fvar "y" 0))).

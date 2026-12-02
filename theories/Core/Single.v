@@ -2,8 +2,8 @@
 
     A substitution [sub sig F g K L] acts on the sort [g] (its active
     sort, an index of its type).  Every other sort is passive (unchanged)
-    or shifted (its variables moved out over some binders, for weakening
-    in the same pass).  It carries one part: what sort [g]'s variables
+    or shifted (its variables moved out over the binders between its
+    base [B] and [M], for weakening in the same pass).  It carries one part: what sort [g]'s variables
     become, terms of [g]'s family. *)
 From Stdlib Require Import List StrictProp Arith Lia.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
@@ -85,7 +85,7 @@ Fixpoint subset (t s : list bool) (n : nat) : bool :=
   match n with 0 => true | S n => (implb (hd t) (hd s) && subset (tl t) (tl s) n)%bool end.
 
 (** ** Modes: what a step does to each sort *)
-Inductive mode : Type := Act | Pas | Shf (c : nat).
+Inductive mode : Type := Act | Pas | Shf.
 
 Definition isact (m : mode) : bool := match m with Act => true | _ => false end.
 
@@ -105,7 +105,7 @@ Fixpoint restrM (s : list bool) (n : nat) (S0 : list mode) : list mode :=
 Fixpoint noact (S0 : list mode) (n : nat) : bool :=
   match n with 0 => true | S n => (negb (isact (hdm S0)) && noact (tlm S0) n)%bool end.
 
-Fixpoint only (g : nat) (S0 : list mode) (n : nat) : bool :=
+Fixpoint only (g : nat) (S0 : list mode) (n : nat) {struct n} : bool :=
   match n with
   | 0 => true
   | S n => match g with 0 => noact (tlm S0) n | S g => (negb (isact (hdm S0)) && only g (tlm S0) n)%bool end
@@ -125,20 +125,24 @@ Proof.
   destruct (Nat.ltb_spec j dd); cbn [v_label v_index]; apply Nat.ltb_lt; lia.
 Qed.
 
-Lemma shf_wf {B c K L} (e : ext B (c + B) K L) w : wf_var K w = true -> wf_var L (shc c (ext_depth e) w) = true.
+(** Along a step from [B] to [M] ([B <= M]): out over [M - B] binders. *)
+Lemma shf_wf {B M K L} (e : ext B M K L) (H : Is_true_s (Nat.leb B M)) w :
+  wf_var K w = true -> wf_var L (shc (M - B) (ext_depth e) w) = true.
 Proof.
   pose proof (ext_depth_K e) as HK; pose proof (ext_depth_L e) as HL.
-  generalize (ext_depth e) HK HL; intros d -> ->; apply shc_wf.
+  apply Is_true_s_elim, Nat.leb_le in H.
+  generalize (ext_depth e) HK HL; intros d -> ->.
+  replace (d + M) with (d + (M - B + B)) by lia; apply shc_wf.
 Qed.
 
-Definition shf_var {B c K L} (e : ext B (c + B) K L) (v : var K) : var L :=
-  mk_var (shc c (ext_depth e) (var_raw v)) (Is_true_s_intro (shf_wf e _ (Is_true_s_elim (var_ok v)))).
+Definition shf_var {B M K L} (e : ext B M K L) (H : Is_true_s (Nat.leb B M)) (v : var K) : var L :=
+  mk_var (shc (M - B) (ext_depth e) (var_raw v)) (Is_true_s_intro (shf_wf e H _ (Is_true_s_elim (var_ok v)))).
 
 (** ** A step: each sort's binders gone under *)
 Inductive sc : mode -> nat -> nat -> nat -> nat -> Type :=
 | act {B M K L} (e : ext B M K L) : sc Act B M K L
 | pas {B M K} (e : ext B B K K) : sc Pas B M K K
-| shf {B M K L} c (e : ext B (c + B) K L) : sc (Shf c) B M K L.
+| shf {B M K L} (e : ext B M K L) (H : Is_true_s (Nat.leb B M)) : sc Shf B M K L.
 
 Fixpoint dsc (S0 : list mode) (n : nat) : vec n -> vec n -> vec n -> vec n -> Type :=
   match n with
@@ -147,7 +151,7 @@ Fixpoint dsc (S0 : list mode) (n : nat) : vec n -> vec n -> vec n -> vec n -> Ty
   end.
 
 Definition sc_under {m B M K L} (c : sc m B M K L) : sc m B M (S K) (S L) :=
-  match c with act e => act (ext_under e) | pas e => pas (ext_under e) | shf c e => shf c (ext_under e) end.
+  match c with act e => act (ext_under e) | pas e => pas (ext_under e) | shf e H => shf (ext_under e) H end.
 
 Fixpoint under (S0 : list mode) (n t : nat) : forall {B M K L}, dsc S0 n B M K L ->
     dsc S0 n B M (upd n t (S (get n t K)) K) (upd n t (S (get n t L)) L) :=
@@ -201,7 +205,7 @@ Definition csel {md B0 M0 K0 L0} (c : sc md B0 M0 K0 L0) : choice (Is_true_s (is
   match c in sc md1 B1 M1 K1 L1 return choice (Is_true_s (isact md1)) K1 L1 with
   | act _ => is_act stt
   | pas _ => is_ren (fun v => v)
-  | shf c e => is_ren (shf_var e)
+  | shf e H => is_ren (shf_var e H)
   end.
 
 Fixpoint dsel (n i : nat) : forall {S0 B M K L}, dsc S0 n B M K L ->

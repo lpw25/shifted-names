@@ -46,6 +46,7 @@ theories/Core/MultiPMap.v
 theories/Core/MultiComp.v
 theories/Core/Single.v
 theories/Core/SingleLaws.v
+theories/Core/SingleSubst.v
 theories/Core/Sorts.v
 theories/Core/Pair.v
 theories/Core/Subst.v
@@ -66,3 +67,4 @@ theories/Tests/SortOrderTests.v
 theories/Tests/MultiTests.v
 theories/Tests/MultiSubstTests.v
 theories/Tests/SingleTests.v
+theories/Tests/SingleSubstTests.v
