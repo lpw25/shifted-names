@@ -434,7 +434,7 @@ Ltac2 node_of (sc : ((constr * constr) * syn) list ref) (f : constr) (g : gs) (t
   let (n, sig, gi, ht, cs, ks) := (g.(g_n), g.(g_sig), g.(g_gi), g.(g_ht), g.(g_cs), s.(s_ks)) in
   let bi := canon_bi g in
   let bo := bo_of g bi in
-  let term := pterm_u n sig gi bo in
+  let term := Names.app constr:(@pterm) [n; sig; gi; bo] in
   let tv := Names.app constr:(@tv) [n; sig; gi; ht; bo; cs] in
   let sub := Names.app constr:(@SingleNamesLaws.lsub) [n; sig; gi; ht; bo; cs; ks] in
   let l := Names.app constr:(@subst_law) [n; sig; gi; ht; bo; cs; ks; syn_all s; syn_vars s] in
