@@ -191,7 +191,9 @@ its substitution then a shift (`lroot`).
 ## `names`
 
 `SingleNames.v` sets `names`'s hooks; `names` itself (`Names.v`) is
-unchanged. Before `names` normalises:
+unchanged but for one hook, `sub_keep_hook`, by which a node is written
+back as the user's `lsub` or `gfsub` rather than its body. Before `names`
+normalises:
 
 1. **Emptying.** What `cbn` leaves under binders, the user's function
    along `up`s of a substitution (or the record `on` computes to), is
@@ -222,30 +224,43 @@ unchanged. Before `names` normalises:
    substitutions (`lsub`, `gfsub`), and the law's variables (`tv`) with
    the user's constructor.
 
-The hooks find substitutions with the matcher (`Pattern.matches_subterm`,
-`Std.change` with a pattern), not with Ltac2 traversals: a goal is mostly
-labels, and an Ltac2 traversal costs microseconds a node. A node's term
-and adjustment are converted in the same pass, top-down, the adjustment
-only when the matcher finds a substitution in it; and nested
-substitutions likewise when written back. `pmap h a` is read by the
+The hooks find substitutions with the matcher (`Std.change` with a
+pattern), not with Ltac2 traversals: a goal is mostly labels, and an
+Ltac2 traversal costs microseconds a node, the matcher a fraction of
+one. Each pass is one traversal of the goal, so the hooks keep their
+number down: a goal as written has only `lsub` and `gfsub`, and what
+`cbn` leaves (`at_var_gen`, `asub`, `gsub`, `amorph`) is probed for once
+each, its passes run only when some is there. Nodes are converted in
+rounds over `lsub` and `gfsub`, a node's term and adjustment in the same
+pass, top-down: the first round runs no matcher on an adjustment (a
+substitution in one is an outermost match of the next round), the third
+and later ones convert an adjustment's at once when the matcher finds
+one in it (nested payloads). Written back by `names` as `lsub` and
+`gfsub` themselves, nodes need no conversion after it; the law's
+variables are shown with the user's constructor. `pmap h a` is read by the
 reification hook (from the old `PMap.v`): `a` reified on its own, its
 terms mapped; maps over maps are fused for the reading, and each atom is
 shown with the maps as written, `x <&> h₁ <&> h₂`, proved equal to the
 fused map by `pmap_pmap`.
 
-For users of the core, `cbn` leaves an adjustment's morphism (`amorph`,
-and its root descent `top_step`) and the adjustments' builders alone
-(`simpl never`, set by `SingleNames.v`).
+For users of the core, `cbn` stops at a variable's substitution, the
+user's `at_var` (`at_var_gen o f Ho c v`): computing which sorts `f` acts
+on goes through the descent's types, which cost `cbn` milliseconds a
+variable. `names` writes it as the user's function on the variable,
+`kl f (c K v)`, by conversion, which unfolds the user's function first
+(`Strategy 100 [at_var_gen]`): unfolded first, `at_var_gen` costs the
+conversion what it costs `cbn`. `cbn` also leaves an adjustment's
+morphism (`amorph`, and its root descent `top_step`) and the adjustments'
+builders alone (`simpl never`, set by `SingleNames.v`).
 
 ## Costs
 
-**`names`** (tactic + `Qed`, `tests/bench/names`), against the multi-sort
-layer this replaces (`docs/names.md`): SN 100 1.1 + 0.4 s (0.64 + 0.18),
-MO 20 1.0 + 0.1 s (0.77 + 0.07), MV 20 1.7 + 0.6 s (0.98 + 0.39), VT 300
-0.75 + 0.5 s, PN 20 0.36 + 0.45 s. The hooks are 0.3 s of SN 100; the
-rest is the normaliser and the kernel working on the nodes, which it
-converts to their laws through the descents (`gsub` against the law's
-`asub`). The examples compile in 1.6–4.6 s each.
+**`names`** (tactic + `Qed`, `tests/bench/names`) is as fast as on the
+multi-sort layer this replaces, or faster: SN 100 0.63 + 0.20 s (0.73 +
+0.26), MV 20 0.96 + 0.35 s (1.16 + 0.33), NS 60 1.77 + 3.46 s (2.34 +
+3.59), PN 60 2.2 + 2.1 s (2.5 + 2.2); `docs/names.md` has all the
+families. VR 300's hooks are 0.05 s of 0.27 s. The examples compile in
+1.6–4.6 s each.
 
 **Extracted code** (`tests/bench/run.sh`; the sizes as `run.sh depth
 width church`), against the same, on one machine:
@@ -268,3 +283,13 @@ it once), and a step's scopes, and those of a depth read at a variable,
 are erased (`Extraction.v`); the vectors themselves are not, since the
 user's function takes them. Erasing them would mean a user's function
 whose scopes are only in its type, a change to what the user writes.
+
+How much the counts cost: with them replaced by constants in the
+extracted λ code (by hand), open/close 400 takes 0.15–0.18 s instead of
+0.19–0.25 s, normalise mult 30 0.004 s instead of 0.006 s, and
+composition is unchanged. Of open/close, a profile puts 13% in the
+labels' trie keys (`string_key`, as for the multi-sort layer), 10% in
+`zarith`'s sign tests (the `nat`s' matches), and 6% in the counts
+(`fnth`, `cnt`). Computing the counts once, in the family, would change
+the families' type (their scopes are `vec (cnt mask n)`), so it is left
+as it is.

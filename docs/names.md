@@ -465,10 +465,26 @@ machine vary by about 10% between runs.
 | MO: n opaque subterms under one n-entry substitution | 10 / 20 | 0.81 + 0.08 / 3.2 + 0.33 s | 1.4 + 0.20 / 8.0 + 1.1 s | n = 7: > 150 s |
 | MV: n variables under one n-entry substitution | 10 / 20 | 0.64 + 0.13 / 3.6 + 0.47 s | 1.5 + 0.31 / 8.5 + 1.4 s | n = 7: > 150 s |
 
-**On the one-sort core** (`SingleNames.v`): SN 100 1.1 + 0.4 s, MO 20
-1.0 + 0.1 s, MV 20 1.7 + 0.6 s, VT 300 0.75 + 0.5 s, PN 20 0.36 + 0.45 s
-(`docs/sorts.md`: the hooks are 0.3 s of SN 100, the rest the normaliser
-and the kernel converting the nodes to their laws through the descents).
+**On the one-sort core** (`SingleNames.v`), against the multi-sort layer
+it replaced (8d2c036's `names`, the "with the sorts' classes" figures
+below), run alternately on one machine, best of three or five; tactic +
+`Qed`, with `cbn` first for MV and MO:
+
+| family | n | one-sort core | multi-sort layer |
+|---|---|---|---|
+| D | 100 / 300 | 0.18 + 0.15 / 0.63 + 0.31 s | 0.18 + 0.15 / 0.63 + 0.31 s |
+| PC | 50 | 1.09 + 0.78 s | 1.19 + 0.81 s |
+| PN | 30 / 60 | 0.63 + 0.60 / 2.2 + 2.1 s | 0.72 + 0.63 / 2.5 + 2.2 s |
+| SN | 30 / 100 / 200 | 0.15 + 0.06 / 0.63 + 0.20 / 2.07 + 0.44 s | 0.16 + 0.05 / 0.73 + 0.26 / 2.05 + 0.46 s |
+| VR | 300 | 0.27 + 0.12 s | 0.37 + 0.13 s |
+| VT | 100 / 300 | 0.19 + 0.18 / 0.65 + 0.40 s | 0.29 + 0.14 / 0.75 + 0.39 s |
+| VA | 300 | 0.67 + 0.43 s | 0.75 + 0.42 s |
+| NS | 30 / 60 | 0.80 + 0.86 / 1.77 + 3.46 s | 0.87 + 0.96 / 2.34 + 3.59 s |
+| MV | 10 / 20 | 0.27 + 0.07 / 0.96 + 0.35 s | 0.34 + 0.09 / 1.16 + 0.33 s |
+| MO | 10 / 20 | 0.21 + 0.03 / 0.77 + 0.08 s | 0.24 + 0.03 / 0.79 + 0.07 s |
+
+The `Qed` times move by up to 50 ms from one n to the next with the
+garbage collector (VT 140's is below VT 100's).
 
 **With the sorts' classes** (the multi-sort layer this replaced):
 D 100 0.18 + 0.17 s, PC 50 1.15 + 0.80 s, VT 100 0.28 + 0.14 s, NS 30

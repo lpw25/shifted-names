@@ -45,8 +45,11 @@ Arguments top_step : simpl never.
 (** At a variable, [cbn] stops at the user's [at_var] (its [at_var_gen]):
     computing which sorts a substitution acts on, through the descent's
     types, would cost [cbn] milliseconds at each variable.  [names] puts
-    it back as the user's function on the variable, by conversion. *)
+    it back as the user's function on the variable, by conversion; for
+    that conversion, the user's function is unfolded before [at_var_gen]
+    (which, unfolded first, has the same cost). *)
 Arguments at_var_gen : simpl never.
+#[global] Strategy 100 [at_var_gen].
 Arguments compose : simpl never.
 Arguments out_bound : simpl never.
 Arguments out_free : simpl never.
