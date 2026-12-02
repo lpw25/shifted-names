@@ -467,14 +467,16 @@ Ltac2 sub_arr (b : constr array) (i : int) (k : int) : constr list := Array.to_l
 
 (** [change] at each match of [p] ([f] gives the replacement, from the
     bindings), until none is left. *)
-Ltac2 rec change_all (p : pattern) (f : constr array -> constr) : unit :=
-  match Control.case (fun () => Pattern.matches_subterm p (Control.goal ())) with
-  | Err _ => ()
-  | Val _ =>
-      let g := Control.goal () in
-      Std.change (Some p) f (Names.concl ());
-      if Constr.equal g (Control.goal ()) then () else change_all p f
-  end.
+Ltac2 rec change_all (p : pattern) (f : (unit -> unit) -> constr array -> constr) : unit :=
+  let hit := { contents := false } in
+  Std.change (Some p) (f (fun () => hit.(contents) := true)) (Names.concl ());
+  if hit.(contents) then change_all p f else ().
+
+(** [change] at each match of [p], once: when the replacements hold no
+    match of [p] that was not in a match (no match is checked for
+    after).  A pattern with no match costs one traversal. *)
+Ltac2 change_once (p : pattern) (f : constr array -> constr) : unit :=
+  Std.change (Some p) f (Names.concl ()).
 
 (** ** Nodes *)
 
@@ -958,15 +960,15 @@ Ltac2 rec here_desc (x : constr) : bool :=
 Ltac2 is_refl (pf : constr) : bool :=
   let (h, _) := Names.split_app pf in Constr.equal h constr:(@eq_refl).
 
-Ltac2 rec empty_subs () : unit :=
+Ltac2 rec empty_subs_if (rs : bool) (rm : bool) : unit :=
   let sc := { contents := [] } in
   let app5 b sb := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; sb; Array.get b (Int.sub (Array.length b) 1)] in
   let cs := List.concat [
-    matches_of pat:(?a ?b ?c ?d (@up ?e1 ?e2 ?e3 ?e4 ?e5 ?e6 ?e7 ?e8) ?z) [@a; @b; @c; @d; @e1; @e2; @e3; @e4; @e5; @e6; @e7; @e8; @z]
+    if Bool.neg rs then [] else matches_of pat:(?a ?b ?c ?d (@up ?e1 ?e2 ?e3 ?e4 ?e5 ?e6 ?e7 ?e8) ?z) [@a; @b; @c; @d; @e1; @e2; @e3; @e4; @e5; @e6; @e7; @e8; @z]
       (fun b => app5 b (Names.app constr:(@up) (sub_arr b 4 8)));
-    matches_of pat:(?a ?b ?c ?d (@mksub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z) [@a; @b; @c; @d; @e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @z]
+    if Bool.neg rs then [] else matches_of pat:(?a ?b ?c ?d (@mksub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z) [@a; @b; @c; @d; @e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @z]
       (fun b => app5 b (Names.app constr:(@mksub) (sub_arr b 4 12)));
-    matches_where pat:(@amorph ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14) [@e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @e13; @e14]
+    if Bool.neg rm then [] else matches_where pat:(@amorph ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14) [@e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @e13; @e14]
       (* at the root: left to the nodes *)
       (fun b => match is_app constr:(@top_step) 10 (Array.get b 12) with Some y => Bool.neg (here_desc (Array.get y 9)) | None => true end)
       (fun b => Names.app constr:(@amorph) (Array.to_list b)) ] in
@@ -982,8 +984,10 @@ Ltac2 rec empty_subs () : unit :=
       let bt := Names.new_rb () in
       List.iter (fun (c, r, pf) => Names.rb_push bt c r pf) xs;
       Names.rb_flush bt;
-      empty_subs ()
+      empty_subs_if true true
   end.
+
+Ltac2 empty_subs () : unit := empty_subs_if true true.
 
 (** [c] with every substitution in it a node, top-down: a node's term,
     and its adjustment when the matcher finds a substitution in it, at
@@ -1039,34 +1043,38 @@ Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive li
   | None => Constr.Unsafe.map_with_binders (fun d _ => Int.add d 1) (node_deep sc li ps) d c
   end.
 
-Ltac2 nodes () : unit :=
+Ltac2 nodes_if (r : bool) : unit :=
   let sc := { contents := [] } in
   let li := Names.lit_inds () in
-  let ps := sub_pats () in
-  change_all pat:(@lsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11)
-    (fun b => let c := Names.app constr:(@lsub) (Array.to_list b) in
-              if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
-  change_all pat:(@gfsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14)
-    (fun b => let c := Names.app constr:(@gfsub) (Array.to_list b) in
-              if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
-  change_all pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
-    (fun b =>
-       let gsb := Names.app constr:(@gsub) (sub_arr b 4 12) in
-       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; gsb; Array.get b 16] in
-       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
-  change_all pat:(?a ?b ?c ?d (@asub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11) ?z)
-    (fun b =>
-       let asb := Names.app constr:(@asub) (sub_arr b 4 11) in
-       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; asb; Array.get b 15] in
-       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
-  change_all pat:(@amorph ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14)
+  (* The first round runs no matcher on an adjustment: substitutions in
+     one are found by the next round, as the goal's outermost matches.
+     When that round finds some (substitutions nested in payloads), the
+     rounds after it convert an adjustment's at once, when the matcher
+     finds one in it. *)
+  let ps := [] in
+  let ps_deep := if r then sub_pats () else [pat:(@lsub _ _ _ _ _ _ _ _ _ _ _); pat:(@gfsub _ _ _ _ _ _ _ _ _ _ _ _ _ _)] in
+  (if Bool.neg r then () else (
+  change_once pat:(@amorph ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14)
     (fun b =>
        let c := Names.app constr:(@amorph) (Array.to_list b) in
        if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
-  change_all pat:(?a ?b ?c ?d (@mksub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
+  change_once pat:(?a ?b ?c ?d (@mksub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
     (fun b =>
        let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@mksub) (sub_arr b 4 12); Array.get b 16] in
-       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c).
+       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c)));
+  let rec go (k : int) :=
+    let ps := if Int.le k 1 then ps else ps_deep in
+    let hit := { contents := false } in
+    change_once pat:(@lsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11)
+      (fun b => let c := Names.app constr:(@lsub) (Array.to_list b) in
+                if Constr.Unsafe.is_closed c then (hit.(contents) := true; node_deep sc li ps 0 c) else c);
+    change_once pat:(@gfsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14)
+      (fun b => let c := Names.app constr:(@gfsub) (Array.to_list b) in
+                if Constr.Unsafe.is_closed c then (hit.(contents) := true; node_deep sc li ps 0 c) else c);
+    if hit.(contents) then go (Int.add k 1) else () in
+  go 0.
+
+Ltac2 nodes () : unit := nodes_if true.
 
 (** ** Commuting: a substitution of [gj] outside one of [gi], pushed in
 
@@ -1327,49 +1335,49 @@ Ltac2 unfold_tvs () : unit :=
     | None => let b := ctor_body cs gi in cache.(contents) := ((cs, gi), b) :: cache.(contents); b
     end in
   change_all pat:(@tv ?a ?b ?c ?d ?e ?f ?g ?h)
-    (fun x =>
+    (fun hit x =>
        let c := Names.app constr:(@tv) (Array.to_list x) in
-       if Constr.Unsafe.is_closed c then
          match body (Array.get x 5) (Array.get x 2) with
          | Some b =>
              let (n, sig, gi, bo, k) := (Array.get x 0, Array.get x 1, Array.get x 2, Array.get x 4, Array.get x 6) in
              let mask := Names.app constr:(@f_mask) [n; Names.app constr:(@fnth) [n; sig; gi]] in
              let kv := Names.app constr:(@restr) [mask; n; Names.app constr:(@upd) [n; gi; k; bo]] in
-             Constr.Unsafe.substnl [Array.get x 7; kv] 0 b
+             hit (); Constr.Unsafe.substnl [Array.get x 7; kv] 0 b
          | None => c
-         end
-       else c).
+         end).
 
 Ltac2 post () : unit :=
   unfold_tvs ();
   let li := Names.lit_inds () in
   let ps := [pat:(@kget _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)] in
   change_all pat:(@kget ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j)
-    (fun b => let c := Names.app constr:(@kget) (Array.to_list b) in
-              if Constr.Unsafe.is_closed c then back_deep li ps 0 c else c);
+    (fun hit b => let c := Names.app constr:(@kget) (Array.to_list b) in
+              (let r := back_deep li ps 0 c in (if Constr.equal r c then () else hit ()); r));
   change_all pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 (@kget ?e07a ?e07b ?e07c ?e07d ?e07e) ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
-    (fun b =>
+    (fun hit b =>
        let kg := Names.app constr:(@kget) (sub_arr b 10 5) in
        let gsb := Names.app constr:(@gsub) (List.concat [sub_arr b 4 6; [kg]; sub_arr b 15 5]) in
        let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; gsb; Array.get b 20] in
-       if Constr.Unsafe.is_closed c then back_deep li ps 0 c else c).
+       (let r := back_deep li ps 0 c in (if Constr.equal r c then () else hit ()); r)).
 
 (** The roots [cbn] leaves, [f … (asub …) t] and [f … (gsub …) t], as
     the user's [lsub] and [gfsub], by conversion. *)
 Ltac2 fold_roots () : unit :=
   let sc := { contents := [] } in
   change_all pat:(?a ?b ?c ?d (@asub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11) ?z)
-    (fun b =>
+    (fun hit b =>
        let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@asub) (sub_arr b 4 11); Array.get b 15] in
        if Constr.Unsafe.is_closed c then
+         hit ();
          let s := syn_get sc (Array.get b 4) (Array.get b 5) (Array.get b 9) in
          Names.app constr:(@lsub) [Array.get b 4; Array.get b 5; Array.get b 6; Array.get b 7; Array.get b 8; Array.get b 9;
                                    s.(s_ks); Array.get b 11; Array.get b 12; Array.get b 13; Array.get b 15]
        else c);
   change_all pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
-    (fun b =>
+    (fun hit b =>
        let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@gsub) (sub_arr b 4 12); Array.get b 16] in
        if Constr.Unsafe.is_closed c then
+         hit ();
          let s := syn_get sc (Array.get b 4) (Array.get b 5) (Array.get b 9) in
          Names.app constr:(@gfsub) [Array.get b 4; Array.get b 5; Array.get b 6; Array.get b 7; Array.get b 8; Array.get b 9;
                                     s.(s_ks); Array.get b 14; app_flat (Array.get b 0) []; Array.get b 15; Array.get b 11;
@@ -1529,7 +1537,25 @@ Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : cons
 #[global] Ltac2 Set Names.reify_hook := reify_pmap.
 
 #[global] Ltac2 Set Names.var_ctor_hook := var_ctor.
-Ltac2 subst_nodes () : unit := empty_subs (); fold_roots (); commute_subs (); nodes ().
+(** [p] (a constant, or a pattern with no variables) occurs in the
+    goal: one traversal. *)
+Ltac2 occurs (p : pattern) (c : constr) : bool :=
+  let hit := { contents := false } in
+  let _ := Control.case (fun () =>
+    Std.change (Some p) (fun _ => hit.(contents) := true; c) (Names.concl ()); Control.zero Not_found) in
+  hit.(contents).
+
+(** What [cbn] leaves of the laws' constants (in the goal as written,
+    only [lsub] and [gfsub]): an [asub] or [gsub], or a variable's
+    [amorph].  Each pass that matches such residue runs only when some
+    is there. *)
+Ltac2 subst_nodes () : unit :=
+  let rs := if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub) in
+  let rm := occurs pat:(@amorph) constr:(@amorph) in
+  (if rs then empty_subs_if true rm else if rm then empty_subs_if false true else ());
+  (if rs then fold_roots () else ());
+  commute_subs ();
+  nodes_if (if rs then true else rm).
 
 #[global] Ltac2 Set Names.names_node_hook := subst_nodes.
 #[global] Ltac2 Set Names.names_post_hook := post.

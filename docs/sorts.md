@@ -45,7 +45,10 @@ Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm @ L :=
 ```
 
 - `at_var i f c v`: the variable case, `i` the variable's sort among the
-  family's, `c` its constructor;
+  family's, `c` its constructor. The sort's number among all the sorts
+  is computed as the function is elaborated, so the function holds a
+  numeral (computed from `f` at each variable, it cost `cbn` the size of
+  the substitution there: MV 20's `cbn` was 0.5 s);
 - `up i f`: under a binder of the family's `i`th sort;
 - `on f kl A`: a subterm of a family inside, by its function along `f`
   narrowed to its sorts; when all of those are passive, `A` itself, so a
@@ -76,15 +79,16 @@ a `FamKl` instance. Mutually recursive functions prove their laws together
 by the combined induction scheme (`CBPV.v`, `vc_id` and `vc_sq`, one line
 each).
 
-Substitutions are notations, one per sort and family: on a sort's own
-family `asub` (below), on another family `gsub`; and maps of a
+Substitutions are notations, one per sort and family, on the laws' own
+constants: on a sort's own family `lsub` (the function along `asub`,
+below), on another family `gfsub` (along `gsub`); and maps of a
 substitution over another's payloads, `a <&> {{ b }}` (`a`, then `b` on
 its payloads, in sequence as `⨾` and postfix substitution read):
 
 ```coq
-Notation "t {{ a }}" := (kl_tm (gsub sysF 0 stt (pair 0 tt) csF kl_ty (a : adj ty _ _) tm_s (pair 0 (pair _ tt))) t : tm _ _).
-Notation "t [[ a ]]" := (kl_tm (asub sysF 1 stt (pair _ (pair 0 tt)) csF kl_tm (a : adj (tm _) _ _) tm_s) t : tm _ _).
-Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => kl_tm (gsub sysF 0 stt (pair 0 tt) csF kl_ty b tm_s (pair 0 (pair k tt))) u) _ _ a).
+Notation "t {{ a }}" := (gfsub sysF 0 stt (pair 0 tt) csF ksF tm_s kl_tm (pair 0 (pair _ tt)) _ _ (a : adj ty _ _) t : tm _ _).
+Notation "t [[ a ]]" := (lsub sysF 1 stt (pair _ (pair 0 tt)) csF ksF _ _ (a : adj (tm _) _ _) t : tm _ _).
+Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => gfsub sysF 0 stt (pair 0 tt) csF ksF tm_s kl_tm (pair 0 (pair k tt)) _ _ b u) _ _ a).
 ```
 
 with printing-only versions, so that what `names` leaves reads the same
@@ -149,12 +153,12 @@ shifted out to where it is used (`nsub`, all at once).
 
 `gsub sig gi Ht Bi cs kl a G KG` is the same on a family `G` other than
 `gi`'s own: `Bi` the payloads' scopes of `gi`'s family's sorts, `KG` the
-scopes of `G`'s other sorts (`rgen` the descent between them). A sort's
-own family is written with `asub`, exactly as its law (below) has it, so
-a substitution is its node by unfolding the law's constant alone; with
-`gsub` there, the kernel had to compute both descents to compare them,
-and with substitutions nested in payloads that compounded (NS 8: 23 s
-of `Qed`).
+scopes of `G`'s other sorts (`rgen` the descent between them). The
+notations are the laws' substitutions themselves (`lsub`, `gfsub`), so a
+substitution is its node by unfolding `csubst` or `fsubst` alone; with
+`gsub` on a sort's own family, the kernel had to compute both descents
+to compare them, and with substitutions nested in payloads that
+compounded (NS 8: 23 s of `Qed`).
 
 The laws (`theories/Core/Single*.v`):
 
@@ -211,8 +215,12 @@ unchanged. Before `names` normalises:
    node by conversion too, with no rewrite. The laws are found by
    instance search (`Syn`, once per syntax in a pass; `FamKl` for a
    family no sort's own).
+   A node's terms are typed at the user's family (`tm`, `tm N`), not
+   at the law's `pterm`, so that the kernel does not unfold `pterm` at
+   each term of its adjustment.
 4. After `names`, the nodes are written back as the user's
-   substitutions, with the user's functions and families.
+   substitutions (`lsub`, `gfsub`), and the law's variables (`tv`) with
+   the user's constructor.
 
 The hooks find substitutions with the matcher (`Pattern.matches_subterm`,
 `Std.change` with a pattern), not with Ltac2 traversals: a goal is mostly
@@ -225,8 +233,9 @@ terms mapped; maps over maps are fused for the reading, and each atom is
 shown with the maps as written, `x <&> h₁ <&> h₂`, proved equal to the
 fused map by `pmap_pmap`.
 
-For users of the core, `cbn` leaves an adjustment's morphism (`amorph`)
-and the adjustments' builders alone.
+For users of the core, `cbn` leaves an adjustment's morphism (`amorph`,
+and its root descent `top_step`) and the adjustments' builders alone
+(`simpl never`, set by `SingleNames.v`).
 
 ## Costs
 
