@@ -466,50 +466,6 @@ Ltac2 has (ps : pattern list) (c : constr) : bool :=
 Ltac2 sub_pats () : pattern list :=
   [pat:(@asub _ _ _ _ _ _ _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)].
 
-(** [c] with every substitution in it a node, top-down: a node's term,
-    and its adjustment when the matcher finds a substitution in it, at
-    once.  Under binders, nothing (a term there may have free
-    variables). *)
-Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
-  if Names.is_lit li c then c else
-  let as_node :=
-    if Int.equal d 0 then
-      match kl_app c with
-      | Some (f, _, _, _, sb, t) =>
-          (match sub_sort sb with
-           | Some _ =>
-               (match gs_of sb with
-                | Some g =>
-                    let t' := node_deep sc li ps 0 t in
-                    let a' := if has ps (g.(g_a)) then node_deep sc li ps 0 (g.(g_a)) else g.(g_a) in
-                    Some (node_of sc f { g with g_a := a' } t')
-                | None => None
-                end)
-           | None => None
-           end)
-      | None => None
-      end
-    else None in
-  match as_node with
-  | Some n => n
-  | None => Constr.Unsafe.map_with_binders (fun d _ => Int.add d 1) (node_deep sc li ps) d c
-  end.
-
-Ltac2 nodes () : unit :=
-  let sc := { contents := [] } in
-  let li := Names.lit_inds () in
-  let ps := sub_pats () in
-  change_all pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
-    (fun b =>
-       let gsb := Names.app constr:(@gsub) (sub_arr b 4 12) in
-       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; gsb; Array.get b 16] in
-       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
-  change_all pat:(?a ?b ?c ?d (@asub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11) ?z)
-    (fun b =>
-       let asb := Names.app constr:(@asub) (sub_arr b 4 11) in
-       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; asb; Array.get b 15] in
-       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c).
-
 (** ** Emptying the descents *)
 
 (** [c] is [S (S … b)]: how many. *)
@@ -840,6 +796,26 @@ Ltac2 empty_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr
       end
   end.
 
+(** A descent written out with nothing crossed: every step [ext_here]. *)
+Ltac2 rec here_desc (x : constr) : bool :=
+  match is_app constr:(@pair) 4 x with
+  | Some p =>
+      let e := (let (h, a) := Names.split_app (Array.get p 2) in
+                let k := Array.length a in
+                if Constr.equal h constr:(@act) then Some (Array.get a 4)
+                else if Constr.equal h constr:(@pas) then Some (Array.get a 3)
+                else if Constr.equal h constr:(@shf) then Some (Array.get a 4)
+                else (if Int.equal k 0 then None else None)) in
+      (match e with
+       | Some e => (match is_app constr:(@ext_here) 2 e with Some _ => here_desc (Array.get p 3) | None => false end)
+       | None => false
+       end)
+  | None => Constr.equal x constr:(tt)
+  end.
+
+Ltac2 is_refl (pf : constr) : bool :=
+  let (h, _) := Names.split_app pf in Constr.equal h constr:(@eq_refl).
+
 Ltac2 rec empty_subs () : unit :=
   let sc := { contents := [] } in
   let app5 b sb := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; sb; Array.get b (Int.sub (Array.length b) 1)] in
@@ -848,9 +824,16 @@ Ltac2 rec empty_subs () : unit :=
       (fun b => app5 b (Names.app constr:(@up) (sub_arr b 4 8)));
     matches_of pat:(?a ?b ?c ?d (@mksub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z) [@a; @b; @c; @d; @e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @z]
       (fun b => app5 b (Names.app constr:(@mksub) (sub_arr b 4 12)));
-    matches_of pat:(@amorph ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14) [@e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @e13; @e14]
+    matches_where pat:(@amorph ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14) [@e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @e13; @e14]
+      (* at the root: left to the nodes *)
+      (fun b => match is_app constr:(@top_step) 10 (Array.get b 12) with Some y => Bool.neg (here_desc (Array.get y 9)) | None => true end)
       (fun b => Names.app constr:(@amorph) (Array.to_list b)) ] in
-  let xs := List.flat_map (fun c => match empty_one sc c with Some (r, pf) => [(c, r, pf)] | None => [] end) cs in
+  let xs := List.flat_map (fun c => match empty_one sc c with
+                                     | Some (r, pf) =>
+                                         (* a variable at the root: left to the nodes, by conversion *)
+                                         if (if is_refl pf then match amorph_parts c with Some _ => true | None => false end else false)
+                                         then [] else [(c, r, pf)]
+                                     | None => [] end) cs in
   match xs with
   | [] => ()
   | _ =>
@@ -859,6 +842,76 @@ Ltac2 rec empty_subs () : unit :=
       Names.rb_flush bt;
       empty_subs ()
   end.
+
+(** [c] with every substitution in it a node, top-down: a node's term,
+    and its adjustment when the matcher finds a substitution in it, at
+    once.  Under binders, nothing (a term there may have free
+    variables). *)
+Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
+  if Names.is_lit li c then c else
+  let as_node :=
+    if Int.equal d 0 then
+      match amorph_parts c with
+      | Some _ =>
+          (* a variable's substitution at the root, by conversion *)
+          (match empty_one sc c with
+           | Some (r, pf) => if is_refl pf then Some (node_deep sc li ps 0 r) else None
+           | None => None
+           end)
+      | None =>
+      match kl_app c with
+      | Some (f, _, _, _, sb, t) =>
+          (match sub_sort sb with
+           | Some _ =>
+               (match gs_of sb with
+                | Some g =>
+                    let t' := node_deep sc li ps 0 t in
+                    let a' := if has ps (g.(g_a)) then node_deep sc li ps 0 (g.(g_a)) else g.(g_a) in
+                    Some (node_of sc f { g with g_a := a' } t')
+                | None => None
+                end)
+           | None =>
+               (* the record [on] computes to, at the root: by conversion *)
+               (match record_parts sb with
+                | Some _ =>
+                    (match empty_one sc c with
+                     | Some (r, pf) => if is_refl pf then Some (node_deep sc li ps 0 r) else None
+                     | None => None
+                     end)
+                | None => None
+                end)
+           end)
+      | None => None
+      end
+      end
+    else None in
+  match as_node with
+  | Some n => n
+  | None => Constr.Unsafe.map_with_binders (fun d _ => Int.add d 1) (node_deep sc li ps) d c
+  end.
+
+Ltac2 nodes () : unit :=
+  let sc := { contents := [] } in
+  let li := Names.lit_inds () in
+  let ps := sub_pats () in
+  change_all pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
+    (fun b =>
+       let gsb := Names.app constr:(@gsub) (sub_arr b 4 12) in
+       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; gsb; Array.get b 16] in
+       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
+  change_all pat:(?a ?b ?c ?d (@asub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11) ?z)
+    (fun b =>
+       let asb := Names.app constr:(@asub) (sub_arr b 4 11) in
+       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; asb; Array.get b 15] in
+       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
+  change_all pat:(@amorph ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14)
+    (fun b =>
+       let c := Names.app constr:(@amorph) (Array.to_list b) in
+       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
+  change_all pat:(?a ?b ?c ?d (@mksub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
+    (fun b =>
+       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@mksub) (sub_arr b 4 12); Array.get b 16] in
+       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c).
 
 (** ** Commuting: a substitution of [gj] outside one of [gi], pushed in
 
@@ -988,7 +1041,21 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
   end
   end.
 
+(** The number of sorts of the syntax of some substitution in the goal. *)
+Ltac2 goal_sorts () : int option :=
+  match Control.case (fun () => Pattern.matches_subterm pat:(@asub ?n _ _ _ _ _ _ _ _ _ _) (Control.goal ())) with
+  | Val ((_, b), _) => (match b with (_, n) :: _ => int_of_nat n | [] => None end)
+  | Err _ =>
+      match Control.case (fun () => Pattern.matches_subterm pat:(@gsub ?n _ _ _ _ _ _ _ _ _ _ _) (Control.goal ())) with
+      | Val ((_, b), _) => (match b with (_, n) :: _ => int_of_nat n | [] => None end)
+      | Err _ => None
+      end
+  end.
+
 Ltac2 rec commute_subs () : unit :=
+  (* one sort: nothing to commute *)
+  match goal_sorts () with Some 1 => () | Some 0 => () | None => () | _ => commute_subs_go () end
+with commute_subs_go () : unit :=
   let sc := { contents := [] } in
   (* the term a substitution of another sort *)
   let other b k s := match kl_app (Array.get b k) with
@@ -1012,7 +1079,7 @@ Ltac2 rec commute_subs () : unit :=
       let bt := Names.new_rb () in
       List.iter (fun (c, r, pf) => Names.rb_push bt c r pf) xs;
       Names.rb_flush bt;
-      commute_subs ()
+      commute_subs_go ()
   end.
 
 (** ** Back: the nodes as the user's substitutions *)
