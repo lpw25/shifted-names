@@ -1,7 +1,7 @@
 (** Substitution by an adjustment on the one-sort core, on System F. *)
 From Stdlib Require Import List StrictProp String Lia.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
-From ShiftedNames.Core Require Import Single SingleLaws SingleSubst SingleSubstLaws SingleComp.
+From ShiftedNames.Core Require Import GPMap Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak.
 From ShiftedNames.Tests Require Import SingleTests.
 Import ListNotations.
 Open Scope string_scope.
@@ -68,3 +68,15 @@ Example tysub_comp {N M P} Bo (a : adj (pterm sysF 0 Bo) N M) (b : adj (pterm sy
     (t : tm @ restr (f_mask tm_s) 2 (upd 2 0 N Bo)) :
   kl_tm (tysub Bo b tm_s) (kl_tm (tysub Bo a tm_s) t) = kl_tm (tysub Bo (compose b a) tm_s) t.
 Proof. exact (asub_comp sysF 0 stt Bo csF ksF sysF_all sysF_vars b a tm_s kl_tm tm_laws _ _ _ t). Qed.
+
+(** Under a type binder, a term substitution is that of the adjustment
+    whose payloads are weakened past it. *)
+Example tmsub_tlam {N M} Bo (a : adj (pterm sysF 1 Bo) N M) (u : tm (S (first Bo)) N) :
+  kl_tm (tmsub Bo a tm_s) (tlam u)
+  = tlam (kl_tm (tmsub (upd 2 0 (S (get 2 0 Bo)) Bo) (pmap (wkp sysF 1 csF ksF Bo _ (lebo_S 1 0 Bo)) a) tm_s) u).
+Proof. cbn [kl_tm]; f_equal; apply (asub_other sysF 1 stt csF ksF sysF_all sysF_vars Bo _ (lebo_S 1 0 Bo) a tm_s kl_tm tm_laws). Qed.
+
+(** The weakened payloads compute. *)
+Goal kl_tm (tmsub (upd 2 0 (S (get 2 0 Bo1)) Bo1) (pmap (wkp sysF 1 csF ksF Bo1 _ (lebo_S 1 0 Bo1)) a1) tm_s) (tmvar (fvar "x" 0))
+     = lam (tyvar (@bvar 2 1 stt)) (tmvar (fvar "y" 0)).
+Proof. reflexivity. Qed.
