@@ -56,10 +56,10 @@ Proof. pose proof tm_laws; kleisli_syntax. Qed.
 Notation sub N M := (adj tm N M).
 
 Declare Scope tm_scope.
-Notation "t [ a ]" := (kl (gsub lamS 0 stt (pair 0 tt) csL kl (a : adj tm _ _) tm_s (pair 0 tt)) t : tm _)
+Notation "t [ a ]" := (kl (asub lamS 0 stt (pair 0 tt) csL kl (a : adj tm _ _) tm_s) t : tm _)
   (at level 1, left associativity, only parsing) : tm_scope.
 Open Scope tm_scope.
-Notation "t [ a ]" := (kl (gsub _ _ _ _ _ _ a _ _) t)
+Notation "t [ a ]" := (kl (asub _ _ _ _ _ _ a _) t)
   (at level 1, left associativity, format "t  [ a ]", only printing).
 
 (** The substitution law: [t [a]] is its substitution, by conversion. *)

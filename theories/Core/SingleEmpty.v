@@ -13,10 +13,6 @@ From ShiftedNames.Core Require Import Trie Label Var Counts Based Skew ATrie Rep
   Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak SingleCommute SingleNamesLaws.
 Import ListNotations.
 
-(** [a] lifted past [d] binders. *)
-Fixpoint liftn {T : nat -> Type} (d : nat) {N M} (a : adj T N M) : adj T (d + N) (d + M) :=
-  match d with 0 => a | S d => lift (liftn d a) end.
-
 Section Empty.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
 Local Notation Fi := (fnth sig gi).
@@ -24,39 +20,6 @@ Local Notation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs) (Hv : kl_vars sig ks cs).
 Local Notation kl := (kget sig sig gi ks).
 
-Section Bo.
-Context (Bo : vec n).
-Local Notation dstep := (dstep sig gi Bo).
-Local Notation dext := (SingleSubst.dext sig gi Bo).
-Local Notation pres := (pres sig gi Ht Bo kl).
-Local Notation vres := (vres sig gi cs).
-Local Notation amorph := (amorph sig gi Ht Bo cs kl).
-Local Notation apres_ext := (apres_ext sig gi Ht Bo cs ks HA).
-
-Lemma vK_lift {Kx L0 k l} (e : vext (S Kx) (S L0) k l) : Is_true_s (Nat.eqb k (S (vd e) + Kx)).
-Proof. pose proof (vext_K e); apply Is_true_s_intro, Nat.eqb_eq; lia. Qed.
-
-Lemma vL_lift {Kx L0 k l} (e : vext (S Kx) (S L0) k l) : Is_true_s (Nat.eqb l (S (vd e) + L0)).
-Proof. pose proof (vext_L e); apply Is_true_s_intro, Nat.eqb_eq; lia. Qed.
-
-(** One binder fewer of the sort, crossed: the same step, one up. *)
-Definition dlift {Kx L0 K L} (d : dstep (S Kx) (S L0) K L) : dstep Kx L0 K L :=
-  mkd (mkvext (S (vd (de d))) (vK_lift (de d)) (vL_lift (de d))) (dge d).
-
-(** The morphism of [a] is that of [a] lifted [d] times, [d] binders of
-    the sort fewer crossed. *)
-Lemma amorph_liftn d : forall {N M} (b : adj (pterm sig gi Bo) N M) {K L} (d1 : dstep N M K L) (d2 : dstep (d + N) (d + M) K L) v,
-  vd (de d1) = d + vd (de d2) -> amorph b K L d1 v = amorph (liftn d b) K L d2 v.
-Proof.
-  induction d as [|d IH]; intros N M b K L d1 d2 v E.
-  - cbn [liftn]; change (0 + N) with N in d2; change (0 + M) with M in d2; rewrite (dstep_eq sig gi Bo d1 d2 E); reflexivity.
-  - cbn [liftn].
-    transitivity (amorph (liftn d b) K L (dlift d2) v).
-    + apply IH; unfold dlift; cbn [de vd]; match goal with |- _ = _ + S ?x => match type of E with _ = _ + ?y => change x with y end end; lia.
-    + exact (gtop_lift2 _ _ dstep dext _ vres pres apres_ext (liftn d b) (dlift d2) d2 eq_refl (fun u m => eq_refl) v).
-Qed.
-
-End Bo.
 
 (** Substitution along any step is substitution at the root, [a] lifted
     past the sort's binders crossed and its payloads weakened past the
@@ -76,7 +39,7 @@ Proof.
     set (dm := mkd (de (top_step sig gi Ht Bo y1)) (dge (top_step sig gi Ht Bo' y2)) : dstep sig gi Bo' N M K' Lm).
     transitivity (amorph sig gi Ht Bo' cs kl (pmap (wkp sig gi cs ks Bo Bo' Hle) a) K' Lm dm v).
     + apply (other_gen sig gi Ht cs ks HA Hv Bo Bo' Hle (S (nnest (radj_n (adj_raw a))))); [lia|reflexivity|reflexivity].
-    + apply amorph_liftn; cbn [dm de top_step vd].
+    + apply (amorph_liftn sig gi Ht cs ks HA Bo'); cbn [dm de top_step vd].
       destruct (kd_eqs _ y1 gi Hgm Hgn) as [E1 _]; destruct (kd_eqs _ y2 gi Hgm Hgn) as [E2 _].
       cbn [SingleSubst.araw rB] in E1, E2; rewrite (get_gi sig gi Ht) in E1, E2.
       pose proof (eq_trans (eq_sym E1) E2) as Z.
@@ -98,7 +61,7 @@ Proof.
   destruct (Nat.eq_dec o gi) as [->|Hne].
   - rewrite (asub_var_gi sig gi Ht Bo cs ks a y1), (asub_var_gi sig gi Ht Bo cs ks _ y2).
     pose proof (Is_true_s_elim Ht) as Hgm; pose proof (gi_lt2 sig gi Ht) as Hgn.
-    apply amorph_liftn; cbn [de top_step vd].
+    apply (amorph_liftn sig gi Ht cs ks HA Bo); cbn [de top_step vd].
     destruct (kd_eqs _ y1 gi Hgm Hgn) as [E1 _]; destruct (kd_eqs _ y2 gi Hgm Hgn) as [E2 _].
     cbn [SingleSubst.araw rB] in E1, E2; rewrite (get_gi sig gi Ht) in E1, E2.
     pose proof (eq_trans (eq_sym E1) E2) as Z.

@@ -79,17 +79,17 @@ Proof. pose proof ty_laws; pose proof tm_laws; kleisli_syntax. Qed.
 Notation tsub N M := (adj ty N M).
 Notation sub N K K' := (adj (tm N) K K').
 
-Notation "A [ a ]" := (kl_ty (gsub sysF 0 stt (pair 0 tt) csF kl_ty (a : adj ty _ _) ty_s (pair 0 tt)) A : ty _)
+Notation "A [ a ]" := (kl_ty (asub sysF 0 stt (pair 0 (pair 0 tt)) csF kl_ty (a : adj ty _ _) ty_s) A : ty _)
   (at level 1, left associativity, only parsing).
 Notation "t {{ a }}" := (kl_tm (gsub sysF 0 stt (pair 0 tt) csF kl_ty (a : adj ty _ _) tm_s (pair 0 (pair _ tt))) t : tm _ _)
   (at level 1, left associativity, only parsing).
-Notation "t [[ a ]]" := (kl_tm (gsub sysF 1 stt (pair _ (pair 0 tt)) csF kl_tm (a : adj (tm _) _ _) tm_s (pair 0 (pair 0 tt))) t : tm _ _)
+Notation "t [[ a ]]" := (kl_tm (asub sysF 1 stt (pair _ (pair 0 tt)) csF kl_tm (a : adj (tm _) _ _) tm_s) t : tm _ _)
   (at level 1, left associativity, only parsing).
-Notation "A [ a ]" := (kl_ty (gsub _ 0 _ _ _ _ a _ _) A)
+Notation "A [ a ]" := (kl_ty (asub _ 0 _ _ _ _ a _) A)
   (at level 1, left associativity, format "A  [ a ]", only printing).
 Notation "t {{ a }}" := (kl_tm (gsub _ 0 _ _ _ _ a _ _) t)
   (at level 1, left associativity, format "t  {{ a }}", only printing).
-Notation "t [[ a ]]" := (kl_tm (gsub _ 1 _ _ _ _ a _ _) t)
+Notation "t [[ a ]]" := (kl_tm (asub _ 1 _ _ _ _ a _) t)
   (at level 1, left associativity, format "t  [[ a ]]", only printing).
 
 (** ** Type substitution in terms *)

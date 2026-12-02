@@ -117,12 +117,12 @@ Proof. pose proof val_laws; kleisli_syntax. Qed.
 Notation vsub N M := (adj val N M).
 
 Declare Scope cbpv_scope.
-Notation "v [ a ]" := (kl_val (gsub cbS 0 stt (pair 0 tt) csC kl_val (a : adj val _ _) val_s (pair 0 tt)) v : val _)
+Notation "v [ a ]" := (kl_val (asub cbS 0 stt (pair 0 tt) csC kl_val (a : adj val _ _) val_s) v : val _)
   (at level 1, left associativity, only parsing) : cbpv_scope.
 Notation "c {{ a }}" := (kl_comp (gsub cbS 0 stt (pair 0 tt) csC kl_val (a : adj val _ _) comp_s (pair 0 tt)) c : comp _)
   (at level 1, left associativity, only parsing) : cbpv_scope.
 Open Scope cbpv_scope.
-Notation "v [ a ]" := (kl_val (gsub _ _ _ _ _ _ a _ _) v) (at level 1, left associativity, format "v  [ a ]", only printing).
+Notation "v [ a ]" := (kl_val (asub _ _ _ _ _ _ a _) v) (at level 1, left associativity, format "v  [ a ]", only printing).
 Notation "c {{ a }}" := (kl_comp (gsub _ _ _ _ _ _ a _ _) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
 
 (** ** [names] *)

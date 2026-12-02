@@ -108,20 +108,20 @@ Notation tsub R N M := (adj (ty R) N M).
 Notation sub R N K K' := (adj (tm R N) K K').
 
 Declare Scope rg_scope.
-Notation "A [ a ]" := (kl_ty (gsub rgS 1 stt (pair _ (pair 0 tt)) csR kl_ty (a : adj (ty _) _ _) ty_s (pair 0 (pair 0 tt))) A : ty _ _)
+Notation "A [ a ]" := (kl_ty (asub rgS 1 stt (pair _ (pair 0 (pair 0 tt))) csR kl_ty (a : adj (ty _) _ _) ty_s) A : ty _ _)
   (at level 1, left associativity, only parsing) : rg_scope.
 Notation "A ⦃ r ⦄" := (kl_ty (gsub rgS 0 stt (pair 0 tt) csR kl_rg (r : adj rg _ _) ty_s (pair 0 (pair _ tt))) A : ty _ _)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t [[ a ]]" := (kl_tm (gsub rgS 2 stt (pair _ (pair _ (pair 0 tt))) csR kl_tm (a : adj (tm _ _) _ _) tm_s (pair 0 (pair 0 (pair 0 tt)))) t : tm _ _ _)
+Notation "t [[ a ]]" := (kl_tm (asub rgS 2 stt (pair _ (pair _ (pair 0 tt))) csR kl_tm (a : adj (tm _ _) _ _) tm_s) t : tm _ _ _)
   (at level 1, left associativity, only parsing) : rg_scope.
 Notation "t {{ a }}" := (kl_tm (gsub rgS 1 stt (pair _ (pair 0 tt)) csR kl_ty (a : adj (ty _) _ _) tm_s (pair 0 (pair 0 (pair _ tt)))) t : tm _ _ _)
   (at level 1, left associativity, only parsing) : rg_scope.
 Notation "t ⦃⦃ r ⦄⦄" := (kl_tm (gsub rgS 0 stt (pair 0 tt) csR kl_rg (r : adj rg _ _) tm_s (pair 0 (pair _ (pair _ tt)))) t : tm _ _ _)
   (at level 1, left associativity, only parsing) : rg_scope.
 Open Scope rg_scope.
-Notation "A [ a ]" := (kl_ty (gsub _ 1 _ _ _ _ a _ _) A) (at level 1, left associativity, format "A  [ a ]", only printing).
+Notation "A [ a ]" := (kl_ty (asub _ 1 _ _ _ _ a _) A) (at level 1, left associativity, format "A  [ a ]", only printing).
 Notation "A ⦃ r ⦄" := (kl_ty (gsub _ 0 _ _ _ _ r _ _) A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
-Notation "t [[ a ]]" := (kl_tm (gsub _ 2 _ _ _ _ a _ _) t) (at level 1, left associativity, format "t  [[ a ]]", only printing).
+Notation "t [[ a ]]" := (kl_tm (asub _ 2 _ _ _ _ a _) t) (at level 1, left associativity, format "t  [[ a ]]", only printing).
 Notation "t {{ a }}" := (kl_tm (gsub _ 1 _ _ _ _ a _ _) t) (at level 1, left associativity, format "t  {{ a }}", only printing).
 Notation "t ⦃⦃ r ⦄⦄" := (kl_tm (gsub _ 0 _ _ _ _ r _ _) t) (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
 

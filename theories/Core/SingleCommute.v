@@ -286,6 +286,52 @@ Proof. intros -> -> ->; symmetry; apply shc_shc. Qed.
 Lemma dstep_eq0 {n} {sig : list (fam n)} {gi Bo Kx L0 K L} (d1 d2 : dstep sig gi Bo Kx L0 K L) : vd (de d1) = vd (de d2) -> d1 = d2.
 Proof. destruct d1 as [[v1 a1 b1] g1], d2 as [[v2 a2 b2] g2]; cbn; intros ->; reflexivity. Qed.
 
+(** [a] lifted past [d] binders. *)
+Fixpoint liftn {T : nat -> Type} (d : nat) {N M} (a : adj T N M) : adj T (d + N) (d + M) :=
+  match d with 0 => a | S d => lift (liftn d a) end.
+
+Section LiftN.
+Context {n : nat} (sig : list (fam n)) (gi : nat).
+Local Notation Fi := (fnth sig gi).
+Local Notation t := (f_mask Fi).
+Context (Ht : Is_true_s (nthb gi t)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs) (Hv : kl_vars sig ks cs).
+Local Notation kl := (kget sig sig gi ks).
+
+Section Bo.
+Context (Bo : vec n).
+Local Notation dstep := (dstep sig gi Bo).
+Local Notation dext := (SingleSubst.dext sig gi Bo).
+Local Notation pres := (pres sig gi Ht Bo kl).
+Local Notation vres := (vres sig gi cs).
+Local Notation amorph := (amorph sig gi Ht Bo cs kl).
+Local Notation apres_ext := (apres_ext sig gi Ht Bo cs ks HA).
+
+Lemma vK_lift {Kx L0 k l} (e : vext (S Kx) (S L0) k l) : Is_true_s (Nat.eqb k (S (vd e) + Kx)).
+Proof. pose proof (vext_K e); apply Is_true_s_intro, Nat.eqb_eq; lia. Qed.
+
+Lemma vL_lift {Kx L0 k l} (e : vext (S Kx) (S L0) k l) : Is_true_s (Nat.eqb l (S (vd e) + L0)).
+Proof. pose proof (vext_L e); apply Is_true_s_intro, Nat.eqb_eq; lia. Qed.
+
+(** One binder fewer of the sort, crossed: the same step, one up. *)
+Definition dlift {Kx L0 K L} (d : dstep (S Kx) (S L0) K L) : dstep Kx L0 K L :=
+  mkd (mkvext (S (vd (de d))) (vK_lift (de d)) (vL_lift (de d))) (dge d).
+
+(** The morphism of [a] is that of [a] lifted [d] times, [d] binders of
+    the sort fewer crossed. *)
+Lemma amorph_liftn d : forall {N M} (b : adj (pterm sig gi Bo) N M) {K L} (d1 : dstep N M K L) (d2 : dstep (d + N) (d + M) K L) v,
+  vd (de d1) = d + vd (de d2) -> amorph b K L d1 v = amorph (liftn d b) K L d2 v.
+Proof.
+  induction d as [|d IH]; intros N M b K L d1 d2 v E.
+  - cbn [liftn]; change (0 + N) with N in d2; change (0 + M) with M in d2; rewrite (dstep_eq0 d1 d2 E); reflexivity.
+  - cbn [liftn].
+    transitivity (amorph (liftn d b) K L (dlift d2) v).
+    + apply IH; unfold dlift; cbn [de vd]; match goal with |- _ = _ + S ?x => match type of E with _ = _ + ?y => change x with y end end; lia.
+    + exact (gtop_lift2 _ _ dstep dext _ vres pres apres_ext (liftn d b) (dlift d2) d2 eq_refl (fun u m => eq_refl) v).
+Qed.
+
+End Bo.
+End LiftN.
+
 (** ** Substituting [a] for [gi], then [b] for [gj] *)
 Section Comm.
 Context {n : nat} (sig : list (fam n)) (gi gj : nat).
@@ -552,6 +598,89 @@ Proof.
     destruct (Nat.ltb o n); [|reflexivity].
     rewrite !get_upd; destruct (Nat.eqb o gi); [rewrite Nat.sub_diag, shc_0; reflexivity|].
     rewrite (Hsame o Hoj), Nat.sub_diag, shc_0; reflexivity.
+Qed.
+
+(** When [a]'s payloads are [d] past [b]'s scope in [gj]: [b] on a
+    payload is [b] lifted [d] times. *)
+Lemma bmap_liftn d (HN : get n gj Ba = d + N) (Hsame : forall o, o <> gj -> get n o Ba' = get n o Ba) k u
+    (x : kdesc ti (actat gj) (upd n gj (d + N) Bb) (upd n gj (d + M) Bb) (restr ti n (upd n gi k Ba)) (restr ti n (upd n gi k Ba'))) :
+  bmap k u = kli gj _ _ (rsub (araw sig gj Htj Bb cs klj (liftn d b)) x) u.
+Proof.
+  unfold bmap; apply (kl_eq sig ks cs HA (kl_all_get sig ks cs HA gi)).
+  intros o Ho Hb K' Lm y1 y2 v.
+  pose proof (f_mask_lt _ _ (Is_true_s_elim Hb)) as Hon; pose proof (Is_true_s_elim Hb) as Hbo.
+  assert (Ngij : Nat.eqb gj gi = false) by (apply Nat.eqb_neq; auto).
+  destruct (Nat.eq_dec o gj) as [->|Hoj].
+  - rewrite (at_var_act sig (rsub (braw_k k) y1) Hb (cg sig cs gj) v) by (cbn [rsub sS braw_k braw rS]; exact (bmode sig gj Htj)).
+    rewrite (asub_var_gi sig gj Htj Bb cs ks (liftn d b) y2).
+    cbn [rsub sp sx braw_k braw rp].
+    apply (amorph_liftn sig gj Htj cs ks HA Bb d); cbn [bstep top_step de vd].
+    rewrite get_upd, Ngij, HN.
+    pose proof (kd_depth_eq _ y1 y2 gj Hbo Hon) as Ed.
+    cbn [braw_k braw araw rB] in Ed; rewrite !get_upd, Ngij, Nat.eqb_refl in Ed.
+    apply Nat.ltb_lt in Hon as Hon'; rewrite Hon' in Ed. specialize (Ed HN).
+    match type of Ed with ?x = ?y => match goal with |- ?x' + _ = _ + ?y' => change x' with x; change y' with y end end.
+    lia.
+  - assert (Hm : isact (nthm o (sS (rsub (braw_k k) y1))) = false)
+      by (cbn [rsub sS braw_k braw rS]; rewrite nthm_amodes, Nat.add_0_r; apply Nat.eqb_neq in Hoj; rewrite Hoj; destruct (Nat.ltb o n); reflexivity).
+    destruct (at_var_ren sig (rsub (braw_k k) y1) Hb (cg sig cs o) v Hm) as (w1 & E1 & R1).
+    destruct (asub_var_o sig gj Htj Bb cs ks (liftn d b) y2 Hb (cg sig cs o) v Hoj) as (w2 & E2 & R2).
+    rewrite E1, E2; f_equal; apply var_eq; rewrite R1, R2.
+    cbn [rsub sS sB sM braw_k braw rS rB rM]; rewrite nthm_amodes, Nat.add_0_r.
+    apply Nat.eqb_neq in Hoj as Hoj'; rewrite Hoj'.
+    destruct (Nat.ltb o n); [|reflexivity].
+    rewrite !get_upd; destruct (Nat.eqb o gi); [rewrite Nat.sub_diag, shc_0; reflexivity|].
+    rewrite (Hsame o Hoj), Nat.sub_diag, shc_0; reflexivity.
+Qed.
+
+(** When neither sort's payloads have the other's sort: the two
+    substitutions swap, neither changing the other's payloads. *)
+Theorem asub_swap (Hfr' : nthb gj ti = false) (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {Na Ma}
+    (a : adj (pterm sig gi Ba) Na Ma) {K Lm Lm' L}
+    (x1 : kdesc (f_mask F) (actat gi) (upd n gi Na Ba) (upd n gi Ma Ba) K Lm)
+    (x2 : kdesc (f_mask F) (actat gj) (upd n gj N Bb) (upd n gj M Bb) Lm L)
+    (x3 : kdesc (f_mask F) (actat gj) (upd n gj N Bb) (upd n gj M Bb) K Lm')
+    (x4 : kdesc (f_mask F) (actat gi) (upd n gi Na Ba) (upd n gi Ma Ba) Lm' L) tm :
+  k gj Lm L (rsub arawb x2) (k gi K Lm (rsub (araw sig gi Hti Ba cs kli a) x1) tm)
+  = k gi Lm' L (rsub (araw sig gi Hti Ba cs kli a) x4) (k gj K Lm' (rsub arawb x3) tm).
+Proof.
+  refine (kl_sq _ _ _ _ _ HF gi gj gj gi (araw sig gi Hti Ba cs kli a) arawb arawb (araw sig gi Hti Ba cs kli a)
+            _ K Lm Lm' L x1 x2 x3 x4 tm).
+  intros o Ho Hb K' Lm1 Lm2 L1 y1 y2 y3 y4 v.
+  pose proof (f_mask_lt _ _ (Is_true_s_elim Hb)) as Hon; pose proof (Is_true_s_elim Hb) as Hbo.
+  assert (Ngij : Nat.eqb gi gj = false) by (apply Nat.eqb_neq; exact Hij).
+  destruct (Nat.eq_dec o gi) as [->|Hoi].
+  - (* [b] passive on [gi]'s family *)
+    assert (Hpas : allpas (n := n) ti (actat gj)).
+    { intros j _ Hj'; rewrite nthm_actat; destruct (Nat.eqb_spec j gj) as [->|]; [rewrite Hfr' in Hj'; discriminate|reflexivity]. }
+    rewrite (asub_var_gi sig gi Hti Ba cs ks a y1).
+    destruct (asub_var_o sig gj Htj Bb cs ks b y3 Hb (cg sig cs gi) v Hij) as (w & Ew & Rw).
+    rewrite Ew, (kl_var_o sig cs ks Hv _ Hti).
+    pose proof (allpas_eq y2 Hpas) as E2; pose proof (allpas_eq y3 Hpas) as E3; subst Lm1 Lm2.
+    rewrite (kl_id _ _ _ _ _ (kl_all_get sig ks cs HA gi) gj arawb L1 y2 Hpas).
+    rewrite (asub_var_gi sig gi Hti Ba cs ks a y4).
+    assert (Evw : w = v) by (apply var_eq; exact Rw). subst w.
+    rewrite (dstep_eq0 (top_step sig gi Hti Ba y1) (top_step sig gi Hti Ba y4)); [reflexivity|].
+    cbn [top_step de vd]; apply (kd_depth_eq _ y1 y4 gi Hbo Hon); reflexivity.
+  - destruct (Nat.eq_dec o gj) as [->|Hoj].
+    + (* [a] passive on [gj]'s family *)
+      assert (Hpas : allpas (n := n) (f_mask (fnth sig gj)) (actat gi)).
+      { intros j _ Hj'; rewrite nthm_actat; destruct (Nat.eqb_spec j gi) as [->|]; [rewrite Hfr in Hj'; discriminate|reflexivity]. }
+      destruct (asub_var_o sig gi Hti Ba cs ks a y1 Hb (cg sig cs gj) v (fun E => Hij (eq_sym E))) as (w & Ew & Rw).
+      rewrite Ew, (kl_var_o sig cs ks Hv _ Htj), (asub_var_gi sig gj Htj Bb cs ks b y2).
+      rewrite (asub_var_gi sig gj Htj Bb cs ks b y3).
+      pose proof (allpas_eq y1 Hpas) as E1; pose proof (allpas_eq y4 Hpas) as E4; subst Lm1 Lm2.
+      rewrite (kl_id _ _ _ _ _ (kl_all_get sig ks cs HA gj) gi (araw sig gi Hti Ba cs kli a) L1 y4 Hpas).
+      assert (Evw : w = v) by (apply var_eq; exact Rw). subst w.
+      rewrite (dstep_eq0 (top_step sig gj Htj Bb y2) (top_step sig gj Htj Bb y3)); [reflexivity|].
+      cbn [top_step de vd]; apply (kd_depth_eq _ y2 y3 gj Hbo Hon); reflexivity.
+    + destruct (asub_var_o sig gi Hti Ba cs ks a y1 Hb (cg sig cs o) v Hoi) as (w1 & E1 & R1).
+      rewrite E1, (kl_var_o sig cs ks Hv _ Hb).
+      destruct (asub_var_o sig gj Htj Bb cs ks b y2 Hb (cg sig cs o) w1 Hoj) as (w2 & E2 & R2).
+      destruct (asub_var_o sig gj Htj Bb cs ks b y3 Hb (cg sig cs o) v Hoj) as (w3 & E3 & R3).
+      rewrite E2, E3, (kl_var_o sig cs ks Hv _ Hb).
+      destruct (asub_var_o sig gi Hti Ba cs ks a y4 Hb (cg sig cs o) w3 Hoi) as (w4 & E4 & R4).
+      rewrite E4; f_equal; apply var_eq; rewrite R2, R1, R4, R3; reflexivity.
 Qed.
 
 End Comm.
