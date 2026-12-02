@@ -3,7 +3,7 @@
     variable shifted), and a type substituted into a term. *)
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax.
-From ShiftedNames.Core Require Import Multi MultiLaws MultiSubst MultiPMap MultiComp.
+From ShiftedNames.Core Require Import GPMap Multi MultiLaws MultiSubst MultiPMap MultiComp.
 Import ListNotations.
 Open Scope string_scope.
 
