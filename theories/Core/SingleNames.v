@@ -31,6 +31,29 @@ From Ltac2 Require Import Ltac2 RedFlags.
 Set Default Proof Mode "Classic".
 Import ListNotations.
 
+(** [cbn] leaves adjustments as written: it would unfold their builders
+    at every copy of an adjustment (one at each variable a substitution
+    reaches) only to fold them back. *)
+Arguments identity : simpl never.
+Arguments compose : simpl never.
+Arguments out_bound : simpl never.
+Arguments out_free : simpl never.
+Arguments in_bound : simpl never.
+Arguments in_free : simpl never.
+Arguments in_look_free : simpl never.
+Arguments in_look_bound : simpl never.
+Arguments cform_id : simpl never.
+Arguments cform : simpl never.
+Arguments cnil : simpl never.
+Arguments cent : simpl never.
+Arguments cbnd : simpl never.
+Arguments csub : simpl never.
+Arguments csubb : simpl never.
+Arguments csuba : simpl never.
+Arguments csubba : simpl never.
+Arguments cren : simpl never.
+Arguments crenb : simpl never.
+
 (** ** The laws a syntax gives *)
 Class Syn {n} (sig : list (fam n)) (ks : klts sig sig) (cs : ctors sig 0) : Prop := {
   syn_all : kl_all sig ks cs;
@@ -323,6 +346,13 @@ Ltac2 gs_of (c : constr) : gs option :=
       end
   end.
 
+(** The sort of a [gsub] or an [asub], read cheaply. *)
+Ltac2 sub_sort (sb : constr) : constr option :=
+  match is_app constr:(@gsub) 12 sb with
+  | Some x => Some (Array.get x 2)
+  | None => match is_app constr:(@asub) 11 sb with Some x => Some (Array.get x 2) | None => None end
+  end.
+
 (** The payloads' scopes, the substituted sort's at [0]. *)
 Ltac2 canon_bi (g : gs) : constr list := set_nth (g.(g_bi)) (cnt_before (g.(g_ti)) (g.(g_gii))) constr:(O).
 
@@ -418,31 +448,67 @@ Ltac2 node_of (sc : ((constr * constr) * syn) list ref) (f : constr) (g : gs) (t
     univs_fam term tv sub l tT ts;
     Names.app constr:(@fsubst) [term; tv; sub; l; tT; ts; fl; g.(g_nn); g.(g_mm); g.(g_a); t].
 
-Ltac2 rec to_node (sc : ((constr * constr) * syn) list ref) (c : constr) : constr option :=
+Ltac2 to_node (sc : ((constr * constr) * syn) list ref) (c : constr) : constr option :=
   match kl_app c with
   | Some (f, _, _, _, sb, t) =>
       match (match is_app constr:(@gsub) 12 sb with Some x => Some x | None => is_app constr:(@asub) 11 sb end) with
-      | Some _ =>
-          (* a chain [t [a₁] … [aₙ]] at once: the term converted too *)
-          let t' := match to_node sc t with Some n => n | None => t end in
-          match gs_of sb with Some g => Some (node_of sc f g t') | None => None end
+      | Some _ => match gs_of sb with Some g => Some (node_of sc f g t) | None => None end
       | None => None
       end
   | None => None
   end.
 
+(** [c] with every substitution in it a node, innermost first: nested
+    ones (in a chain, or in an adjustment's terms) at once. *)
+Ltac2 has (ps : pattern list) (c : constr) : bool :=
+  List.exist (fun p => match Control.case (fun () => Pattern.matches_subterm p c) with Val _ => true | Err _ => false end) ps.
+
+Ltac2 sub_pats () : pattern list :=
+  [pat:(@asub _ _ _ _ _ _ _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)].
+
+(** [c] with every substitution in it a node, top-down: a node's term,
+    and its adjustment when the matcher finds a substitution in it, at
+    once.  Under binders, nothing (a term there may have free
+    variables). *)
+Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
+  if Names.is_lit li c then c else
+  let as_node :=
+    if Int.equal d 0 then
+      match kl_app c with
+      | Some (f, _, _, _, sb, t) =>
+          (match sub_sort sb with
+           | Some _ =>
+               (match gs_of sb with
+                | Some g =>
+                    let t' := node_deep sc li ps 0 t in
+                    let a' := if has ps (g.(g_a)) then node_deep sc li ps 0 (g.(g_a)) else g.(g_a) in
+                    Some (node_of sc f { g with g_a := a' } t')
+                | None => None
+                end)
+           | None => None
+           end)
+      | None => None
+      end
+    else None in
+  match as_node with
+  | Some n => n
+  | None => Constr.Unsafe.map_with_binders (fun d _ => Int.add d 1) (node_deep sc li ps) d c
+  end.
+
 Ltac2 nodes () : unit :=
   let sc := { contents := [] } in
+  let li := Names.lit_inds () in
+  let ps := sub_pats () in
   change_all pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
     (fun b =>
        let gsb := Names.app constr:(@gsub) (sub_arr b 4 12) in
        let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; gsb; Array.get b 16] in
-       if Constr.Unsafe.is_closed c then match to_node sc c with Some n => n | None => c end else c);
+       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
   change_all pat:(?a ?b ?c ?d (@asub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11) ?z)
     (fun b =>
        let asb := Names.app constr:(@asub) (sub_arr b 4 11) in
        let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; asb; Array.get b 15] in
-       if Constr.Unsafe.is_closed c then match to_node sc c with Some n => n | None => c end else c).
+       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c).
 
 (** ** Emptying the descents *)
 
@@ -803,13 +869,6 @@ Ltac2 rec empty_subs () : unit :=
 Ltac2 kg_for (nint : int) (tg : bool list) (ti : bool list) (gii : int) (full : int -> constr) : constr :=
   build_vec (restr_l tg (List.init nint (fun o => if Int.equal o gii then constr:(O) else if nth_bool ti o then constr:(O) else full o))).
 
-(** The sort of a [gsub] or an [asub], read cheaply. *)
-Ltac2 sub_sort (sb : constr) : constr option :=
-  match is_app constr:(@gsub) 12 sb with
-  | Some x => Some (Array.get x 2)
-  | None => match is_app constr:(@asub) 11 sb with Some x => Some (Array.get x 2) | None => None end
-  end.
-
 Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr * constr) option :=
   match kl_app c with
   | None => None
@@ -992,10 +1051,43 @@ Ltac2 to_user (c : constr) : constr option :=
     end
   else None.
 
+(** Top-down, as [node_deep]: the term, and the adjustment when there is
+    a node in it. *)
+Ltac2 rec user_deep (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
+  if Names.is_lit li c then c else
+  let r :=
+    if Int.equal d 0 then
+      match is_app constr:(@kget) 10 c with
+      | Some x =>
+          let sb := Array.get x 8 in
+          let sb' := match is_app constr:(@asub) 11 sb with
+                     | Some y => (if has ps (Array.get y 9) then Array.set y 9 (user_deep li ps 0 (Array.get y 9)) else ());
+                                 Names.app constr:(@asub) (Array.to_list y)
+                     | None =>
+                         match is_app constr:(@gsub) 12 sb with
+                         | Some y => (if has ps (Array.get y 9) then Array.set y 9 (user_deep li ps 0 (Array.get y 9)) else ());
+                                     Names.app constr:(@gsub) (Array.to_list y)
+                         | None => sb
+                         end
+                     end in
+          Array.set x 8 sb';
+          (if has ps (Array.get x 9) then Array.set x 9 (user_deep li ps 0 (Array.get x 9)) else ());
+          to_user (Names.app constr:(@kget) (Array.to_list x))
+      | None => None
+      end
+    else None in
+  match r with
+  | Some u => u
+  | None => Constr.Unsafe.map_with_binders (fun d _ => Int.add d 1)
+              (fun d x => if Int.equal d 0 then (if has ps x then user_deep li ps d x else x) else x) d c
+  end.
+
 Ltac2 post () : unit :=
+  let li := Names.lit_inds () in
+  let ps := [pat:(@kget _ _ _ _ _)] in
   change_all pat:(@kget ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j)
     (fun b => let c := Names.app constr:(@kget) (Array.to_list b) in
-              if Constr.Unsafe.is_closed c then match to_user c with Some u => u | None => c end else c).
+              if Constr.Unsafe.is_closed c then user_deep li ps 0 c else c).
 
 (** The user's variable constructor for the law's [tv]. *)
 Ltac2 var_ctor (vr : constr) : constr list :=
