@@ -1009,10 +1009,33 @@ Ltac2 empty_subs () : unit := empty_subs_if true true.
     and its adjustment when the matcher finds a substitution in it, at
     once.  Under binders, nothing (a term there may have free
     variables). *)
+(** [h] is the constant [r]. *)
+Ltac2 is_const (r : Std.reference) (h : constr) : bool :=
+  match Constr.Unsafe.kind h, r with
+  | Constr.Unsafe.Constant c _, Std.ConstRef c' => Constant.equal c c'
+  | Constr.Unsafe.Constructor c _, Std.ConstructRef c' => Constructor.equal c c'
+  | _, _ => false
+  end.
+
+(** [c] could be a substitution [node_deep] turns into a node: a cheap
+    test on heads, before the full reading. *)
+Ltac2 node_cand (c : constr) : bool :=
+  let (h, args) := Names.split_app c in
+  if is_const reference:(SingleNamesLaws.lsub) h then true
+  else if is_const reference:(gfsub) h then true
+  else if is_const reference:(amorph) h then true
+  else
+    let n := Array.length args in
+    if Int.lt n 5 then false else
+    let (hb, _) := Names.split_app (Array.get args (Int.sub n 2)) in
+    if is_const reference:(gsub) hb then true
+    else if is_const reference:(asub) hb then true
+    else is_const reference:(mksub) hb.
+
 Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
   if Names.is_lit li c then c else
   let as_node :=
-    if Int.equal d 0 then
+    if (if Int.equal d 0 then node_cand c else false) then
       match app_of c with
       | Some (f, g, t) =>
           let t' := node_deep sc li ps 0 t in

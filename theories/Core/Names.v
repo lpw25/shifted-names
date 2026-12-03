@@ -2355,6 +2355,93 @@ Ltac2 with_tails (shared : (constr * constr) list) (ety : constr) (xs : constr l
   let body := wrap 0 (pf (fun i => rel (Int.add i 1)) (fun j => rel (Int.add (Int.add n 1) (Int.sub ns j)))) in
   List.fold_right (fun (ty, v) acc => letin ty v acc) shared body.
 
+(** Sharing the terms [xs] (raw terms, [existT _ k u]) that are
+    applications: each is bound once, by a [let] around a proof, with
+    the terms it contains as variables.  Nested substitutions give terms
+    that contain one another: written out at each level, a proof would
+    be quadratic in the nesting depth, and the kernel would hash and lift
+    it as a tree.  The result: the terms, with each shared one as its
+    variable; a function putting the variables for the terms in a term
+    (data that holds no terms is not visited); and one binding the
+    variables around a proof. *)
+Ltac2 term_sharing (xs : constr list) : constr list * (constr -> constr) * (constr -> constr) :=
+  let ents := List.filter (fun (_, u) =>
+                match Constr.Unsafe.kind u with Constr.Unsafe.App _ _ => Constr.Unsafe.is_closed u | _ => false end)
+                (List.map (fun x => let (_, a) := split_app x in (x, Array.get a 3)) xs) in
+  let n := List.length ents in
+  if Int.le n 1 then (xs, (fun c => c), (fun c => c)) else
+  let ea := Array.of_list ents in
+  let ids := Array.make n @t in
+  let _ := List.fold_left (fun fr i => let id := Fresh.fresh fr @nt in Array.set ids i id; Fresh.Free.add id fr)
+             (Fresh.Free.of_goal ()) (List.init n (fun i => i)) in
+  let heads := List.fold_left (fun acc (_, u) => let (f, _) := split_app u in
+                 if List.exist (Constr.equal f) acc then acc else f :: acc) [] ents in
+  let data := [constr:(String); constr:(Ascii.Ascii); constr:(xO); constr:(xI); constr:(Npos); constr:(S)] in
+  let deps := { contents := [] } in
+  let find c :=
+    let rec go i := if Int.equal i n then None
+                    else let (_, u) := Array.get ea i in if Constr.equal c u then Some i else go (Int.add i 1) in
+    go 0 in
+  let mk k := Constr.Unsafe.make k in
+  let var j := mk (Constr.Unsafe.Var (Array.get ids j)) in
+  let rec abst c :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App f args =>
+        if List.exist (Constr.equal f) data then c else
+        match (if List.exist (Constr.equal f) heads then find c else None) with
+        | Some j => deps.(contents) := j :: deps.(contents); var j
+        | None => mk (Constr.Unsafe.App (abst f) (Array.map abst args))
+        end
+    | Constr.Unsafe.Lambda b body => mk (Constr.Unsafe.Lambda (rebind b) (abst body))
+    | Constr.Unsafe.Prod b body => mk (Constr.Unsafe.Prod (rebind b) (abst body))
+    | Constr.Unsafe.LetIn b v body => mk (Constr.Unsafe.LetIn (rebind b) (abst v) (abst body))
+    | Constr.Unsafe.Cast c0 k t => mk (Constr.Unsafe.Cast (abst c0) k (abst t))
+    | _ => c
+    end
+  with rebind b :=
+    Constr.Binder.unsafe_make (Constr.Binder.name b) (Constr.Binder.relevance b) (abst (Constr.Binder.type b)) in
+  (* each body, with the terms it contains as variables, and those terms *)
+  let bodies := Array.map (fun (_, u) =>
+                  deps.(contents) := [];
+                  let (f, args) := split_app u in
+                  let b := mk (Constr.Unsafe.App f (Array.map abst args)) in
+                  (b, deps.(contents))) ea in
+  (* the order: a term after those it contains; innermost [let] first *)
+  let seen := Array.make n false in
+  let order := { contents := [] } in
+  let rec visit i :=
+    if Array.get seen i then () else
+    (Array.set seen i true;
+     let (_, ds) := Array.get bodies i in
+     List.iter visit ds;
+     order.(contents) := i :: order.(contents)) in
+  List.iter visit (List.init n (fun i => i));
+  let inner := order.(contents) in
+  let tyof x := let (_, a) := split_app x in
+                let (fam, k) := (Array.get a 1, Array.get a 2) in
+                match Constr.Unsafe.kind fam with
+                | Constr.Unsafe.Lambda _ b => Constr.Unsafe.substnl [k] 0 b
+                | _ => app fam [k]
+                end in
+  let rec wrap l acc :=
+    match l with
+    | [] => acc
+    | i :: rest =>
+        let outer := List.map (fun j => Array.get ids j) rest in
+        let (b, _) := Array.get bodies i in
+        let (x, _) := Array.get ea i in
+        let bd := Constr.Binder.unsafe_make (Some (Array.get ids i)) Constr.Binder.Relevant (tyof x) in
+        wrap rest (mk (Constr.Unsafe.LetIn bd (Constr.Unsafe.closenl outer 1 b) acc))
+    end in
+  let close pf := wrap inner (Constr.Unsafe.closenl (List.map (fun j => Array.get ids j) inner) 1 pf) in
+  let vterms := List.map (fun x =>
+                  let (f, a) := split_app x in
+                  match find (Array.get a 3) with
+                  | Some j => app f [Array.get a 0; Array.get a 1; Array.get a 2; var j]
+                  | None => x
+                  end) xs in
+  (vterms, abst, close).
+
 Ltac2 conv_one (bt : rb) (node : constr) : unit :=
   let (_, na) := split_app node in
   let o := node_off node in
@@ -2434,6 +2521,17 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
     rounds sz acc in
   let (nfs, vfs) := rounds 0 ([], []) in
   let en := finish s ty in
+  (* nested substitutions: their terms, which contain one another, are
+     shared in the proofs ([term_sharing]) *)
+  let (abst, close, en) :=
+    match nfs with
+    | [] => ((fun c => c), (fun c => c), en)
+    | _ => let (vts, abst, close) := term_sharing (en.(e_terms)) in
+           let pt := raw_ty ty in
+           (abst, close, { en with e_te := list_of pt vts; e_tt := btree pt vts })
+    end in
+  let nfs := List.map (fun (k, k', ce, kc, mc, c, u', it) => (k, k', ce, kc, mc, abst c, abst u', abst it)) nfs in
+  let vfs := List.map (fun (k, h, i, kw, w, it) => (k, h, i, kw, w, abst it)) vfs in
   let ns := en.(e_ns) in
   let nt := nat_lit ns (en.(e_nt)) in
   let nb := nat_lit ns (en.(e_nb)) in
@@ -2563,7 +2661,7 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
   let node_rewrite a' pf :=
       let hid := fresh @H in
       assert_by hid '(forall v : var $n, drel (lawbase $vr $sub) (rapply (adj_raw $a) (var_raw v)) (rapply (adj_raw $a') (var_raw v)))
-        (fun () => Std.exact_no_check pf);
+        (fun () => Std.exact_no_check (close pf));
       let eid := fresh @E in
       let hh := Control.hyp hid in
       (if fam then
@@ -2587,6 +2685,7 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
   (* a node on a variable rewritten to the term [ux] with the payload
      [b] ([sl_res]); to [ux] itself when [b] is the identity ([sl_id]) *)
   let term_rewrite b kx ux v pf :=
+      let pf := close pf in
       let nt := app constr:(@node_term) [term; vr; sub; lw; n; m; a; v; kx; ux; b; pf] in
       if is_id b then
         rb_push bt node ux '(eq_trans $nt (@node_id $term $vr $sub $lw $kx $ux))
@@ -2655,7 +2754,7 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
           let (at_, args) := env_args [] in
           let q := app '(@g_var_var $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; eh; i; h'; j; hl; hres] in
           let pf := app q args in
-          rb_push bt node '($vr $m $w) (app constr:(@node_var) [term; vr; sub; lw; n; m; a; v; w; pf])
+          rb_push bt node '($vr $m $w) (app constr:(@node_var) [term; vr; sub; lw; n; m; a; v; w; close pf])
       | Some (STerm u sh, res) =>
           let (shd, root) := (sh.(sh_c), sh.(sh_root)) in
           let x := nth_c terms (int_of_n u) in
@@ -2713,7 +2812,7 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
                 app q [refl constr:(braun label) lt; refl '(braun $pt) tt; refl braun_rty at0;
                        hn0; hv; list_of rty rs; at'; refl braun_rty at'; hs'; app constr:(@adj_raw) [ty; k; m; root_l];
                        app constr:(@mat_rel_a) [term; vr; sub; k; m; rootd]]) in
-              rb_push bt node (msub k m b (app vr [k; w])) (app constr:(@node_look) [term; vr; sub; lw; n; m; k; a; v; b; w; pf])
+              rb_push bt node (msub k m b (app vr [k; w])) (app constr:(@node_look) [term; vr; sub; lw; n; m; k; a; v; b; w; close pf])
           | None =>
           let shs := List.mapi (fun i d => (Int.add (en.(e_nb)) i, d)) (sh.(sh_l)) in
           let (rd, _) := render_all ty ns (en.(e_labs)) (en.(e_atoms)) (en.(e_nb)) shs [(root, None, m)]
@@ -2727,7 +2826,7 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
           let pf := share_proof ty k m p rd (fun rs hs _ =>
             let (at_, args) := env_args rs in
             app q (List.append args [forall2_proof rty constr:(aexpN) (app srel [at_]) rs (sh.(sh_l)) hs])) in
-          rb_push bt node (msub k m b (app vr [k; w])) (app constr:(@node_look) [term; vr; sub; lw; n; m; k; a; v; b; w; pf])
+          rb_push bt node (msub k m b (app vr [k; w])) (app constr:(@node_look) [term; vr; sub; lw; n; m; k; a; v; b; w; close pf])
           end
       | None => Control.zero Not_found
       end in
