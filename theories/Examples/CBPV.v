@@ -49,14 +49,14 @@ Definition cbS := [val_s].
 
 (** ** The user's two Kleisli functions, mutually recursive *)
 
-Fixpoint kl_val [g K L] (f : sub cbS val_s g K L) (v : val @ K) : val @ L :=
+Fixpoint kl_val [g K L] (f : sub cbS val_s g K L) (v : val @ K) : val (first L) :=
   match v with
   | vvar v => at_var 0 f vvar v
   | vunit => vunit
   | vpair a b => vpair (kl_val f a) (kl_val f b)
   | vthunk c => vthunk (kl_comp (as_fam comp_s f) c)
   end
-with kl_comp [g K L] (f : sub cbS comp_s g K L) (c : comp @ K) : comp @ L :=
+with kl_comp [g K L] (f : sub cbS comp_s g K L) (c : comp @ K) : comp (first L) :=
   match c with
   | cret v => cret (kl_val (as_fam val_s f) v)
   | cbind c k => cbind (kl_comp f c) (kl_comp (up 0 f) k)
@@ -117,13 +117,32 @@ Proof. pose proof val_laws; kleisli_syntax. Qed.
 Notation vsub N M := (adj val N M).
 
 Declare Scope cbpv_scope.
-Notation "v [ a ]" := (lsub cbS 0 stt (pair 0 tt) csC ksC _ _ (a : adj val _ _) v : val _)
+(** Each substitution is the user's function along the library's
+    substitution: the form [cbn] and [names] leave, so one notation
+    prints it everywhere.  Parsing spells out what printing leaves
+    implicit. *)
+Notation "v [ a ]" := (kl_val (@asub _ cbS 0 stt (pair 0 tt) csC kl_val _ _ (a : vsub _ _) val_s) v)
   (at level 1, left associativity, only parsing) : cbpv_scope.
-Notation "c {{ a }}" := (gfsub cbS 0 stt (pair 0 tt) csC ksC comp_s kl_comp (pair 0 tt) _ _ (a : adj val _ _) c : comp _)
+Notation "c {{ a }}" := (kl_comp (@gsub _ cbS 0 stt (pair 0 tt) csC kl_val _ _ (a : vsub _ _) comp_s (pair 0 tt)) c)
   (at level 1, left associativity, only parsing) : cbpv_scope.
 Open Scope cbpv_scope.
-Notation "v [ a ]" := (lsub _ _ _ _ _ _ _ _ a v) (at level 1, left associativity, format "v  [ a ]", only printing).
-Notation "c {{ a }}" := (gfsub _ _ _ _ _ _ _ _ _ _ _ a c) (at level 1, left associativity, format "c  {{ a }}", only printing).
+(** Under binders [cbn] leaves the substitution lifted, [up 0 s],
+    printed [⇑ s]. *)
+Notation "v [ s ]" := (kl_val s v) (at level 1, left associativity, format "v  [ s ]", only printing).
+Notation "c {{ s }}" := (kl_comp s c) (at level 1, left associativity, format "c  {{ s }}", only printing).
+Notation "⇑ s" := (up 0 s) (at level 9, s at level 9, format "⇑ s", only printing).
+Notation "⇑ a" := (up 0 (asub a)) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "⇑ a" := (up 0 (asub (a : _))) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "⇑ a" := (up 0 (gsub a)) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "⇑ a" := (up 0 (gsub (a : _))) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "v [ a ]" := (kl_val (asub a) v) (at level 1, left associativity, format "v  [ a ]", only printing).
+Notation "v [ a ]" := (kl_val (asub (a : _)) v) (at level 1, left associativity, format "v  [ a ]", only printing).
+Notation "c {{ a }}" := (kl_comp (gsub a) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
+Notation "c {{ a }}" := (kl_comp (gsub (a : _)) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
+(** What [cbn] leaves at a variable: the substitution there. *)
+Notation "x .[ s ]" := (var_at s x) (at level 1, left associativity, format "x .[ s ]", only printing).
+Notation "x .[ a ]" := (var_at (asub a) x) (at level 1, left associativity, format "x .[ a ]", only printing).
+Notation "x .[ a ]" := (var_at (asub (a : _)) x) (at level 1, left associativity, format "x .[ a ]", only printing).
 
 (** ** [names] *)
 
@@ -141,6 +160,12 @@ Proof. cbn; names; reflexivity. Qed.
 
 Example sub_vthunk {N M} (a : vsub N M) (c : comp N) :
   (vthunk c) [a] = vthunk (c {{ a }}).
+Proof. cbn; names; reflexivity. Qed.
+
+(** A computation under a binder in a value: [cbn] leaves the value's
+    substitution lifted, as a substitution of computations. *)
+Example sub_vthunk_clam {N M} (a : vsub N M) (c : comp (S N)) :
+  (vthunk (clam c)) [a] = vthunk (clam (c {{ lift a }})).
 Proof. cbn; names; reflexivity. Qed.
 
 Example csub_fuse {N M P} (a : vsub M P) (b : vsub N M) (c : comp N) :

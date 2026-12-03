@@ -44,14 +44,14 @@ Definition sysF := [ty_s; tm_s].
 
 (** ** The user's Kleisli functions *)
 
-Fixpoint kl_ty [g K L] (f : sub sysF ty_s g K L) (A : ty @ K) : ty @ L :=
+Fixpoint kl_ty [g K L] (f : sub sysF ty_s g K L) (A : ty @ K) : ty (first L) :=
   match A with
   | tyvar v => at_var 0 f tyvar v
   | tyarr A B => tyarr (kl_ty f A) (kl_ty f B)
   | tyall A => tyall (kl_ty (up 0 f) A)
   end.
 
-Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm @ L :=
+Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm (first L) (first (second L)) :=
   match t with
   | tmvar v => at_var 1 f tmvar v
   | lam A u => lam (on f kl_ty A) (kl_tm (up 1 f) u)
@@ -79,34 +79,60 @@ Proof. pose proof ty_laws; pose proof tm_laws; kleisli_syntax. Qed.
 Notation tsub N M := (adj ty N M).
 Notation sub N K K' := (adj (tm N) K K').
 
-Notation "A [ a ]" := (lsub sysF 0 stt (pair 0 (pair 0 tt)) csF ksF _ _ (a : adj ty _ _) A : ty _)
+(** Each substitution is the user's function along the library's
+    substitution: the form [cbn] and [names] leave, so one notation
+    prints it everywhere.  Parsing spells out what printing leaves
+    implicit. *)
+Notation "A [ a ]" := (kl_ty (@asub _ sysF 0 stt (pair 0 (pair 0 tt)) csF kl_ty _ _ (a : tsub _ _) ty_s) A)
   (at level 1, left associativity, only parsing).
-Notation "t {{ a }}" := (gfsub sysF 0 stt (pair 0 tt) csF ksF tm_s kl_tm (pair 0 (pair _ tt)) _ _ (a : adj ty _ _) t : tm _ _)
+Notation "t {{ a }}" := (kl_tm (@gsub _ sysF 0 stt (pair 0 tt) csF kl_ty _ _ (a : tsub _ _) tm_s (pair 0 (pair _ tt))) t)
   (at level 1, left associativity, only parsing).
-Notation "t [[ a ]]" := (lsub sysF 1 stt (pair _ (pair 0 tt)) csF ksF _ _ (a : adj (tm _) _ _) t : tm _ _)
+Notation "t [[ a ]]" := (kl_tm (@asub _ sysF 1 stt (pair _ (pair 0 tt)) csF kl_tm _ _ (a : adj (tm _) _ _) tm_s) t)
   (at level 1, left associativity, only parsing).
-Notation "A [ a ]" := (lsub _ 0 _ _ _ _ _ _ a A)
-  (at level 1, left associativity, format "A  [ a ]", only printing).
-Notation "t {{ a }}" := (gfsub _ 0 _ _ _ _ _ _ _ _ _ a t)
-  (at level 1, left associativity, format "t  {{ a }}", only printing).
-Notation "t [[ a ]]" := (lsub _ 1 _ _ _ _ _ _ a t)
-  (at level 1, left associativity, format "t  [[ a ]]", only printing).
-(** What [cbn] leaves: the functions along the substitutions, at
-    subterms it cannot go into, and the substitutions at variables. *)
+(** Under binders [cbn] leaves the substitutions lifted, [up g s],
+    printed [⇑ s]; the type substitution [a] of a term at a type in it
+    is [narrow (gsub a)], printed [A {{ a }}]. *)
+Notation "A [ s ]" := (kl_ty s A)
+  (at level 1, left associativity, format "A  [ s ]", only printing).
+Notation "t [[ s ]]" := (kl_tm s t)
+  (at level 1, left associativity, format "t  [[ s ]]", only printing).
+Notation "⇑ s" := (up _ s) (at level 9, s at level 9, format "⇑ s", only printing).
+Notation "⇑ a" := (up _ (asub a)) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "⇑ a" := (up _ (asub (a : _))) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "{{ a }}" := (gsub a) (format "{{ a }}", only printing).
+Notation "{{ a }}" := (gsub (a : _)) (format "{{ a }}", only printing).
+Notation "↓ s" := (narrow s) (at level 9, s at level 9, format "↓ s", only printing).
 Notation "A [ a ]" := (kl_ty (asub a) A)
   (at level 1, left associativity, format "A  [ a ]", only printing).
+Notation "A [ a ]" := (kl_ty (asub (a : _)) A)
+  (at level 1, left associativity, format "A  [ a ]", only printing).
+Notation "A {{ a }}" := (kl_ty (narrow (gsub a)) A)
+  (at level 1, left associativity, format "A  {{ a }}", only printing).
+Notation "A {{ a }}" := (kl_ty (narrow (gsub (a : _))) A)
+  (at level 1, left associativity, format "A  {{ a }}", only printing).
 Notation "t [[ a ]]" := (kl_tm (asub a) t)
+  (at level 1, left associativity, format "t  [[ a ]]", only printing).
+Notation "t [[ a ]]" := (kl_tm (asub (a : _)) t)
   (at level 1, left associativity, format "t  [[ a ]]", only printing).
 Notation "t {{ a }}" := (kl_tm (gsub a) t)
   (at level 1, left associativity, format "t  {{ a }}", only printing).
+Notation "t {{ a }}" := (kl_tm (gsub (a : _)) t)
+  (at level 1, left associativity, format "t  {{ a }}", only printing).
+(** What [cbn] leaves at a variable: the substitution there. *)
+Notation "v .[ s ]" := (var_at s v)
+  (at level 1, left associativity, format "v .[ s ]", only printing).
 Notation "v .[ a ]" := (var_at (asub a) v)
+  (at level 1, left associativity, format "v .[ a ]", only printing).
+Notation "v .[ a ]" := (var_at (asub (a : _)) v)
   (at level 1, left associativity, format "v .[ a ]", only printing).
 
 (** A term substitution's payloads mapped by a type substitution:
     [a <&> {{ b }}], [a] then [b] on its payloads. *)
-Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => gfsub sysF 0 stt (pair 0 tt) csF ksF tm_s kl_tm (pair 0 (pair k tt)) _ _ b u) _ _ a)
+Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => kl_tm (@gsub _ sysF 0 stt (pair 0 tt) csF kl_ty _ _ (b : tsub _ _) tm_s (pair 0 (pair k tt))) u) _ _ a)
   (at level 50, left associativity, only parsing).
-Notation "a <&> {{ b }}" := (pmap (fun k u => gfsub _ 0 _ _ _ _ _ _ _ _ _ b u) a)
+Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub b) u) a)
+  (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
+Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub (b : _)) u) a)
   (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
 
 (** ** Type substitution in terms *)
@@ -184,6 +210,12 @@ Proof. cbn; names; reflexivity. Qed.
     adjustment. *)
 Example tsub_tlam_lam {N M K} (a : tsub N M) (A : ty (S N)) (b : tm (S N) (S K)) :
   (tlam (lam A b)) {{ a }} = tlam (lam (A [lift a]) (b {{ lift a }})).
+Proof. cbn; names; reflexivity. Qed.
+
+(** Types under type binders in a term: [cbn] leaves the term's type
+    substitution lifted and narrowed to types. *)
+Example tsub_tapp_tyall {N M K} (a : tsub N M) (t : tm N K) (B : ty (S (S N))) :
+  (tapp t (tyall (tyall B))) {{ a }} = tapp (t {{ a }}) (tyall (tyall (B [lift (lift a)]))).
 Proof. cbn; names; reflexivity. Qed.
 
 Example tsub_lam_tapp {N M K} (a : tsub N M) (A B : ty N) (b : tm N (S K)) :

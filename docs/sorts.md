@@ -79,20 +79,28 @@ a `FamKl` instance. Mutually recursive functions prove their laws together
 by the combined induction scheme (`CBPV.v`, `vc_id` and `vc_sq`, one line
 each).
 
-Substitutions are notations, one per sort and family, on the laws' own
-constants: on a sort's own family `lsub` (the function along `asub`,
-below), on another family `gfsub` (along `gsub`); and maps of a
-substitution over another's payloads, `a <&> {{ b }}` (`a`, then `b` on
-its payloads, in sequence as `⨾` and postfix substitution read):
+Substitutions are notations, one per sort and family, over what `cbn`
+and `names` leave: the user's function along the library's substitution,
+`asub` on a sort's own family and `gsub` on another (below); and maps of
+a substitution over another's payloads, `a <&> {{ b }}` (`a`, then `b` on
+its payloads, in sequence as `⨾` and postfix substitution read). Parsing
+spells out the arguments printing leaves implicit:
 
 ```coq
-Notation "t {{ a }}" := (gfsub sysF 0 stt (pair 0 tt) csF ksF tm_s kl_tm (pair 0 (pair _ tt)) _ _ (a : adj ty _ _) t : tm _ _).
-Notation "t [[ a ]]" := (lsub sysF 1 stt (pair _ (pair 0 tt)) csF ksF _ _ (a : adj (tm _) _ _) t : tm _ _).
-Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => gfsub sysF 0 stt (pair 0 tt) csF ksF tm_s kl_tm (pair 0 (pair k tt)) _ _ b u) _ _ a).
+Notation "t {{ a }}" := (kl_tm (@gsub _ sysF 0 stt (pair 0 tt) csF kl_ty _ _ (a : tsub _ _) tm_s (pair 0 (pair _ tt))) t).
+Notation "t [[ a ]]" := (kl_tm (@asub _ sysF 1 stt (pair _ (pair 0 tt)) csF kl_tm _ _ (a : adj (tm _) _ _) tm_s) t).
+Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => kl_tm (@gsub _ sysF 0 stt (pair 0 tt) csF kl_ty _ _ (b : tsub _ _) tm_s (pair 0 (pair k tt))) u) _ _ a).
 ```
 
-with printing-only versions, so that what `names` leaves reads the same
-way: `(tlam b) [[a]] = tlam (b [[ a <&> {{ ⟦ \ · as _ ⟧ }} ]])`.
+The cast types the adjustment at the user's family (`ty`), not at the
+library's `pterm`: elaborated at `pterm`, each of an adjustment's
+builders carries it, and `names` and the kernel convert it to `ty` at
+every one (SN 100: 0.15 s of tactic and 0.05 s of `Qed`). Printing-only
+versions read the same forms, `t {{ a }}` := `kl_tm (gsub a) t`, with
+and without the cast (`(a : _)`), so what `cbn` and `names` leave reads
+the same way: `(tlam b) [[a]] = tlam (b [[ a <&> {{ ⟦ \ · as _ ⟧ }} ]])`.
+The user's functions state their result at the scopes' first component
+(`ty (first L)`), so a parsed substitution needs no cast on its result.
 
 The order of the sorts is immaterial: nothing assumes a sort's variables
 come before or after another's.
@@ -153,12 +161,13 @@ shifted out to where it is used (`nsub`, all at once).
 
 `gsub sig gi Ht Bi cs kl a G KG` is the same on a family `G` other than
 `gi`'s own: `Bi` the payloads' scopes of `gi`'s family's sorts, `KG` the
-scopes of `G`'s other sorts (`rgen` the descent between them). The
-notations are the laws' substitutions themselves (`lsub`, `gfsub`), so a
-substitution is its node by unfolding `csubst` or `fsubst` alone; with
-`gsub` on a sort's own family, the kernel had to compute both descents
-to compare them, and with substitutions nested in payloads that
-compounded (NS 8: 23 s of `Qed`).
+scopes of `G`'s other sorts (`rgen` the descent between them). The laws
+are stated over `lsub` (the sort's function along `asub`, from the `Syn`
+tuple) and `gfsub` (a family's along `gsub`); a notation's form is
+theirs by unfolding them, and `names` reads it as a node with `asub` on
+the sort's own family (with `gsub` there, the kernel had to compute both
+descents to compare them, and with substitutions nested in payloads that
+compounded: NS 8, 23 s of `Qed`).
 
 The laws (`theories/Core/Single*.v`):
 
@@ -192,10 +201,12 @@ its substitution then a shift (`lroot`).
 
 `names` is defined in `SingleNames.v`: its own passes for the core around
 `Names.v`'s steps, which use the core's laws directly (a node is written
-back as the user's `lsub` or `gfsub` rather than its body, `sub_keep`).
-When the goal holds none of the core's substitutions (`lsub`, `gfsub`,
-or what `cbn` leaves, `var_at`, `asub`, `gsub`, `amorph`), these
-passes are skipped: five probes with the matcher. Before `names`
+back as the body of `lsub` or `gfsub`, with the user's functions and
+family for the `Syn` tuple's and the signature's, `user_funs`: the form
+the notations print). When the goal holds none of the core's
+substitutions (`asub`, `gsub`, `var_at`, `amorph`, `up`, `narrow`), these
+passes are skipped: a few probes with the matcher, each ending at its
+first match. Before `names`
 normalises:
 
 1. **Emptying.** What `cbn` leaves under binders, the user's function
@@ -224,24 +235,25 @@ normalises:
    A node's terms are typed at the user's family (`tm`, `tm N`), not
    at the law's `pterm`, so that the kernel does not unfold `pterm` at
    each term of its adjustment.
-4. After `names`, the nodes are written back as the user's
-   substitutions (`lsub`, `gfsub`), and the law's variables (`tv`) with
-   the user's constructor.
+4. After `names`, the nodes are written back as the user's functions
+   along `asub` and `gsub`, and the law's variables (`tv`) with the
+   user's constructor.
 
 These passes find substitutions with the matcher (`Std.change` with a
 pattern), not with Ltac2 traversals: a goal is mostly labels, and an
 Ltac2 traversal costs microseconds a node, the matcher a fraction of
 one. Each pass is one traversal of the goal, so they keep their
-number down: a goal as written has only `lsub` and `gfsub`, and what
-`cbn` leaves (`var_at`, `asub`, `gsub`, `amorph`) is probed for once
-each, its passes run only when some is there. Nodes are converted in
-rounds over `lsub` and `gfsub`, a node's term and adjustment in the same
-pass, top-down: the first round runs no matcher on an adjustment (a
-substitution in one is an outermost match of the next round), the third
-and later ones convert an adjustment's at once when the matcher finds
-one in it (nested payloads). Written back by `names` as `lsub` and
-`gfsub` themselves, nodes need no conversion after it; the law's
-variables are shown with the user's constructor. `pmap h a` is read by
+number down: what only `cbn` leaves (`var_at`, `up`, `narrow`,
+`amorph`) is probed for once each, its passes run only when some is
+there. Nodes are converted in one pass over `asub` and one over `gsub`
+(the user's function applied along one, `?f … (asub …) ?t`), a node's
+term and adjustment at once, top-down: the matcher finds the outermost
+substitutions, and those in a node's term or adjustment (nested
+payloads) are converted with it. `narrow` (a substitution `on` leaves
+at a family inside) is not the user's function, so a match headed by it
+is left to the emptying pass. Written back by `names` in the notations'
+form, nodes need no conversion after it; the law's variables are shown
+with the user's constructor. `pmap h a` is read by
 `reify_pmap` (from the old `PMap.v`): `a` reified on its own, its
 terms mapped; maps over maps are fused for the reading, and each atom is
 shown with the maps as written, `x <&> h₁ <&> h₂`, proved equal to the
@@ -252,8 +264,11 @@ are explicit, so what `cbn` leaves reads `kl (asub a) t` and
 `kl_tm (gsub a) t` at subterms it cannot go into, `kl (up 0 (asub a)) b`
 under binders, `kl_ty (narrow (gsub a)) A` for a family inside (what
 `on` leaves), and `var_at (asub a) v` at a variable. A user's printing
-notations over these show them in the syntax's own symbols (`Lambda.v`
-and `SystemF.v` have `t [a]`, `t {{a}}`, `v .[a]`).
+notations over these show them in the syntax's own symbols, the same
+ones as the substitutions as written: `Lambda.v` has `t [a]`, `⇑ a` for
+`up 0 (asub a)`, and `v .[a]`, so `cbn` turns `(tlam b) [a]` into
+`tlam (b [⇑a])`; `SystemF.v` and `Regions.v` add `↓ s` for `narrow s`
+and `{{ a }}` for `gsub a` under binders (`t' [[⇑⇑{{a}}]]`).
 
 `cbn` stops at a variable's substitution, the
 user's `at_var` (`var_at f v`): computing which sorts `f` acts

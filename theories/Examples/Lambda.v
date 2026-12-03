@@ -3,8 +3,9 @@
     The user's side is this file's first two sections: an indexed
     inductive, one Kleisli function, and its laws, by one tactic.
     Everything about substitution then comes from the library: the
-    substitution of the one sort by an adjustment ([lsub]), its laws
-    ([SingleNamesLaws]) and [names] ([SingleNames]). *)
+    substitution of the one sort by an adjustment ([asub], along which
+    [kl] substitutes), its laws ([SingleNamesLaws]) and [names]
+    ([SingleNames]). *)
 
 From Stdlib Require Import Arith List Lia Bool StrictProp.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap
@@ -34,7 +35,7 @@ Definition lamS := [tm_s].
 
     A Kleisli function, structural on terms: the substitution at a
     variable, [up] under [tlam]. *)
-Fixpoint kl [g K L] (f : sub lamS tm_s g K L) (t : tm @ K) : tm @ L :=
+Fixpoint kl [g K L] (f : sub lamS tm_s g K L) (t : tm @ K) : tm (first L) :=
   match t with
   | tvar v => at_var 0 f tvar v
   | tconst n => tconst n
@@ -56,16 +57,29 @@ Proof. pose proof tm_laws; kleisli_syntax. Qed.
 Notation sub N M := (adj tm N M).
 
 Declare Scope tm_scope.
-Notation "t [ a ]" := (lsub lamS 0 stt (pair 0 tt) csL ksL _ _ (a : adj tm _ _) t : tm _)
+(** [t [a]] is [kl] along the library's substitution [asub a]: the form
+    [cbn] and [names] leave, so one notation prints it everywhere.
+    Parsing spells out what printing leaves implicit. *)
+Notation "t [ a ]" := (kl (@asub _ lamS 0 stt (pair 0 tt) csL kl _ _ (a : sub _ _) tm_s) t)
   (at level 1, left associativity, only parsing) : tm_scope.
 Open Scope tm_scope.
-Notation "t [ a ]" := (lsub _ _ _ _ _ _ _ _ a t)
-  (at level 1, left associativity, format "t  [ a ]", only printing).
-(** What [cbn] leaves: [kl] along the substitution, at a subterm it
-    cannot go into, and the substitution at a variable. *)
+(** Under binders [cbn] leaves the substitution lifted, [up 0 (asub a)],
+    printed [⇑ a]: [tlam b] becomes [tlam (b [⇑ a])]. *)
+Notation "t [ s ]" := (kl s t)
+  (at level 1, left associativity, format "t  [ s ]", only printing).
+Notation "⇑ s" := (up 0 s) (at level 9, s at level 9, format "⇑ s", only printing).
+Notation "⇑ a" := (up 0 (asub a)) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "⇑ a" := (up 0 (asub (a : _))) (at level 9, a at level 9, format "⇑ a", only printing).
 Notation "t [ a ]" := (kl (asub a) t)
   (at level 1, left associativity, format "t  [ a ]", only printing).
+Notation "t [ a ]" := (kl (asub (a : _)) t)
+  (at level 1, left associativity, format "t  [ a ]", only printing).
+(** What [cbn] leaves at a variable: the substitution there. *)
+Notation "v .[ s ]" := (var_at s v)
+  (at level 1, left associativity, format "v .[ s ]", only printing).
 Notation "v .[ a ]" := (var_at (asub a) v)
+  (at level 1, left associativity, format "v .[ a ]", only printing).
+Notation "v .[ a ]" := (var_at (asub (a : _)) v)
   (at level 1, left associativity, format "v .[ a ]", only printing).
 
 (** The substitution law: [t [a]] is its substitution, by conversion. *)

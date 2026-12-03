@@ -139,8 +139,11 @@ goal, and its output needs nothing from the steps before it.
    the body of `sub` (read once, by unfolding the constant `sub` on its
    own) at the match's `N M a t`; `change` finds the matches and checks
    the conversion itself. A node `fsubst FL a t` goes back to the
-   family's substitution the same way, and then (`sub_keep`) to the
-   user's `lsub` or `gfsub`. What step 3
+   family's substitution the same way. For the core's laws, the body
+   has the `Syn` tuple's function and the signature's family where the
+   user wrote their own; `user_funs` reads those off (`kl`, `tm_s`), so
+   the result is the user's function along `asub` or `gsub`, the form
+   the notations print. What step 3
    rewrites to it already builds this way. A
    materialised term under a shared definition's binder is in the
    syntax's form too; step 3 reads it back as a node (`as_node`), so a

@@ -57,13 +57,13 @@ Definition rgS := [rg_s; ty_s; tm_s].
 
 (** ** The user's Kleisli functions *)
 
-Definition kl_rg [g K L] (f : sub rgS rg_s g K L) (r : rg @ K) : rg @ L :=
+Definition kl_rg [g K L] (f : sub rgS rg_s g K L) (r : rg @ K) : rg (first L) :=
   match r with
   | rvar v => at_var 0 f rvar v
   | rheap => rheap
   end.
 
-Fixpoint kl_ty [g K L] (f : sub rgS ty_s g K L) (A : ty @ K) : ty @ L :=
+Fixpoint kl_ty [g K L] (f : sub rgS ty_s g K L) (A : ty @ K) : ty (first L) (first (second L)) :=
   match A with
   | tyvar v => at_var 1 f tyvar v
   | tyarr A A' => tyarr (kl_ty f A) (kl_ty f A')
@@ -72,7 +72,7 @@ Fixpoint kl_ty [g K L] (f : sub rgS ty_s g K L) (A : ty @ K) : ty @ L :=
   | tyrall A => tyrall (kl_ty (up 0 f) A)
   end.
 
-Fixpoint kl_tm [g K L] (f : sub rgS tm_s g K L) (t : tm @ K) : tm @ L :=
+Fixpoint kl_tm [g K L] (f : sub rgS tm_s g K L) (t : tm @ K) : tm (first L) (first (second L)) (first (second (second L))) :=
   match t with
   | tmvar v => at_var 2 f tmvar v
   | lam A u => lam (on f kl_ty A) (kl_tm (up 2 f) u)
@@ -108,34 +108,71 @@ Notation tsub R N M := (adj (ty R) N M).
 Notation sub R N K K' := (adj (tm R N) K K').
 
 Declare Scope rg_scope.
-Notation "A [ a ]" := (lsub rgS 1 stt (pair _ (pair 0 (pair 0 tt))) csR ksR _ _ (a : adj (ty _) _ _) A : ty _ _)
+(** Each substitution is the user's function along the library's
+    substitution: the form [cbn] and [names] leave, so one notation
+    prints it everywhere.  Parsing spells out what printing leaves
+    implicit. *)
+Notation "A [ a ]" := (kl_ty (@asub _ rgS 1 stt (pair _ (pair 0 (pair 0 tt))) csR kl_ty _ _ (a : adj (ty _) _ _) ty_s) A)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "A ⦃ r ⦄" := (gfsub rgS 0 stt (pair 0 tt) csR ksR ty_s kl_ty (pair 0 (pair _ tt)) _ _ (r : adj rg _ _) A : ty _ _)
+Notation "A ⦃ r ⦄" := (kl_ty (@gsub _ rgS 0 stt (pair 0 tt) csR kl_rg _ _ (r : rsub _ _) ty_s (pair 0 (pair _ tt))) A)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t [[ a ]]" := (lsub rgS 2 stt (pair _ (pair _ (pair 0 tt))) csR ksR _ _ (a : adj (tm _ _) _ _) t : tm _ _ _)
+Notation "t [[ a ]]" := (kl_tm (@asub _ rgS 2 stt (pair _ (pair _ (pair 0 tt))) csR kl_tm _ _ (a : adj (tm _ _) _ _) tm_s) t)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t {{ a }}" := (gfsub rgS 1 stt (pair _ (pair 0 tt)) csR ksR tm_s kl_tm (pair 0 (pair 0 (pair _ tt))) _ _ (a : adj (ty _) _ _) t : tm _ _ _)
+Notation "t {{ a }}" := (kl_tm (@gsub _ rgS 1 stt (pair _ (pair 0 tt)) csR kl_ty _ _ (a : adj (ty _) _ _) tm_s (pair 0 (pair 0 (pair _ tt)))) t)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t ⦃⦃ r ⦄⦄" := (gfsub rgS 0 stt (pair 0 tt) csR ksR tm_s kl_tm (pair 0 (pair _ (pair _ tt))) _ _ (r : adj rg _ _) t : tm _ _ _)
+Notation "t ⦃⦃ r ⦄⦄" := (kl_tm (@gsub _ rgS 0 stt (pair 0 tt) csR kl_rg _ _ (r : rsub _ _) tm_s (pair 0 (pair _ (pair _ tt)))) t)
   (at level 1, left associativity, only parsing) : rg_scope.
 Open Scope rg_scope.
-Notation "A [ a ]" := (lsub _ 1 _ _ _ _ _ _ a A) (at level 1, left associativity, format "A  [ a ]", only printing).
-Notation "A ⦃ r ⦄" := (gfsub _ 0 _ _ _ _ _ _ _ _ _ r A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
-Notation "t [[ a ]]" := (lsub _ 2 _ _ _ _ _ _ a t) (at level 1, left associativity, format "t  [[ a ]]", only printing).
-Notation "t {{ a }}" := (gfsub _ 1 _ _ _ _ _ _ _ _ _ a t) (at level 1, left associativity, format "t  {{ a }}", only printing).
-Notation "t ⦃⦃ r ⦄⦄" := (gfsub _ 0 _ _ _ _ _ _ _ _ _ r t) (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
+(** Under binders [cbn] leaves the substitutions lifted, [up g s],
+    printed [⇑ s]; a substitution of a term or type at a type or region
+    in it is narrowed, [narrow s], printed [↓ s] (and the usual way when
+    [s] is the user's: [A {{ a }}], [A ⦃ r ⦄], [ρ ⦃ r ⦄]). *)
+Notation "A [ s ]" := (kl_ty s A) (at level 1, left associativity, format "A  [ s ]", only printing).
+Notation "t [[ s ]]" := (kl_tm s t) (at level 1, left associativity, format "t  [[ s ]]", only printing).
+Notation "ρ ⦃ s ⦄" := (kl_rg s ρ) (at level 1, left associativity, format "ρ  ⦃ s ⦄", only printing).
+Notation "⇑ s" := (up _ s) (at level 9, s at level 9, format "⇑ s", only printing).
+Notation "⇑ a" := (up _ (asub a)) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "⇑ a" := (up _ (asub (a : _))) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "↓ s" := (narrow s) (at level 9, s at level 9, format "↓ s", only printing).
+Notation "{{ a }}" := (gsub (gi := 1) a) (format "{{ a }}", only printing).
+Notation "{{ a }}" := (gsub (gi := 1) (a : _)) (format "{{ a }}", only printing).
+Notation "⦃ r ⦄" := (gsub (gi := 0) r) (format "⦃ r ⦄", only printing).
+Notation "⦃ r ⦄" := (gsub (gi := 0) (r : _)) (format "⦃ r ⦄", only printing).
+Notation "A [ a ]" := (kl_ty (asub a) A) (at level 1, left associativity, format "A  [ a ]", only printing).
+Notation "A [ a ]" := (kl_ty (asub (a : _)) A) (at level 1, left associativity, format "A  [ a ]", only printing).
+Notation "A ⦃ r ⦄" := (kl_ty (gsub (gi := 0) r) A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
+Notation "A ⦃ r ⦄" := (kl_ty (gsub (gi := 0) (r : _)) A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
+Notation "A ⦃ r ⦄" := (kl_ty (narrow (gsub (gi := 0) r)) A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
+Notation "A ⦃ r ⦄" := (kl_ty (narrow (gsub (gi := 0) (r : _))) A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
+Notation "A {{ a }}" := (kl_ty (narrow (gsub (gi := 1) a)) A) (at level 1, left associativity, format "A  {{ a }}", only printing).
+Notation "A {{ a }}" := (kl_ty (narrow (gsub (gi := 1) (a : _))) A) (at level 1, left associativity, format "A  {{ a }}", only printing).
+Notation "ρ ⦃ r ⦄" := (kl_rg (narrow (gsub (gi := 0) r)) ρ) (at level 1, left associativity, format "ρ  ⦃ r ⦄", only printing).
+Notation "ρ ⦃ r ⦄" := (kl_rg (narrow (gsub (gi := 0) (r : _))) ρ) (at level 1, left associativity, format "ρ  ⦃ r ⦄", only printing).
+Notation "t [[ a ]]" := (kl_tm (asub a) t) (at level 1, left associativity, format "t  [[ a ]]", only printing).
+Notation "t [[ a ]]" := (kl_tm (asub (a : _)) t) (at level 1, left associativity, format "t  [[ a ]]", only printing).
+Notation "t {{ a }}" := (kl_tm (gsub (gi := 1) a) t) (at level 1, left associativity, format "t  {{ a }}", only printing).
+Notation "t {{ a }}" := (kl_tm (gsub (gi := 1) (a : _)) t) (at level 1, left associativity, format "t  {{ a }}", only printing).
+Notation "t ⦃⦃ r ⦄⦄" := (kl_tm (gsub (gi := 0) r) t) (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
+Notation "t ⦃⦃ r ⦄⦄" := (kl_tm (gsub (gi := 0) (r : _)) t) (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
+(** What [cbn] leaves at a variable: the substitution there. *)
+Notation "v .[ s ]" := (var_at s v) (at level 1, left associativity, format "v .[ s ]", only printing).
+Notation "v .[ a ]" := (var_at (asub a) v) (at level 1, left associativity, format "v .[ a ]", only printing).
+Notation "v .[ a ]" := (var_at (asub (a : _)) v) (at level 1, left associativity, format "v .[ a ]", only printing).
 
 (** Payloads mapped by a substitution of another sort: [a <&> ⦃ r ⦄]
     (types), [a <&> ⦃⦃ r ⦄⦄] and [a <&> {{ b }}] (terms). *)
-Notation "a <&> ⦃ r ⦄" := (@pmap (ty _) (ty _) (fun k u => gfsub rgS 0 stt (pair 0 tt) csR ksR ty_s kl_ty (pair 0 (pair k tt)) _ _ r u) _ _ a)
+Notation "a <&> ⦃ r ⦄" := (@pmap (ty _) (ty _) (fun k u => kl_ty (@gsub _ rgS 0 stt (pair 0 tt) csR kl_rg _ _ (r : rsub _ _) ty_s (pair 0 (pair k tt))) u) _ _ a)
   (at level 50, left associativity, only parsing).
-Notation "a <&> ⦃⦃ r ⦄⦄" := (@pmap (tm _ _) (tm _ _) (fun k u => gfsub rgS 0 stt (pair 0 tt) csR ksR tm_s kl_tm (pair 0 (pair _ (pair k tt))) _ _ r u) _ _ a)
+Notation "a <&> ⦃⦃ r ⦄⦄" := (@pmap (tm _ _) (tm _ _) (fun k u => kl_tm (@gsub _ rgS 0 stt (pair 0 tt) csR kl_rg _ _ (r : rsub _ _) tm_s (pair 0 (pair _ (pair k tt)))) u) _ _ a)
   (at level 50, left associativity, only parsing).
-Notation "a <&> {{ b }}" := (@pmap (tm _ _) (tm _ _) (fun k u => gfsub rgS 1 stt (pair _ (pair 0 tt)) csR ksR tm_s kl_tm (pair 0 (pair 0 (pair k tt))) _ _ b u) _ _ a)
+Notation "a <&> {{ b }}" := (@pmap (tm _ _) (tm _ _) (fun k u => kl_tm (@gsub _ rgS 1 stt (pair _ (pair 0 tt)) csR kl_ty _ _ (b : adj (ty _) _ _) tm_s (pair 0 (pair 0 (pair k tt)))) u) _ _ a)
   (at level 50, left associativity, only parsing).
-Notation "a <&> ⦃ r ⦄" := (pmap (fun k u => gfsub _ 0 _ _ _ _ _ _ _ _ _ r u) a) (at level 50, left associativity, format "a  <&>  ⦃ r ⦄", only printing).
-Notation "a <&> ⦃⦃ r ⦄⦄" := (pmap (fun k u => gfsub _ 0 _ _ _ _ _ _ _ _ _ r u) a) (at level 50, left associativity, format "a  <&>  ⦃⦃ r ⦄⦄", only printing).
-Notation "a <&> {{ b }}" := (pmap (fun k u => gfsub _ 1 _ _ _ _ _ _ _ _ _ b u) a) (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
+Notation "a <&> ⦃ r ⦄" := (pmap (fun k u => kl_ty (gsub (gi := 0) r) u) a) (at level 50, left associativity, format "a  <&>  ⦃ r ⦄", only printing).
+Notation "a <&> ⦃ r ⦄" := (pmap (fun k u => kl_ty (gsub (gi := 0) (r : _)) u) a) (at level 50, left associativity, format "a  <&>  ⦃ r ⦄", only printing).
+Notation "a <&> ⦃⦃ r ⦄⦄" := (pmap (fun k u => kl_tm (gsub (gi := 0) r) u) a) (at level 50, left associativity, format "a  <&>  ⦃⦃ r ⦄⦄", only printing).
+Notation "a <&> ⦃⦃ r ⦄⦄" := (pmap (fun k u => kl_tm (gsub (gi := 0) (r : _)) u) a) (at level 50, left associativity, format "a  <&>  ⦃⦃ r ⦄⦄", only printing).
+Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub (gi := 1) b) u) a) (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
+Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub (gi := 1) (b : _)) u) a) (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
 
 (** ** Under binders of the other sorts
 

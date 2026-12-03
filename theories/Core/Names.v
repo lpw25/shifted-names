@@ -1452,26 +1452,60 @@ Ltac2 rewrite_with (pf : constr) : unit :=
       end
   end.
 
-(** A term that is a node [csubst L a t] as written, or as materialising
-    writes it under a shared definition's binder: the body of the law's [sub] (a constant) at [N M a t].  The
-    match is syntactic, with the body's four arguments as holes. *)
-Ltac2 sub_keep (sub : constr) : bool :=
-  let (h, _) := split_app sub in
-  if Constr.equal h constr:(@SingleNamesLaws.lsub) then true else Constr.equal h constr:(@SingleNamesLaws.gfsub).
+(** The user's function and family of a syntax: in [c] (small, its
+    variables bound in it), [kget sig l gi ks] read off the tuple [ks]
+    and [fnth sig gi] off the list [sig], as [cbn] leaves them.  A
+    syntax's substitution written back is then what [cbn] leaves of it
+    and what the user's notation prints, [kl gi K L (asub … kl … a F) t]. *)
+Ltac2 rec user_funs (c : constr) : constr :=
+  let unf x := match Constr.Unsafe.kind x with
+    | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] x
+    | _ => x end in
+  let nat_of x := attempt (fun () => Some (int_of_nat x)) (fun _ => None) in
+  (* the [i]th element of a chain of [hd] (its element at [k], its
+     tail last) *)
+  let rec nth hd k v i :=
+    let (h, a) := split_app v in
+    if (if Constr.equal h hd then Int.equal (Array.length a) (Int.add k 2) else false) then
+      (if Int.equal i 0 then Some (Array.get a k) else nth hd k (Array.get a (Int.add k 1)) (Int.sub i 1))
+    else None in
+  let (h, a) := split_app c in
+  let na := Array.length a in
+  let rest k := List.map user_funs (Array.to_list (Array.sub a k (Int.sub na k))) in
+  let got :=
+    if (if Constr.equal h constr:(@SingleLaws.kget) then Int.le 5 na else false) then
+      match nat_of (Array.get a 3) with
+      | Some i => (match nth constr:(@Single.pair) 2 (unf (Array.get a 4)) i with
+                   | Some f => Some (if Int.equal na 5 then f else app f (rest 5))
+                   | None => None end)
+      | None => None
+      end
+    else if (if Constr.equal h constr:(@Single.fnth) then Int.le 3 na else false) then
+      match nat_of (Array.get a 2) with
+      | Some i => (match nth constr:(@cons) 1 (unf (Array.get a 1)) i with
+                   | Some f => Some (if Int.equal na 3 then f else app f (rest 3))
+                   | None => None end)
+      | None => None
+      end
+    else None in
+  match got with
+  | Some r => r
+  | None => Constr.Unsafe.map user_funs c
+  end.
 
-(** [sub]'s body under its four binders: [sub] itself applied to them
-    when [sub_keep] keeps it (a syntax's substitution as the user
-    writes it), else the constant unfolded. *)
+(** [sub]'s body under its four binders, [N M a t]: the constant
+    unfolded, a syntax's ([lsub], [gfsub]) with the user's functions
+    ([user_funs]). *)
 Ltac2 sub_body (sub : constr) : constr option :=
   let (h, _) := split_app sub in
-  if sub_keep sub then
-    Some (app sub (List.map (fun i => Constr.Unsafe.make (Constr.Unsafe.Rel i)) [4; 3; 2; 1]))
-  else
   match Constr.Unsafe.kind h with
   | Constr.Unsafe.Constant k _ =>
       let rec strip n c := if Int.equal n 0 then Some c else
         match Constr.Unsafe.kind c with Constr.Unsafe.Lambda _ b => strip (Int.sub n 1) b | _ => None end in
-      strip 4 (Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] sub)
+      let b := strip 4 (Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] sub) in
+      if (if Constr.equal h constr:(@SingleNamesLaws.lsub) then true else Constr.equal h constr:(@SingleNamesLaws.gfsub))
+      then (match b with Some b => Some (user_funs b) | None => None end)
+      else b
   | _ => None
   end.
 
@@ -1515,24 +1549,26 @@ Ltac2 node_with (c : constr) (n : constr) (m : constr) (a : constr) (t : constr)
   Array.set na o n; Array.set na (Int.add o 1) m; Array.set na (Int.add o 2) a; Array.set na (Int.add o 3) t;
   app f (Array.to_list na).
 
-(** A node [csubst L a t] ([c]) as the law's [sub] at [N M a t], which
-    it is by conversion, with [sub] unfolded when it is a constant
-    ([sub_body], remembered in [cache]); a node [fsubst FL a t] as the
-    family's [tsub] at [N M a t] likewise. *)
-Ltac2 node_to_sub (cache : (constr * constr option) list ref) (c : constr) : constr :=
-  let (_, a) := split_app c in
-  let o := node_off c in
-  let sub := Array.get a (if Int.equal o 7 then 5 else 2) in
+(** [sub] at [N M a t] ([args]), with [sub] unfolded when it is a
+    constant ([sub_body], remembered in [cache]).  A node [csubst L a t]
+    ([c]) as the law's [sub] at its [N M a t], which it is by
+    conversion; a node [fsubst FL a t] as the family's [tsub] likewise. *)
+Ltac2 sub_at (cache : (constr * constr option) list ref) (sub : constr) (args : constr list) : constr :=
   let body :=
     match List.find_opt (fun (s, _) => Constr.equal s sub) (cache.(contents)) with
     | Some (_, b) => b
     | None => let b := sub_body sub in cache.(contents) := (sub, b) :: cache.(contents); b
     end in
-  let args := [Array.get a o; Array.get a (Int.add o 1); Array.get a (Int.add o 2); Array.get a (Int.add o 3)] in
   match body with
   | Some b => Constr.Unsafe.substnl (List.rev args) 0 b
   | None => app sub args
   end.
+
+Ltac2 node_to_sub (cache : (constr * constr option) list ref) (c : constr) : constr :=
+  let (_, a) := split_app c in
+  let o := node_off c in
+  let sub := Array.get a (if Int.equal o 7 then 5 else 2) in
+  sub_at cache sub [Array.get a o; Array.get a (Int.add o 1); Array.get a (Int.add o 2); Array.get a (Int.add o 3)].
 
 (** Step 5: every node in the goal written as [sub], which it is by
     conversion: [change] with the pattern of a node, each match replaced
