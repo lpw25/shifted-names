@@ -8,8 +8,8 @@ Open Scope string_scope.
 
 (** Substitution of terms (sort 1) and of types (sort 0); [Bo] the other
     sort's scope. *)
-Notation tmsub Bo a F := (asub sysF 1 stt Bo csF kl_tm a F).
-Notation tysub Bo a F := (asub sysF 0 stt Bo csF kl_ty a F).
+Notation tmsub Bo a F := (@asub _ sysF 1 stt Bo csF kl_tm _ _ a F).
+Notation tysub Bo a F := (@asub _ sysF 0 stt Bo csF kl_ty _ _ a F).
 
 Definition Bo1 : vec 2 := pair 1 (pair 0 tt).
 Definition u1 : tm 1 0 := lam (tyvar bvar0) (tmvar (fvar "y" 0)).

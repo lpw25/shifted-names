@@ -324,7 +324,7 @@ Qed.
 (** A variable of sort [o], in [o]'s own family: the part's image if [o]
     is the active sort, else the variable renamed, by the constructor
     [c]. *)
-Definition at_var_gen {sig} (o : nat) {g K L} (f : sub sig (fnth sig o) g K L)
+Definition var_at {sig} (o : nat) {g K L} (f : sub sig (fnth sig o) g K L)
     (Ho : Is_true_s (nthb o (f_mask (fnth sig o))))
     (c : forall K', var (get _ (cnt (f_mask (fnth sig o)) o) K') -> f_fam (fnth sig o) @ K')
     (v : var (get _ (cnt (f_mask (fnth sig o)) o) K)) : f_fam (fnth sig o) @ L :=
@@ -337,14 +337,17 @@ Definition at_var_gen {sig} (o : nat) {g K L} (f : sub sig (fnth sig o) g K L)
 
 (** A family inside: its function along the step narrowed to its sorts,
     or the subterm unchanged when all of them are passive. *)
+Definition narrow {sig} {F F' : fam} {g K L} (f : sub sig F g K L) (H : Is_true_s (subset (f_mask F') (f_mask F) n))
+    : sub sig F' g (rrestr (f_mask F) (f_mask F') n K) (rrestr (f_mask F) (f_mask F') n L) :=
+  mksub (sS f) (sB f) (sM f) (sp f) (nar n (f_mask F) (f_mask F') (sS f) (sB f) (sM f) K L H (sx f)) (sok f).
+
 Definition on_gen {sig} {F F' : fam} {g K L} (f : sub sig F g K L)
     (kl : forall g' K' L', sub sig F' g' K' L' -> f_fam F' @ K' -> f_fam F' @ L')
     (A : f_fam F' @ rrestr (f_mask F) (f_mask F') n K) (H : Is_true_s (subset (f_mask F') (f_mask F) n))
     : f_fam F' @ rrestr (f_mask F) (f_mask F') n L :=
-  let x' := nar n (f_mask F) (f_mask F') (sS f) (sB f) (sM f) K L H (sx f) in
-  match cut _ x' with
+  match cut _ (nar n (f_mask F) (f_mask F') (sS f) (sB f) (sM f) K L H (sx f)) with
   | Some c => c (f_fam F') A
-  | None => kl g _ _ (mksub (sS f) (sB f) (sM f) (sp f) x' (sok f)) A
+  | None => kl g _ _ (narrow f H) A
   end.
 
 End Syn.
@@ -374,7 +377,8 @@ Arguments sp {n sig F g K L} _.
 Arguments sx {n sig F g K L} _.
 Arguments sok {n sig F g K L} _.
 
-Arguments at_var_gen {n sig} o {g K L} f Ho c v.
+Arguments var_at {n sig o g K L} f {Ho c} v.
+Arguments narrow {n sig F F'} & {g K L} f {H}.
 Arguments on_gen {n sig F F' g K L} f kl A H.
 Notation on f kl A := (on_gen f kl A stt).
 
@@ -397,4 +401,4 @@ Notation at_var i f c v :=
     let ff := Constr.pretype f in
     let ii := Constr.pretype i in
     let o := Std.eval_vm None constr:(glob_of_sub $ii $ff) in
-    open_constr:(at_var_gen $o $ff stt (fun _ w => $preterm:c w) $preterm:v))) (only parsing).
+    open_constr:(@var_at _ _ $o _ _ _ $ff stt (fun _ w => $preterm:c w) $preterm:v))) (only parsing).

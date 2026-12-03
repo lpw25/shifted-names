@@ -91,6 +91,16 @@ Notation "t {{ a }}" := (gfsub _ 0 _ _ _ _ _ _ _ _ _ a t)
   (at level 1, left associativity, format "t  {{ a }}", only printing).
 Notation "t [[ a ]]" := (lsub _ 1 _ _ _ _ _ _ a t)
   (at level 1, left associativity, format "t  [[ a ]]", only printing).
+(** What [cbn] leaves: the functions along the substitutions, at
+    subterms it cannot go into, and the substitutions at variables. *)
+Notation "A [ a ]" := (kl_ty (asub a) A)
+  (at level 1, left associativity, format "A  [ a ]", only printing).
+Notation "t [[ a ]]" := (kl_tm (asub a) t)
+  (at level 1, left associativity, format "t  [[ a ]]", only printing).
+Notation "t {{ a }}" := (kl_tm (gsub a) t)
+  (at level 1, left associativity, format "t  {{ a }}", only printing).
+Notation "v .[ a ]" := (var_at (asub a) v)
+  (at level 1, left associativity, format "v .[ a ]", only printing).
 
 (** A term substitution's payloads mapped by a type substitution:
     [a <&> {{ b }}], [a] then [b] on its payloads. *)

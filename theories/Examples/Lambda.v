@@ -61,6 +61,12 @@ Notation "t [ a ]" := (lsub lamS 0 stt (pair 0 tt) csL ksL _ _ (a : adj tm _ _) 
 Open Scope tm_scope.
 Notation "t [ a ]" := (lsub _ _ _ _ _ _ _ _ a t)
   (at level 1, left associativity, format "t  [ a ]", only printing).
+(** What [cbn] leaves: [kl] along the substitution, at a subterm it
+    cannot go into, and the substitution at a variable. *)
+Notation "t [ a ]" := (kl (asub a) t)
+  (at level 1, left associativity, format "t  [ a ]", only printing).
+Notation "v .[ a ]" := (var_at (asub a) v)
+  (at level 1, left associativity, format "v .[ a ]", only printing).
 
 (** The substitution law: [t [a]] is its substitution, by conversion. *)
 Definition tm_law := subst_law lamS 0 stt (pair 0 (tt : vec 0)) csL ksL syn_all syn_vars.

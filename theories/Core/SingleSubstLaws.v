@@ -35,10 +35,10 @@ Context {n : nat} (sig : list (fam n)).
 
 (** The active sort's variable: the part. *)
 Lemma at_var_act {g K L} (f : sub sig (fnth sig g) g K L) Ho c v :
-  nthm g (sS f) = Act -> at_var_gen g f Ho c v = sp f K L (sx f) v.
+  nthm g (sS f) = Act -> @var_at _ _ g _ _ _ f Ho c v = sp f K L (sx f) v.
 Proof.
   intros Ha. pose proof (Is_true_s_elim Ho) as Hb; pose proof (f_mask_lt _ _ Hb) as Hlt.
-  unfold at_var_gen.
+  unfold var_at.
   pose proof (dsel_spec _ (cnt (f_mask (fnth sig g)) g) _ _ _ _ _ (sx f) (cnt_lt _ _ _ Hlt Hb)) as D.
   pose proof (nthm_restrM (f_mask (fnth sig g)) n g (sS f) Hlt Hb) as E. rewrite Ha in E.
   destruct (dsel _ _ (sx f)) as [H|r].
@@ -50,13 +50,13 @@ Qed.
 (** Any other sort's variable: renamed. *)
 Lemma at_var_ren {o g K L} (f : sub sig (fnth sig o) g K L) Ho c v :
   isact (nthm o (sS f)) = false ->
-  exists w, at_var_gen o f Ho c v = c L w
+  exists w, @var_at _ _ o _ _ _ f Ho c v = c L w
   /\ var_raw w = match nthm o (sS f) with
                  | Shf => shc (get n o (sM f) - get n o (sB f)) (dsc_depth _ (cnt (f_mask (fnth sig o)) o) (sx f)) (var_raw v)
                  | _ => var_raw v end.
 Proof.
   intros Ha. pose proof (Is_true_s_elim Ho) as Hb; pose proof (f_mask_lt _ _ Hb) as Hlt.
-  unfold at_var_gen.
+  unfold var_at.
   pose proof (dsel_ren _ (cnt (f_mask (fnth sig o)) o) _ _ _ _ _ (sx f) (cnt_lt _ _ _ Hlt Hb)) as D.
   pose proof (nthm_restrM (f_mask (fnth sig o)) n o (sS f) Hlt Hb) as E.
   rewrite !get_restr in D by exact Hb.
@@ -79,7 +79,7 @@ Local Notation dstep := (dstep sig gi Bo).
 Local Notation pres := (pres sig gi Ht Bo kl).
 Local Notation amorph := (amorph sig gi Ht Bo cs kl).
 Local Notation araw := (araw sig gi Ht Bo cs kl).
-Local Notation asub := (asub sig gi Ht Bo cs kl).
+Local Notation asub a F := (@asub _ sig gi Ht Bo cs kl _ _ a F).
 Local Notation nsub := (nsub sig gi Ht Bo).
 Local Notation vres := (vres sig gi cs).
 Local Notation dext := (dext sig gi Bo).
@@ -110,12 +110,12 @@ Qed.
 
 (** The active sort's variable, under [a]. *)
 Lemma asub_var_gi {N M K L} (a : adj pterm N M) (x : kdesc t (actat gi) (upd n gi N Bo) (upd n gi M Bo) K L) Ho c v :
-  at_var_gen gi (rsub (araw a) x) Ho c v = amorph a K L (top_step sig gi Ht Bo x) v.
+  @var_at _ _ gi _ _ _ (rsub (araw a) x) Ho c v = amorph a K L (top_step sig gi Ht Bo x) v.
 Proof. apply at_var_act; cbn [rsub sS araw rS]; rewrite nthm_actat, Nat.eqb_refl; reflexivity. Qed.
 
 (** Another sort's variable, under [a]: unchanged. *)
 Lemma asub_var_o {o N M K L} (a : adj pterm N M) (x : kdesc (f_mask (fnth sig o)) (actat gi) (upd n gi N Bo) (upd n gi M Bo) K L)
-    Ho c v : o <> gi -> exists w, at_var_gen o (rsub (araw a) x) Ho c v = c L w /\ var_raw w = var_raw v.
+    Ho c v : o <> gi -> exists w, @var_at _ _ o _ _ _ (rsub (araw a) x) Ho c v = c L w /\ var_raw w = var_raw v.
 Proof.
   intros Hne; assert (Hm : nthm o (actat gi) = Pas) by (rewrite nthm_actat; apply Nat.eqb_neq in Hne; rewrite Hne; reflexivity).
   destruct (at_var_ren sig (rsub (araw a) x) Ho c v) as (w & E & R); [cbn [rsub sS araw rS]; rewrite Hm; reflexivity|].
@@ -179,7 +179,7 @@ Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n).
 (** The payload's sort: its morphism. *)
 Lemma nsub_var_gi {L k} (Hg : Is_true_s (geb gi t n 0 Bo L)) m {K' L'}
     (x : kdesc t (amodes gi 0 n) (upd n gi k Bo) (ext_vec t n L (upd n gi k Bo)) K' L') Ho c v :
-  at_var_gen gi (rsub (sraw (nsub sig gi Ht Bo k Hg m)) x) Ho c v = m K' L' (pay_step sig gi Ht Bo Hg x) v.
+  @var_at _ _ gi _ _ _ (rsub (sraw (nsub sig gi Ht Bo k Hg m)) x) Ho c v = m K' L' (pay_step sig gi Ht Bo Hg x) v.
 Proof.
   apply at_var_act; cbn [sraw rS rsub sS SingleSubst.nsub]; rewrite nthm_amodes, Nat.add_0_r, Nat.eqb_refl.
   pose proof (f_mask_lt _ _ (Is_true_s_elim Ht)) as Hl; apply Nat.ltb_lt in Hl; rewrite Hl; reflexivity.
@@ -189,7 +189,7 @@ Qed.
 Lemma nsub_var_o {o L k} (Hg : Is_true_s (geb gi t n 0 Bo L)) m {K' L'}
     (x : kdesc (f_mask (fnth sig o)) (amodes gi 0 n) (upd n gi k Bo) (ext_vec t n L (upd n gi k Bo)) K' L') Ho c v :
   o <> gi -> nthb o t = true ->
-  exists w, at_var_gen o (rsub (sraw (nsub sig gi Ht Bo k Hg m)) x) Ho c v = c L' w
+  exists w, @var_at _ _ o _ _ _ (rsub (sraw (nsub sig gi Ht Bo k Hg m)) x) Ho c v = c L' w
   /\ var_raw w = shc (get _ (cnt t o) L - get n o Bo) (dsc_depth _ (cnt (f_mask (fnth sig o)) o) x) (var_raw v).
 Proof.
   intros Hne Hto. pose proof (f_mask_lt _ _ (Is_true_s_elim Ho)) as Hon.

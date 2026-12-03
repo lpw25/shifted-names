@@ -42,14 +42,17 @@ Arguments identity : simpl never.
     constructor of. *)
 Arguments amorph : simpl never.
 Arguments top_step : simpl never.
-(** At a variable, [cbn] stops at the user's [at_var] (its [at_var_gen]):
+(** At a variable, [cbn] stops at the user's [at_var] (its [var_at]):
     computing which sorts a substitution acts on, through the descent's
     types, would cost [cbn] milliseconds at each variable.  [names] puts
     it back as the user's function on the variable, by conversion; for
-    that conversion, the user's function is unfolded before [at_var_gen]
+    that conversion, the user's function is unfolded before [var_at]
     (which, unfolded first, has the same cost). *)
-Arguments at_var_gen : simpl never.
-#[global] Strategy 100 [at_var_gen].
+Arguments var_at : simpl never.
+(** [on] on a family inside stops at [kl (narrow f) A] rather than the
+    record it computes to. *)
+Arguments narrow : simpl never.
+#[global] Strategy 100 [var_at].
 Arguments compose : simpl never.
 Arguments out_bound : simpl never.
 Arguments out_free : simpl never.
@@ -646,6 +649,18 @@ Ltac2 rs_of_raw (pre : constr array) (f : constr) (x : constr) : rs option :=
 
 (** The substitution [S] of an application [f … g K L S t], read. *)
 Ltac2 rs_of_sub (k : constr) (l : constr) (sb : constr) : rs option :=
+  match is_app constr:(@narrow) 9 sb with
+  | Some y =>
+      (* [narrow f]: [f]'s substitution, on the family inside *)
+      match root_gsub (Array.get y 7) with
+      | Some g =>
+          let x := Names.app constr:(@sx) [g.(g_n); g.(g_sig); Array.get y 3; g.(g_gi); k; l; sb] in
+          Some { r_n := g.(g_n); r_sig := g.(g_sig); r_gi := g.(g_gi); r_gii := g.(g_gii); r_ht := g.(g_ht); r_bi := g.(g_bi);
+                 r_cs := g.(g_cs); r_kl := g.(g_kl); r_nn := g.(g_nn); r_mm := g.(g_mm); r_a := g.(g_a); r_f := Array.get y 3;
+                 r_ti := g.(g_ti); r_tf := mask_of (Array.get y 3); r_nint := g.(g_nint); r_x := x; r_kg := [] }
+      | None => None
+      end
+  | None =>
   match root_gsub sb with
   | Some g =>
       let (_, sa) := Names.split_app sb in
@@ -658,6 +673,7 @@ Ltac2 rs_of_sub (k : constr) (l : constr) (sb : constr) : rs option :=
       | Some (pre, x, f) => rs_of_raw pre f x
       | None => None
       end
+  end
   end.
 
 (** The user's variable constructor of sort [gi], at [K] and [v]. *)
@@ -964,6 +980,8 @@ Ltac2 rec empty_subs_if (rs : bool) (rm : bool) : unit :=
       (fun b => app5 b (Names.app constr:(@up) (sub_arr b 4 8)));
     if Bool.neg rs then [] else matches_of pat:(?a ?b ?c ?d (@mksub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z) [@a; @b; @c; @d; @e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @z]
       (fun b => app5 b (Names.app constr:(@mksub) (sub_arr b 4 12)));
+    if Bool.neg rs then [] else matches_of pat:(?a ?b ?c ?d (@narrow ?e1 ?e2 ?e3 ?e4 ?e5 ?e6 ?e7 ?e8 ?e9) ?z) [@a; @b; @c; @d; @e1; @e2; @e3; @e4; @e5; @e6; @e7; @e8; @e9; @z]
+      (fun b => app5 b (Names.app constr:(@narrow) (sub_arr b 4 9)));
     if Bool.neg rm then [] else matches_where pat:(@amorph ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14) [@e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @e13; @e14]
       (* at the root: left to the nodes *)
       (fun b => match is_app constr:(@top_step) 10 (Array.get b 12) with Some y => Bool.neg (here_desc (Array.get y 9)) | None => true end)
@@ -1010,6 +1028,7 @@ Ltac2 node_cand (c : constr) : bool :=
     let (hb, _) := Names.split_app (Array.get args (Int.sub n 2)) in
     if is_const reference:(gsub) hb then true
     else if is_const reference:(asub) hb then true
+    else if is_const reference:(narrow) hb then true
     else is_const reference:(mksub) hb.
 
 Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
@@ -1080,6 +1099,10 @@ Ltac2 nodes_if (r : bool) : unit :=
   change_once pat:(?a ?b ?c ?d (@mksub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
     (fun b =>
        let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@mksub) (sub_arr b 4 12); Array.get b 16] in
+       if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c);
+  change_once pat:(?a ?b ?c ?d (@narrow ?e1 ?e2 ?e3 ?e4 ?e5 ?e6 ?e7 ?e8 ?e9) ?z)
+    (fun b =>
+       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@narrow) (sub_arr b 4 9); Array.get b 13] in
        if Constr.Unsafe.is_closed c then node_deep sc li ps 0 c else c)));
   let rec go (k : int) :=
     let ps := if Int.le k 1 then ps else ps_deep in
@@ -1421,7 +1444,7 @@ Ltac2 rec beta_app (f : constr) (xs : constr list) : constr :=
       end
   end.
 
-(** What [cbn] leaves at a variable, [at_var_gen o f Ho c v], as the
+(** What [cbn] leaves at a variable, [var_at f v], as the
     user's function of sort [o] on it, [kl f (c K v)] (by conversion). *)
 Ltac2 at_vars () : unit :=
   let cache := { contents := [] } in
@@ -1434,9 +1457,9 @@ Ltac2 at_vars () : unit :=
         let k := Array.get ta 2 in
         cache.(contents) := (sig, k) :: cache.(contents); k
     end in
-  change_all pat:(@at_var_gen ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j)
+  change_all pat:(@var_at ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j)
     (fun hit x =>
-       let c := Names.app constr:(@at_var_gen) (Array.to_list x) in
+       let c := Names.app constr:(@var_at) (Array.to_list x) in
        match int_of_nat (Array.get x 2) with
        | Some o =>
            (match kl_of (ks_of (Array.get x 0) (Array.get x 1)) o with
@@ -1466,7 +1489,7 @@ Ltac2 subst_nodes_from (av : bool) (rs : bool) (rm : bool) : unit :=
   nodes_if (if rs then true else rm).
 
 Ltac2 subst_nodes () : unit :=
-  subst_nodes_from (occurs pat:(@at_var_gen) constr:(@at_var_gen))
+  subst_nodes_from (occurs pat:(@var_at) constr:(@var_at))
     (if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub))
     (occurs pat:(@amorph) constr:(@amorph)).
 
@@ -1478,7 +1501,7 @@ Ltac2 subst_nodes () : unit :=
     laws' substitutions ([names_post]) and in the syntax's notations
     ([post]). *)
 Ltac2 names_pass () : unit :=
-  let av := occurs pat:(@at_var_gen) constr:(@at_var_gen) in
+  let av := occurs pat:(@var_at) constr:(@var_at) in
   let rs := if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub) in
   let rm := occurs pat:(@amorph) constr:(@amorph) in
   (* no substitution of the core: nothing for [subst_nodes] or [post]

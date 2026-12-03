@@ -452,3 +452,8 @@ Definition gsub {n} (sig : list (fam n)) (gi : nat) (Ht : Is_true_s (nthb gi (f_
       (restr (f_mask G) n (upd n gi M (ext_vec (f_mask (fnth sig gi)) n Bi (ext_vec (f_mask G) n KG (zeros n))))) :=
   rsub (araw sig gi Ht (ext_vec (f_mask (fnth sig gi)) n Bi (zeros n)) cs kl a) (rgen (f_mask (fnth sig gi)) (f_mask G) n gi N M Bi KG).
 
+(** Only the adjustment is explicit: what [cbn] leaves of a
+    substitution reads [kl (asub a) t], [kl (gsub a) t]. *)
+Arguments asub {n sig gi Ht Bo cs kl N M} a {F}.
+Arguments gsub {n sig gi Ht Bi cs kl N M} a {G KG}.
+

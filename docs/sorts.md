@@ -194,12 +194,13 @@ its substitution then a shift (`lroot`).
 `Names.v`'s steps, which use the core's laws directly (a node is written
 back as the user's `lsub` or `gfsub` rather than its body, `sub_keep`).
 When the goal holds none of the core's substitutions (`lsub`, `gfsub`,
-or what `cbn` leaves, `at_var_gen`, `asub`, `gsub`, `amorph`), these
+or what `cbn` leaves, `var_at`, `asub`, `gsub`, `amorph`), these
 passes are skipped: five probes with the matcher. Before `names`
 normalises:
 
 1. **Emptying.** What `cbn` leaves under binders, the user's function
-   along `up`s of a substitution (or the record `on` computes to), is
+   along `up`s of a substitution (or along `narrow f`, which `on` leaves
+   on a family inside), is
    written as the substitution at the root, with `asub_liftn` or
    `asub_empty`, the weakening shown as a map a sort, by its
    substitution by a shift: under a region binder and a type binder, a
@@ -216,7 +217,7 @@ normalises:
    written; two substitutions of one sort fuse.
 3. **Nodes.** Each substitution application is a node by conversion: of
    `subst_law` on the sort's own family, of `gfam_law` on another. A
-   variable, or the record `on` computes to, with nothing crossed, is a
+   variable, or `narrow f` with nothing crossed, is a
    node by conversion too, with no rewrite. The laws are found by
    instance search (`Syn`, once per syntax in a pass; `FamKl` for a
    family no sort's own).
@@ -232,7 +233,7 @@ pattern), not with Ltac2 traversals: a goal is mostly labels, and an
 Ltac2 traversal costs microseconds a node, the matcher a fraction of
 one. Each pass is one traversal of the goal, so they keep their
 number down: a goal as written has only `lsub` and `gfsub`, and what
-`cbn` leaves (`at_var_gen`, `asub`, `gsub`, `amorph`) is probed for once
+`cbn` leaves (`var_at`, `asub`, `gsub`, `amorph`) is probed for once
 each, its passes run only when some is there. Nodes are converted in
 rounds over `lsub` and `gfsub`, a node's term and adjustment in the same
 pass, top-down: the first round runs no matcher on an adjustment (a
@@ -246,12 +247,20 @@ terms mapped; maps over maps are fused for the reading, and each atom is
 shown with the maps as written, `x <&> h₁ <&> h₂`, proved equal to the
 fused map by `pmap_pmap`.
 
-For users of the core, `cbn` stops at a variable's substitution, the
-user's `at_var` (`at_var_gen o f Ho c v`): computing which sorts `f` acts
+**What `cbn` leaves.** Only the substitution and the term (or variable)
+are explicit, so what `cbn` leaves reads `kl (asub a) t` and
+`kl_tm (gsub a) t` at subterms it cannot go into, `kl (up 0 (asub a)) b`
+under binders, `kl_ty (narrow (gsub a)) A` for a family inside (what
+`on` leaves), and `var_at (asub a) v` at a variable. A user's printing
+notations over these show them in the syntax's own symbols (`Lambda.v`
+and `SystemF.v` have `t [a]`, `t {{a}}`, `v .[a]`).
+
+`cbn` stops at a variable's substitution, the
+user's `at_var` (`var_at f v`): computing which sorts `f` acts
 on goes through the descent's types, which cost `cbn` milliseconds a
 variable. `names` writes it as the user's function on the variable,
 `kl f (c K v)`, by conversion, which unfolds the user's function first
-(`Strategy 100 [at_var_gen]`): unfolded first, `at_var_gen` costs the
+(`Strategy 100 [var_at]`): unfolded first, `var_at` costs the
 conversion what it costs `cbn`. `cbn` also leaves an adjustment's
 morphism (`amorph`, and its root descent `top_step`) and the adjustments'
 builders alone (`simpl never`, set by `SingleNames.v`).

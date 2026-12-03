@@ -72,7 +72,7 @@ Definition cS (o : nat) : nat := match nthm o (rS S) with Shf => get n o (rM S) 
 
 Lemma S_var {o K L} (xs : kdesc (f_mask (fnth sig o)) (rS S) (rB S) (rM S) K L) Ho cc w :
   nthb o t = true ->
-  exists w', at_var_gen o (rsub S xs) Ho cc w = cc L w' /\ var_raw w' = shc (cS o) (dsc_depth _ (cnt (f_mask (fnth sig o)) o) xs) (var_raw w).
+  exists w', @var_at _ _ o _ _ _ (rsub S xs) Ho cc w = cc L w' /\ var_raw w' = shc (cS o) (dsc_depth _ (cnt (f_mask (fnth sig o)) o) xs) (var_raw w).
 Proof.
   intros Hto; destruct (at_var_ren sig (rsub S xs) Ho cc w (HS o Hto)) as (w' & E & R).
   exists w'; split; [exact E|]; rewrite R; cbn [rsub sS sB sM sx]; unfold cS.

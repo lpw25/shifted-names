@@ -59,7 +59,7 @@ Local Notation ag := (ag0 sig gi Ht Bo cs kl).
 Local Notation dext := (SingleSubst.dext sig gi Bo).
 Local Notation dstep := (dstep sig gi Bo).
 Local Notation nsub := (nsub sig gi Ht Bo).
-Local Notation asub := (asub sig gi Ht Bo cs kl).
+Local Notation asub a F := (@asub _ sig gi Ht Bo cs kl _ _ a F).
 Local Notation araw := (araw sig gi Ht Bo cs kl).
 
 Lemma gi_n : gi < n.
@@ -491,7 +491,7 @@ Context (G : fam n) (kG : klt sig G) (HG : kl_laws sig ks cs G kG) (KG : vec (cn
 Local Notation V := (ext_vec t n Bi (ext_vec (f_mask G) n KG (zeros n))).
 
 Definition gfsub (N M : nat) (a : adj term N M) (tm : f_fam G @ restr (f_mask G) n (upd n gi N V)) : f_fam G @ restr (f_mask G) n (upd n gi M V) :=
-  kG gi _ _ (gsub sig gi Ht Bi cs kl a G KG) tm.
+  kG gi _ _ (@gsub _ sig gi Ht Bi cs kl _ _ a G KG) tm.
 
 Lemma gfam_rel {N M} (a a' : adj term N M) :
   (forall v : var N, drel (lawbase (tv sig gi Ht Bo cs) (lsub sig gi Ht Bo cs ks)) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->

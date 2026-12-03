@@ -46,7 +46,7 @@ goal, and its output needs nothing from the steps before it.
    syntax's constructors, and `names` knows nothing about them.
 1. **Emptying and commuting** (`SingleNames.v`, `subst_nodes`; see
    `docs/sorts.md`). What `cbn` leaves under binders, the function along
-   `up`s of a `gsub` (or the record `on` computes to, or the adjustment's
+   `up`s of a `gsub` (or along `narrow f`, which `on` leaves, or the adjustment's
    morphism at a variable), is written as the substitution at the root:
    the adjustment lifted past the sort's own binders, its payloads
    weakened past the others', shown as those sorts' substitutions by a
@@ -486,7 +486,7 @@ The `Qed` times move by up to 50 ms from one run to the next with the
 garbage collector. What is slower: PN's `Qed` (its nodes carry the
 law, nine arguments, and the scopes of `first (restr …)`), NS 30's
 tactic, VT's `Qed` (by the user's family converted to the law's), PC's
-tactic and MO 10's `cbn` (it now stops at `at_var_gen`), and D's tactic
+tactic and MO 10's `cbn` (it now stops at `var_at`), and D's tactic
 by the five probes for the core's substitutions (about 2 ms each at
 D 100). Nested substitutions' terms are shared by `let`s in the proofs
 (`term_sharing`), which took NS 60's `Qed` from 3.5 s to 0.28 s, and the

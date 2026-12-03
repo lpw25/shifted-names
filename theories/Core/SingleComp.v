@@ -69,7 +69,7 @@ Proof. reflexivity. Qed.
 (** The family's function on a variable of another sort [o]: the
     substitution's renaming. *)
 Lemma kl_var_o {o g K L} (f : sub sig (fnth sig o) g K L) (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) w :
-  kget sig sig o ks g K L f (cg sig cs o K w) = at_var_gen o f Ho (cg sig cs o) w.
+  kget sig sig o ks g K L f (cg sig cs o K w) = @var_at _ _ o _ _ _ f Ho (cg sig cs o) w.
 Proof. exact (Hv o (fnth_lt sig o (Is_true_s_elim Ho)) Ho g K L f w). Qed.
 
 Context {M P : nat} (b : adj pterm M P).

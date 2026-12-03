@@ -291,8 +291,8 @@ Definition sq_rel (u : list bool) {i j i' j'} (rf : raw i) (rg : raw j) (rf' : r
   forall o, nthb o u = true -> forall (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) K Lm Lm' L
     (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm) (xg : kdesc (f_mask (fnth sig o)) (rS rg) (rB rg) (rM rg) Lm L)
     (xf' : kdesc (f_mask (fnth sig o)) (rS rf') (rB rf') (rM rf') K Lm') (xg' : kdesc (f_mask (fnth sig o)) (rS rg') (rB rg') (rM rg') Lm' L) v,
-  kget sig o ks j Lm L (rsub rg xg) (at_var_gen o (rsub rf xf) Ho (cg cs o) v)
-  = kget sig o ks j' Lm' L (rsub rg' xg') (at_var_gen o (rsub rf' xf') Ho (cg cs o) v).
+  kget sig o ks j Lm L (rsub rg xg) (@var_at _ _ o _ _ _ (rsub rf xf) Ho (cg cs o) v)
+  = kget sig o ks j' Lm' L (rsub rg' xg') (@var_at _ _ o _ _ _ (rsub rf' xf') Ho (cg cs o) v).
 
 (** All the sorts of [t] passive. *)
 Definition allpas (t : list bool) (S0 : list mode) : Prop := forall j, j < n -> nthb j t = true -> nthm j S0 = Pas.
@@ -314,7 +314,7 @@ Record kl_laws (F : fam n) (k : klt F) : Prop := {
 (** A family's function on its variable constructor: the variable case. *)
 Definition kl_var_at (i : nat) : Prop :=
   forall (Ho : Is_true_s (nthb i (f_mask (fnth sig i)))) g K L (f : sub sig (fnth sig i) g K L) v,
-  kget sig i ks g K L f (cg cs i K v) = at_var_gen i f Ho (cg cs i) v.
+  kget sig i ks g K L f (cg cs i K v) = @var_at _ _ i _ _ _ f Ho (cg cs i) v.
 
 Definition kl_vars : Prop := forall i, i < length sig -> kl_var_at i.
 
@@ -353,10 +353,10 @@ Qed.
 (** ** The variable case, all passive *)
 Lemma at_var_pas (o : nat) (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) {g K} (f : sub sig (fnth sig o) g K K)
     (H : allpas (f_mask (fnth sig o)) (sS f)) c v :
-  at_var_gen o f Ho c v = c K v.
+  @var_at _ _ o _ _ _ f Ho c v = c K v.
 Proof.
   pose proof (Is_true_s_elim Ho) as Hb. pose proof (f_mask_lt _ _ Hb) as Hlt.
-  unfold at_var_gen.
+  unfold var_at.
   pose proof (dsel_spec _ (cnt (f_mask (fnth sig o)) o) _ _ _ _ _ (sx f) (cnt_lt _ _ _ Hlt Hb)) as D.
   pose proof (nthm_restrM (f_mask (fnth sig o)) n o (sS f) Hlt Hb) as E. rewrite (H o Hlt Hb) in E.
   destruct (dsel _ _ (sx f)) as [Ha|r].
@@ -439,7 +439,7 @@ Lemma sq_pas (HA : kl_all) (u : list bool) {i j i' j'} (rf : raw i) (rg : raw j)
     (Hg : allpas (allT n) (rS rg)) (Hg' : allpas (allT n) (rS rg'))
     (H : forall o, nthb o u = true -> forall Ho K Lm (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
            (xf' : kdesc (f_mask (fnth sig o)) (rS rf') (rB rf') (rM rf') K Lm) v,
-         at_var_gen o (rsub rf xf) Ho (cg cs o) v = at_var_gen o (rsub rf' xf') Ho (cg cs o) v) :
+         @var_at _ _ o _ _ _ (rsub rf xf) Ho (cg cs o) v = @var_at _ _ o _ _ _ (rsub rf' xf') Ho (cg cs o) v) :
   sq_rel u rf rg rf' rg'.
 Proof.
   intros o Hu Ho K Lm Lm' L xf xg xf' xg' v.
@@ -456,7 +456,7 @@ Lemma sq_comp (HA : kl_all) (u : list bool) {i j i' j'} (rf : raw i) (rg : raw j
     (Hp' : allpas (allT n) (rS rp))
     (H : forall o, nthb o u = true -> forall Ho K Lm L (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
            (xg : kdesc (f_mask (fnth sig o)) (rS rg) (rB rg) (rM rg) Lm L) (xh : kdesc (f_mask (fnth sig o)) (rS rh) (rB rh) (rM rh) K L) v,
-         kget sig o ks j Lm L (rsub rg xg) (at_var_gen o (rsub rf xf) Ho (cg cs o) v) = at_var_gen o (rsub rh xh) Ho (cg cs o) v) :
+         kget sig o ks j Lm L (rsub rg xg) (@var_at _ _ o _ _ _ (rsub rf xf) Ho (cg cs o) v) = @var_at _ _ o _ _ _ (rsub rh xh) Ho (cg cs o) v) :
   sq_rel u rf rg rh rp.
 Proof.
   intros o Hu Ho K Lm Lm' L xf xg xf' xg' v.
@@ -476,7 +476,7 @@ Lemma kl_eq {i i'} (rf : raw i) (rf' : raw i') {K L} (xf : kdesc (f_mask F) (rS 
     (xf' : kdesc (f_mask F) (rS rf') (rB rf') (rM rf') K L)
     (H : forall o, nthb o (f_mask F) = true -> forall Ho K Lm (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
            (xf' : kdesc (f_mask (fnth sig o)) (rS rf') (rB rf') (rM rf') K Lm) v,
-         at_var_gen o (rsub rf xf) Ho (cg cs o) v = at_var_gen o (rsub rf' xf') Ho (cg cs o) v) t :
+         @var_at _ _ o _ _ _ (rsub rf xf) Ho (cg cs o) v = @var_at _ _ o _ _ _ (rsub rf' xf') Ho (cg cs o) v) t :
   k i K L (rsub rf xf) t = k i' K L (rsub rf' xf') t.
 Proof.
   pose proof (kl_sq _ _ HF i 0 i' 0 rf (praw 0) rf' (praw 0)
@@ -489,7 +489,7 @@ Lemma kl_comp {i j i'} (rf : raw i) (rg : raw j) (rh : raw i') {K Lm L} (xf : kd
     (xg : kdesc (f_mask F) (rS rg) (rB rg) (rM rg) Lm L) (xh : kdesc (f_mask F) (rS rh) (rB rh) (rM rh) K L)
     (H : forall o, nthb o (f_mask F) = true -> forall Ho K Lm L (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
            (xg : kdesc (f_mask (fnth sig o)) (rS rg) (rB rg) (rM rg) Lm L) (xh : kdesc (f_mask (fnth sig o)) (rS rh) (rB rh) (rM rh) K L) v,
-         kget sig o ks j Lm L (rsub rg xg) (at_var_gen o (rsub rf xf) Ho (cg cs o) v) = at_var_gen o (rsub rh xh) Ho (cg cs o) v) t :
+         kget sig o ks j Lm L (rsub rg xg) (@var_at _ _ o _ _ _ (rsub rf xf) Ho (cg cs o) v) = @var_at _ _ o _ _ _ (rsub rh xh) Ho (cg cs o) v) t :
   k j Lm L (rsub rg xg) (k i K Lm (rsub rf xf) t) = k i' K L (rsub rh xh) t.
 Proof.
   pose proof (kl_sq _ _ HF i j i' 0 rf rg rh (praw 0)
@@ -533,9 +533,9 @@ Ltac kl_close :=
   first
     [ reflexivity
     | lazymatch goal with
-      | Hr : sq_rel _ _ _ _ _ _ _ _ |- _ = _ _ _ _ _ (at_var_gen ?o _ _ _ _) =>
+      | Hr : sq_rel _ _ _ _ _ _ _ _ |- _ = _ _ _ _ _ (@var_at _ _ ?o _ _ _ _ _ _ _) =>
           refine (Hr o eq_refl _ _ _ _ _ _ _ _ _ _)
-      | |- @at_var_gen _ ?sig ?o _ _ _ ?f ?Ho ?c ?v = _ => exact (at_var_pas sig o Ho f ltac:(assumption) c v)
+      | |- @var_at _ ?sig ?o _ _ _ ?f ?Ho ?c ?v = _ => exact (at_var_pas sig o Ho f ltac:(assumption) c v)
       | |- on_gen ?f ?kl ?A ?Hs = ?A => eapply on_id; eassumption
       | |- on_gen _ ?kl (on_gen _ ?kl ?A ?Hs) ?Hs = on_gen _ ?kl (on_gen _ ?kl ?A ?Hs) ?Hs => eapply on_sq; eassumption
       end
