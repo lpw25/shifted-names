@@ -465,38 +465,32 @@ machine vary by about 10% between runs.
 | MO: n opaque subterms under one n-entry substitution | 10 / 20 | 0.81 + 0.08 / 3.2 + 0.33 s | 1.4 + 0.20 / 8.0 + 1.1 s | n = 7: > 150 s |
 | MV: n variables under one n-entry substitution | 10 / 20 | 0.64 + 0.13 / 3.6 + 0.47 s | 1.5 + 0.31 / 8.5 + 1.4 s | n = 7: > 150 s |
 
-**On the one-sort core** (`SingleNames.v`), against the multi-sort layer
-it replaced (8d2c036's `names`, the "with the sorts' classes" figures
-below), run alternately on one machine, best of three or five; tactic +
-`Qed`, with `cbn` first for MV and MO:
+**Against 485ac17** (the tactic just after it was optimised, before the
+work on several sorts), run alternately on one machine, best of three;
+tactic + `Qed`, with `cbn` first for MV and MO:
 
-| family | n | one-sort core | multi-sort layer |
+| family | n | 485ac17 | now |
 |---|---|---|---|
-| D | 100 / 300 | 0.18 + 0.15 / 0.63 + 0.31 s | 0.18 + 0.15 / 0.63 + 0.31 s |
-| PC | 50 | 1.09 + 0.78 s | 1.19 + 0.81 s |
-| PN | 30 / 60 | 0.63 + 0.60 / 2.2 + 2.1 s | 0.72 + 0.63 / 2.5 + 2.2 s |
-| SN | 30 / 100 / 200 | 0.15 + 0.06 / 0.63 + 0.20 / 2.07 + 0.44 s | 0.16 + 0.05 / 0.73 + 0.26 / 2.05 + 0.46 s |
-| VR | 300 | 0.27 + 0.12 s | 0.37 + 0.13 s |
-| VT | 100 / 300 | 0.19 + 0.18 / 0.65 + 0.40 s | 0.29 + 0.14 / 0.75 + 0.39 s |
-| VA | 300 | 0.67 + 0.43 s | 0.75 + 0.42 s |
-| NS | 30 / 60 | 0.80 + 0.86 / 1.77 + 3.46 s | 0.87 + 0.96 / 2.34 + 3.59 s |
-| MV | 10 / 20 | 0.27 + 0.07 / 0.96 + 0.35 s | 0.34 + 0.09 / 1.16 + 0.33 s |
-| MO | 10 / 20 | 0.21 + 0.03 / 0.77 + 0.08 s | 0.24 + 0.03 / 0.79 + 0.07 s |
+| D | 100 / 300 | 0.18 + 0.16 / 0.72 + 0.33 s | 0.20 + 0.17 / 0.75 + 0.33 s |
+| PC | 50 | 1.07 + 0.93 s | 1.14 + 0.82 s |
+| PN | 30 / 60 | 0.70 + 0.46 / 2.3 + 1.7 s | 0.64 + 0.62 / 2.2 + 2.2 s |
+| SN | 30 / 100 / 200 | 0.41 + 0.12 / 3.6 + 0.93 / 12.6 + 3.5 s | 0.18 + 0.07 / 0.75 + 0.20 / 1.96 + 0.43 s |
+| VR | 300 | 1.37 + 0.16 s | 0.30 + 0.13 s |
+| VT | 100 / 300 | 0.64 + 0.11 / 1.76 + 0.43 s | 0.20 + 0.18 / 0.79 + 0.47 s |
+| VA | 300 | 1.71 + 0.46 s | 0.73 + 0.48 s |
+| NS | 30 / 60 | 0.46 + 0.42 / 1.67 + 1.46 s | 0.81 + 0.12 / 1.72 + 0.28 s |
+| MV | 10 / 20 | 0.11 + 0.76 + 0.11 / 0.18 + 4.2 + 0.61 s | 0.12 + 0.29 + 0.08 / 0.11 + 1.02 + 0.35 s |
+| MO | 10 / 20 | 0.02 + 0.77 + 0.10 / 0.14 + 3.8 + 0.42 s | 0.12 + 0.21 + 0.03 / 0.16 + 0.81 + 0.08 s |
 
-The `Qed` times move by up to 50 ms from one n to the next with the
-garbage collector (VT 140's is below VT 100's).
-
-**With the sorts' classes** (the multi-sort layer this replaced):
-D 100 0.18 + 0.17 s, PC 50 1.15 + 0.80 s, VT 100 0.28 + 0.14 s, NS 30
-0.66 + 0.83 s, SN 100 0.64 + 0.18 s, MO 20 0.77 + 0.07 s, MV 20 0.98 +
-0.39 s, VR 300 0.30 + 0.12 s, PN 30 0.69 + 0.69 s. The hooks match the
-substitutions in OCaml (pattern rounds, a chain at once) and skip the
-pass through descents when nothing has gone under a binder; the nodes'
-term family is the user's (`tm`, `ty`, `tm N`), as their terms and
-adjustments have it, so that the goal and the proofs stay small. What is
-still slower than above (NS's and PN's `Qed`, PC) is, it seems, the kernel
-converting the user's family to the law's (`sterm Bo`) where a lemma takes
-the law.
+The `Qed` times move by up to 50 ms from one run to the next with the
+garbage collector. What is slower: PN's `Qed` (its nodes carry the
+law, nine arguments, and the scopes of `first (restr …)`), NS 30's
+tactic, VT's `Qed` (by the user's family converted to the law's), PC's
+tactic and MO 10's `cbn` (it now stops at `at_var_gen`), and D's tactic
+by the five probes for the core's substitutions (about 2 ms each at
+D 100). Nested substitutions' terms are shared by `let`s in the proofs
+(`term_sharing`), which took NS 60's `Qed` from 3.5 s to 0.28 s, and the
+node pass tests heads before reading a term (`node_cand`).
 
 Step 2 was `autorewrite` with the syntax's hints, and most of SN, MO and
 MV (SN 100 2.8 of 3.2 s, MO 20 2.4 of 3.2 s, MV 20 2.5 of 3.6 s). With

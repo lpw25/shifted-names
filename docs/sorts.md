@@ -258,11 +258,11 @@ builders alone (`simpl never`, set by `SingleNames.v`).
 
 ## Costs
 
-**`names`** (tactic + `Qed`, `tests/bench/names`) is as fast as on the
-multi-sort layer this replaces, or faster: SN 100 0.63 + 0.20 s (0.73 +
-0.26), MV 20 0.96 + 0.35 s (1.16 + 0.33), NS 60 1.77 + 3.46 s (2.34 +
-3.59), PN 60 2.2 + 2.1 s (2.5 + 2.2); `docs/names.md` has all the
-families. VR 300's core passes are 0.05 s of 0.27 s. The examples compile in
+**`names`** (tactic + `Qed`, `tests/bench/names`) against 485ac17, the
+tactic before the work on several sorts: SN 100 0.75 + 0.20 s (3.6 +
+0.93), MV 20 1.02 + 0.35 s after `cbn` (4.2 + 0.61), NS 60 1.72 + 0.28
+s (1.67 + 1.46), PN 60 2.2 + 2.2 s (2.3 + 1.7); `docs/names.md` has all
+the families and what is still slower. VR 300's core passes are 0.05 s of 0.27 s. The examples compile in
 1.6–4.6 s each.
 
 **Extracted code** (`tests/bench/run.sh`; the sizes as `run.sh depth
