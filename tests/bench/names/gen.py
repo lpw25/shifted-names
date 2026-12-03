@@ -3,7 +3,7 @@ import sys
 fam, n = sys.argv[1], int(sys.argv[2])
 def x(i): return '"x%04d"' % i
 hdrA = '''From Stdlib Require Import String StrictProp NArith.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names SingleNames.
 Open Scope string_scope.
 Section S. Context {T : nat -> Type}.
 '''

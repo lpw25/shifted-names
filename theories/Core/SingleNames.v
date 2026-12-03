@@ -7,7 +7,7 @@
     pushed through the term's constructors: under binders, along [up]s of
     it, or along the record [up] and [on] compute to; at a variable of
     [gi], the adjustment's morphism.  Before [names] normalises, this
-    file's hook writes them back:
+    file's passes write them back:
     1. the descents emptied: a substitution along binders (as [up]s, the
        record [on] computes to, or the morphism at a variable) is the one
        at the root, [a] lifted past the sort's own binders and its
@@ -80,26 +80,6 @@ Class FamKl {n} (sig : list (fam n)) (ks : klts sig sig) (cs : ctors sig 0) (G :
 
 Lemma neq_eqb a b : Nat.eqb a b = false -> a <> b.
 Proof. intros H E; subst; rewrite Nat.eqb_refl in H; discriminate. Qed.
-
-(** ** [names] on [pmap]
-
-    The equation of the definition [names] reads [pmap h a] as: [a]
-    reified on its own ([Hd], by conversion, as for any adjustment), its
-    terms and atoms mapped at the end of the node's tables ([Ht], [Ha],
-    computed by the kernel). *)
-Definition g_pmap_def {T U : nat -> Type} (h : forall K, T K -> U K) {N M} (a : adj T N M)
-    Le (la : list {K & T K}) (aa : list (radj {K & T K})) (te : list {K & U K}) (ael : list (radj {K & U K}))
-    ot oa e
-    (Ht : firstn (length la) (skipn (N.to_nat ot) te) = map (pmapf h) la)
-    (Ha : firstn (length aa) (skipn (N.to_nat oa) ael) = map (rmap (pmapf h)) aa)
-    (Hb : abound (N.of_nat (length la)) (N.of_nat (length aa)) e = true)
-    (Hd : adj_raw a = aedenB Le (bof la) (bof aa) e) :
-  adj_raw (pmap h a) = aedenB Le (bof te) (bof ael) (ashift ot oa e) :=
-  eq_trans (f_equal (rmap (pmapf h)) Hd) (eq_sym (proj1 (aedenB_map (pmapf h) Le la aa te ael ot oa Ht Ha) e Hb)).
-
-
-Lemma cons_eq {A} (x y : A) xs ys : x = y -> xs = ys -> x :: xs = y :: ys.
-Proof. intros -> ->; reflexivity. Qed.
 
 (** The payloads' families are in [fam]'s universe: the constraints
     the lemmas [names] uses on them need, once. *)
@@ -1387,9 +1367,9 @@ Ltac2 unfold_tvs () : unit :=
 
 Ltac2 post () : unit :=
   unfold_tvs ();
-  (* the nodes are written back as [lsub] and [gfsub] by [names]
-     ([sub_keep_hook]); what is left to fold is the laws' functions
-     ([kget]) written out *)
+  (* the nodes are written back as [lsub] and [gfsub] by
+     [Names.names_post] ([Names.sub_keep]); what is left to fold is the
+     laws' functions ([kget]) written out *)
   if Bool.neg (occurs pat:(@kget) constr:(@kget)) then () else
   let li := Names.lit_inds () in
   let ps := [pat:(@kget _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)] in
@@ -1427,159 +1407,9 @@ Ltac2 fold_roots () : unit :=
                                     Array.get b 12; Array.get b 13; Array.get b 16]
        else c).
 
-(** The user's variable constructor for the law's [tv]. *)
-Ltac2 var_ctor (vr : constr) : constr list :=
-  match is_app constr:(@tv) 6 vr with
-  | Some x =>
-      match int_of_nat (Array.get x 2) with
-      | Some gii =>
-          match nth_pair (unfold_const (Array.get x 5)) gii with
-          | Some c =>
-              match Constr.Unsafe.kind c with
-              | Constr.Unsafe.Lambda _ b1 =>
-                  match Constr.Unsafe.kind b1 with
-                  | Constr.Unsafe.Lambda _ b2 =>
-                      let (f, _) := Names.split_app b2 in if Constr.Unsafe.is_closed f then [f] else []
-                  | _ => []
-                  end
-              | _ => []
-              end
-          | None => []
-          end
-      | None => []
-      end
-  | None => []
-  end.
 
-Ltac2 reify_pmap (s : Names.st) (t : constr) (n : constr) (m : constr) (a : constr) : constr option :=
-  let (f, args) := Names.split_app a in
-  if (if Constr.equal f constr:(@pmap) then Int.equal (Array.length args) 6 else false) then
-    let (tT, tU, h, a0) := (Array.get args 0, Array.get args 1, Array.get args 2, Array.get args 5) in
-    (* [h <$> (g <$> a0)]: [(fun k u => h k (g k u)) <$> a0] ([pmap_pmap]) *)
-    let beta2 f k u :=
-      match Constr.Unsafe.kind f with
-      | Constr.Unsafe.Lambda _ b1 =>
-          match Constr.Unsafe.kind b1 with
-          | Constr.Unsafe.Lambda _ b2 => Constr.Unsafe.substnl [u; k] 0 b2
-          | _ => Names.app f [k; u]
-          end
-      | _ => Names.app f [k; u]
-      end in
-    let rec fuse tT h a0 eqs steps :=
-      let (f0, ar0) := Names.split_app a0 in
-      if (if Constr.equal f0 constr:(@pmap) then Int.equal (Array.length ar0) 6 else false) then
-        let (tT', g, a00) := (Array.get ar0 0, Array.get ar0 2, Array.get ar0 5) in
-        let (ik, iu) := (Names.fresh @k, Names.fresh @u) in
-        let h' := Constr.in_context ik constr:(nat) (fun () =>
-                    let k := Control.hyp ik in
-                    let body := Constr.in_context iu (Names.app tT' [k]) (fun () =>
-                      let u := Control.hyp iu in Control.refine (fun () => beta2 h k (beta2 g k u))) in
-                    Control.refine (fun () => body)) in
-        let e := constr:(@pmap_pmap $tT' $tT $tU $h $g $n $m $a00) in
-        fuse tT' h' a00 (e :: eqs) ((tT', tT, h, g) :: steps)
-      else (tT, h, a0, eqs, List.rev steps) in
-    let (tT0, h0) := (tT, h) in
-    let (tT, h, a0, eqs, steps) := fuse tT h a0 [] [] in
-    (* the original, the fused: equal *)
-    let chain := match List.rev eqs with
-                 | [] => None
-                 | e1 :: rest => Some (List.fold_left (fun acc e2 => constr:(eq_trans $acc $e2)) e1 rest) end in
-    (* an atom [x] of [a0], mapped as written ([x <&> g₁ <&> … <&> h]), and
-       that it is mapped by the fused map *)
-    let nested_of n' m' x :=
-      let rec inner sts := match sts with
-                           | [] => x
-                           | (ti, to, _, g) :: sts => Names.app constr:(@pmap) [ti; to; g; n'; m'; inner sts]
-                           end in
-      Names.app constr:(@pmap) [tT0; tU; h0; n'; m'; inner steps] in
-    let nested_eq n' m' x :=
-      let rec go sts := match sts with
-                        | [] => []
-                        | (ti, to, hh, g) :: sts =>
-                            let rec inner sts := match sts with
-                                                 | [] => x
-                                                 | (ti', to', _, g') :: sts => Names.app constr:(@pmap) [ti'; to'; g'; n'; m'; inner sts]
-                                                 end in
-                            Names.app constr:(@pmap_pmap) [ti; to; tU; hh; g; n'; m'; inner sts] :: go sts
-                        end in
-      match go steps with
-      | [] => None
-      | e1 :: rest => Some (List.fold_left (fun acc e2 => constr:(eq_trans $acc $e2)) e1 rest)
-      end in
-    Names.attempt (fun () =>
-      (* [a0] on its own, with the node's labels *)
-      let s' := { Names.labs := s.(Names.labs); Names.terms := Names.new_tbl (); Names.atoms := Names.new_tbl ();
-                  Names.ns := s.(Names.ns); Names.lets := s.(Names.lets); Names.heads := s.(Names.heads);
-                  Names.sdefs := FMap.empty FSet.Tags.int_tag; Names.sproofs := FMap.empty FSet.Tags.int_tag } in
-      let e := Names.reify_adj s' tT n m a0 in
-      (match FMap.bindings (s'.(Names.sdefs)) with [] => () | _ => Control.zero Not_found end);
-      let la := List.rev ((s'.(Names.terms)).(Names.items)) in
-      let aa := List.rev ((s'.(Names.atoms)).(Names.items)) in
-      (* mapped, at the end of the node's tables *)
-      let ot := (s.(Names.terms)).(Names.size) in
-      (* [h k u], beta-reduced when [h] is a function written out *)
-      let happ k u :=
-        match Constr.Unsafe.kind h with
-        | Constr.Unsafe.Lambda _ b1 =>
-            match Constr.Unsafe.kind b1 with
-            | Constr.Unsafe.Lambda _ b2 => Constr.Unsafe.substnl [u; k] 0 b2
-            | _ => Names.app h [k; u]
-            end
-        | _ => Names.app h [k; u]
-        end in
-      List.iter (fun x => let (k, u) := Names.term_parts x in
-                          let _ := Names.tbl_push (s.(Names.terms)) (Names.raw_term tU k (happ k u)) in ()) la;
-      let oa := (s.(Names.atoms)).(Names.size) in
-      let ha := { contents := [] } in
-      List.iter (fun y => let (_, ya) := Names.split_app y in
-                          let (n', m', x) := (Array.get ya 1, Array.get ya 2, Array.get ya 3) in
-                          let (shown, pf) :=
-                            match nested_eq n' m' x with
-                            | Some q =>
-                                let nx := nested_of n' m' x in
-                                (nx, Some (Names.app constr:(@f_equal)
-                                             [Names.app constr:(@adj) [tU; n'; m']; Names.app constr:(@radj) [Names.raw_ty tU];
-                                              Names.app constr:(@adj_raw) [tU; n'; m']; nx;
-                                              Names.app constr:(@pmap) [tT; tU; h; n'; m'; x]; q]))
-                            | None => (Names.app constr:(@pmap) [tT; tU; h; n'; m'; x], None)
-                            end in
-                          let ra := Names.app constr:(@adj_raw) [tU; n'; m'; shown] in
-                          ha.(contents) := (ra, Names.app constr:(@rmap) [Names.raw_ty tT; Names.raw_ty tU; Names.app constr:(@pmapf) [tT; tU; h];
-                                                                          Names.app constr:(@adj_raw) [tT; n'; m'; x]], pf) :: ha.(contents);
-                          let _ := Names.tbl_push (s.(Names.atoms)) ra in
-                          ()) aa;
-      let pRU := Names.app constr:(@radj) [Names.raw_ty tU] in
-      let ha_pf := List.fold_left (fun acc (l, r, pf) =>
-                     let (accp, xs, ys) := acc in
-                     let p := match pf with Some p => p | None => Names.refl pRU l end in
-                     (Names.app constr:(@cons_eq) [pRU; l; r; xs; ys; p; accp],
-                      Names.app constr:(@cons) [pRU; l; xs], Names.app constr:(@cons) [pRU; r; ys]))
-                   (Names.refl (Names.app constr:(@list) [pRU]) (Names.app constr:(@nil) [pRU]),
-                    Names.app constr:(@nil) [pRU], Names.app constr:(@nil) [pRU]) (ha.(contents)) in
-      let (ha_pf, _, _) := ha_pf in
-      let k := Names.tbl_push (s.(Names.atoms)) (Names.app constr:(@adj_raw) [tU; n; m; a]) in
-      let (otc, oac) := (Names.n_lit ot, Names.n_lit oa) in
-      s.(Names.sdefs) := FMap.add k (Names.app constr:(@ashift) [otc; oac; e]) (s.(Names.sdefs));
-      let pT := Names.raw_ty tT in
-      let pU := Names.raw_ty tU in
-      let lac := Names.list_of pT la in
-      let aac := Names.list_of (Names.app constr:(@radj) [pT]) aa in
-      let wrap p := match chain with
-                    | None => p
-                    | Some ch => constr:(eq_trans (f_equal (@adj_raw $tU $n $m) $ch) $p) end in
-      s.(Names.sproofs) := FMap.add k (fun lt te ael => wrap (
-          Names.app constr:(@g_pmap_def)
-            [tT; tU; h; n; m; a0; lt; lac; aac; te; ael; otc; oac; e;
-             Names.refl (Names.app constr:(@list) [pU]) (Names.app constr:(@map) [pT; pU; Names.app constr:(@pmapf) [tT; tU; h]; lac]);
-             ha_pf;
-             Names.refl constr:(bool) constr:(true);
-             Names.refl (Names.app constr:(@radj) [pT]) (Names.app constr:(@adj_raw) [tT; n; m; a0])])) (s.(Names.sproofs));
-      Some (Names.app constr:(NAtom) [Names.n_lit k])) (fun _ => None)
-  else None.
 
-#[global] Ltac2 Set Names.reify_hook := reify_pmap.
 
-#[global] Ltac2 Set Names.var_ctor_hook := var_ctor.
 (** [f x₁ … xₖ], beta-reduced when [f] is a [fun]. *)
 Ltac2 rec beta_app (f : constr) (xs : constr list) : constr :=
   match xs with
@@ -1623,19 +1453,51 @@ Ltac2 at_vars () : unit :=
     only [lsub] and [gfsub]): an [asub] or [gsub], or a variable's
     [amorph].  Each pass that matches such residue runs only when some
     is there. *)
-Ltac2 subst_nodes () : unit :=
-  (if occurs pat:(@at_var_gen) constr:(@at_var_gen) then Control.plus at_vars (fun _ => ()) else ());
-  let rs := if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub) in
-  let rm := occurs pat:(@amorph) constr:(@amorph) in
+Ltac2 subst_nodes_from (av : bool) (rs : bool) (rm : bool) : unit :=
+  let (rs, rm) :=
+    if av then
+      Control.plus at_vars (fun _ => ());
+      let rs := if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub) in
+      (rs, occurs pat:(@amorph) constr:(@amorph))
+    else (rs, rm) in
   (if rs then empty_subs_if true rm else if rm then empty_subs_if false true else ());
   (if rs then fold_roots () else ());
   commute_subs ();
   nodes_if (if rs then true else rm).
 
-#[global] Ltac2 Set Names.names_node_hook := subst_nodes.
-#[global] Ltac2 Set Names.names_post_hook := post.
-(** Nodes are written back as [lsub] and [gfsub] themselves, not their
-    bodies. *)
-#[global] Ltac2 Set Names.sub_keep_hook := fun s =>
-  let (h, _) := Names.split_app s in
-  if Constr.equal h constr:(@SingleNamesLaws.lsub) then true else Constr.equal h constr:(@gfsub).
+Ltac2 subst_nodes () : unit :=
+  subst_nodes_from (occurs pat:(@at_var_gen) constr:(@at_var_gen))
+    (if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub))
+    (occurs pat:(@amorph) constr:(@amorph)).
+
+(** ** The tactic
+
+    [names], in one pass (see [Names] for the steps): the substitutions
+    written as nodes ([subst_nodes], step 2), normalised ([names_norm]),
+    variables evaluated ([names_apply]), the nodes written back as the
+    laws' substitutions ([names_post]) and in the syntax's notations
+    ([post]). *)
+Ltac2 names_pass () : unit :=
+  let av := occurs pat:(@at_var_gen) constr:(@at_var_gen) in
+  let rs := if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub) in
+  let rm := occurs pat:(@amorph) constr:(@amorph) in
+  (* no substitution of the core: nothing for [subst_nodes] or [post]
+     (the laws' variables and functions they fold come from one) *)
+  let single :=
+    if av then true else if rs then true else if rm then true
+    else if occurs pat:(@SingleNamesLaws.lsub) constr:(@SingleNamesLaws.lsub) then true
+    else occurs pat:(@gfsub) constr:(@gfsub) in
+  (if single then subst_nodes_from av rs rm else ());
+  Names.names_norm ();
+  Names.names_apply ();
+  Names.names_post ();
+  (if single then post () else ()).
+
+(** [names] commits to what it does: a failure after it does not backtrack
+    into it. *)
+Ltac2 names_tac () : unit := Control.enter (fun () => Control.once names_pass).
+
+Ltac2 Notation "names" := names_tac ().
+
+(** For Ltac1 proofs. *)
+Ltac names := ltac2:(names_tac ()).

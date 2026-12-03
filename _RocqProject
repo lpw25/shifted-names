@@ -35,6 +35,7 @@ theories/Core/HShow.v
 theories/Core/HShowB.v
 theories/Core/Conv.v
 theories/Core/MatShow.v
+theories/Core/NamesLaws.v
 theories/Core/Names.v
 theories/Core/Context.v
 theories/Core/Syntax.v

@@ -15,8 +15,8 @@ the same pass). The files, in order:
   adjustment (`asub`, `gsub`) and its laws;
 - `Core/SingleNamesLaws.v`: the laws `names` takes (`SubstLaw`,
   `FamLaw`);
-- `Core/SingleNames.v`: `names` on it (the hooks), and the classes `Syn`
-  and `FamKl` it finds the laws by.
+- `Core/SingleNames.v`: `names` (its passes for the core around `Names.v`'s
+  steps), and the classes `Syn` and `FamKl` it finds the laws by.
 
 The examples are `Lambda.v`, `STLC.v`, `SystemF.v`, `Regions.v` (three
 sorts: regions, types over regions, terms over both) and `CBPV.v`
@@ -190,9 +190,12 @@ its substitution then a shift (`lroot`).
 
 ## `names`
 
-`SingleNames.v` sets `names`'s hooks; `names` itself (`Names.v`) is
-unchanged but for one hook, `sub_keep_hook`, by which a node is written
-back as the user's `lsub` or `gfsub` rather than its body. Before `names`
+`names` is defined in `SingleNames.v`: its own passes for the core around
+`Names.v`'s steps, which use the core's laws directly (a node is written
+back as the user's `lsub` or `gfsub` rather than its body, `sub_keep`).
+When the goal holds none of the core's substitutions (`lsub`, `gfsub`,
+or what `cbn` leaves, `at_var_gen`, `asub`, `gsub`, `amorph`), these
+passes are skipped: five probes with the matcher. Before `names`
 normalises:
 
 1. **Emptying.** What `cbn` leaves under binders, the user's function
@@ -224,10 +227,10 @@ normalises:
    substitutions (`lsub`, `gfsub`), and the law's variables (`tv`) with
    the user's constructor.
 
-The hooks find substitutions with the matcher (`Std.change` with a
+These passes find substitutions with the matcher (`Std.change` with a
 pattern), not with Ltac2 traversals: a goal is mostly labels, and an
 Ltac2 traversal costs microseconds a node, the matcher a fraction of
-one. Each pass is one traversal of the goal, so the hooks keep their
+one. Each pass is one traversal of the goal, so they keep their
 number down: a goal as written has only `lsub` and `gfsub`, and what
 `cbn` leaves (`at_var_gen`, `asub`, `gsub`, `amorph`) is probed for once
 each, its passes run only when some is there. Nodes are converted in
@@ -237,8 +240,8 @@ substitution in one is an outermost match of the next round), the third
 and later ones convert an adjustment's at once when the matcher finds
 one in it (nested payloads). Written back by `names` as `lsub` and
 `gfsub` themselves, nodes need no conversion after it; the law's
-variables are shown with the user's constructor. `pmap h a` is read by the
-reification hook (from the old `PMap.v`): `a` reified on its own, its
+variables are shown with the user's constructor. `pmap h a` is read by
+`reify_pmap` (from the old `PMap.v`): `a` reified on its own, its
 terms mapped; maps over maps are fused for the reading, and each atom is
 shown with the maps as written, `x <&> h₁ <&> h₂`, proved equal to the
 fused map by `pmap_pmap`.
@@ -259,7 +262,7 @@ builders alone (`simpl never`, set by `SingleNames.v`).
 multi-sort layer this replaces, or faster: SN 100 0.63 + 0.20 s (0.73 +
 0.26), MV 20 0.96 + 0.35 s (1.16 + 0.33), NS 60 1.77 + 3.46 s (2.34 +
 3.59), PN 60 2.2 + 2.1 s (2.5 + 2.2); `docs/names.md` has all the
-families. VR 300's hooks are 0.05 s of 0.27 s. The examples compile in
+families. VR 300's core passes are 0.05 s of 0.27 s. The examples compile in
 1.6–4.6 s each.
 
 **Extracted code** (`tests/bench/run.sh`; the sizes as `run.sh depth

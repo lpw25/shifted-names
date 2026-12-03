@@ -10,7 +10,7 @@
 
 From Stdlib Require Import PArith NArith Arith Lia List Bool StrictProp Eqdep_dec.
 From ShiftedNames.Core Require Import Trie Label Var Counts Based Skew ATrie Repr Point GApply GPMap
-  Deep Compose Lookup Adjustment Laws Scoped Indexed Syntax Normalise Conv Names
+  Deep Compose Lookup Adjustment Laws Scoped Indexed Syntax Normalise Conv NamesLaws
   Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak SingleCommute.
 Import ListNotations.
 

@@ -31,453 +31,18 @@
       placeholders for labels, terms and atoms (creating an evar costs
       time in the size of its context);
     - proof terms are built directly, checked by the kernel at [Qed];
-    - a normal form [names] has produced is not normalised again. *)
+    - a normal form [names] has produced is not normalised again.
+
+    This file has the steps; the tactic is defined in [SingleNames],
+    which runs them between its passes for the one-sort core's
+    substitutions. *)
 
 From Stdlib Require Import NArith List String Arith Bool StrictProp.
 Open Scope bool_scope.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Indexed Syntax Normalise HConcrete HShow Braun HShowB Conv MatShow.
-From ShiftedNames.Core Require HNorm.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Indexed Syntax Normalise HConcrete HShow Braun HShowB Conv MatShow GPMap.
+From ShiftedNames.Core Require Export NamesLaws.
+From ShiftedNames.Core Require HNorm Single SingleNamesLaws.
 Import ListNotations.
-
-(** ** Syntaxes
-
-    A syntax is a family of terms [term K] (with the bound variables of
-    scope [K]), its variables [tv] and its substitution [sub].  A
-    substitution [t [a]], as [names] sees it, is the node [csubst L a t],
-    which carries [term], [tv], [sub] and the law [L] that lets [names]
-    evaluate and change payloads, as arguments [names] reads and passes
-    on, never unfolds: substituting into a variable gives what the
-    adjustment sends it to ([sl_var]), and substitutions whose results on
-    each variable are related by
-    [drel (lawbase tv sub)] are equal ([Conv]): a term that is a
-    substitution [u [c]] with [u] with [c] in its payload, a term that is
-    a variable with a look-up through its payload, a term with a payload
-    [u⟨c⟩] with [u [c]], also inside payloads and in steps.  A syntax's
-    substitution is the node by conversion ([Subst]'s hook for step 2);
-    after, the node is [sub] again, by conversion ([names_post]). *)
-Record SubstLaw (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
-  : Prop := {
-  sl_var : forall N M (a : adj term N M) (v : var N),
-    sub N M a (tv N v) = Indexed.eval (tv M) (fun K ρ u => sub K M ρ u) a v;
-  sl_rel : forall N M (a a' : adj term N M),
-    (forall v : var N, drel (lawbase tv sub) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
-    forall t, sub N M a t = sub N M a' t;
-  sl_res : forall N N' M (a : adj term N M) (v : var N) (a' : adj term N' M) (v' : var N'),
-    drel (lawbase tv sub) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v')) ->
-    sub N M a (tv N v) = sub N' M a' (tv N' v');
-  sl_id : forall N (t : term N), sub N N identity t = t;
-  sl_comp : forall N M P (a : adj term M P) (b : adj term N M) (t : term N),
-    sub M P a (sub N M b t) = sub N P (compose a b) t }.
-
-Definition csubst {term tv sub} (L : SubstLaw term tv sub) {N M} (a : adj term N M) (t : term N) : term M :=
-  sub N M a t.
-
-(** A chain of substitutions [t [a₁] … [aₙ]] as data: applied one after
-    the other ([fch_apply]), it is one substitution by the composite
-    ([fch_comp]); one lemma, proved once ([fch_fuse]). *)
-Inductive fchain {term : nat -> Type} : nat -> nat -> Type :=
-| FOne {N M} (a : adj term N M) : fchain N M
-| FCons {N K M} (a : adj term N K) (rest : fchain K M) : fchain N M.
-Arguments fchain term : clear implicits.
-
-Fixpoint fch_apply {term tv sub} (L : SubstLaw term tv sub) {N M} (l : fchain term N M) : term N -> term M :=
-  match l in fchain _ N M return term N -> term M with
-  | FOne a => fun t => csubst L a t
-  | FCons a rest => fun t => fch_apply L rest (csubst L a t)
-  end.
-
-Fixpoint fch_comp {term} {N M} (l : fchain term N M) : adj term N M :=
-  match l in fchain _ N M return adj term N M with
-  | FOne a => a
-  | FCons a rest => compose (fch_comp rest) a
-  end.
-
-Lemma fch_fuse {term tv sub} (L : SubstLaw term tv sub) {N M} (l : fchain term N M) (t : term N) :
-  fch_apply L l t = csubst L (fch_comp l) t.
-Proof.
-  revert t; induction l as [N M a|N K M a rest IH]; intros t; cbn [fch_apply fch_comp]; [reflexivity|].
-  rewrite IH; unfold csubst; apply (sl_comp _ _ _ L).
-Qed.
-
-Lemma csubst_rel {term tv sub} (L : SubstLaw term tv sub) {N M} (a a' : adj term N M) :
-  (forall v : var N, drel (lawbase tv sub) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
-  forall t, csubst L a t = csubst L a' t.
-Proof. apply (sl_rel _ _ _ L). Qed.
-
-(** A node substituting into a variable, evaluated from what its
-    adjustment's result is related to: a variable, a term with its
-    payload (as a node), or the result of another node on a variable.
-    [names] recognises a term that is a variable syntactically: [tv K w],
-    or what [tv] unfolds to. *)
-(** A rendering with shared definitions, as data: [nest] gives the
-    rendering, and [chain_intro] proves a property of it from one of its
-    root, the definitions as variables, with one step for each.  (The
-    proof [names] builds mentions each definition once.) *)
-Inductive chain {T : nat -> Type} {N M : nat} : Type :=
-| CRoot (b : adj T N M)
-| CShare {K L} (d : adj T K L) (k : adj T K L -> chain).
-Arguments chain T N M : clear implicits.
-
-Fixpoint nest {T N M} (c : chain T N M) : adj T N M :=
-  match c with CRoot b => b | CShare d k => Indexed.share d (fun r => nest (k r)) end.
-
-Fixpoint chain_all {T N M} (P : adj T N M -> Prop) (c : chain T N M) : Prop :=
-  match c with CRoot b => P b | CShare d k => forall r, adj_raw r = adj_raw d -> chain_all P (k r) end.
-
-Lemma chain_intro {T N M} (P : adj T N M -> Prop) (c : chain T N M) : chain_all P c -> P (nest c).
-Proof.
-  induction c as [b|K L d k IH]; cbn [chain_all nest]; [exact (fun H => H)|].
-  intros H; rewrite share_eq; apply IH, H; reflexivity.
-Qed.
-
-
-(** A node substituting by the identity is its term. *)
-Lemma node_id {term tv sub} (L : SubstLaw term tv sub) {N} (t : term N) : csubst L identity t = t.
-Proof. apply (sl_id _ _ _ L). Qed.
-
-(** Another family [T] substituted by the syntax's adjustments ([tsub],
-    computations by values, terms by types, …): adjustments whose results
-    are related substitute alike, the identity does nothing, and two
-    substitutions are one by the composite.  Its nodes, [fsubst], have no
-    variable of the syntax as their term, so only these are needed. *)
-Record FamLaw {term tv sub} (L : SubstLaw term tv sub) (T : nat -> Type)
-    (tsub : forall N M, adj term N M -> T N -> T M) : Prop := {
-  fl_rel : forall N M (a a' : adj term N M),
-    (forall v : var N, drel (lawbase tv sub) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
-    forall t, tsub N M a t = tsub N M a' t;
-  fl_id : forall N (t : T N), tsub N N identity t = t;
-  fl_comp : forall N M P (a : adj term M P) (b : adj term N M) (t : T N),
-    tsub M P a (tsub N M b t) = tsub N P (compose a b) t }.
-
-Definition fsubst {term tv sub} {L : SubstLaw term tv sub} {T tsub} (FL : FamLaw L T tsub) {N M}
-    (a : adj term N M) (t : T N) : T M :=
-  tsub N M a t.
-
-Lemma fsubst_rel {term tv sub} {L : SubstLaw term tv sub} {T tsub} (FL : FamLaw L T tsub) {N M} (a a' : adj term N M) :
-  (forall v : var N, drel (lawbase tv sub) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
-  forall t, fsubst FL a t = fsubst FL a' t.
-Proof. apply (fl_rel _ _ _ FL). Qed.
-
-Lemma fnode_id {term tv sub} {L : SubstLaw term tv sub} {T tsub} (FL : FamLaw L T tsub) {N} (t : T N) :
-  fsubst FL identity t = t.
-Proof. apply (fl_id _ _ _ FL). Qed.
-
-(** A chain of the family's substitutions, as [fch_apply]. *)
-Fixpoint ffch_apply {term tv sub} {L : SubstLaw term tv sub} {T tsub} (FL : FamLaw L T tsub) {N M}
-    (l : fchain term N M) : T N -> T M :=
-  match l in fchain _ N M return T N -> T M with
-  | FOne a => fun t => fsubst FL a t
-  | FCons a rest => fun t => ffch_apply FL rest (fsubst FL a t)
-  end.
-
-Lemma ffch_fuse {term tv sub} {L : SubstLaw term tv sub} {T tsub} (FL : FamLaw L T tsub) {N M}
-    (l : fchain term N M) (t : T N) :
-  ffch_apply FL l t = fsubst FL (fch_comp l) t.
-Proof.
-  revert t; induction l as [N M a|N K M a rest IH]; intros t; cbn [ffch_apply fch_comp]; [reflexivity|].
-  rewrite IH; unfold fsubst; apply (fl_comp _ _ _ FL).
-Qed.
-
-Lemma node_look {term tv sub} (L : SubstLaw term tv sub) {N M K} (a : adj term N M) (v : var N) (b : adj term K M)
-    (w : var K) :
-  drel (lawbase tv sub) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw b) (var_raw w)) ->
-  csubst L a (tv N v) = csubst L b (tv K w).
-Proof. apply (sl_res _ _ _ L). Qed.
-
-(** The first variable sent to [t], the rest by [a]. *)
-#[local] Transparent in_bound.
-Lemma in_bound_here {T : nat -> Type} {N M} (t : target T M) (a : adj T N M) :
-  rapply (adj_raw (in_bound t a)) (var_raw (@bvar (S N) 0 stt)) = rtarget_result (to_target t).
-Proof. unfold in_bound; cbn [adj_raw]; rewrite rapply_push_inner; reflexivity. Qed.
-#[local] Opaque in_bound.
-
-Lemma node_target {term tv sub} (L : SubstLaw term tv sub) {N M} (a : adj term N M) (v : var N) (t : target term M) :
-  drel (lawbase tv sub) (rapply (adj_raw a) (var_raw v)) (rtarget_result (to_target t)) ->
-  csubst L a (tv N v) = match t with Rename w => tv M w | Bind u b => csubst L b u end.
-Proof.
-  intros H; rewrite (node_look L a v (in_bound t a) bvar0) by (rewrite in_bound_here; exact H).
-  unfold csubst; rewrite (sl_var _ _ _ L); unfold Indexed.eval.
-  pose proof (in_bound_here t a) as E; destruct t as [w|K u b]; cbn [to_target rtarget_result] in E.
-  - match goal with |- context [apply_var ?x ?y] => rewrite (apply_var_rename x y w E) end; reflexivity.
-  - match goal with |- context [apply_var ?x ?y] => rewrite (apply_var_bind x y u b E) end; reflexivity.
-Qed.
-
-Lemma node_var {term tv sub} (L : SubstLaw term tv sub) {N M} (a : adj term N M) (v : var N) (w : var M) :
-  drel (lawbase tv sub) (rapply (adj_raw a) (var_raw v)) (inl (var_raw w)) -> csubst L a (tv N v) = tv M w.
-Proof. apply (node_target L a v (Rename w)). Qed.
-
-Lemma node_term {term tv sub} (L : SubstLaw term tv sub) {N M} (a : adj term N M) (v : var N) K (u : term K)
-    (b : adj term K M) :
-  drel (lawbase tv sub) (rapply (adj_raw a) (var_raw v)) (inr (existT term K u, adj_raw b)) ->
-  csubst L a (tv N v) = csubst L b u.
-Proof. apply (node_target L a v (Bind u b)). Qed.
-
-(** The facts the conversion uses: a substitution [u [c]] in the term
-    table, with [u] and [c] (reified as [C]) there too; a variable.  Named,
-    so that every statement about them is the same term: the kernel
-    compares those syntactically, the term table by pointer. *)
-Definition nfactP (term : nat -> Type) (sub : forall N M, adj term N M -> term N -> term M)
-    (Le : braun label) (Te : braun {K & term K}) (Ae : braun (radj {K & term K})) : N * (N * aexpN) -> Prop :=
-  fun '(k, (k', C)) => exists K M (c : adj term K M) (u : term K),
-    adj_raw c = aedenB Le Te Ae C /\ bnth Te k' = Some (existT term K u)
-    /\ bnth Te k = Some (existT term M (sub K M c u)).
-
-Definition vfactP (term : nat -> Type) (tv : forall K, var K -> term K)
-    (Le : braun label) (Te : braun {K & term K}) : N * (lexp * N) -> Prop :=
-  fun '(k, (h, i)) => exists K (w : var K),
-    bnth Te k = Some (existT term K (tv K w)) /\ var_raw w = mk_rvar (ldenB Le h) (N.to_nat i).
-
-(** Converting: the facts [aconv] uses, from the terms as written. *)
-Lemma nest_fact {term tv sub} (L : SubstLaw term tv sub) Le Te Ae (C : aexpN) K M (l : fchain term K M) (u : term K) k k' :
-  adj_raw (fch_comp l) = aedenB Le Te Ae C -> bnth Te k' = Some (existT term K u) ->
-  bnth Te k = Some (existT term M (fch_apply L l u)) ->
-  exists K M (c : adj term K M) (u : term K), adj_raw c = aedenB Le Te Ae C /\ bnth Te k' = Some (existT term K u)
-    /\ bnth Te k = Some (existT term M (sub K M c u)).
-Proof.
-  intros H1 H2 H3; exists K, M, (fch_comp l), u; split; [exact H1|split; [exact H2|]].
-  rewrite H3, fch_fuse; reflexivity.
-Qed.
-
-Lemma var_fact {term tv sub} (L : SubstLaw term tv sub) (Le : braun label) (Te : braun {K & term K}) k h i K (w : var K) :
-  bnth Te k = Some (existT term K (tv K w)) -> var_raw w = mk_rvar (ldenB Le h) (N.to_nat i) ->
-  exists K (w : var K), bnth Te k = Some (existT term K (tv K w)) /\ var_raw w = mk_rvar (ldenB Le h) (N.to_nat i).
-Proof. intros H1 H2; exists K, w; split; [exact H1|exact H2]. Qed.
-
-(** The facts as a list, one cons per fact: each step's type is a literal
-    instance of the same statement, so the kernel checks it syntactically
-    (with the shared term table compared by pointer).  [Forall_cons] with
-    the predicate as a lambda would have it check [P x] against each
-    fact's statement by reduction, walking the term table each time. *)
-Lemma nf_nil {term} (sub : forall N M, adj term N M -> term N -> term M) Le Te Ae :
-  Forall (nfactP term sub Le Te Ae) nil.
-Proof. constructor. Qed.
-
-Lemma nf_cons {term tv sub} (L : SubstLaw term tv sub) Le Te Ae (C : aexpN) K M (l : fchain term K M) (u : term K) k k' nf :
-  adj_raw (fch_comp l) = aedenB Le Te Ae C -> bnth Te k' = Some (existT term K u) ->
-  bnth Te k = Some (existT term M (fch_apply L l u)) ->
-  Forall (nfactP term sub Le Te Ae) nf ->
-  Forall (nfactP term sub Le Te Ae) ((k, (k', C)) :: nf).
-Proof. intros H1 H2 H3 H; constructor; [exact (nest_fact L Le Te Ae C K M l u k k' H1 H2 H3)|exact H]. Qed.
-
-Lemma vf_nil {term} (tv : forall K, var K -> term K) (Le : braun label) (Te : braun {K & term K}) :
-  Forall (vfactP term tv Le Te) nil.
-Proof. constructor. Qed.
-
-Lemma vf_cons {term tv sub} (L : SubstLaw term tv sub) (Le : braun label) (Te : braun {K & term K}) k h i K (w : var K) vf :
-  bnth Te k = Some (existT term K (tv K w)) -> var_raw w = mk_rvar (ldenB Le h) (N.to_nat i) ->
-  Forall (vfactP term tv Le Te) vf ->
-  Forall (vfactP term tv Le Te) ((k, (h, i)) :: vf).
-Proof. intros H1 H2 H; constructor; [exact (var_fact L Le Te k h i K w H1 H2)|exact H]. Qed.
-
-Lemma conv_rel {term} (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
-    nf vf Le Te Ae (A B : radj {K & term K}) f e :
-  Forall (nfactP term sub Le Te Ae) nf ->
-  Forall (vfactP term tv Le Te) vf ->
-  A = aedenB Le Te Ae e -> aedenB Le Te Ae (aconvn nf vf f e) = B ->
-  forall v, drel (lawbase tv sub) (rapply A v) (rapply B v).
-Proof.
-  intros Hn Hv -> <- v.
-  refine (drel_mono _ _ (cbase_lawbase tv sub) _ _ (aconvn_sound nf vf tv sub Le Te Ae Hn Hv f e v)).
-Qed.
-
-(** The same for one variable, whose result in the converted adjustment
-    is [r]. *)
-Lemma conv_res {term} (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
-    nf vf Le Te Ae (A : radj {K & term K}) f e v r :
-  Forall (nfactP term sub Le Te Ae) nf ->
-  Forall (vfactP term tv Le Te) vf ->
-  A = aedenB Le Te Ae e -> rapply (aedenB Le Te Ae (aconvn nf vf f e)) v = r ->
-  drel (lawbase tv sub) (rapply A v) r.
-Proof. intros Hn Hv HA <-; exact (conv_rel tv sub nf vf Le Te Ae A _ f e Hn Hv HA eq_refl v). Qed.
-
-(** ** The proofs [conv_one] makes, as closed terms
-
-    Each proof is one of these applied to its data ([app], no
-    elaboration): they are elaborated and checked once, here.  Writing
-    them as Ltac2 quotations instead had the elaborator walk the data
-    (the term table, the facts) each time, as a tree: on NS 60, 2.5 s of
-    the 3.2 s step 3 took.  [A = aedenB Le Te Ae e] (the reification of a
-    node's adjustment) and the like are left to the kernel's conversion
-    check, made once, at [Qed]. *)
-
-Section Glue.
-Local Notation P term := {K & term K}.
-
-(** A node's adjustment, normalised and shown materialised. *)
-Definition g_adj_mat (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
-    nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term)))
-    (Le : braun label) (Te : braun (P term)) (Ae0 : braun (radj (P term))) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (defs : list (option aexpN)) (shN : list aexpN) (rN : aexpN) (N0 : nat)
-    (hl : lfacts_okB Le l)
-    (ht : hshowDN (order_of l) (List.length te) (List.length ae) defs (aconvn nf vf fuel e) = Some (shN, rN))
-    (hm : safeN (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shN rN = true)
-    (hd : Forall2 (fun x od => match od with Some d => x = aedenB Le Te Ae0 d | None => True end) ae defs)
-    (hLe : Le = bof le) (hTe : Te = bof te) (hA0 : Ae0 = bof ae)
-    (hn : Forall (nfactP term sub Le Te Ae0) nf) (hv : Forall (vfactP term tv Le Te) vf)
-    (rs : list (radj (P term))) (Ae' : braun (radj (P term))) (hAe' : Ae' = bof (ae ++ rs))
-    (hs : Forall2 (fun z d => forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' d) v) (rapply z v)) rs shN)
-    (R : radj (P term)) (hr : forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' rN) v) (rapply R v))
-    (v : var N0) :=
-  DTrans _ _ _ _ (conv_rel tv sub nf vf Le Te Ae0 _ _ fuel e hn hv eq_refl eq_refl (var_raw v))
-    (DTrans _ _ _ _ (show_rel tv sub le te ae rs Le Te Ae0 Ae' hLe hTe hA0 hAe' l defs (aconvn nf vf fuel e) shN rN
-                       hl ht hm hd hs (var_raw v))
-       (hr (var_raw v))).
-
-(** The same, not materialised. *)
-Definition g_adj (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
-    nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term)))
-    (Le : braun label) (Te : braun (P term)) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (defs : list (option aexpN)) (shN : list aexpN) (rN : aexpN) (N0 : nat)
-    (hl : lfacts_okB Le l)
-    (ht : hshowDN (order_of l) (List.length te) (List.length ae) defs (aconvn nf vf fuel e) = Some (shN, rN))
-    (rs : list (radj (P term))) (Ae : braun (radj (P term)))
-    (hLe : Le = bof le) (hTe : Te = bof te) (hAe : Ae = bof (ae ++ rs))
-    (hn : Forall (nfactP term sub Le Te Ae) nf) (hv : Forall (vfactP term tv Le Te) vf)
-    (hd : Forall2 (fun x od => match od with Some d => x = aedenB Le Te Ae d | None => True end) ae defs)
-    (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae d0) rs shN) (v : var N0) :=
-  conv_rel tv sub nf vf Le Te Ae _ _ fuel e hn hv eq_refl
-    (hshowDB_sound le te ae rs Le Te Ae hLe hTe hAe l defs (aconvn nf vf fuel e) shN rN hl ht hd hs)
-    (var_raw v).
-
-(** A node on a variable that the normal form renames. *)
-Definition g_var_var (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
-    nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term)))
-    (Le : braun label) (Te : braun (P term)) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (h : lexp) (i : nat) (h' : lexp) (j : N)
-    (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h i = Some (VSVarN h' j))
-    (rs : list (radj (P term))) (Ae : braun (radj (P term)))
-    (hLe : Le = bof le) (hTe : Te = bof te) (hAe : Ae = bof (ae ++ rs))
-    (hn : Forall (nfactP term sub Le Te Ae) nf) (hv : Forall (vfactP term tv Le Te) vf) :=
-  conv_res tv sub nf vf Le Te Ae _ fuel e (mk_rvar (ldenB Le h) i) _ hn hv eq_refl
-    (hlookB_var le te ae rs Le Te Ae hLe hTe hAe l (aconvn nf vf fuel e) h i h' j hl hres).
-
-(** A node on a variable that the normal form sends to a term, its
-    payload shown materialised. *)
-Definition g_var_term_mat (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
-    nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term)))
-    (Le : braun label) (Te : braun (P term)) (Ae0 : braun (radj (P term))) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (h : lexp) (i : nat) (u : N) (shN : list aexpN) (rN : aexpN) (x : P term)
-    (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h i = Some (VSTermN u (shN, rN)))
-    (hm : safeN (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shN rN = true)
-    (hLe : Le = bof le) (hTe : Te = bof te) (hA0 : Ae0 = bof ae) (hx : bnth Te u = Some x)
-    (hn : Forall (nfactP term sub Le Te Ae0) nf) (hv : Forall (vfactP term tv Le Te) vf)
-    (rs : list (radj (P term))) (Ae' : braun (radj (P term))) (hAe' : Ae' = bof (ae ++ rs))
-    (hs : Forall2 (fun z d => forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' d) v) (rapply z v)) rs shN)
-    (R : radj (P term)) (hr : forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' rN) v) (rapply R v)) :=
-  DTrans _ _ _ _ (conv_res tv sub nf vf Le Te Ae0 _ fuel e (mk_rvar (ldenB Le h) i) _ hn hv eq_refl eq_refl)
-    (DTrans _ _ _ _
-       (term_rel tv sub le te ae rs Le Te Ae0 Ae' hLe hTe hA0 hAe' l (aconvn nf vf fuel e) h i u shN rN x hl hres hx hm hs)
-       (pay_rel _ x _ _ hr)).
-
-(** The same, not materialised. *)
-Definition g_var_term (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
-    nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term)))
-    (Le : braun label) (Te : braun (P term)) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (h : lexp) (i : nat) (u : N) (shN : list aexpN) (rN : aexpN) (x : P term)
-    (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h i = Some (VSTermN u (shN, rN)))
-    (rs : list (radj (P term))) (Ae : braun (radj (P term)))
-    (hLe : Le = bof le) (hTe : Te = bof te) (hAe : Ae = bof (ae ++ rs))
-    (hn : Forall (nfactP term sub Le Te Ae) nf) (hv : Forall (vfactP term tv Le Te) vf)
-    (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae d0) rs shN) (hx : bnth Te u = Some x) :=
-  conv_res tv sub nf vf Le Te Ae _ fuel e (mk_rvar (ldenB Le h) i) _ hn hv eq_refl
-    (hlookB_term le te ae rs Le Te Ae hLe hTe hAe l (aconvn nf vf fuel e) h i u shN rN x hl hres hs hx).
-
-(** A node on a variable that the normal form looks up through the rest,
-    shown materialised. *)
-Definition g_var_look_mat (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
-    nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term)))
-    (Le : braun label) (Te : braun (P term)) (Ae0 : braun (radj (P term))) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (h : lexp) (i : nat) (g : lexp) (j : N) (shN : list aexpN) (rN : aexpN)
-    (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h i = Some (VSLookN g j (shN, rN)))
-    (hm : safeN (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shN rN = true)
-    (hLe : Le = bof le) (hTe : Te = bof te) (hA0 : Ae0 = bof ae)
-    (hn : Forall (nfactP term sub Le Te Ae0) nf) (hv : Forall (vfactP term tv Le Te) vf)
-    (rs : list (radj (P term))) (Ae' : braun (radj (P term))) (hAe' : Ae' = bof (ae ++ rs))
-    (hs : Forall2 (fun z d => forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' d) v) (rapply z v)) rs shN)
-    (R : radj (P term)) (hr : forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' rN) v) (rapply R v)) :=
-  DTrans _ _ _ _ (conv_res tv sub nf vf Le Te Ae0 _ fuel e (mk_rvar (ldenB Le h) i) _ hn hv eq_refl eq_refl)
-    (DTrans _ _ _ _
-       (look_rel tv sub le te ae rs Le Te Ae0 Ae' hLe hTe hA0 hAe' l (aconvn nf vf fuel e) h i g j shN rN hl hres hm hs)
-       (hr (mk_rvar (ldenB Le g) (N.to_nat j)))).
-
-(** The same, not materialised. *)
-Definition g_var_look (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
-    nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term)))
-    (Le : braun label) (Te : braun (P term)) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (h : lexp) (i : nat) (g : lexp) (j : N) (shN : list aexpN) (rN : aexpN)
-    (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h i = Some (VSLookN g j (shN, rN)))
-    (rs : list (radj (P term))) (Ae : braun (radj (P term)))
-    (hLe : Le = bof le) (hTe : Te = bof te) (hAe : Ae = bof (ae ++ rs))
-    (hn : Forall (nfactP term sub Le Te Ae) nf) (hv : Forall (vfactP term tv Le Te) vf)
-    (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae d0) rs shN) :=
-  conv_res tv sub nf vf Le Te Ae _ fuel e (mk_rvar (ldenB Le h) i) _ hn hv eq_refl
-    (hlookB_look le te ae rs Le Te Ae hLe hTe hAe l (aconvn nf vf fuel e) h i g j shN rN hl hres hs).
-
-(** An adjustment outside a node, normalised and shown; a variable
-    through one, renamed or sent to a term ([names_apply]). *)
-Definition g_show {T : Type} (le : list label) (te : list T) (ae : list (radj T)) (Le : braun label) (Te : braun T)
-    (l : list (lexp * lexp)) (defs : list (option aexpN)) (e : aexpN) (shN : list aexpN) (rN : aexpN)
-    (hl : lfacts_okB Le l) (ht : hshowDN (order_of l) (List.length te) (List.length ae) defs e = Some (shN, rN))
-    (rs : list (radj T)) (Ae : braun (radj T)) (hLe : Le = bof le) (hTe : Te = bof te) (hAe : Ae = bof (ae ++ rs))
-    (hd : Forall2 (fun x od => match od with Some d => x = aedenB Le Te Ae d | None => True end) ae defs)
-    (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae d0) rs shN) :=
-  hshowDB_sound le te ae rs Le Te Ae hLe hTe hAe l defs e shN rN hl ht hd hs.
-
-Definition g_lvar {T : Type} (le : list label) (te : list T) (ae : list (radj T)) (Le : braun label) (Te : braun T)
-    (l : list (lexp * lexp)) (e : aexpN) (h : lexp) (i : nat) (h' : lexp) (j : N)
-    (hl : lfacts_okB Le l) (hres : hlook_showN (order_of l) (List.length te) (List.length ae) e h i = Some (VSVarN h' j))
-    (Ae : braun (radj T)) (hLe : Le = bof le) (hTe : Te = bof te) (hAe : Ae = bof (ae ++ [])) :=
-  hlookB_var le te ae [] Le Te Ae hLe hTe hAe l e h i h' j hl hres.
-
-Definition g_lterm {T : Type} (le : list label) (te : list T) (ae : list (radj T)) (Le : braun label) (Te : braun T)
-    (l : list (lexp * lexp)) (e : aexpN) (h : lexp) (i : nat) (u : N) (shN : list aexpN) (rN : aexpN) (x : T)
-    (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) e h i = Some (VSTermN u (shN, rN)))
-    (rs : list (radj T)) (Ae : braun (radj T)) (hLe : Le = bof le) (hTe : Te = bof te) (hAe : Ae = bof (ae ++ rs))
-    (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae d0) rs shN) (hx : bnth Te u = Some x) :=
-  hlookB_term le te ae rs Le Te Ae hLe hTe hAe l e h i u shN rN x hl hres hs hx.
-
-End Glue.
-
-Lemma share_intro_r {T N M K L} (a : adj T N M) (A : adj T K L) (f : adj T K L -> adj T N M) :
-  (forall r, adj_raw r = adj_raw A -> a = f r) -> a = Indexed.share A f.
-Proof. intros H; rewrite share_eq; apply H; reflexivity. Qed.
-
-Lemma share_intro_p {T N M K L} (A : adj T K L) (f : adj T K L -> adj T N M) (P : adj T N M -> Prop) :
-  (forall r, adj_raw r = adj_raw A -> P (f r)) -> P (Indexed.share A f).
-Proof. intros H; rewrite share_eq; apply H; reflexivity. Qed.
-
-
-(** [Forall] and [Forall2] proofs built as balanced trees, so that a
-    proof for a list of [n] entries has size [O(n log n)] (one built by
-    [cons] mentions each suffix of the list). *)
-Lemma F_one {A} (P : A -> Prop) x : P x -> Forall P [x].
-Proof. intros H; constructor; [exact H|constructor]. Qed.
-
-Lemma F_app {A} (P : A -> Prop) l1 l2 : Forall P l1 -> Forall P l2 -> Forall P (l1 ++ l2).
-Proof. intros H1 H2; apply Forall_app; split; assumption. Qed.
-
-Lemma F2_one {A B} (R : A -> B -> Prop) x y : R x y -> Forall2 R [x] [y].
-Proof. intros H; constructor; [exact H|constructor]. Qed.
-
-Lemma F2_app {A B} (R : A -> B -> Prop) l1 l2 m1 m2 : Forall2 R l1 m1 -> Forall2 R l2 m2 -> Forall2 R (l1 ++ l2) (m1 ++ m2).
-Proof. apply Forall2_app. Qed.
-
-(** A use of a shared definition, as the reifier marks it: [A] itself,
-    with the atom [k] that stands for it. *)
-Definition sref {T K L} (A : adj T K L) (k : N) : adj T K L := A.
-
-Lemma lfacts_nil le : lfacts_ok le [].
-Proof. constructor. Qed.
-
-Lemma lfacts_cons le x y l : olabel_lt (lden le x) (lden le y) -> lfacts_ok le l -> lfacts_ok le ((x, y) :: l).
-Proof. intros H Hl; constructor; assumption. Qed.
-
 
 (** ** Ltac2 *)
 
@@ -703,7 +268,6 @@ Ltac2 new_st () : st :=
 
 (** For an adjustment [reify_adj] does not know: an expression for it, or
     none (it is an atom).  [PMap] reads [pmap h a] with it. *)
-Ltac2 mutable reify_hook : st -> constr -> constr -> constr -> constr -> constr option := fun _ _ _ _ _ => None.
 
 Ltac2 reify_lab (s : st) (x : constr) : constr :=
   if is_string_lit x then app constr:(LCon) [x]
@@ -784,6 +348,15 @@ Ltac2 term_parts (c : constr) : constr * constr := let (_, a) := split_app c in 
 Ltac2 reify_term (s : st) (t : constr) (k : constr) (u : constr) : constr :=
   n_lit (tbl_add (s.(lets)) (s.(terms)) (raw_term t k u)).
 
+(** [eq_refl : x = x]. *)
+Ltac2 refl (ty : constr) (x : constr) : constr := app constr:(@eq_refl) [ty; x].
+
+(** A list written out. *)
+Ltac2 rec list_of (ty : constr) (l : constr list) : constr :=
+  let c := constr:(@cons) in
+  let n := Constr.Unsafe.make (Constr.Unsafe.App constr:(@nil) [| ty |]) in
+  List.fold_right (fun x acc => Constr.Unsafe.make (Constr.Unsafe.App c [| ty; x; acc |])) l n.
+
 (** [adj_raw a], [a : adj t n m], as an expression. *)
 Ltac2 rec reify_adj (s : st) (t : constr) (n : constr) (m : constr) (a : constr) : constr :=
   let h := s.(heads) in
@@ -821,7 +394,7 @@ Ltac2 rec reify_adj (s : st) (t : constr) (n : constr) (m : constr) (a : constr)
           reify_octx s t o x
       | _ => Control.zero Not_found
       end) (fun _ => atom ())
-  else match reify_hook s t n m a with Some e => e | None => atom () end
+  else match reify_pmap s t n m a with Some e => e | None => atom () end
 
 (** [octx_den o]: the outputs, outermost first, then what is inside them. *)
 with reify_octx (s : st) (t : constr) (o : constr) (x0 : constr) : constr :=
@@ -939,6 +512,135 @@ with reify_sctx (s : st) (t : constr) (c : constr) (x : constr) : constr :=
     reify_sctx s t (Array.get a 6) (ent (h.(r_LNone)) (reify_look s t a (Array.get a 7) (Array.get a 8)))
   else Control.zero Not_found
 
+
+(** [pmap h a]: [a] reified on its own, its terms and atoms mapped at
+    the end of the node's tables, the node's equation [g_pmap_def]. *)
+with reify_pmap (s : st) (t : constr) (n : constr) (m : constr) (a : constr) : constr option :=
+  let (f, args) := split_app a in
+  if (if Constr.equal f constr:(@pmap) then Int.equal (Array.length args) 6 else false) then
+    let (tT, tU, h, a0) := (Array.get args 0, Array.get args 1, Array.get args 2, Array.get args 5) in
+    (* [h <$> (g <$> a0)]: [(fun k u => h k (g k u)) <$> a0] ([pmap_pmap]) *)
+    let beta2 f k u :=
+      match Constr.Unsafe.kind f with
+      | Constr.Unsafe.Lambda _ b1 =>
+          match Constr.Unsafe.kind b1 with
+          | Constr.Unsafe.Lambda _ b2 => Constr.Unsafe.substnl [u; k] 0 b2
+          | _ => app f [k; u]
+          end
+      | _ => app f [k; u]
+      end in
+    let rec fuse tT h a0 eqs steps :=
+      let (f0, ar0) := split_app a0 in
+      if (if Constr.equal f0 constr:(@pmap) then Int.equal (Array.length ar0) 6 else false) then
+        let (tT', g, a00) := (Array.get ar0 0, Array.get ar0 2, Array.get ar0 5) in
+        let (ik, iu) := (Fresh.in_goal @k, Fresh.in_goal @u) in
+        let h' := Constr.in_context ik constr:(nat) (fun () =>
+                    let k := Control.hyp ik in
+                    let body := Constr.in_context iu (app tT' [k]) (fun () =>
+                      let u := Control.hyp iu in Control.refine (fun () => beta2 h k (beta2 g k u))) in
+                    Control.refine (fun () => body)) in
+        let e := constr:(@pmap_pmap $tT' $tT $tU $h $g $n $m $a00) in
+        fuse tT' h' a00 (e :: eqs) ((tT', tT, h, g) :: steps)
+      else (tT, h, a0, eqs, List.rev steps) in
+    let (tT0, h0) := (tT, h) in
+    let (tT, h, a0, eqs, steps) := fuse tT h a0 [] [] in
+    (* the original, the fused: equal *)
+    let chain := match List.rev eqs with
+                 | [] => None
+                 | e1 :: rest => Some (List.fold_left (fun acc e2 => constr:(eq_trans $acc $e2)) e1 rest) end in
+    (* an atom [x] of [a0], mapped as written ([x <&> g₁ <&> … <&> h]), and
+       that it is mapped by the fused map *)
+    let nested_of n' m' x :=
+      let rec inner sts := match sts with
+                           | [] => x
+                           | (ti, to, _, g) :: sts => app constr:(@pmap) [ti; to; g; n'; m'; inner sts]
+                           end in
+      app constr:(@pmap) [tT0; tU; h0; n'; m'; inner steps] in
+    let nested_eq n' m' x :=
+      let rec go sts := match sts with
+                        | [] => []
+                        | (ti, to, hh, g) :: sts =>
+                            let rec inner sts := match sts with
+                                                 | [] => x
+                                                 | (ti', to', _, g') :: sts => app constr:(@pmap) [ti'; to'; g'; n'; m'; inner sts]
+                                                 end in
+                            app constr:(@pmap_pmap) [ti; to; tU; hh; g; n'; m'; inner sts] :: go sts
+                        end in
+      match go steps with
+      | [] => None
+      | e1 :: rest => Some (List.fold_left (fun acc e2 => constr:(eq_trans $acc $e2)) e1 rest)
+      end in
+    attempt (fun () =>
+      (* [a0] on its own, with the node's labels *)
+      let s' := { labs := s.(labs); terms := new_tbl (); atoms := new_tbl ();
+                  ns := s.(ns); lets := s.(lets); heads := s.(heads);
+                  sdefs := FMap.empty FSet.Tags.int_tag; sproofs := FMap.empty FSet.Tags.int_tag } in
+      let e := reify_adj s' tT n m a0 in
+      (match FMap.bindings (s'.(sdefs)) with [] => () | _ => Control.zero Not_found end);
+      let la := List.rev ((s'.(terms)).(items)) in
+      let aa := List.rev ((s'.(atoms)).(items)) in
+      (* mapped, at the end of the node's tables *)
+      let ot := (s.(terms)).(size) in
+      (* [h k u], beta-reduced when [h] is a function written out *)
+      let happ k u :=
+        match Constr.Unsafe.kind h with
+        | Constr.Unsafe.Lambda _ b1 =>
+            match Constr.Unsafe.kind b1 with
+            | Constr.Unsafe.Lambda _ b2 => Constr.Unsafe.substnl [u; k] 0 b2
+            | _ => app h [k; u]
+            end
+        | _ => app h [k; u]
+        end in
+      List.iter (fun x => let (k, u) := term_parts x in
+                          let _ := tbl_push (s.(terms)) (raw_term tU k (happ k u)) in ()) la;
+      let oa := (s.(atoms)).(size) in
+      let ha := { contents := [] } in
+      List.iter (fun y => let (_, ya) := split_app y in
+                          let (n', m', x) := (Array.get ya 1, Array.get ya 2, Array.get ya 3) in
+                          let (shown, pf) :=
+                            match nested_eq n' m' x with
+                            | Some q =>
+                                let nx := nested_of n' m' x in
+                                (nx, Some (app constr:(@f_equal)
+                                             [app constr:(@adj) [tU; n'; m']; app constr:(@radj) [raw_ty tU];
+                                              app constr:(@adj_raw) [tU; n'; m']; nx;
+                                              app constr:(@pmap) [tT; tU; h; n'; m'; x]; q]))
+                            | None => (app constr:(@pmap) [tT; tU; h; n'; m'; x], None)
+                            end in
+                          let ra := app constr:(@adj_raw) [tU; n'; m'; shown] in
+                          ha.(contents) := (ra, app constr:(@rmap) [raw_ty tT; raw_ty tU; app constr:(@pmapf) [tT; tU; h];
+                                                                          app constr:(@adj_raw) [tT; n'; m'; x]], pf) :: ha.(contents);
+                          let _ := tbl_push (s.(atoms)) ra in
+                          ()) aa;
+      let pRU := app constr:(@radj) [raw_ty tU] in
+      let ha_pf := List.fold_left (fun acc (l, r, pf) =>
+                     let (accp, xs, ys) := acc in
+                     let p := match pf with Some p => p | None => refl pRU l end in
+                     (app constr:(@cons_eq) [pRU; l; r; xs; ys; p; accp],
+                      app constr:(@cons) [pRU; l; xs], app constr:(@cons) [pRU; r; ys]))
+                   (refl (app constr:(@list) [pRU]) (app constr:(@nil) [pRU]),
+                    app constr:(@nil) [pRU], app constr:(@nil) [pRU]) (ha.(contents)) in
+      let (ha_pf, _, _) := ha_pf in
+      let k := tbl_push (s.(atoms)) (app constr:(@adj_raw) [tU; n; m; a]) in
+      let (otc, oac) := (n_lit ot, n_lit oa) in
+      s.(sdefs) := FMap.add k (app constr:(@ashift) [otc; oac; e]) (s.(sdefs));
+      let pT := raw_ty tT in
+      let pU := raw_ty tU in
+      let lac := list_of pT la in
+      let aac := list_of (app constr:(@radj) [pT]) aa in
+      let wrap p := match chain with
+                    | None => p
+                    | Some ch => constr:(eq_trans (f_equal (@adj_raw $tU $n $m) $ch) $p) end in
+      s.(sproofs) := FMap.add k (fun lt te ael => wrap (
+          app constr:(@g_pmap_def)
+            [tT; tU; h; n; m; a0; lt; lac; aac; te; ael; otc; oac; e;
+             refl (app constr:(@list) [pU]) (app constr:(@map) [pT; pU; app constr:(@pmapf) [tT; tU; h]; lac]);
+             ha_pf;
+             refl constr:(bool) constr:(true);
+             refl (app constr:(@radj) [pT]) (app constr:(@adj_raw) [tT; n; m; a0])])) (s.(sproofs));
+      Some (app constr:(NAtom) [n_lit k])) (fun _ => None)
+  else None
+
 (** [rapply_target r w]: [w] a plain variable, [r : adj t K Mb]. *)
 with reify_look (s : st) (t : constr) (a : constr array) (w : constr) (r : constr) : constr :=
   let h := s.(heads) in
@@ -957,11 +659,6 @@ Ltac2 collect_facts (s : st) : (constr * constr * ident) list :=
           | _ => acc
           end)
        [] (Control.hyps ())).
-
-Ltac2 rec list_of (ty : constr) (l : constr list) : constr :=
-  let c := constr:(@cons) in
-  let n := Constr.Unsafe.make (Constr.Unsafe.App constr:(@nil) [| ty |]) in
-  List.fold_right (fun x acc => Constr.Unsafe.make (Constr.Unsafe.App c [| ty; x; acc |])) l n.
 
 Ltac2 rec of_list (l : constr) : constr list :=
   lazy_match! l with
@@ -1758,14 +1455,16 @@ Ltac2 rewrite_with (pf : constr) : unit :=
 (** A term that is a node [csubst L a t] as written, or as materialising
     writes it under a shared definition's binder: the body of the law's [sub] (a constant) at [N M a t].  The
     match is syntactic, with the body's four arguments as holes. *)
-Ltac2 mutable sub_keep_hook : constr -> bool := fun _ => false.
+Ltac2 sub_keep (sub : constr) : bool :=
+  let (h, _) := split_app sub in
+  if Constr.equal h constr:(@SingleNamesLaws.lsub) then true else Constr.equal h constr:(@SingleNamesLaws.gfsub).
 
 (** [sub]'s body under its four binders: [sub] itself applied to them
-    when [sub_keep_hook] keeps it (a syntax's substitution as the user
+    when [sub_keep] keeps it (a syntax's substitution as the user
     writes it), else the constant unfolded. *)
 Ltac2 sub_body (sub : constr) : constr option :=
   let (h, _) := split_app sub in
-  if sub_keep_hook sub then
+  if sub_keep sub then
     Some (app sub (List.map (fun i => Constr.Unsafe.make (Constr.Unsafe.Rel i)) [4; 3; 2; 1]))
   else
   match Constr.Unsafe.kind h with
@@ -2082,7 +1781,6 @@ Ltac2 Type outcome := [ Shown (constr) | NotShown ].
 (** [a = b], [b] the rendering of the normal form of [a], rewritten in the
     goal by [rw]. *)
 (** [eq_refl x : x = y], [y] a computation the kernel does. *)
-Ltac2 refl (ty : constr) (x : constr) : constr := app constr:(@eq_refl) [ty; x].
 
 Ltac2 show_adj_with (rw : constr -> constr -> unit) (a : constr) : outcome :=
   lazy_match! Constr.type a with
@@ -2258,17 +1956,48 @@ Ltac2 unfold_head (c : constr) : constr :=
 
 (** The heads a variable [vr K v] is written with: [vr] itself, the
     head it unfolds to, and constructors a syntax library names
-    ([var_ctor_hook]: [Subst]'s, the sort's variable constructor),
+    ([var_ctor]: the sort's variable constructor),
     written [c … v] whatever their other arguments, with [v]'s scope
     read from its type. *)
 Ltac2 Type vheads := { vh_full : constr list; vh_bare : constr list }.
 
-Ltac2 mutable var_ctor_hook : constr -> constr list := fun _ => [].
+(** The sort's variable constructor, for the law's [SingleNamesLaws.tv]
+    (its [i]th constructor, [fun K v => c … v]): [c]. *)
+Ltac2 var_ctor (vr : constr) : constr list :=
+  let (f, x) := split_app vr in
+  if (if Constr.equal f constr:(@SingleNamesLaws.tv) then Int.equal (Array.length x) 6 else false) then
+    match attempt (fun () => Some (int_of_nat (Array.get x 2))) (fun _ => None) with
+    | Some gii =>
+        let cs := Array.get x 5 in
+        let cs := match Constr.Unsafe.kind cs with
+                  | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] cs
+                  | _ => cs
+                  end in
+        let rec nth v i :=
+          let (h, a) := split_app v in
+          if (if Constr.equal h constr:(@Single.pair) then Int.equal (Array.length a) 4 else false) then
+            (if Int.equal i 0 then Some (Array.get a 2) else nth (Array.get a 3) (Int.sub i 1))
+          else None in
+        match nth cs gii with
+        | Some c =>
+            match Constr.Unsafe.kind c with
+            | Constr.Unsafe.Lambda _ b1 =>
+                match Constr.Unsafe.kind b1 with
+                | Constr.Unsafe.Lambda _ b2 => let (h, _) := split_app b2 in if Constr.Unsafe.is_closed h then [h] else []
+                | _ => []
+                end
+            | _ => []
+            end
+        | None => []
+        end
+    | None => []
+    end
+  else [].
 
 Ltac2 var_heads (vr : constr) : vheads :=
   let probe := app vr [constr:(O); constr:(@fvar O EmptyString O)] in
   let (f, _) := split_app (unfold_head probe) in
-  { vh_full := (if Constr.equal f vr then [vr] else [vr; f]); vh_bare := var_ctor_hook vr }.
+  { vh_full := (if Constr.equal f vr then [vr] else [vr; f]); vh_bare := var_ctor vr }.
 
 (** [u] is [h K w] for one of [heads], which may be applications
     themselves (a class's projection at an instance). *)
@@ -2959,16 +2688,13 @@ Ltac2 names_norm () : unit :=
       (fun e => undo (); Control.zero e)) (List.append vs (dedup xs []));
   rb_flush bt.
 
-(** ** The tactic
+(** ** The steps
 
-    [names], in one pass:
-    1. rewrites with [names_pre], the monad laws that remove a Kleisli
-       extension or move work into the adjustment ([Subst] adds them):
-       going under binders lifts the adjustment; before it, a hook
-       ([Subst]) writes what [cbn] leaves in the library's terms;
-    2. writes substitutions as nodes [csubst L a t] (a hook: [Subst]'s,
-       by conversion; by default, rewriting with [names_node]);
-    3. normalises ([names_norm]): a chain of nodes fuses into one
+    The [names] tactic ([SingleNames]), in one pass:
+    1. writes substitutions as nodes [csubst L a t] (and a family's
+       [fsubst]), by conversion; what [cbn] leaves of a substitution is
+       put back first;
+    2. normalises ([names_norm]): a chain of nodes fuses into one
        ([fuse_chains]); in each node's adjustment, the terms
        that are substitutions become payloads and those that are
        variables look-ups, all the way down ([conv_one]); then a node on
@@ -2979,38 +2705,11 @@ Ltac2 names_norm () : unit :=
        rendered as substitutions, [u⟨| b ⟩] as [u [b]] ([MatShow]), and
        an adjustment shown as the identity goes; the rewrites are made
        together, in one traversal and one proof ([rewrite_many]);
-    4. evaluates [apply_var a v] for variables the normal form of [a]
-       renames or sends to a term;
-    5. writes the nodes back as the law's substitution, by conversion
-       ([names_post]).
+    3. evaluates [apply_var a v] for variables the normal form of [a]
+       renames or sends to a term ([names_apply]);
+    4. writes the nodes back as the law's substitution, by conversion
+       ([names_post]), then in the syntax's notations.
     Each step's results need nothing from the ones before: a payload's
     normal form is normal, and what a node on a variable becomes is a
     variable, or a node whose term is not one and whose adjustment is
     normal. *)
-Ltac2 autorw (db : ident) : unit := Std.autorewrite false None [db] (concl ()).
-
-(** Hooks a syntax library sets ([Subst]): before step 1, the goal
-    written in the library's own terms (what [cbn] leaves is the syntax's
-    functions); step 2. *)
-Ltac2 mutable names_fold_hook : unit -> unit := fun () => ().
-Ltac2 mutable names_node_hook : unit -> unit := fun () => autorw @names_node.
-(** After step 5: what is written back, in the syntax's own notations. *)
-Ltac2 mutable names_post_hook : unit -> unit := fun () => ().
-
-Ltac2 names_pass () : unit :=
-  (names_fold_hook ());
-  (autorw @names_pre);
-  (names_node_hook ());
-  (names_norm ());
-  (names_apply ());
-  (names_post ());
-  (names_post_hook ()).
-
-(** [names] commits to what it does: a failure after it does not backtrack
-    into it. *)
-Ltac2 names_tac () : unit := Control.enter (fun () => Control.once names_pass).
-
-Ltac2 Notation "names" := names_tac ().
-
-(** For Ltac1 proofs. *)
-Ltac names := ltac2:(names_tac ()).

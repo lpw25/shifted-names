@@ -47,8 +47,9 @@ condition.
   - `HNorm.v`, `CNorm.v`, `Comp.v`, `CSound.v`, `CComplete.v`,
     `HRefine.v`, `KnownOrder.v`, `HConcrete.v`: the normaliser and its
     proofs (`docs/comprehension.md`, `docs/hnorm.md`).
-  - `Names.v`: the `names` tactic, which rewrites adjustments to their
-    normal forms, shown as context forms.
+  - `Names.v`, `NamesLaws.v`: the steps of the `names` tactic, which
+    rewrites adjustments to their normal forms, shown as context forms,
+    and the laws its proofs use; the tactic itself is in `SingleNames.v`.
   - `GApply.v`, `GPMap.v`: an adjustment's morphism, generic in the
     syntax, and maps over an adjustment's payloads.
   - `Single.v` and `Single*.v`: syntaxes with any number of sorts of

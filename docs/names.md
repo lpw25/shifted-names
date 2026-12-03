@@ -44,7 +44,7 @@ goal, and its output needs nothing from the steps before it.
 0. **The user's `cbn`.** This is not part of `names`. Substitution is the
    user's Kleisli function along `gsub`, so `cbn` pushes it through the
    syntax's constructors, and `names` knows nothing about them.
-1. **Emptying and commuting** (`SingleNames.v`, the node hook; see
+1. **Emptying and commuting** (`SingleNames.v`, `subst_nodes`; see
    `docs/sorts.md`). What `cbn` leaves under binders, the function along
    `up`s of a `gsub` (or the record `on` computes to, or the adjustment's
    morphism at a variable), is written as the substitution at the root:
@@ -119,7 +119,7 @@ goal, and its output needs nothing from the steps before it.
    syntax's, converted and materialised as for the syntax's nodes.
 
    An adjustment `pmap h a` (`GPMap.v`, its terms mapped by `h`) is read
-   through a hook (`reify_hook`): `a` is reified on its own, its terms
+   by `reify_pmap`: `a` is reified on its own, its terms
    and atoms are put, mapped, at the end of the node's tables, and
    `pmap h a` is an atom with that definition. Its equation is not by
    conversion, as a shared definition's is, but `aedenB_map` (the
@@ -139,8 +139,8 @@ goal, and its output needs nothing from the steps before it.
    the body of `sub` (read once, by unfolding the constant `sub` on its
    own) at the match's `N M a t`; `change` finds the matches and checks
    the conversion itself. A node `fsubst FL a t` goes back to the
-   family's substitution the same way, and then (`names_post_hook`,
-   `SingleNames.v`) to the user's function along `gsub`. What step 3
+   family's substitution the same way, and then (`sub_keep`) to the
+   user's `lsub` or `gfsub`. What step 3
    rewrites to it already builds this way. A
    materialised term under a shared definition's binder is in the
    syntax's form too; step 3 reads it back as a node (`as_node`), so a
