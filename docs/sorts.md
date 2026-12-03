@@ -263,33 +263,27 @@ families. VR 300's hooks are 0.05 s of 0.27 s. The examples compile in
 1.6–4.6 s each.
 
 **Extracted code** (`tests/bench/run.sh`; the sizes as `run.sh depth
-width church`), against the same, on one machine:
+width church`), against 485ac17 (one sort of variable, before the sorts
+work), on one machine:
 
-| | multi-sort layer | one-sort core |
+| | 485ac17 | one-sort core |
 |---|---|---|
-| open/close 100 / 200 / 400 / 800 / 1600 binders | 0.015 / 0.034 / 0.11 / 0.41 / 2.0 s | 0.016 / 0.076 / 0.21 / 0.92 / 3.5 s |
-| normalise mult 20 / 30 / 40 / 60 | 0.001 / 0.002 / 0.006 / 0.022 s | 0.002 / 0.007 / 0.014 / 0.051 s |
-| compose 100 / 200 / 400 singletons | 0.45 / 2.3 / 11.0 s | 0.49 / 2.4 / 14.2 s |
-| compose 100 / 200 / 400 renamings | 0.80 / 4.0 / 18.4 s | 0.87 / 4.0 / 19.4 s |
-| 100 / 200 / 400 substitutions one by one | 0.002 / 0.007 / 0.031 s | 0.003 / 0.011 / 0.047 s |
+| open/close 100 / 200 / 400 / 800 / 1600 binders | 0.011 / 0.034 / 0.11 / 0.46 / 1.9 s | 0.012 / 0.039 / 0.15 / 0.65 / 2.4 s |
+| normalise mult 20 / 30 / 40 / 60 | 0.001 / 0.002 / 0.004 / 0.018 s | 0.001 / 0.003 / 0.008 / 0.028 s |
+| compose 100 / 200 / 400 singletons | 0.42 / 2.3 / 11.2 s | 0.49 / 2.4 / 12.7 s |
+| compose 100 / 200 / 400 renamings | 0.81 / 4.0 / 17.7 s | 0.84 / 4.3 / 18.4 s |
+| 100 / 200 / 400 substitutions one by one | 0.002 / 0.011 / 0.041 s | 0.002 / 0.008 / 0.039 s |
 
-Both grow the same way (open/close is quadratic: each binder opened
-over the rest of the body); the traversal is about twice the multi-sort
-layer's. Composition is the adjustments' own and the same. Run time
-goes to what a traversal carries: a user's function takes its scopes as
-a vector and updates it at each binder, and the counts of a family's
-sorts are recomputed with it. A family stores its mask (`mkfam` computes
-it once), and a step's scopes, and those of a depth read at a variable,
-are erased (`Extraction.v`); the vectors themselves are not, since the
-user's function takes them. Erasing them would mean a user's function
-whose scopes are only in its type, a change to what the user writes.
-
-How much the counts cost: with them replaced by constants in the
-extracted λ code (by hand), open/close 400 takes 0.15–0.18 s instead of
-0.19–0.25 s, normalise mult 30 0.004 s instead of 0.006 s, and
-composition is unchanged. Of open/close, a profile puts 13% in the
-labels' trie keys (`string_key`, as for the multi-sort layer), 10% in
-`zarith`'s sign tests (the `nat`s' matches), and 6% in the counts
-(`fnth`, `cnt`). Computing the counts once, in the family, would change
-the families' type (their scopes are `vec (cnt mask n)`), so it is left
-as it is.
+Both grow the same way (open/close is quadratic: each binder opened over
+the rest of the body). Composition is the adjustments' own. A traversal
+carries more than at 485ac17: the user's function takes its scopes as a
+vector, updated at each binder, and reads a variable's sort's step from
+the substitution's vector of steps. A step's scopes, and those of a depth
+read at a variable, are erased (`Extraction.v`), and so are the vectors'
+lengths (counts of a family's sorts, `cnt mask n`): the realizers of
+`get`, `upd`, `under`, `dsel` and `dsc_depth` tell a vector's end (`tt`)
+from a pair by its representation, so the counts are not computed. With
+`nat` matches testing for zero by physical equality rather than through
+`zarith`'s sign (a C call), this took open/close 250 from 587 to 397
+million instructions and normalise mult 20 from 21 to 12 million. Of what
+is left, the labels' trie keys (`string_key`) are 19%.
