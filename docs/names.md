@@ -474,24 +474,24 @@ tactic + `Qed`, with `cbn` first for MV and MO:
 
 | family | n | 485ac17 | now |
 |---|---|---|---|
-| D | 100 / 300 | 0.18 + 0.16 / 0.72 + 0.33 s | 0.20 + 0.17 / 0.75 + 0.33 s |
-| PC | 50 | 1.07 + 0.93 s | 1.14 + 0.82 s |
-| PN | 30 / 60 | 0.70 + 0.46 / 2.3 + 1.7 s | 0.64 + 0.62 / 2.2 + 2.2 s |
-| SN | 30 / 100 / 200 | 0.41 + 0.12 / 3.6 + 0.93 / 12.6 + 3.5 s | 0.18 + 0.07 / 0.75 + 0.20 / 1.96 + 0.43 s |
-| VR | 300 | 1.37 + 0.16 s | 0.30 + 0.13 s |
-| VT | 100 / 300 | 0.64 + 0.11 / 1.76 + 0.43 s | 0.20 + 0.18 / 0.79 + 0.47 s |
-| VA | 300 | 1.71 + 0.46 s | 0.73 + 0.48 s |
-| NS | 30 / 60 | 0.46 + 0.42 / 1.67 + 1.46 s | 0.81 + 0.12 / 1.72 + 0.28 s |
-| MV | 10 / 20 | 0.11 + 0.76 + 0.11 / 0.18 + 4.2 + 0.61 s | 0.12 + 0.29 + 0.08 / 0.11 + 1.02 + 0.35 s |
-| MO | 10 / 20 | 0.02 + 0.77 + 0.10 / 0.14 + 3.8 + 0.42 s | 0.12 + 0.21 + 0.03 / 0.16 + 0.81 + 0.08 s |
+| D | 100 / 300 | 0.18 + 0.16 / 0.72 + 0.33 s | 0.20 + 0.16 / 0.65 + 0.31 s |
+| PC | 50 | 1.07 + 0.93 s | 1.08 + 0.76 s |
+| PN | 30 / 60 | 0.70 + 0.46 / 2.3 + 1.7 s | 0.66 + 0.54 / 2.2 + 2.1 s |
+| SN | 30 / 100 / 200 | 0.41 + 0.12 / 3.6 + 0.93 / 12.6 + 3.5 s | 0.15 + 0.06 / 0.64 + 0.19 / 1.80 + 0.40 s |
+| VR | 300 | 1.37 + 0.16 s | 0.27 + 0.11 s |
+| VT | 100 / 300 | 0.64 + 0.11 / 1.76 + 0.43 s | 0.21 + 0.11 / 0.70 + 0.41 s |
+| VA | 300 | 1.71 + 0.46 s | 0.70 + 0.44 s |
+| NS | 30 / 60 | 0.46 + 0.42 / 1.67 + 1.46 s | 0.62 + 0.15 / 1.39 + 0.27 s |
+| MV | 10 / 20 | 0.11 + 0.76 + 0.11 / 0.18 + 4.2 + 0.61 s | 0.11 + 0.26 + 0.07 / 0.10 + 0.89 + 0.33 s |
+| MO | 10 / 20 | 0.02 + 0.77 + 0.10 / 0.14 + 3.8 + 0.42 s | 0.11 + 0.18 + 0.03 / 0.14 + 0.69 + 0.07 s |
 
 The `Qed` times move by up to 50 ms from one run to the next with the
-garbage collector. What is slower: PN's `Qed` (its nodes carry the
+garbage collector (VT 100 with the default settings reads 0.27 + 0.11 s,
+and its previous version 0.19 + 0.18 s; with a larger minor heap, both
+0.21 + 0.11 s). What is slower: PN's `Qed` (its nodes carry the
 law, nine arguments, and the scopes of `first (restr …)`), NS 30's
-tactic, VT's `Qed` (by the user's family converted to the law's), PC's
-tactic and MO 10's `cbn` (it now stops at `var_at`), and D's tactic
-by the five probes for the core's substitutions (about 2 ms each at
-D 100). Nested substitutions' terms are shared by `let`s in the proofs
+tactic, MO 10's `cbn` (it now stops at `var_at`), and D's tactic by the
+probes for the core's substitutions (about 2 ms each at D 100). Nested substitutions' terms are shared by `let`s in the proofs
 (`term_sharing`), which took NS 60's `Qed` from 3.5 s to 0.28 s, and the
 node pass tests heads before reading a term (`node_cand`).
 
