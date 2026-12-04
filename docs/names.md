@@ -565,7 +565,10 @@ Earlier recorded baselines were D100 at 0.46 + 0.35 s, D300 at 1.5 +
   pass tests each node's adjustment for substitutions with the matcher
   before converting it (an Ltac2 traversal of an adjustment with nothing
   in it costs far more: without the test, VR 300 took 0.60 s, not
-  0.29 s). The test tried the laws' forms (`lsub`, `gfsub`) first, which
-  are not there before `names`, so each level of nesting paid two whole
-  traversals before `asub` matched: NS 60's pass was 2.0 s. With the
-  user's forms first, a nested one stops the test at once: 0.5 s.
+  0.29 s). When `cbn`'s residue is in the goal, the test tried the
+  laws' forms (`lsub`, `gfsub`) first, which are not there before
+  `names`, so each level of nesting paid two whole traversals before
+  `asub` matched: on NS 60's goal, that pass was 2.0 s. With the user's
+  forms first, a nested one stops the test at once: 0.5 s. Without the
+  residue the pass tested only the user's forms already, so the NS
+  family itself is unchanged.
