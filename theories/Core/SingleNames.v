@@ -1076,15 +1076,56 @@ Ltac2 node_cand (c : constr) : bool :=
     else if is_const reference:(narrow) hb then true
     else is_const reference:(mksub) hb.
 
+(** [t] a variable of a sort other than the substitution's (its
+    constructor among the syntax's, [cs], at another sort): unchanged by
+    the substitution but for its scope of the substitution's sort, now
+    [M] ([(tmvar v) {{a}}] is [tmvar v] at [M]), by conversion.  The
+    constructor's arguments are the family's scopes, in the sorts'
+    order, then the variable. *)
+Ltac2 passive_var (g : gs) (t : constr) : constr option :=
+  (* another sort in the family, checked first: none in a one-sort
+     family, where this is every node *)
+  let rec others i l := match l with [] => false | b :: l =>
+    if b then (if Int.equal i (g.(g_gii)) then others (Int.add i 1) l else true) else others (Int.add i 1) l end in
+  if Bool.neg (others 0 (g.(g_tg))) then None else
+  let (h, ta) := Names.split_app t in
+  match Constr.Unsafe.kind h with
+  | Constr.Unsafe.Constructor _ _ =>
+      let cs := g.(g_cs) in
+      let cs := match Constr.Unsafe.kind cs with
+                | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] cs
+                | _ => cs end in
+      let rec body c :=
+        match Constr.Unsafe.kind c with Constr.Unsafe.Lambda _ b => body b | _ => c end in
+      let rec go o v :=
+        match is_app constr:(@pair) 4 v with
+        | Some x =>
+            let (hc, ca) := Names.split_app (body (Array.get x 2)) in
+            if (if Constr.equal hc h then Int.equal (Array.length ca) (Array.length ta) else false)
+            then
+              (if Int.equal o (g.(g_gii)) then None else
+               let p := cnt_before (g.(g_tg)) (g.(g_gii)) in
+               if Int.lt p (Int.sub (Array.length ta) 1) then
+                 (let ta' := Array.copy ta in Array.set ta' p (g.(g_mm)); Some (Names.app h (Array.to_list ta')))
+               else None)
+            else go (Int.add o 1) (Array.get x 3)
+        | None => None
+        end in
+      if nth_bool (g.(g_tg)) (g.(g_gii)) then go 0 cs else None
+  | _ => None
+  end.
+
 Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
   if Names.is_lit li c then c else
   let as_node :=
     if (if Int.equal d 0 then node_cand c else false) then
       match app_of c with
       | Some (f, g, t) =>
+          match passive_var g t with Some t' => Some t' | None =>
           let t' := node_deep sc li ps 0 t in
           let a' := if has ps (g.(g_a)) then node_deep sc li ps 0 (g.(g_a)) else g.(g_a) in
           Some (node_of sc f { g with g_a := a' } t')
+          end
       | None =>
       match amorph_parts c with
       | Some _ =>
@@ -1100,9 +1141,11 @@ Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive li
            | Some _ =>
                (match gs_of sb with
                 | Some g =>
+                    match passive_var g t with Some t' => Some t' | None =>
                     let t' := node_deep sc li ps 0 t in
                     let a' := if has ps (g.(g_a)) then node_deep sc li ps 0 (g.(g_a)) else g.(g_a) in
                     Some (node_of sc f { g with g_a := a' } t')
+                    end
                 | None => None
                 end)
            | None =>
@@ -1483,6 +1526,69 @@ Ltac2 at_vars () : unit :=
        | None => c
        end).
 
+(** [as_fam F s], a substitution passed to another family with the same
+    sorts (mutually inductive families), as [cbn] leaves it: [s] at [F]
+    by conversion, through [up]s and other [as_fam]s, down to [asub] or
+    [gsub] at [F]; [None] for anything else. *)
+Ltac2 rec at_fam (f : constr) (s : constr) : constr option :=
+  let (h, a) := Names.split_app s in
+  let k := Array.length a in
+  let at_i i x := let a' := Array.copy a in Array.set a' i x; Names.app h (Array.to_list a') in
+  if is_const reference:(as_fam) h then (if Int.equal k 9 then at_fam f (Array.get a 8) else None)
+  else if is_const reference:(up) h then
+    (if Int.equal k 8 then
+       match at_fam f (Array.get a 7) with
+       | Some s1 => Some (Names.app h (List.append (Array.to_list (Array.sub a 0 2)) (f :: List.append (Array.to_list (Array.sub a 3 4)) [s1])))
+       | None => None
+       end
+     else None)
+  else if is_const reference:(asub) h then (if Int.equal k 11 then Some (at_i 10 f) else None)
+  else if is_const reference:(gsub) h then (if Int.equal k 12 then Some (at_i 10 f) else None)
+  else None.
+
+(** [as_fam] is only met on a syntax with two families of the same
+    sorts: a family no sort's own ([FamKl]), or two sorts' own families
+    alike.  Read off the first substitution's syntax (its probe stops
+    there), so that other syntaxes' goals are not probed for it. *)
+Ltac2 fam_maps () : bool :=
+  let r := { contents := None } in
+  let grab p :=
+    match r.(contents) with
+    | Some _ => ()
+    | None =>
+        let _ := Control.case (fun () =>
+          Std.change (Some p) (fun b => r.(contents) := Some (Array.get b 0, Array.get b 1); Control.zero Not_found)
+            (Names.concl ()); Control.zero Not_found) in ()
+    end in
+  grab pat:(@asub ?a ?b _ _ _ _ _ _ _ _ _);
+  grab pat:(@gsub ?a ?b _ _ _ _ _ _ _ _ _ _);
+  match r.(contents) with
+  | None => true
+  | Some (n, sig) =>
+      let unf x := match Constr.Unsafe.kind x with
+        | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] x
+        | _ => x end in
+      let rec fams l := match is_app constr:(@cons) 3 (unf l) with
+        | Some x => Array.get x 1 :: fams (Array.get x 2)
+        | None => [] end in
+      let ms := List.map mask_of (fams sig) in
+      let rec dup ms := match ms with
+        | [] => false
+        | m :: ms => if List.exist (List.equal Bool.equal m) ms then true else dup ms end in
+      if dup ms then true else
+      match Control.case (fun () => constr:(_ : @FamKl $n $sig _ _ _ _)) with
+      | Val _ => true
+      | Err _ => false
+      end
+  end.
+
+Ltac2 at_fams () : unit :=
+  change_once pat:(@as_fam ?e1 ?e2 ?e3 ?e4 ?e5 ?e6 ?e7 ?e8 ?e9)
+    (fun b => match at_fam (Array.get b 2) (Array.get b 8) with
+              | Some s => s
+              | None => Names.app constr:(@as_fam) (Array.to_list b)
+              end).
+
 (** The substitutions as written are the user's functions along [asub]
     and [gsub] ([rs]).  What else [cbn] leaves under binders and inside
     families ([up], [narrow]), or a variable's [amorph] ([rm]), is
@@ -1495,6 +1601,7 @@ Ltac2 subst_nodes_from (av : bool) (rs : bool) (rm : bool) : unit :=
       let rs := if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub) in
       (rs, occurs pat:(@amorph) constr:(@amorph))
     else (rs, rm) in
+  (if rs then (if fam_maps () then (if occurs pat:(@as_fam) constr:(@as_fam) then at_fams () else ()) else ()) else ());
   let res := if rs then (if occurs pat:(@up) constr:(@up) then true else occurs pat:(@narrow) constr:(@narrow)) else false in
   (if res then empty_subs_if true rm else if rm then empty_subs_if rs true else ());
   commute_subs ();

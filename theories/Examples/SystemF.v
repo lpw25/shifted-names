@@ -167,6 +167,16 @@ Example tsub_tapp {N M K} (a : tsub N M) (t : tm N K) (A : ty N) :
   (tapp t A) {{ a }} = tapp (t {{ a }}) (A [a]).
 Proof. cbn; names; reflexivity. Qed.
 
+(** A term variable under a type substitution: only its type scope
+    changes, with or without [cbn] first. *)
+Example tsub_tmvar {N M K} (a : tsub N M) (v : var K) :
+  (tmvar v) {{ a }} = tmvar v.
+Proof. names; reflexivity. Qed.
+
+Example tsub_lam_tmvar {N M K} (a : tsub N M) (A : ty N) :
+  (lam A (tapp (tmvar (K := S K) bvar0) A)) {{ a }} = lam (A [a]) (tapp (tmvar bvar0) (A [a])).
+Proof. cbn; names; reflexivity. Qed.
+
 Example tsub_mat x y (A B : ty 0) (s : tsub 0 0) (t : tm 0 0) :
   t {{ ⟦ x := A ⟧ }} {{ ⟦ y := B ⟧ }} {{ s }} = t {{ ⟦ x := (A [⟦ y := B ⟧ ⨾ s]); y := (B [s]) | s ⟧ }}.
 Proof. names; reflexivity. Qed.

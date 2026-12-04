@@ -144,6 +144,29 @@ Notation "x .[ s ]" := (var_at s x) (at level 1, left associativity, format "x .
 Notation "x .[ a ]" := (var_at (asub a) x) (at level 1, left associativity, format "x .[ a ]", only printing).
 Notation "x .[ a ]" := (var_at (asub (a : _)) x) (at level 1, left associativity, format "x .[ a ]", only printing).
 
+(** A substitution passed to the other family, [as_fam F s] ([cbn]
+    leaves it there), prints as [s]. *)
+Notation "v [ s ]" := (kl_val (as_fam _ s) v) (at level 1, left associativity, format "v  [ s ]", only printing).
+Notation "v [ a ]" := (kl_val (as_fam _ (asub a)) v) (at level 1, left associativity, format "v  [ a ]", only printing).
+Notation "v [ a ]" := (kl_val (as_fam _ (asub (a : _))) v) (at level 1, left associativity, format "v  [ a ]", only printing).
+Notation "v [ a ]" := (kl_val (as_fam _ (gsub a)) v) (at level 1, left associativity, format "v  [ a ]", only printing).
+Notation "v [ a ]" := (kl_val (as_fam _ (gsub (a : _))) v) (at level 1, left associativity, format "v  [ a ]", only printing).
+Notation "c {{ s }}" := (kl_comp (as_fam _ s) c) (at level 1, left associativity, format "c  {{ s }}", only printing).
+Notation "c {{ a }}" := (kl_comp (as_fam _ (asub a)) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
+Notation "c {{ a }}" := (kl_comp (as_fam _ (asub (a : _))) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
+Notation "c {{ a }}" := (kl_comp (as_fam _ (gsub a)) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
+Notation "c {{ a }}" := (kl_comp (as_fam _ (gsub (a : _))) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
+Notation "⇑ s" := (up 0 (as_fam _ s)) (at level 9, s at level 9, format "⇑ s", only printing).
+Notation "⇑ a" := (up 0 (as_fam _ (asub a))) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "⇑ a" := (up 0 (as_fam _ (asub (a : _)))) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "⇑ a" := (up 0 (as_fam _ (gsub a))) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "⇑ a" := (up 0 (as_fam _ (gsub (a : _)))) (at level 9, a at level 9, format "⇑ a", only printing).
+Notation "x .[ s ]" := (var_at (as_fam _ s) x) (at level 1, left associativity, format "x .[ s ]", only printing).
+Notation "x .[ a ]" := (var_at (as_fam _ (asub a)) x) (at level 1, left associativity, format "x .[ a ]", only printing).
+Notation "x .[ a ]" := (var_at (as_fam _ (asub (a : _))) x) (at level 1, left associativity, format "x .[ a ]", only printing).
+Notation "x .[ a ]" := (var_at (as_fam _ (gsub a)) x) (at level 1, left associativity, format "x .[ a ]", only printing).
+Notation "x .[ a ]" := (var_at (as_fam _ (gsub (a : _))) x) (at level 1, left associativity, format "x .[ a ]", only printing).
+
 (** ** [names] *)
 
 Example sub_clam {N M} (a : vsub N M) (c : comp (S N)) :
@@ -166,6 +189,12 @@ Proof. cbn; names; reflexivity. Qed.
     substitution lifted, as a substitution of computations. *)
 Example sub_vthunk_clam {N M} (a : vsub N M) (c : comp (S N)) :
   (vthunk (clam c)) [a] = vthunk (clam (c {{ lift a }})).
+Proof. cbn; names; reflexivity. Qed.
+
+(** A value in a computation in a value: [cbn] leaves the substitution
+    passed from family to family ([as_fam]), which [names] reads. *)
+Example sub_vthunk_cret {N M} (a : vsub N M) (w : val (S N)) :
+  (vthunk (clam (cret (vthunk (cret w))))) [a] = vthunk (clam (cret (vthunk (cret (w [lift a]))))).
 Proof. cbn; names; reflexivity. Qed.
 
 Example csub_fuse {N M P} (a : vsub M P) (b : vsub N M) (c : comp N) :
