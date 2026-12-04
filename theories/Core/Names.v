@@ -1541,6 +1541,12 @@ Ltac2 node_off (c : constr) : int :=
 
 Ltac2 node_tm (c : constr) : constr := let (_, na) := split_app c in Array.get na (Int.add (node_off c) 3).
 
+(** A node's type: its family at its [M]. *)
+Ltac2 node_ty (c : constr) : constr :=
+  let (_, na) := split_app c in
+  let o := node_off c in
+  app (Array.get na (if Int.equal o 7 then 4 else 0)) [Array.get na (Int.add o 1)].
+
 (** A node with [N M a t] replaced. *)
 Ltac2 node_with (c : constr) (n : constr) (m : constr) (a : constr) (t : constr) : constr :=
   let (f, na) := split_app c in
@@ -1605,7 +1611,7 @@ Ltac2 rec abst_occ (li : inductive list) (find : constr -> int option) (n : int)
   | None => Constr.Unsafe.map_with_binders (fun d _ => Int.add d 1) (abst_occ li find n) d c
   end.
 
-Ltac2 rewrite_round (eqs : (constr * constr * constr) list) : bool * (constr * constr * constr) list :=
+Ltac2 rewrite_round (asf : constr -> (constr * constr) option) (eqs : (constr * constr * constr) list) : bool * (constr * constr * constr) list :=
   let xs := Array.of_list eqs in
   let n := Array.length xs in
   let found := Array.make n false in
@@ -1655,7 +1661,10 @@ Ltac2 rewrite_round (eqs : (constr * constr * constr) list) : bool * (constr * c
                   let i := Int.sub (Int.sub n 1) k in
                   if Array.get found i then rel (Int.sub m (Array.get pos i)) else rel 1)) 0
                   (Constr.Unsafe.liftn m (Int.add n 1) g') in
-      let tys := Array.map (fun (x, _, _) => Constr.type x) sel in
+      (* the proofs start from [asf xᵢ], [xᵢ] up to conversion: [xᵢ] is
+         only in the goal *)
+      let tys := Array.map (fun (x, _, _) => match asf x with Some (_, ty) => ty | None => Constr.type x end) sel in
+      let sel := Array.map (fun (x, y, e) => (match asf x with Some (s, _) => s | None => x end, y, e)) sel in
       let prop := constr:(Prop) in
       let anon ty := Constr.Binder.unsafe_make None Constr.Binder.Relevant ty in
       let fty := Array.fold_right (fun t acc => Constr.Unsafe.make (Constr.Unsafe.Prod (anon t) acc)) tys prop in
@@ -1694,30 +1703,41 @@ Ltac2 rewrite_round (eqs : (constr * constr * constr) list) : bool * (constr * c
       (true, rest)
   end.
 
-Ltac2 rewrite_many (eqs : (constr * constr * constr) list) : unit :=
+Ltac2 rewrite_many_as (asf : constr -> (constr * constr) option) (eqs : (constr * constr * constr) list) : unit :=
   let rec rounds eqs :=
     match eqs with
     | [] => ()
     | _ =>
-        let (progress, rest) := rewrite_round eqs in
+        let (progress, rest) := rewrite_round asf eqs in
         if progress then rounds rest else ()
     end in
   rounds eqs.
 
+Ltac2 rewrite_many (eqs : (constr * constr * constr) list) : unit := rewrite_many_as (fun _ => None) eqs.
+
 (** Rewrites collected, to be made together ([rewrite_many]); the
     hypotheses their proofs use, to be cleared after. *)
 Ltac2 Type rb := { mutable rb_eqs : (constr * constr * constr) list; mutable rb_hyps : ident list;
+                   mutable rb_as : (constr * (constr * constr)) list;
                    mutable rb_nodes : constr list option }.
 
-Ltac2 new_rb () : rb := { rb_eqs := []; rb_hyps := []; rb_nodes := None }.
+Ltac2 new_rb () : rb := { rb_eqs := []; rb_hyps := []; rb_as := []; rb_nodes := None }.
 
 Ltac2 rb_push (b : rb) (l : constr) (r : constr) (pf : constr) : unit :=
   if List.exist (fun (l', _, _) => Constr.equal l l') (b.(rb_eqs)) then () else b.(rb_eqs) := (l, r, pf) :: b.(rb_eqs).
 
+(** [pf : s = r] at type [ty], [s] the goal's [l] up to conversion: the
+    proof starts from [s], and [l] is only in the goal. *)
+Ltac2 rb_push_as (b : rb) (l : constr) (s : constr) (ty : constr) (r : constr) (pf : constr) : unit :=
+  if List.exist (fun (l', _, _) => Constr.equal l l') (b.(rb_eqs)) then () else
+  (b.(rb_eqs) := (l, r, pf) :: b.(rb_eqs); b.(rb_as) := (l, (s, ty)) :: b.(rb_as)).
+
 Ltac2 rb_flush (b : rb) : unit :=
-  rewrite_many (List.rev (b.(rb_eqs)));
+  let asl := b.(rb_as) in
+  rewrite_many_as (fun x => match List.find_opt (fun (l, _) => Constr.equal l x) asl with Some (_, s) => Some s | None => None end)
+    (List.rev (b.(rb_eqs)));
   Std.clear (b.(rb_hyps));
-  b.(rb_eqs) := []; b.(rb_hyps) := [].
+  b.(rb_eqs) := []; b.(rb_hyps) := []; b.(rb_as) := [].
 
 (** The closed applications of [h] or [h'] in [c], anywhere. *)
 Ltac2 rec apps_of (li : inductive list) (h : constr) (h2 : constr) (c : constr) (acc : constr list) : constr list :=
@@ -2052,6 +2072,33 @@ Ltac2 var_term (heads : vheads) (u : constr) : (constr * constr) option :=
   if List.exist (Constr.equal hd) (heads.(vh_full)) then Some (Array.get a (Int.sub n 2), Array.get a (Int.sub n 1))
   else bare ().
 
+(** ** Substitutions as read
+
+    A substitution in the goal, as a node: [v_occ] as it is written,
+    [v_node] the node [csubst L a t] (or [fsubst]) it is, [v_pf] a proof
+    of [v_occ = v_node] ([None]: by conversion), [v_ty] their type.  A
+    node in the goal is read as itself; a syntax's substitution is read
+    by the reader [names] is given ([SingleNames]), which knows its
+    sorts.  [v_repl]: the substitution is [v_node] itself, not a node (a
+    variable the substitution leaves as it is). *)
+Ltac2 Type view := { v_occ : constr; v_as : constr; v_node : constr; v_pf : constr option; v_ty : constr; v_repl : bool }.
+
+Ltac2 Type reader := constr -> view option.
+
+Ltac2 no_reader : reader := fun _ => None.
+
+(** [v_occ = z] from [p : v_node = z]. *)
+(** A view's type: its node's. *)
+Ltac2 view_ty (v : view) : constr := if v.(v_repl) then v.(v_ty) else node_ty (v.(v_node)).
+Ltac2 via (v : view) (z : constr) (p : constr) : constr :=
+  match v.(v_pf) with
+  | None => p
+  | Some q => app constr:(@eq_trans) [view_ty v; v.(v_as); v.(v_node); z; q; p]
+  end.
+
+(** The rewrite of [v_occ] to [z], given [p : v_node = z]. *)
+Ltac2 push_view (bt : rb) (v : view) (z : constr) (p : constr) : unit := rb_push_as bt (v.(v_occ)) (v.(v_as)) (view_ty v) z (via v z p).
+
 (** ** Converting before normalising
 
     In a substitution node [csubst L a t], the terms of [a] that are
@@ -2207,7 +2254,9 @@ Ltac2 term_sharing (xs : constr list) : constr list * (constr -> constr) * (cons
                   end) xs in
   (vterms, abst, close).
 
-Ltac2 conv_one (bt : rb) (node : constr) : unit :=
+Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
+  let v0 := List.hd grp in
+  let node := v0.(v_node) in
   let (_, na) := split_app node in
   let o := node_off node in
   let fam := Int.equal o 7 in
@@ -2221,6 +2270,25 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
   let cs := constr:(@csubst) in
   let vh := var_heads vr in
   let sbody := sub_body sub in
+  (* a nested substitution: as the law's, or as the reader reads it by
+     conversion (at this node's law) *)
+  let as_node_rd cs term vr sub lw sbody u :=
+    match as_node cs term vr sub lw sbody u with
+    | Some x => Some x
+    | None =>
+        match rd u with
+        | Some w =>
+            (match w.(v_pf) with
+             | None =>
+                 if w.(v_repl) then None else
+                 let (wf, wa) := split_app (w.(v_node)) in
+                 if (if Constr.equal wf cs then (if Int.equal (Array.length wa) 8 then Constr.equal (Array.get wa 3) lw else false) else false)
+                 then Some (w.(v_node)) else None
+             | Some _ => None
+             end)
+        | None => None
+        end
+    end in
   (* the node's variable, when it is on one written out *)
   let vv := match (if fam then None else var_term vh t) with
             | Some (_, v) =>
@@ -2249,14 +2317,14 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
           | None => (nfs, vfs)
           end
       | None =>
-      match as_node cs term vr sub lw sbody u with
+      match as_node_rd cs term vr sub lw sbody u with
       | Some nd =>
           (* a chain [u' [a₁] … [aₙ]]: one fact about its composite *)
           let rec coll nd acc :=
             let (_, ua) := split_app nd in
             let acc := (Array.get ua 4, Array.get ua 5, Array.get ua 6) :: acc in
             let u' := Array.get ua 7 in
-            match as_node cs term vr sub lw sbody u' with
+            match as_node_rd cs term vr sub lw sbody u' with
             | Some nd' => coll nd' acc
             | None => (u', acc)
             end in
@@ -2446,15 +2514,19 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
          assert_by eid '(forall t, @csubst $term $vr $sub $lw $n $m $a t = @csubst $term $vr $sub $lw $n $m $a' t)
            (fun () => Std.exact_no_check '(@csubst_rel $term $vr $sub $lw $n $m $a $a' $hh)));
       Std.clear [hid];
-      rb_instances bt eid (fun t => if is_id a' then t else nsub n m a' t) in
+      List.iter (fun v =>
+        let t := node_tm (v.(v_node)) in
+        let z := if is_id a' then t else nsub n m a' t in
+        push_view bt v z (app (Control.hyp eid) [t])) grp;
+      bt.(rb_hyps) := eid :: bt.(rb_hyps) in
   (* a node on a variable rewritten to the term [ux] with the payload
      [b] ([sl_res]); to [ux] itself when [b] is the identity ([sl_id]) *)
   let term_rewrite b kx ux v pf :=
       let pf := close pf in
       let nt := app constr:(@node_term) [term; vr; sub; lw; n; m; a; v; kx; ux; b; pf] in
       if is_id b then
-        rb_push bt node ux '(eq_trans $nt (@node_id $term $vr $sub $lw $kx $ux))
-      else rb_push bt node (msub kx m b ux) nt in
+        push_view bt v0 ux '(eq_trans $nt (@node_id $term $vr $sub $lw $kx $ux))
+      else push_view bt v0 (msub kx m b ux) nt in
   let at0 := btree rty atoms in
   let adj_path_mat sh :=
       let (shd, root) := (sh.(sh_c), sh.(sh_root)) in
@@ -2519,7 +2591,7 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
           let (at_, args) := env_args [] in
           let q := app '(@g_var_var $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; eh; i; h'; j; hl; hres] in
           let pf := app q args in
-          rb_push bt node '($vr $m $w) (app constr:(@node_var) [term; vr; sub; lw; n; m; a; v; w; close pf])
+          push_view bt v0 '($vr $m $w) (app constr:(@node_var) [term; vr; sub; lw; n; m; a; v; w; close pf])
       | Some (STerm u sh, res) =>
           let (shd, root) := (sh.(sh_c), sh.(sh_root)) in
           let x := nth_c terms (int_of_n u) in
@@ -2577,7 +2649,7 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
                 app q [refl constr:(braun label) lt; refl '(braun $pt) tt; refl braun_rty at0;
                        hn0; hv; list_of rty rs; at'; refl braun_rty at'; hs'; app constr:(@adj_raw) [ty; k; m; root_l];
                        app constr:(@mat_rel_a) [term; vr; sub; k; m; rootd]]) in
-              rb_push bt node (msub k m b (app vr [k; w])) (app constr:(@node_look) [term; vr; sub; lw; n; m; k; a; v; b; w; close pf])
+              push_view bt v0 (msub k m b (app vr [k; w])) (app constr:(@node_look) [term; vr; sub; lw; n; m; k; a; v; b; w; close pf])
           | None =>
           let shs := List.mapi (fun i d => (Int.add (en.(e_nb)) i, d)) (sh.(sh_l)) in
           let (rd, _) := render_all ty ns (en.(e_labs)) (en.(e_atoms)) (en.(e_nb)) shs [(root, None, m)]
@@ -2591,7 +2663,7 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
           let pf := share_proof ty k m p rd (fun rs hs _ =>
             let (at_, args) := env_args rs in
             app q (List.append args [forall2_proof rty constr:(aexpN) (app srel [at_]) rs (sh.(sh_l)) hs])) in
-          rb_push bt node (msub k m b (app vr [k; w])) (app constr:(@node_look) [term; vr; sub; lw; n; m; k; a; v; b; w; close pf])
+          push_view bt v0 (msub k m b (app vr [k; w])) (app constr:(@node_look) [term; vr; sub; lw; n; m; k; a; v; b; w; close pf])
           end
       | None => Control.zero Not_found
       end in
@@ -2603,26 +2675,141 @@ Ltac2 conv_one (bt : rb) (node : constr) : unit :=
 (** ** The passes *)
 
 (** [f c], once, for each of [cs]; a failure is ignored. *)
-Ltac2 each (f : constr -> unit) (cs : constr list) : unit :=
+Ltac2 each (f : 'a -> unit) (cs : 'a list) : unit :=
   List.iter (fun c => match Control.case (fun () => Control.once (fun () => f c)) with _ => () end) cs.
-
-(** The nodes and adjustments of [c] not inside an adjustment: inside a
-    node, only its term is looked in. *)
-Ltac2 rec outer (li : inductive list) (cs : constr * constr) (hs : heads) (c : constr) (acc : constr list) : constr list :=
-  if is_lit li c then acc
-  else if (if is_node_in cs c then Constr.Unsafe.is_closed c else false) then
-    outer li cs hs (node_tm c) (add_new c acc)
-  else if (if is_adj_head_in hs c then Constr.Unsafe.is_closed c else false) then add_new c acc
-  else
-    let r := { contents := acc } in
-    Constr.Unsafe.iter (fun x => r.(contents) := outer li cs hs x (r.(contents))) c;
-    r.(contents).
 
 (** The adjustment of a node. *)
 Ltac2 node_adj (c : constr) : constr := let (_, na) := split_app c in Array.get na (Int.add (node_off c) 2).
 
-(** [h : a = b], rewritten in the nodes [csubst L a t] like [node] only. *)
-Ltac2 node_rw (bt : rb) (node : constr) (b : constr) (h : constr) : unit :=
+(** A node of the goal, read as itself. *)
+Ltac2 self_view (c : constr) : view := { v_occ := c; v_as := c; v_node := c; v_pf := None; v_ty := constr:(True); v_repl := false }.
+
+(** [c] read: a node, or what the reader makes of it (the reader tests
+    heads first and closedness after, so that a traversal stays linear). *)
+Ltac2 read_at (cs : constr * constr) (rd : reader) (c : constr) : view option :=
+  if is_node_in cs c then (if Constr.Unsafe.is_closed c then Some (self_view c) else None) else rd c.
+
+(** [w], read from [v]'s term, is a substitution of the same law: the
+    two are a chain. *)
+Ltac2 chainable (v : view) (w : view) : bool :=
+  if (if v.(v_repl) then true else w.(v_repl)) then false else
+  let (f, a) := split_app (v.(v_node)) in
+  let (g, b) := split_app (w.(v_node)) in
+  if Bool.neg (Constr.equal f g) then false else
+  if Bool.neg (Int.equal (Array.length a) (Array.length b)) then false else
+  let li := if Int.equal (node_off (v.(v_node))) 7 then 6 else 3 in
+  Constr.equal (Array.get a li) (Array.get b li).
+
+(** A chain of views, outermost first, as one: [t [a₁] … [aₙ]] is
+    [t [aₙ ∘ … ∘ a₁]] ([fch_fuse]), the views' own proofs taken through
+    the nodes around them. *)
+Ltac2 fuse_views (vs : view list) : view :=
+  match vs with
+  | [v] => v
+  | [] => Control.throw Not_found
+  | top :: _ =>
+      let x := top.(v_node) in
+      let (_, na) := split_app x in
+      let o := node_off x in
+      let fam := Int.equal o 7 in
+      let m := Array.get na (Int.add o 1) in
+      let term := Array.get na 0 in
+      let rv := List.rev vs in
+      let inner := List.hd rv in
+      let t0 := node_tm (inner.(v_node)) in
+      let n0 := let (_, ia) := split_app (inner.(v_node)) in Array.get ia o in
+      (* the nodes nested as written ([xs]), and [occ = xs] when some
+         view has a proof *)
+      let rec nest l :=
+        match l with
+        | [] => (t0, None)
+        | v :: l =>
+            let (inner_x, e) := nest l in
+            let nd := v.(v_node) in
+            let (_, va) := split_app nd in
+            let xi := node_with nd (Array.get va o) (Array.get va (Int.add o 1)) (Array.get va (Int.add o 2)) inner_x in
+            let fe := match e with
+              | None => None
+              | Some e =>
+                  let inner_occ := node_tm nd in
+                  let aty := match l with w :: _ => node_ty (w.(v_node)) | [] => node_ty nd end in
+                  let fn := Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.unsafe_make None Constr.Binder.Relevant aty)
+                              (node_with nd (Array.get va o) (Array.get va (Int.add o 1)) (Array.get va (Int.add o 2)) (rel 1))) in
+                  Some (app constr:(@f_equal) [aty; node_ty nd; fn; inner_occ; inner_x; e])
+              end in
+            let e' := match v.(v_pf), fe with
+              | None, None => None
+              | Some q, None => Some q
+              | None, Some f => Some f
+              | Some q, Some f => Some (app constr:(@eq_trans) [node_ty nd; v.(v_occ); nd; xi; q; f])
+              end in
+            (xi, e')
+        end in
+      let (xs, e) := nest vs in
+      (* innermost first, as [fch] takes them *)
+      let ch := List.map (fun v => let (_, va) := split_app (v.(v_node)) in
+                                   (Array.get va o, Array.get va (Int.add o 1), Array.get va (Int.add o 2))) rv in
+      let rec build l :=
+        match l with
+        | [(nn, mm, aa)] => (app constr:(@FOne) [term; nn; mm; aa], aa)
+        | (nn, kk, aa) :: rest =>
+            let (r, c) := build rest in
+            (app constr:(@FCons) [term; nn; kk; m; aa; r], app constr:(@compose) [term; nn; kk; m; c; aa])
+        | [] => Control.throw Not_found
+        end in
+      let (l, ac) := build ch in
+      let pre := List.firstn o (Array.to_list na) in
+      let fz := if fam then app constr:(@ffch_fuse) (List.append pre [n0; m; l; t0])
+                else app constr:(@fch_fuse) (List.append pre [n0; m; l; t0]) in
+      let fused := node_with x n0 m ac t0 in
+      let ty := node_ty x in
+      (* with no proof but conversion, the proof starts from [xs] *)
+      let (pf, st) := match e with
+                | None => (fz, xs)
+                | Some e => (app constr:(@eq_trans) [ty; top.(v_occ); xs; fused; e; fz], top.(v_occ))
+                end in
+      { v_occ := top.(v_occ); v_as := st; v_node := fused; v_pf := Some pf; v_ty := ty; v_repl := false }
+  end.
+
+Ltac2 Type item := [ INode (view) | IAdj (constr) ].
+
+(** The substitutions and adjustments of [c] not inside an adjustment,
+    each substitution read once (a chain as one): inside one, only its
+    term is looked in. *)
+Ltac2 rec outer_v (li : inductive list) (cs : constr * constr) (hs : heads) (rd : reader) (c : constr) (acc : item list) : item list :=
+  if is_lit li c then acc else
+  match read_at cs rd c with
+  | Some v => outer_from li cs hs rd v acc
+  | None =>
+      if (if is_adj_head_in hs c then Constr.Unsafe.is_closed c else false) then
+        (if List.exist (fun it => match it with IAdj d => Constr.equal c d | _ => false end) acc then acc else IAdj c :: acc)
+      else
+        let r := { contents := acc } in
+        Constr.Unsafe.iter (fun x => r.(contents) := outer_v li cs hs rd x (r.(contents))) c;
+        r.(contents)
+  end
+with outer_from (li : inductive list) (cs : constr * constr) (hs : heads) (rd : reader) (v : view) (acc : item list) : item list :=
+  let seen := List.exist (fun it => match it with INode w => Constr.equal (w.(v_occ)) (v.(v_occ)) | _ => false end) acc in
+  if seen then acc else
+  if v.(v_repl) then INode v :: acc else
+  (* the chain from [v], outermost first, and what is under it *)
+  let rec coll v vs :=
+    let t := node_tm (v.(v_node)) in
+    match (if is_lit li t then None else read_at cs rd t) with
+    | Some w => if chainable v w then coll w (v :: vs) else (List.rev (v :: vs), Some w, t)
+    | None => (List.rev (v :: vs), None, t)
+    end in
+  let (vs, next, t) := coll v [] in
+  let acc := INode (fuse_views vs) :: acc in
+  match next with
+  | Some w => outer_from li cs hs rd w acc
+  | None => outer_v li cs hs rd t acc
+  end.
+
+(** [h : a = b], rewritten in each view of [grp] (nodes [csubst L a t]
+    alike but for [t]). *)
+Ltac2 node_rw (bt : rb) (grp : view list) (b : constr) (h : constr) : unit :=
+  let node := (List.hd grp).(v_node) in
   let (_, na) := split_app node in
   let o := node_off node in
   let (term, vr, sub, lw, n, m, a) :=
@@ -2639,7 +2826,10 @@ Ltac2 node_rw (bt : rb) (node : constr) (b : constr) (h : constr) : unit :=
        (fun () => Std.exact_no_check
           (app '(fun (h0 : $a = $b) t => f_equal (fun x => @csubst $term $vr $sub $lw $n $m x t) h0) [h])));
   let cache := { contents := [] } in
-  rb_instances bt eid (fun t => node_to_sub cache (node_with node n m b t)).
+  List.iter (fun v =>
+    let t := node_tm (v.(v_node)) in
+    push_view bt v (node_to_sub cache (node_with node n m b t)) (app (Control.hyp eid) [t])) grp;
+  bt.(rb_hyps) := eid :: bt.(rb_hyps).
 
 (** A node on a variable written out. *)
 Ltac2 is_var_node (c : constr) : bool :=
@@ -2647,91 +2837,76 @@ Ltac2 is_var_node (c : constr) : bool :=
   let (_, na) := split_app c in
   match var_term (var_heads (Array.get na 1)) (Array.get na 7) with Some _ => true | None => false end.
 
-(** Pass 1: each node's adjustment, with its nested substitutions and its
+(** A node but for its term: the views alike in it are normalised
+    together. *)
+Ltac2 node_key (c : constr) : constr :=
+  let (f, a) := split_app c in app f (List.firstn (Int.sub (Array.length a) 1) (Array.to_list a)).
+
+(** Pass 1: the substitutions read ([rd] for a syntax's), each chain
+    fused; each node's adjustment, with its nested substitutions and its
     variables converted to payloads and look-ups, normalised, and a node
     on a variable evaluated (the normal form followed from the variable);
-    and each other adjustment normalised.  Nodes on variables go first,
-    each on its own; another node's adjustment is taken once, as the
-    rewrite changes the nodes that share it. *)
-(** Chains of substitutions [t [a₁] … [aₙ]], each fused into one node by
-    one lemma ([fch_fuse]), the outermost first. *)
-Ltac2 fuse_chains (bt : rb) : unit :=
+    each other adjustment normalised.  Nodes on variables go first, each
+    on its own; the others in groups of one node but for the term.  Each
+    substitution is rewritten from its form in the goal, its reading's
+    proof composed with the normal form's; one read with a proof but
+    already normal is rewritten to its node, as the user's substitution. *)
+Ltac2 names_norm_with (rd : reader) : unit :=
   let cs := node_heads () in
-  let xs := List.filter (is_node_in cs) (List.rev (outer (lit_inds ()) cs (adj_heads ()) (Control.goal ()) [])) in
-  (* a node that is another's term is inside that chain *)
-  let inner := List.map node_tm xs in
-  let tops := List.filter (fun x => Bool.neg (List.exist (Constr.equal x) inner)) xs in
-  each (fun x =>
-    let (f, na) := split_app x in
-    let o := node_off x in
-    let fam := Int.equal o 7 in
-    (* the law (or the family's), which the nodes of the chain share *)
-    let li := if fam then 6 else 3 in
-    let (term, lw, m) := (Array.get na 0, Array.get na li, Array.get na (Int.add o 1)) in
-    (* the chain, outermost first: (scope in, adjustment) *)
-    let rec coll c acc :=
-      let (f', a) := split_app c in
-      if (if Constr.equal f f' then (if Int.equal (Array.length a) (Array.length na) then Constr.equal (Array.get a li) lw else false) else false)
-      then coll (Array.get a (Int.add o 3)) ((Array.get a o, Array.get a (Int.add o 1), Array.get a (Int.add o 2)) :: acc)
-      else (c, acc) in
-    let (t0, ch) := coll x [] in
-    match ch with
-    | [] => Control.zero Not_found
-    | [_] => Control.zero Not_found
-    | (n0, _, _) :: _ =>
-        (* [ch] is innermost first *)
-        let rec build l :=
-          match l with
-          | [(nn, mm, aa)] => (app constr:(@FOne) [term; nn; mm; aa], aa)
-          | (nn, kk, aa) :: rest =>
-              let (r, c) := build rest in
-              (app constr:(@FCons) [term; nn; kk; m; aa; r], app constr:(@compose) [term; nn; kk; m; c; aa])
-          | [] => Control.throw Not_found
-          end in
-        let (l, ac) := build ch in
-        let pre := List.firstn o (Array.to_list na) in
-        let pf := if fam then app constr:(@ffch_fuse) (List.append pre [n0; m; l; t0])
-                  else app constr:(@fch_fuse) (List.append pre [n0; m; l; t0]) in
-        rb_push bt x (node_with x n0 m ac t0) pf
-    end) tops.
-
-Ltac2 names_norm () : unit :=
-  (let cs := node_heads () in
-   let fams := List.fold_left (fun acc x => let t := Array.get (snd (split_app x)) 0 in
-                                if List.exist (Constr.equal t) acc then acc else t :: acc) []
-                 (List.filter (is_node_in cs) (outer (lit_inds ()) cs (adj_heads ()) (Control.goal ()) [])) in
-   List.iter univs_node fams);
+  let items := List.rev (outer_v (lit_inds ()) cs (adj_heads ()) rd (Control.goal ()) []) in
+  let views := List.flat_map (fun it => match it with INode v => [v] | IAdj _ => [] end) items in
+  let adjs := List.flat_map (fun it => match it with IAdj a => [a] | INode _ => [] end) items in
+  let (repls, views) := List.partition (fun v => v.(v_repl)) views in
+  (* the universe constraints the lemmas on each family need, once *)
+  let fams := List.fold_left (fun acc v => let t := Array.get (snd (split_app (v.(v_node)))) 0 in
+                                if List.exist (Constr.equal t) acc then acc else t :: acc) [] views in
+  List.iter univs_node fams;
   let bt := new_rb () in
-  fuse_chains bt; rb_flush bt;
-  let cs := node_heads () in
-  let xs := List.rev (outer (lit_inds ()) cs (adj_heads ()) (Control.goal ()) []) in
-  let (vs, xs) := List.partition (fun x => if is_node_in cs x then is_var_node x else false) xs in
-  let rec dedup xs seen :=
-    match xs with
-    | [] => []
-    | x :: xs =>
-        let k := if is_node_in cs x then node_adj x else x in
-        if List.exist (Constr.equal k) seen then dedup xs seen else x :: dedup xs (k :: seen)
-    end in
-  each (fun x =>
+  List.iter (fun v =>
+    rb_push_as bt (v.(v_occ)) (v.(v_as)) (v.(v_ty)) (v.(v_node))
+      (match v.(v_pf) with Some p => p | None => app constr:(@eq_refl) [v.(v_ty); v.(v_node)] end)) repls;
+  let (vs, xs) := List.partition (fun v => is_var_node (v.(v_node))) views in
+  (* the others grouped by their node but for the term *)
+  let groups := List.fold_left (fun acc v =>
+                  let k := node_key (v.(v_node)) in
+                  let rec ins l := match l with
+                    | [] => [(k, [v])]
+                    | (k', g) :: l => if Constr.equal k k' then (k', v :: g) :: l else (k', g) :: ins l end in
+                  ins acc) [] xs in
+  let groups := List.map (fun (_, g) => List.rev g) groups in
+  let run grp :=
     let (e0, h0) := (bt.(rb_eqs), bt.(rb_hyps)) in
     let undo () := bt.(rb_eqs) := e0; bt.(rb_hyps) := h0 in
     attempt (fun () =>
-      if is_node_in cs x then
-        attempt (fun () => conv_one bt x)
-          (fun _ => undo (); let _ := show_adj_with (node_rw bt x) (node_adj x) in ())
-      else let _ := show_adj_with (rb_push bt x) x in ())
-      (fun e => undo (); Control.zero e)) (List.append vs (dedup xs []));
+      attempt (fun () => conv_one bt rd grp)
+        (fun _ => undo (); let _ := show_adj_with (node_rw bt grp) (node_adj ((List.hd grp).(v_node))) in ()))
+      (fun e => undo (); Control.zero e) in
+  each (fun v => run [v]) vs;
+  each run groups;
+  each (fun a => let _ := show_adj_with (rb_push bt a) a in ()) adjs;
+  (* read with a proof, and normal already: as the node is *)
+  let cache := { contents := [] } in
+  List.iter (fun v =>
+    match v.(v_pf) with
+    | Some p =>
+        if List.exist (fun (l, _, _) => Constr.equal l (v.(v_occ))) (bt.(rb_eqs)) then ()
+        else rb_push_as bt (v.(v_occ)) (v.(v_as)) (view_ty v) (node_to_sub cache (v.(v_node))) p
+    | None => ()
+    end) views;
   rb_flush bt.
+
+Ltac2 names_norm () : unit := names_norm_with no_reader.
 
 (** ** The steps
 
     The [names] tactic ([SingleNames]), in one pass:
-    1. writes substitutions as nodes [csubst L a t] (and a family's
-       [fsubst]), by conversion; what [cbn] leaves of a substitution is
-       put back first;
-    2. normalises ([names_norm]): a chain of nodes fuses into one
-       ([fuse_chains]); in each node's adjustment, the terms
+    1. for a syntax of several sorts, commutes substitutions of two sorts
+       in the goal ([SingleNames.subst_nodes]);
+    2. normalises ([names_norm_with]), reading the goal's substitutions
+       as nodes [csubst L a t] (and a family's [fsubst]) through the
+       syntax's [reader], each with the proof the reading needs (none
+       for a conversion); a chain of nodes is read as one
+       ([fuse_views]); in each node's adjustment, the terms
        that are substitutions become payloads and those that are
        variables look-ups, all the way down ([conv_one]); then a node on
        a variable [v] becomes what the normal form, followed from [v],

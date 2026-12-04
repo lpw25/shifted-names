@@ -1684,6 +1684,145 @@ Ltac2 subst_nodes () : unit :=
     (if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub))
     (occurs pat:(@amorph) constr:(@amorph)).
 
+(** ** Reading substitutions for the normaliser
+
+    What [names_norm] is given to read a syntax's substitutions with
+    ([Names.reader]): at a subterm, the node it is and why.  The user's
+    function along [asub] or [gsub] is its node by conversion, at the
+    function's own family; a variable of a passive sort under it is the
+    variable; what [cbn] leaves (a variable's [var_at] or morphism, a
+    substitution along [up]s, [narrow] or the record [on] computes to)
+    is its node at the root, with the emptying lemma's proof.  Nothing is
+    rewritten in the goal: the normaliser composes the proofs with its
+    own. *)
+Ltac2 Type rstate := { rs_sc : ((constr * constr) * syn) list ref; mutable rs_fm : bool option;
+                       rs_kc : (constr * constr) list ref }.
+
+(** A syntax's functions [ks], by instance search, once per signature. *)
+Ltac2 rs_ks (st : rstate) (n : constr) (sig : constr) : constr :=
+  match List.find_opt (fun (a, _) => Constr.equal a sig) (st.(rs_kc).(contents)) with
+  | Some (_, k) => k
+  | None =>
+      let inst := constr:(_ : @Syn $n $sig _ _) in
+      let (_, ta) := Names.split_app (Constr.type inst) in
+      let k := Array.get ta 2 in
+      st.(rs_kc).(contents) := (sig, k) :: st.(rs_kc).(contents); k
+  end.
+
+(** [fam_maps], once per call. *)
+Ltac2 rs_fam_maps (st : rstate) : bool :=
+  match st.(rs_fm) with
+  | Some b => b
+  | None => let b := fam_maps () in st.(rs_fm) := Some b; b
+  end.
+
+(** The node of a substitution at the root ([app_of]'s reading): [None]
+    for a passive variable, given as the variable. *)
+Ltac2 root_view (st : rstate) (occ : constr) (c : constr) (pf : constr option) : Names.view option :=
+  match app_of c with
+  | Some (f, g, t) =>
+      (match passive_var g t with
+       | Some t' => Some { Names.v_occ := occ; Names.v_as := (match pf with Some _ => occ | None => t' end); Names.v_node := t'; Names.v_pf := pf; Names.v_ty := Constr.type t'; Names.v_repl := true }
+       | None =>
+           let nd := node_of (st.(rs_sc)) f g t in
+           Some { Names.v_occ := occ; Names.v_as := (match pf with Some _ => occ | None => nd end); Names.v_node := nd; Names.v_pf := pf;
+                  Names.v_ty := constr:(True); Names.v_repl := false }
+       end)
+  | None => None
+  end.
+
+(** [c] (an application of a function to a substitution along [up]s down
+    to [asub] or [gsub]) at the function's family, when it has another
+    with the same sorts ([at_fams]). *)
+Ltac2 at_fun_fam (st : rstate) (c : constr) : constr :=
+  if Bool.neg (rs_fam_maps st) then c else
+  match (if user_app c then kl_app c else None) with
+  | Some (f, g0, k, l, sb, t) =>
+      (match root_gsub sb with
+       | Some g =>
+           (match fun_fam (st.(rs_sc)) (g.(g_n)) (g.(g_sig)) (g.(g_cs)) f with
+            | Some fF =>
+                if Constr.equal fF (g.(g_g)) then c else
+                (match at_fam fF sb with
+                 | Some sb' => app_flat f [g0; k; l; sb'; t]
+                 | None => c
+                 end)
+            | None => c
+            end)
+       | None => c
+       end)
+  | None => c
+  end.
+
+(** What [cbn] leaves, at the root by the emptying lemma ([empty_one]). *)
+Ltac2 empty_view (st : rstate) (occ : constr) (c : constr) : Names.view option :=
+  match empty_one (st.(rs_sc)) c with
+  | Some (r, pf) => root_view st occ r (if is_refl pf then None else Some pf)
+  | None => None
+  end.
+
+Ltac2 read_core (st : rstate) (occ : constr) (c : constr) : Names.view option :=
+  let (h, args) := Names.split_app c in
+  if is_const reference:(amorph) h then empty_view st occ c else
+  let n := Array.length args in
+  if Int.lt n 5 then
+    (if (if is_const reference:(SingleNamesLaws.lsub) h then true else is_const reference:(gfsub) h) then root_view st occ c None else None)
+  else
+  let (hb, _) := Names.split_app (Array.get args (Int.sub n 2)) in
+  if (if is_const reference:(asub) hb then true else is_const reference:(gsub) hb) then
+    (let c' := at_fun_fam st c in root_view st occ c' None)
+  else if is_const reference:(up) hb then empty_view st occ (at_fun_fam st c)
+  else if (if is_const reference:(narrow) hb then true else is_const reference:(mksub) hb) then
+    (if is_const reference:(narrow) h then None else empty_view st occ c)
+  else if (if is_const reference:(SingleNamesLaws.lsub) h then true else is_const reference:(gfsub) h) then root_view st occ c None
+  else None.
+
+(** A variable's substitution, [var_at f … v]: the user's function on the
+    variable, [kl f (c K v)], by conversion ([at_vars]). *)
+Ltac2 var_at_form (st : rstate) (c : constr) : constr option :=
+  match is_app constr:(@var_at) 10 c with
+  | Some x =>
+      (match int_of_nat (Array.get x 2) with
+       | Some o =>
+           (match kl_of (rs_ks st (Array.get x 0) (Array.get x 1)) o with
+            | Some kl => Some (Names.app kl [Array.get x 3; Array.get x 4; Array.get x 5; Array.get x 6;
+                                             beta_app (Array.get x 8) [Array.get x 4; Array.get x 9]])
+            | None => None
+            end)
+       | None => None
+       end)
+  | None => None
+  end.
+
+(** The reader: a head test first, closedness after. *)
+Ltac2 read_sub (st : rstate) (c : constr) : Names.view option :=
+  let (h, args) := Names.split_app c in
+  let cand :=
+    if is_const reference:(var_at) h then true
+    else if is_const reference:(amorph) h then true
+    else if is_const reference:(SingleNamesLaws.lsub) h then true
+    else if is_const reference:(gfsub) h then true
+    else
+      let n := Array.length args in
+      if Int.lt n 5 then false else
+      let (hb, _) := Names.split_app (Array.get args (Int.sub n 2)) in
+      if is_const reference:(asub) hb then true
+      else if is_const reference:(gsub) hb then true
+      else if is_const reference:(up) hb then true
+      else if is_const reference:(narrow) hb then true
+      else is_const reference:(mksub) hb in
+  if Bool.neg cand then None else
+  if Bool.neg (Constr.Unsafe.is_closed c) then None else
+  match Control.case (fun () =>
+    if is_const reference:(var_at) h then
+      (match var_at_form st c with Some c' => read_core st c c' | None => None end)
+    else read_core st c c) with
+  | Val (r, _) => r
+  | Err _ => None
+  end.
+
+Ltac2 new_rstate () : rstate := { rs_sc := Ref.ref []; rs_fm := None; rs_kc := Ref.ref [] }.
+
 (** ** The tactic
 
     [names], in one pass (see [Names] for the steps): the substitutions
@@ -1698,8 +1837,13 @@ Ltac2 names_pass () : unit :=
   (* no substitution of the core: nothing for [subst_nodes] or [post]
      (the laws' variables and functions they fold come from one) *)
   let single := if av then true else if rs then true else rm in
-  (if single then subst_nodes_from av rs rm else ());
-  Names.names_norm ();
+  (* several sorts: substitutions of two may commute, which the passes do
+     on the goal first *)
+  (if single then
+     (match goal_sorts () with Some k => (if Int.lt 1 k then subst_nodes_from av rs rm else ()) | None => () end)
+   else ());
+  let st := new_rstate () in
+  Names.names_norm_with (if single then read_sub st else Names.no_reader);
   Names.names_apply ();
   Names.names_post ();
   (if single then post () else ()).

@@ -216,8 +216,20 @@ family for the `Syn` tuple's and the signature's, `user_funs`: the form
 the notations print). When the goal holds none of the core's
 substitutions (`asub`, `gsub`, `var_at`, `amorph`, `up`, `narrow`), these
 passes are skipped: a few probes with the matcher, each ending at its
-first match. Before `names`
-normalises:
+first match.
+
+The normaliser reads the core's substitutions itself, in its own
+traversal of the goal, through `SingleNames.read_sub` (a `Names.reader`):
+at a subterm whose head is one of the core's, after a test of the head
+and then of closedness, the reader gives the node and, for what `cbn`
+leaves, the emptying lemma's proof, which the normaliser composes with
+its own. Nothing is written in the goal before normalising. Emptying,
+the nodes and the at-a-family fix below are this reading, at one
+subterm each. Only commuting (2) is still a pass over the goal, run
+first when the syntax has several sorts, with the emptying and nodes
+passes it needs (a substitution must be at the root, and a node, for
+two to commute); the reader then reads the nodes those leave as they
+are.
 
 1. **Emptying.** What `cbn` leaves under binders, the user's function
    along `up`s of a substitution (or along `narrow f`, which `on` leaves
@@ -261,10 +273,12 @@ normalises:
    along `asub` and `gsub`, and the law's variables (`tv`) with the
    user's constructor.
 
-These passes find substitutions with the matcher (`Std.change` with a
-pattern), not with Ltac2 traversals: a goal is mostly labels, and an
-Ltac2 traversal costs microseconds a node, the matcher a fraction of
-one. Each pass is one traversal of the goal, so they keep their
+On a syntax of several sorts, these passes find substitutions with the
+matcher (`Std.change` with a pattern), not with Ltac2 traversals: a goal
+is mostly labels, and an Ltac2 traversal costs microseconds a node, the
+matcher a fraction of one. The reader adds no traversal: the normaliser
+traverses the goal anyway (skipping labels), and the reader costs it a
+test of the head at each application. Each pass is one traversal of the goal, so they keep their
 number down: what only `cbn` leaves (`var_at`, `up`, `narrow`,
 `amorph`) is probed for once each, its passes run only when some is
 there. Nodes are converted in one pass over `asub` and one over `gsub`

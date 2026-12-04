@@ -44,30 +44,43 @@ goal, and its output needs nothing from the steps before it.
 0. **The user's `cbn`.** This is not part of `names`. Substitution is the
    user's Kleisli function along `gsub`, so `cbn` pushes it through the
    syntax's constructors, and `names` knows nothing about them.
-1. **Emptying and commuting** (`SingleNames.v`, `subst_nodes`; see
-   `docs/sorts.md`). What `cbn` leaves under binders, the function along
-   `up`s of a `gsub` (or along `narrow f`, which `on` leaves, or the adjustment's
-   morphism at a variable), is written as the substitution at the root:
-   the adjustment lifted past the sort's own binders, its payloads
-   weakened past the others', shown as those sorts' substitutions by a
-   shift mapped over it, one map a sort (`a <&> {{ ⟦ \ · as _ ⟧ }}`). A
-   substitution of one sort outside one of another is pushed inside, its
-   payloads mapped (`t [[a]] {{b}} = t {{b}} [[ a <&> {{ b }} ]]`), or the
-   two swapped when neither's payloads have the other's sort. The rewrites are
-   collected and made together (`rewrite_many`, below).
-2. **Nodes.** A substitution `t [a]` becomes the node `csubst L a t`,
-   which carries the syntax's law `L` (`Names.SubstLaw`, the library's
-   `subst_law`, found from the syntax's `Syn` instance). It is `t [a]` by
-   conversion, so this is `change`, with a whole chain `t [a] [b] …`
-   converted at once. A substitution into another family becomes the node
-   `fsubst FL a t`, which carries the family's law `FL` (`Names.FamLaw`:
-   `fl_rel`, `fl_id`, `fl_comp`; the library's `gfam_law`), by conversion
-   too.
+1. **Commuting** (`SingleNames.v`, `subst_nodes`; see `docs/sorts.md`),
+   for a syntax of several sorts only. A substitution of one sort outside
+   one of another is pushed inside, its payloads mapped
+   (`t [[a]] {{b}} = t {{b}} [[ a <&> {{ b }} ]]`), or the two swapped
+   when neither's payloads have the other's sort. This works on the goal,
+   after writing what `cbn` leaves at the root (below), and before the
+   normaliser reads it.
+2. **Reading.** The normaliser reads the goal's substitutions itself, in
+   its own traversal, through a reader the syntax's tactic gives it
+   (`Names.reader`; `SingleNames.read_sub`). At a subterm, the reader
+   says which node it is, `csubst L a t` with the syntax's law `L`
+   (`Names.SubstLaw`, the library's `subst_law`, found from the syntax's
+   `Syn` instance) or `fsubst FL a t` for another family with its law
+   `FL` (`Names.FamLaw`: `fl_rel`, `fl_id`, `fl_comp`; the library's
+   `gfam_law`), and why it is that node:
+   - the user's function along `asub` or `gsub` is its node by
+     conversion, at the function's own family;
+   - a variable of a passive sort under one is the variable;
+   - what `cbn` leaves under binders (the function along `up`s of a
+     `gsub`, along `narrow f`, which `on` leaves, a variable's `var_at`,
+     or the adjustment's morphism at a variable) is the substitution at
+     the root: the adjustment lifted past the sort's own binders, its
+     payloads weakened past the others', shown as those sorts'
+     substitutions by a shift mapped over it, one map a sort
+     (`a <&> {{ ⟦ \ · as _ ⟧ }}`). The emptying lemma's proof comes with
+     the node.
+
+   Nothing is written in the goal first. The normaliser composes each
+   reading's proof with its own (`eq_trans`, and `f_equal` through a
+   chain), and its rewrites start from the node, not from the user's
+   form, which stays only in the goal: the kernel checks the conversion
+   once, against the goal, and never retypes the user's form.
 3. **Normalise** (`names_norm`). This covers every node that is not inside
    an adjustment, and every other adjustment that is not inside one.
    Nodes on variables go first. A shared adjustment is handled once.
 
-   First, each chain of nodes `t [a₁] … [aₙ]` fuses into one node
+   Each chain of nodes `t [a₁] … [aₙ]` is read as one node
    `t [a₁ ⨾ … ⨾ aₙ]`, with one application of `fch_fuse` per chain (the
    chain is data, `fchain`; the law's `sl_comp` proves the fusion);
    a chain of another family's nodes by `ffch_fuse` (`fl_comp`).
@@ -472,25 +485,35 @@ machine vary by about 10% between runs.
 work on several sorts), run alternately on one machine, best of three;
 tactic + `Qed`, with `cbn` first for MV and MO:
 
-| family | n | 485ac17 | now |
-|---|---|---|---|
-| D | 100 / 300 | 0.18 + 0.16 / 0.72 + 0.33 s | 0.20 + 0.16 / 0.65 + 0.31 s |
-| PC | 50 | 1.07 + 0.93 s | 1.08 + 0.76 s |
-| PN | 30 / 60 | 0.70 + 0.46 / 2.3 + 1.7 s | 0.66 + 0.54 / 2.2 + 2.1 s |
-| SN | 30 / 100 / 200 | 0.41 + 0.12 / 3.6 + 0.93 / 12.6 + 3.5 s | 0.15 + 0.06 / 0.64 + 0.19 / 1.80 + 0.40 s |
-| VR | 300 | 1.37 + 0.16 s | 0.27 + 0.11 s |
-| VT | 100 / 300 | 0.64 + 0.11 / 1.76 + 0.43 s | 0.21 + 0.11 / 0.70 + 0.41 s |
-| VA | 300 | 1.71 + 0.46 s | 0.70 + 0.44 s |
-| NS | 30 / 60 | 0.46 + 0.42 / 1.67 + 1.46 s | 0.62 + 0.15 / 1.39 + 0.27 s |
-| MV | 10 / 20 | 0.11 + 0.76 + 0.11 / 0.18 + 4.2 + 0.61 s | 0.11 + 0.26 + 0.07 / 0.10 + 0.89 + 0.33 s |
-| MO | 10 / 20 | 0.02 + 0.77 + 0.10 / 0.14 + 3.8 + 0.42 s | 0.11 + 0.18 + 0.03 / 0.14 + 0.69 + 0.07 s |
+| family | n | 485ac17 | ed1d49f | now |
+|---|---|---|---|---|
+| D | 100 / 300 | 0.18 + 0.16 / 0.72 + 0.33 s | 0.20 + 0.17 / 0.67 + 0.33 s | 0.20 + 0.17 / 0.69 + 0.33 s |
+| PC | 50 | 1.07 + 0.93 s | 1.14 + 0.87 s | 1.19 + 0.89 s |
+| PN | 30 / 60 | 0.70 + 0.46 / 2.3 + 1.7 s | 0.68 + 0.57 / 2.25 + 2.08 s | 0.61 + 0.61 / 2.23 + 2.08 s |
+| SN | 30 / 100 / 200 | 0.41 + 0.12 / 3.6 + 0.93 / 12.6 + 3.5 s | 0.15 + 0.06 / 0.65 + 0.20 / 1.80 + 0.41 s | 0.10 + 0.06 / 0.31 + 0.31 / 0.77 + 0.54 s |
+| VR | 300 | 1.37 + 0.16 s | 0.28 + 0.12 s | 0.16 + 0.12 s |
+| VT | 100 / 300 | 0.64 + 0.11 / 1.76 + 0.43 s | 0.27 + 0.11 / 0.69 + 0.42 s | 0.16 + 0.18 / 0.55 + 0.42 s |
+| VA | 300 | 1.71 + 0.46 s | 0.68 + 0.43 s | 0.56 + 0.43 s |
+| NS | 30 / 60 | 0.46 + 0.42 / 1.67 + 1.46 s | 0.63 + 0.15 / 1.38 + 0.27 s | 0.23 + 0.14 / 0.66 + 0.27 s |
+| MV | 10 / 20 | 0.11 + 0.76 + 0.11 / 0.18 + 4.2 + 0.61 s | 0.12 + 0.27 + 0.08 / 0.09 + 0.92 + 0.34 s | 0.11 + 0.21 + 0.08 / 0.10 + 0.74 + 0.26 s |
+| MO | 10 / 20 | 0.02 + 0.77 + 0.10 / 0.14 + 3.8 + 0.42 s | 0.11 + 0.19 + 0.03 / 0.15 + 0.73 + 0.07 s | 0.11 + 0.07 + 0.03 / 0.16 + 0.16 + 0.08 s |
+| MB | 10 / 20 | — | 0.34 + 0.62 + 0.17 / 1.90 + 1.47 + 0.59 s | 0.34 + 0.37 + 0.21 / 1.86 + 0.77 + 0.53 s |
+
+ed1d49f is the version before the normaliser read substitutions itself
+(the reading passes then rewrote the goal first); "now" is with the
+reader, both columns from one paired run (best of three).
 
 The `Qed` times move by up to 50 ms from one run to the next with the
-garbage collector (VT 100 with the default settings reads 0.27 + 0.11 s,
-and its previous version 0.19 + 0.18 s; with a larger minor heap, both
-0.21 + 0.11 s). What is slower: PN's `Qed` (its nodes carry the
-law, nine arguments, and the scopes of `first (restr …)`), NS 30's
-tactic, MO 10's `cbn` (it now stops at `var_at`), and D's tactic by the
+garbage collector, and with what the tactic allocated before them: with
+the reader, the tactic allocates less, and SN 100's `Qed` reads 0.31 s
+against ed1d49f's 0.20 s, VT 100's 0.18 s against 0.11 s, MB 10's 0.21 s
+against 0.17 s; with the collector all but off
+(`OCAMLRUNPARAM=s=64M,o=1000`), the same proofs check in 0.21 / 0.21,
+0.115 / 0.104 and 0.171 / 0.167 s (now / ed1d49f; SN 200 0.43 / 0.40 s),
+the kernel's work the same. An earlier change read the same way (VT 100
+with the default settings 0.27 + 0.11 s, its previous version 0.19 +
+0.18 s; with a larger minor heap, both 0.21 + 0.11 s). What is slower: PN's `Qed` (its nodes carry the
+law, nine arguments, and the scopes of `first (restr …)`), MO 10's `cbn` (it now stops at `var_at`), and D's tactic by the
 probes for the core's substitutions (about 2 ms each at D 100). Nested substitutions' terms are shared by `let`s in the proofs
 (`term_sharing`), which took NS 60's `Qed` from 3.5 s to 0.28 s, and the
 node pass tests heads before reading a term (`node_cand`).
