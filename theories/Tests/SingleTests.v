@@ -36,7 +36,7 @@ Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm @ L :=
 Definition zz {N} : ty N := tyarr (tyvar (fvar "Z" 0)) (tyvar (fvar "Z" 0)).
 Definition Bz : vec 2 := pair 0 (pair 0 tt).
 Definition fz : sub sysF tm_s 0 (pair 0 (pair 0 tt)) (pair 0 (pair 0 tt)) :=
-  @mksub 2 sysF tm_s 0 _ _ [Act; Pas] Bz Bz (fun K L x v => zz) (pair (act ext_here) (pair (pas ext_here) tt)) stt.
+  @mksub 2 sysF (f_mask tm_s) 0 _ _ [Act; Pas] Bz Bz (fun K L x v => zz) (pair (act ext_here) (pair (pas ext_here) tt)) stt.
 
 Goal kl_tm fz (tlam (lam (tyvar (fvar "X" 0)) (tapp (tmvar bvar0) (tyvar bvar0))))
      = tlam (lam zz (tapp (tmvar bvar0) zz)).
@@ -46,7 +46,7 @@ Proof. reflexivity. Qed.
     entered only for the shift. *)
 Definition B1 : vec 2 := pair 1 (pair 0 tt).
 Definition fs : sub sysF tm_s 1 (pair 1 (pair 0 tt)) (pair 2 (pair 0 tt)) :=
-  @mksub 2 sysF tm_s 1 (pair 1 (pair 0 tt)) (pair 2 (pair 0 tt)) [Shf; Act] B1 (pair 2 (pair 0 tt)) (fun K L x v => tmvar (fvar "y" 0))
+  @mksub 2 sysF (f_mask tm_s) 1 (pair 1 (pair 0 tt)) (pair 2 (pair 0 tt)) [Shf; Act] B1 (pair 2 (pair 0 tt)) (fun K L x v => tmvar (fvar "y" 0))
     (pair (@shf 1 2 1 2 ext_here stt) (pair (act ext_here) tt)) stt.
 
 Goal kl_tm fs (tlam (lam (tyall (tyarr (tyvar bvar0) (tyvar (@bvar 3 2 stt)))) (tmvar (fvar "x" 0))))
@@ -55,7 +55,7 @@ Proof. reflexivity. Qed.
 
 (** Terms substituted, types passive: types are not traversed. *)
 Definition fp : sub sysF tm_s 1 (pair 0 (pair 0 tt)) (pair 0 (pair 0 tt)) :=
-  @mksub 2 sysF tm_s 1 _ _ [Pas; Act] Bz Bz (fun K L x v => tmvar (fvar "y" 0)) (pair (pas ext_here) (pair (act ext_here) tt)) stt.
+  @mksub 2 sysF (f_mask tm_s) 1 _ _ [Pas; Act] Bz Bz (fun K L x v => tmvar (fvar "y" 0)) (pair (pas ext_here) (pair (act ext_here) tt)) stt.
 
 Goal forall A : ty 0, kl_tm fp (lam A (tmvar (fvar "x" 0))) = lam A (tmvar (fvar "y" 0)).
 Proof. intros; reflexivity. Qed.

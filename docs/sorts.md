@@ -7,7 +7,7 @@ passive (left alone) or shifted (its variables moved out, for weakening in
 the same pass). The files, in order:
 
 - `Core/Single.v`: scopes, families, substitutions (`sub`), and what a
-  user's function uses (`at_var`, `up`, `on`, `as_fam`);
+  user's function uses (`at_var`, `up`, `on`);
 - `Core/SingleLaws.v`: the laws of a user's function (`kl_laws`), proved by
   `kleisli_laws`, and their corollaries;
 - `Core/SingleSubst.v`, `SingleSubstLaws.v`, `SingleComp.v`,
@@ -53,12 +53,9 @@ Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm @ L :=
 - `on f kl A`: a subterm of a family inside, by its function along `f`
   narrowed to its sorts; when all of those are passive, `A` itself, so a
   term substitution does not visit the types in a term;
-- `as_fam F f`: `f` at another family with the same sorts, for mutually
-  inductive families (CBPV's values and computations call each other's
-  function with it). A constant, not a notation for the record: `cbn`
-  then leaves it folded where it is passed on, `kl_comp (as_fam comp_s
-  (asub a)) c`, instead of computing the record's fields there into raw
-  records.
+- nothing for a family with the same sorts: mutually inductive
+  families (CBPV's values and computations) pass `f` to each other's
+  function as it is, since substitutions are keyed on the sorts (below).
 
 Then the functions and constructors as tuples, the laws by one tactic
 each (with the laws of the families inside in the context), and the
@@ -116,7 +113,13 @@ its *mask* (which sorts it has) and its type, curried over its own sorts
 from the indices.
 
 A substitution `sub sig F g K L` takes `F` at `K` to `F` at `L`, active on
-sort `g`. It is a record:
+sort `g`. It is the record `subm sig (f_mask F) g K L`, keyed on `F`'s
+mask, not `F`: nothing in it depends on more of `F` than its sorts, and
+families with the same sorts (mutually inductive ones) then have the
+same substitutions, with no conversion between them in the user's
+functions or in what `cbn` leaves. The library's operations on
+substitutions (`up`, `narrow`, `on`, `rsub`) take the mask, which is
+inferred from `f`'s type where the family would not be. It is a record:
 
 - `sS`: a mode for each sort, `Act` (only `g`), `Pas` or `Shf`;
 - `sB`, `sM`: the bases, the scopes of all the sorts where it starts;
@@ -235,13 +238,16 @@ normalises:
    node by conversion too, with no rewrite. A variable of a passive sort
    under its constructor, `(tmvar v) {{a}}`, is the variable itself at
    the new scope (the constructor read off the syntax's tuple), also by
-   conversion. `as_fam F s` (from a mutually inductive family's
-   function), through `up`s and other `as_fam`s down to `asub` or `gsub`,
-   is that substitution at `F`, by conversion, before the emptying. The
-   goal is probed for `as_fam` only when the first substitution's
-   syntax has two families with the same sorts (a `FamKl` family, or
-   two sorts' own families alike), so other syntaxes' goals do not pay
-   the traversal (9 ms on VR 300). The laws are found by
+   conversion. A function over a substitution built at another family
+   with the same sorts (`kl_comp` over `cbn`'s `up 0 (asub … val_s)`,
+   from a value's function) has the substitution rewritten, by
+   conversion and before the emptying, at the function's family (its
+   own in the syntax's tuple, else its `FamKl` instance), which the
+   node's laws are found by. That pass runs only when the first
+   substitution's syntax has two families with the same sorts (a
+   `FamKl` family, or two sorts' own families alike), so other
+   syntaxes' goals do not pay its traversals (9 ms each on VR 300).
+   The laws are found by
    instance search (`Syn`, once per syntax in a pass; `FamKl` for a
    family no sort's own).
    A node's terms are typed at the user's family (`tm`, `tm N`), not
@@ -281,11 +287,10 @@ ones as the substitutions as written: `Lambda.v` has `t [a]`, `⇑ a` for
 `up 0 (asub a)`, and `v .[a]`, so `cbn` turns `(tlam b) [a]` into
 `tlam (b [⇑a])`; `SystemF.v` and `Regions.v` add `↓ s` for `narrow s`
 and `{{ a }}` for `gsub a` under binders (`t' [[⇑⇑{{a}}]]`); `CBPV.v`
-shows `as_fam F s` as `s` where it is the function's substitution, under
-`⇑` or at a variable (`vthunk (clam c {{⇑a}})`). A substitution passed
-across twice or more (a value in a computation in a value) still shows
-the inner `as_fam`s: a notation needs a symbol, so `as_fam F s` alone
-cannot print as `s`.
+adds each function along the other family's builder (`kl_comp` along
+`asub`, `kl_val` along `gsub`), so a substitution passed between the
+families prints the same at any depth (`vthunk (clam (cret (vthunk
+(cret w [⇑a])))))`).
 
 `cbn` stops at a variable's substitution, the
 user's `at_var` (`var_at f v`): computing which sorts `f` acts

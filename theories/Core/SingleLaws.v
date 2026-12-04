@@ -278,10 +278,10 @@ Arguments rM {g} _.
 Arguments rp {g} _.
 Arguments rok {g} _.
 
-Definition rsub {g} (r : raw g) {F K L} (x : kdesc (f_mask F) (rS r) (rB r) (rM r) K L) : sub sig F g K L :=
+Definition rsub {g} (r : raw g) {t K L} (x : kdesc t (rS r) (rB r) (rM r) K L) : subm sig t g K L :=
   mksub (rS r) (rB r) (rM r) (rp r) x (rok r).
 
-Definition sraw {F g K L} (f : sub sig F g K L) : raw g := mkraw (sS f) (sB f) (sM f) (sp f) (sok f).
+Definition sraw {t g K L} (f : subm sig t g K L) : raw g := mkraw (sS f) (sB f) (sM f) (sp f) (sok f).
 
 Context (ks : klts sig) (cs : ctors sig 0).
 
@@ -366,7 +366,7 @@ Qed.
 
 (** ** A family inside *)
 Section On.
-Context {F F' : fam n} (kl : klt F') (HL : kl_laws F' kl).
+Context {tF : list bool} {F' : fam n} (kl : klt F') (HL : kl_laws F' kl).
 
 (** The unit law, between different scopes: along the coercion. *)
 Lemma unit_het {g} (r : raw g) {K L} (x : kdesc (f_mask F') (rS r) (rB r) (rM r) K L) c :
@@ -378,27 +378,27 @@ Proof.
 Qed.
 
 (** [on] is the function along the narrowed step, cut or not. *)
-Lemma on_kl {g K L} (f : sub sig F g K L) A Hs :
-  on_gen f kl A Hs = kl g _ _ (rsub (sraw f) (nar n (f_mask F) (f_mask F') (sS f) (sB f) (sM f) K L Hs (sx f))) A.
+Lemma on_kl {g K L} (f : subm sig tF g K L) A Hs :
+  on_gen f kl A Hs = kl g _ _ (rsub (sraw f) (nar n tF (f_mask F') (sS f) (sB f) (sM f) K L Hs (sx f))) A.
 Proof.
   unfold on_gen.
-  destruct (cut _ (nar n (f_mask F) (f_mask F') (sS f) (sB f) (sM f) K L Hs (sx f))) as [c|] eqn:Hc; [|reflexivity].
+  destruct (cut _ (nar n tF (f_mask F') (sS f) (sB f) (sM f) K L Hs (sx f))) as [c|] eqn:Hc; [|reflexivity].
   symmetry; exact (unit_het (sraw f) _ c Hc A).
 Qed.
 
-Lemma subset_mask (Hs : Is_true_s (subset (f_mask F') (f_mask F) n)) :
-  forall j, nthb j (f_mask F') = true -> nthb j (f_mask F) = true.
+Lemma subset_mask (Hs : Is_true_s (subset (f_mask F') tF n)) :
+  forall j, nthb j (f_mask F') = true -> nthb j tF = true.
 Proof. intros j Hj; exact (subset_bit _ _ _ Hs j (f_mask_lt F' j Hj) Hj). Qed.
 
-Lemma on_id {g K} (f : sub sig F g K K) (H : allpas (f_mask F) (sS f)) A Hs : on_gen f kl A Hs = A.
+Lemma on_id {g K} (f : subm sig tF g K K) (H : allpas tF (sS f)) A Hs : on_gen f kl A Hs = A.
 Proof.
   rewrite on_kl. apply (kl_id _ _ HL g (sraw f)).
   intros j Hj Ht; exact (H j Hj (subset_mask Hs j Ht)).
 Qed.
 
-Lemma on_sq {i j i' j'} (rf : raw i) (rg : raw j) (rf' : raw i') (rg' : raw j') (Hr : sq_rel (f_mask F) rf rg rf' rg')
-    {K Lm Lm' L} (xf : kdesc (f_mask F) (rS rf) (rB rf) (rM rf) K Lm) (xg : kdesc (f_mask F) (rS rg) (rB rg) (rM rg) Lm L)
-    (xf' : kdesc (f_mask F) (rS rf') (rB rf') (rM rf') K Lm') (xg' : kdesc (f_mask F) (rS rg') (rB rg') (rM rg') Lm' L) A Hs :
+Lemma on_sq {i j i' j'} (rf : raw i) (rg : raw j) (rf' : raw i') (rg' : raw j') (Hr : sq_rel tF rf rg rf' rg')
+    {K Lm Lm' L} (xf : kdesc tF (rS rf) (rB rf) (rM rf) K Lm) (xg : kdesc tF (rS rg) (rB rg) (rM rg) Lm L)
+    (xf' : kdesc tF (rS rf') (rB rf') (rM rf') K Lm') (xg' : kdesc tF (rS rg') (rB rg') (rM rg') Lm' L) A Hs :
   on_gen (rsub rg xg) kl (on_gen (rsub rf xf) kl A Hs) Hs = on_gen (rsub rg' xg') kl (on_gen (rsub rf' xf') kl A Hs) Hs.
 Proof.
   rewrite !on_kl. apply (kl_sq _ _ HL).
@@ -508,8 +508,8 @@ Arguments rB {n sig g} _.
 Arguments rM {n sig g} _.
 Arguments rp {n sig g} _.
 Arguments rok {n sig g} _.
-Arguments rsub {n sig g} r {F K L} x.
-Arguments sraw {n sig F g K L} f.
+Arguments rsub {n sig g} r {t K L} x.
+Arguments sraw {n sig t g K L} f.
 
 (** ** The laws of a family, by induction on the term
 

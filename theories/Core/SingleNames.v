@@ -673,15 +673,34 @@ Ltac2 rs_of_raw (pre : constr array) (f : constr) (x : constr) : rs option :=
   | _, _, _ => None
   end.
 
+(** The family whose function [f] is: a sort's own (its function in the
+    syntax's tuple), else by instance search ([FamKl]). *)
+Ltac2 fun_fam (sc : ((constr * constr) * syn) list ref) (n : constr) (sig : constr) (cs : constr) (f : constr) : constr option :=
+  let s := syn_get sc n sig cs in
+  let ks := s.(s_ks) in
+  let rec own o :=
+    match kl_of ks o with
+    | Some k => if Constr.equal k f then fam_of sig o else own (Int.add o 1)
+    | None => None
+    end in
+  match own 0 with
+  | Some fF => Some fF
+  | None =>
+      match Control.case (fun () => constr:(_ : @FamKl $n $sig $ks $cs _ $f)) with
+      | Val (c, _) => let (_, ta) := Names.split_app (Constr.type c) in Some (Array.get ta 4)
+      | Err _ => None
+      end
+  end.
+
 (** The substitution [S] of an application [f … g K L S t], read. *)
-Ltac2 rs_of_sub (k : constr) (l : constr) (sb : constr) : rs option :=
+Ltac2 rs_of_sub (sc : ((constr * constr) * syn) list ref) (fn : constr) (k : constr) (l : constr) (sb : constr) : rs option :=
   let rec under_ups s := match is_app constr:(@up) 8 s with Some x => under_ups (Array.get x 7) | None => s end in
   match is_app constr:(@narrow) 9 (under_ups sb) with
   | Some y =>
       (* [narrow f] (along [up]s): [f]'s substitution, on the family inside *)
       match root_gsub (Array.get y 7) with
       | Some g =>
-          let x := Names.app constr:(@sx) [g.(g_n); g.(g_sig); Array.get y 3; g.(g_gi); k; l; sb] in
+          let x := Names.app constr:(@sx) [g.(g_n); g.(g_sig); Names.app constr:(@f_mask) [g.(g_n); Array.get y 3]; g.(g_gi); k; l; sb] in
           Some { r_n := g.(g_n); r_sig := g.(g_sig); r_gi := g.(g_gi); r_gii := g.(g_gii); r_ht := g.(g_ht); r_bi := g.(g_bi);
                  r_cs := g.(g_cs); r_kl := g.(g_kl); r_nn := g.(g_nn); r_mm := g.(g_mm); r_a := g.(g_a); r_f := Array.get y 3;
                  r_ti := g.(g_ti); r_tf := mask_of (Array.get y 3); r_nint := g.(g_nint); r_x := x; r_kg := [] }
@@ -699,9 +718,14 @@ Ltac2 rs_of_sub (k : constr) (l : constr) (sb : constr) : rs option :=
       (* the record [on] computes to (along [up]s: their descent) *)
       let r0 := under_ups sb in
       match record_parts r0 with
-      | Some (pre, x, f) =>
-          if Constr.equal r0 sb then rs_of_raw pre f x
-          else rs_of_raw pre f (Names.app constr:(@sx) [Array.get pre 0; Array.get pre 1; f; Array.get pre 2; k; l; sb])
+      | Some (pre, x, t) =>
+          (* the record's family: the function's *)
+          (match fun_fam sc (Array.get pre 0) (Array.get pre 1) (Array.get pre 5) fn with
+           | Some f =>
+               if Constr.equal r0 sb then rs_of_raw pre f x
+               else rs_of_raw pre f (Names.app constr:(@sx) [Array.get pre 0; Array.get pre 1; t; Array.get pre 2; k; l; sb])
+           | None => None
+           end)
       | None => None
       end
   end
@@ -987,7 +1011,7 @@ Ltac2 empty_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr
           match (match is_app constr:(@gsub) 12 sb with Some x => Some x | None => is_app constr:(@asub) 11 sb end) with
           | Some _ => None
           | None =>
-              match rs_of_sub kv lv sb with
+              match rs_of_sub sc f kv lv sb with
               | Some r => empty_with sc r f kv lv t c
               | None => None
               end
@@ -1526,19 +1550,16 @@ Ltac2 at_vars () : unit :=
        | None => c
        end).
 
-(** [as_fam F s], a substitution passed to another family with the same
-    sorts (mutually inductive families), as [cbn] leaves it: [s] at [F]
-    by conversion, through [up]s and other [as_fam]s, down to [asub] or
-    [gsub] at [F]; [None] for anything else. *)
+(** [s] (through [up]s, down to [asub] or [gsub]) at the family [F]: the
+    same substitution when [F] has the same sorts, by conversion. *)
 Ltac2 rec at_fam (f : constr) (s : constr) : constr option :=
   let (h, a) := Names.split_app s in
   let k := Array.length a in
   let at_i i x := let a' := Array.copy a in Array.set a' i x; Names.app h (Array.to_list a') in
-  if is_const reference:(as_fam) h then (if Int.equal k 9 then at_fam f (Array.get a 8) else None)
-  else if is_const reference:(up) h then
+  if is_const reference:(up) h then
     (if Int.equal k 8 then
        match at_fam f (Array.get a 7) with
-       | Some s1 => Some (Names.app h (List.append (Array.to_list (Array.sub a 0 2)) (f :: List.append (Array.to_list (Array.sub a 3 4)) [s1])))
+       | Some s1 => Some (at_i 7 s1)
        | None => None
        end
      else None)
@@ -1546,10 +1567,12 @@ Ltac2 rec at_fam (f : constr) (s : constr) : constr option :=
   else if is_const reference:(gsub) h then (if Int.equal k 12 then Some (at_i 10 f) else None)
   else None.
 
-(** [as_fam] is only met on a syntax with two families of the same
-    sorts: a family no sort's own ([FamKl]), or two sorts' own families
-    alike.  Read off the first substitution's syntax (its probe stops
-    there), so that other syntaxes' goals are not probed for it. *)
+(** A function over another family's substitution (a mutually
+    inductive family's function passing its substitution on) is only met
+    on a syntax with two families of the same sorts: a family no sort's
+    own ([FamKl]), or two sorts' own families alike.  Read off the first
+    substitution's syntax (its probe stops there), so that other
+    syntaxes' goals are not traversed for it. *)
 Ltac2 fam_maps () : bool :=
   let r := { contents := None } in
   let grab p :=
@@ -1582,12 +1605,36 @@ Ltac2 fam_maps () : bool :=
       end
   end.
 
+(** Each function over a substitution of another family with the same
+    sorts: the substitution at the function's family, so that the node
+    finds the function's laws. *)
 Ltac2 at_fams () : unit :=
-  change_once pat:(@as_fam ?e1 ?e2 ?e3 ?e4 ?e5 ?e6 ?e7 ?e8 ?e9)
-    (fun b => match at_fam (Array.get b 2) (Array.get b 8) with
-              | Some s => s
-              | None => Names.app constr:(@as_fam) (Array.to_list b)
-              end).
+  let sc := { contents := [] } in
+  let fix_app c :=
+    match (if user_app c then kl_app c else None) with
+    | Some (f, g0, k, l, sb, t) =>
+        (match root_gsub sb with
+         | Some g =>
+             (match fun_fam sc (g.(g_n)) (g.(g_sig)) (g.(g_cs)) f with
+              | Some fF =>
+                  if Constr.equal fF (g.(g_g)) then c else
+                  (match at_fam fF sb with
+                   | Some sb' => app_flat f [g0; k; l; sb'; t]
+                   | None => c
+                   end)
+              | None => c
+              end)
+         | None => c
+         end)
+    | None => c
+    end in
+  let app5 b sb := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; sb; Array.get b (Int.sub (Array.length b) 1)] in
+  change_once pat:(?a ?b ?c ?d (@asub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11) ?z)
+    (fun b => fix_app (app5 b (Names.app constr:(@asub) (sub_arr b 4 11))));
+  change_once pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
+    (fun b => fix_app (app5 b (Names.app constr:(@gsub) (sub_arr b 4 12))));
+  change_once pat:(?a ?b ?c ?d (@up ?e1 ?e2 ?e3 ?e4 ?e5 ?e6 ?e7 ?e8) ?z)
+    (fun b => fix_app (app5 b (Names.app constr:(@up) (sub_arr b 4 8)))).
 
 (** The substitutions as written are the user's functions along [asub]
     and [gsub] ([rs]).  What else [cbn] leaves under binders and inside
@@ -1601,7 +1648,7 @@ Ltac2 subst_nodes_from (av : bool) (rs : bool) (rm : bool) : unit :=
       let rs := if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub) in
       (rs, occurs pat:(@amorph) constr:(@amorph))
     else (rs, rm) in
-  (if rs then (if fam_maps () then (if occurs pat:(@as_fam) constr:(@as_fam) then at_fams () else ()) else ()) else ());
+  (if rs then (if fam_maps () then at_fams () else ()) else ());
   let res := if rs then (if occurs pat:(@up) constr:(@up) then true else occurs pat:(@narrow) constr:(@narrow)) else false in
   (if res then empty_subs_if true rm else if rm then empty_subs_if rs true else ());
   commute_subs ();

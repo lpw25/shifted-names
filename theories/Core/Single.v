@@ -295,23 +295,28 @@ Definition part (sig : list fam) (g : nat) (S0 : list mode) (B M : vec n) : Type
 
 (** ** Substitutions
 
-    From a family's scopes [K] to [L], acting on sort [g]: the modes, the
-    sort [g]'s part, and the binders gone under. *)
+    From scopes [K] to [L] of a family with the sorts [t] (its mask),
+    acting on sort [g]: the modes, the sort [g]'s part, and the binders
+    gone under.  Keyed on the mask, not the family: families with the
+    same sorts (mutually inductive ones) share their substitutions.
+    [sub sig F] is [F]'s. *)
 Set Primitive Projections.
-Record sub (sig : list fam) (F : fam) (g : nat) (K L : vec (cnt (f_mask F) n)) : Type := mksub {
+Record subm (sig : list fam) (t : list bool) (g : nat) (K L : vec (cnt t n)) : Type := mksub {
   sS : list mode; sB : vec n; sM : vec n; sp : part sig g sS sB sM;
-  sx : kdesc (f_mask F) sS sB sM K L; sok : Is_true_s (only g sS n) }.
+  sx : kdesc t sS sB sM K L; sok : Is_true_s (only g sS n) }.
 Unset Primitive Projections.
-Arguments mksub {sig F g K L} sS sB sM sp sx sok.
-Arguments sS {sig F g K L} _.
-Arguments sB {sig F g K L} _.
-Arguments sM {sig F g K L} _.
-Arguments sp {sig F g K L} _.
-Arguments sx {sig F g K L} _.
-Arguments sok {sig F g K L} _.
+Arguments mksub {sig t g K L} sS sB sM sp sx sok.
+Arguments sS {sig t g K L} _.
+Arguments sB {sig t g K L} _.
+Arguments sM {sig t g K L} _.
+Arguments sp {sig t g K L} _.
+Arguments sx {sig t g K L} _.
+Arguments sok {sig t g K L} _.
+
+Local Notation sub sig F := (subm sig (f_mask F)).
 
 (** Under a binder of sort [i] (numbered among the family's sorts). *)
-Definition up {sig F g K L} (i : nat) (f : sub sig F g K L) : sub sig F g (upd _ i (S (get _ i K)) K) (upd _ i (S (get _ i L)) L) :=
+Definition up {sig t g K L} (i : nat) (f : subm sig t g K L) : subm sig t g (upd _ i (S (get _ i K)) K) (upd _ i (S (get _ i L)) L) :=
   mksub (sS f) (sB f) (sM f) (sp f) (under _ _ i (sx f)) (sok f).
 
 Lemma act_eqb {o g S0 s} : Is_true_s (only g S0 n) -> Is_true_s (nthb o s) ->
@@ -337,15 +342,15 @@ Definition var_at {sig} (o : nat) {g K L} (f : sub sig (fnth sig o) g K L)
 
 (** A family inside: its function along the step narrowed to its sorts,
     or the subterm unchanged when all of them are passive. *)
-Definition narrow {sig} {F F' : fam} {g K L} (f : sub sig F g K L) (H : Is_true_s (subset (f_mask F') (f_mask F) n))
-    : sub sig F' g (rrestr (f_mask F) (f_mask F') n K) (rrestr (f_mask F) (f_mask F') n L) :=
-  mksub (sS f) (sB f) (sM f) (sp f) (nar n (f_mask F) (f_mask F') (sS f) (sB f) (sM f) K L H (sx f)) (sok f).
+Definition narrow {sig} {t : list bool} {F' : fam} {g K L} (f : subm sig t g K L) (H : Is_true_s (subset (f_mask F') t n))
+    : sub sig F' g (rrestr t (f_mask F') n K) (rrestr t (f_mask F') n L) :=
+  mksub (sS f) (sB f) (sM f) (sp f) (nar n t (f_mask F') (sS f) (sB f) (sM f) K L H (sx f)) (sok f).
 
-Definition on_gen {sig} {F F' : fam} {g K L} (f : sub sig F g K L)
+Definition on_gen {sig} {t : list bool} {F' : fam} {g K L} (f : subm sig t g K L)
     (kl : forall g' K' L', sub sig F' g' K' L' -> f_fam F' @ K' -> f_fam F' @ L')
-    (A : f_fam F' @ rrestr (f_mask F) (f_mask F') n K) (H : Is_true_s (subset (f_mask F') (f_mask F) n))
-    : f_fam F' @ rrestr (f_mask F) (f_mask F') n L :=
-  match cut _ (nar n (f_mask F) (f_mask F') (sS f) (sB f) (sM f) K L H (sx f)) with
+    (A : f_fam F' @ rrestr t (f_mask F') n K) (H : Is_true_s (subset (f_mask F') t n))
+    : f_fam F' @ rrestr t (f_mask F') n L :=
+  match cut _ (nar n t (f_mask F') (sS f) (sB f) (sM f) K L H (sx f)) with
   | Some c => c (f_fam F') A
   | None => kl g _ _ (narrow f H) A
   end.
@@ -368,31 +373,25 @@ Definition mkfam {n} (idx : list nat) (f : arity (cnt (mask_from 0 n idx) n)) : 
   mkfamM (mask_from 0 n idx) f (mask_from_len 0 n idx).
 Arguments mkfam {n} & idx f.
 Arguments dfam {n}.
-Arguments sub {n} sig F g K L.
-Arguments mksub {n sig F g K L} sS sB sM sp sx sok.
-Arguments sS {n sig F g K L} _.
-Arguments sB {n sig F g K L} _.
-Arguments sM {n sig F g K L} _.
-Arguments sp {n sig F g K L} _.
-Arguments sx {n sig F g K L} _.
-Arguments sok {n sig F g K L} _.
+Arguments subm {n} sig t g K L.
+Arguments mksub {n sig t g K L} sS sB sM sp sx sok.
+Arguments sS {n sig t g K L} _.
+Arguments sB {n sig t g K L} _.
+Arguments sM {n sig t g K L} _.
+Arguments sp {n sig t g K L} _.
+Arguments sx {n sig t g K L} _.
+Arguments sok {n sig t g K L} _.
+
+(** [F]'s substitutions: those of its mask. *)
+Notation sub sig F := (subm sig (f_mask F)).
 
 Arguments var_at {n sig o g K L} f {Ho c} v.
-Arguments narrow {n sig F F'} & {g K L} f {H}.
-Arguments on_gen {n sig F F' g K L} f kl A H.
+Arguments narrow {n sig t F'} & {g K L} f {H}.
+Arguments on_gen {n sig t F' g K L} f kl A H.
 Notation on f kl A := (on_gen f kl A stt).
 
-(** A substitution on a family with the same sorts as [F] (a mutually
-    inductive family): the same record, at [F].  A constant, so that
-    [cbn] leaves it folded where it is passed on (computing only its
-    fields). *)
-Definition as_fam {n sig} (F : fam n) {A la g K L} (f : @sub n sig (mkfamM (f_mask F) A la) g K L) : @sub n sig F g K L :=
-  @mksub n sig F g K L (sS f) (sB f) (sM f) (sp f) (sx f) (sok f).
-
-Definition sub_fam {n sig F g K L} (f : @sub n sig F g K L) : fam n := F.
-
 (** The variable's sort, [i]th among the family's, among all the sorts. *)
-Definition glob_of_sub {n sig F g K L} (i : nat) (f : @sub n sig F g K L) : nat := glob (f_mask F) i.
+Definition glob_of_sub {n sig t g K L} (i : nat) (f : @subm n sig t g K L) : nat := glob t i.
 
 (** The variable case: [i] is the variable's sort among the family's.
     Its number among all the sorts is computed as the function is
