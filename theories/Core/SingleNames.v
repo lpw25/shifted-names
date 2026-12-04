@@ -1423,10 +1423,15 @@ Ltac2 at_fun_fam (st : rstate) (c : constr) : constr :=
   | None => c
   end.
 
-(** What [cbn] leaves, at the root by the emptying lemma ([empty_one]). *)
+(** What [cbn] leaves, at the root by the emptying lemma ([empty_one]).
+    A reflexivity is kept unless [c] is the root form itself: the
+    normaliser rewrites a node already normal only when it has a proof,
+    and [c] (a substitution of one sort on a family of another, or
+    lifted past another sort's binder) is to be written as the root
+    form. *)
 Ltac2 empty_form (st : rstate) (c : constr) : (constr * constr option) option :=
   match empty_one (st.(rs_sc)) c with
-  | Some (r, pf) => Some (r, if is_refl pf then None else Some pf)
+  | Some (r, pf) => Some (r, if (if is_refl pf then Constr.equal r c else false) then None else Some pf)
   | None => None
   end.
 
