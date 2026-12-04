@@ -586,8 +586,10 @@ Ltac2 has (ps : pattern list) (c : constr) : bool :=
   List.exist (fun p => match Control.case (fun () => Pattern.matches_subterm p c) with Val _ => true | Err _ => false end) ps.
 
 Ltac2 sub_pats () : pattern list :=
-  [pat:(@lsub _ _ _ _ _ _ _ _ _ _ _); pat:(@gfsub _ _ _ _ _ _ _ _ _ _ _ _ _ _);
-   pat:(@asub _ _ _ _ _ _ _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)].
+  (* the user's forms first: a pattern with no match is a whole
+     traversal, one that matches stops at the first *)
+  [pat:(@asub _ _ _ _ _ _ _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _);
+   pat:(@lsub _ _ _ _ _ _ _ _ _ _ _); pat:(@gfsub _ _ _ _ _ _ _ _ _ _ _ _ _ _)].
 
 (** ** Emptying the descents *)
 
@@ -1158,9 +1160,9 @@ Ltac2 passive_var (g : gs) (t : constr) : constr option :=
   end.
 
 Ltac2 rec deep_adj (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (a : constr) : constr :=
-  (* one traversal: a test for substitutions first would be another, at
-     each level of nesting *)
-  match ps with [] => a | _ => node_deep sc li ps 0 a end
+  (* the matcher's test first: an Ltac2 traversal of an adjustment with
+     nothing to convert costs far more *)
+  if has ps a then node_deep sc li ps 0 a else a
 
 with node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
   if Names.is_lit li c then c else

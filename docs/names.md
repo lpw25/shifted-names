@@ -561,8 +561,11 @@ Earlier recorded baselines were D100 at 0.46 + 0.35 s, D300 at 1.5 +
   for one substitution 20 binders deep, 5 s of `names`' 6.3 s on MB 20
   (`tests/bench/names`, family MB). The lift is now elaborated once and
   instantiated (`liftn_c`): MB 20 1.7 s, MB 30 3.6 s (21 s before).
-- **A scan before each nested payload (fixed).** The node pass tested
-  each node's adjustment for substitutions (`has`, a traversal) before
-  converting it, so nested payloads were scanned once per level: NS 60's
-  pass was 2.0 s. It now converts the adjustment directly (one
-  traversal in all): 0.5 s.
+- **Failing patterns before each nested payload (fixed).** The node
+  pass tests each node's adjustment for substitutions with the matcher
+  before converting it (an Ltac2 traversal of an adjustment with nothing
+  in it costs far more: without the test, VR 300 took 0.60 s, not
+  0.29 s). The test tried the laws' forms (`lsub`, `gfsub`) first, which
+  are not there before `names`, so each level of nesting paid two whole
+  traversals before `asub` matched: NS 60's pass was 2.0 s. With the
+  user's forms first, a nested one stops the test at once: 0.5 s.
