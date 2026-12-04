@@ -2173,14 +2173,20 @@ Ltac2 with_tails (shared : (constr * constr) list) (ety : constr) (xs : constr l
     variables.  Terms that contain one another, written out at each
     level, would make a proof quadratic in the nesting depth, and the
     kernel would hash and lift it as a tree.  [body abst u]: [u] with
-    [abst] on the parts that may hold the terms.  The result: a function
+    [abst] on the parts that may hold the terms; [key]: a number equal on
+    equal terms, by which they are looked up.  The result: a function
     putting the variables for the terms in a term (data that holds no
     terms is not visited), one binding the variables around a term (once
     the variables are put in it), and the variable for a term. *)
-Ltac2 let_sharing (body : (constr -> constr) -> constr -> constr) (ents : (constr * constr) list)
+Ltac2 let_sharing (body : (constr -> constr) -> constr -> constr) (key : constr -> int) (ents : (constr * constr) list)
   : (constr -> constr) * (constr -> constr) * (constr -> constr option) :=
   let n := List.length ents in
   let ea := Array.of_list ents in
+  let byk := List.fold_left (fun m i =>
+               let (u, _) := Array.get ea i in
+               let k := key u in
+               FMap.add k (i :: Option.default [] (FMap.find_opt k m)) m)
+             (FMap.empty FSet.Tags.int_tag) (List.rev (List.init n (fun i => i))) in
   let ids := Array.make n @t in
   let _ := List.fold_left (fun fr i => let id := Fresh.fresh fr @nt in Array.set ids i id; Fresh.Free.add id fr)
              (Fresh.Free.of_goal ()) (List.init n (fun i => i)) in
@@ -2189,9 +2195,11 @@ Ltac2 let_sharing (body : (constr -> constr) -> constr -> constr) (ents : (const
   let data := [constr:(String); constr:(Ascii.Ascii); constr:(xO); constr:(xI); constr:(Npos); constr:(S)] in
   let deps := { contents := [] } in
   let find c :=
-    let rec go i := if Int.equal i n then None
-                    else let (u, _) := Array.get ea i in if Constr.equal c u then Some i else go (Int.add i 1) in
-    go 0 in
+    let rec go l := match l with
+                    | [] => None
+                    | i :: l => let (u, _) := Array.get ea i in if Constr.equal c u then Some i else go l
+                    end in
+    match FMap.find_opt (key c) byk with Some l => go l | None => None end in
   let mk k := Constr.Unsafe.make k in
   let var j := mk (Constr.Unsafe.Var (Array.get ids j)) in
   let rec abst c :=
@@ -2254,7 +2262,7 @@ Ltac2 term_sharing (xs : constr list) : constr list * (constr -> constr) * (cons
                 | _ => app fam [k]
                 end in
   let args abst u := let (f, a) := split_app u in Constr.Unsafe.make (Constr.Unsafe.App f (Array.map abst a)) in
-  let (abst, close, find) := let_sharing args (List.map (fun (x, u) => (u, tyof x)) ents) in
+  let (abst, close, find) := let_sharing args (fun _ => 0) (List.map (fun (x, u) => (u, tyof x)) ents) in
   let vterms := List.map (fun x =>
                   let (f, a) := split_app x in
                   match find (Array.get a 3) with

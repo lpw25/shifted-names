@@ -1571,11 +1571,18 @@ with insert (st : rstate) (x : constr) (r : constr) (p : constr option) : constr
     proof is large, and mentions a stack only as an argument. *)
 Ltac2 share_stack (pf : constr) : constr :=
   let ents := { contents := [] } in
+  (* looked up by depth, which equal stacks share *)
+  let rec depth x n := if sub_head x then depth (last_arg x) (Int.add n 1) else n in
+  let key x := depth x 0 in
+  let seen := { contents := FMap.empty FSet.Tags.int_tag } in
   let is_app x := match Constr.Unsafe.kind x with Constr.Unsafe.App _ _ => true | _ => false end in
   let add ty x :=
     if (if is_app x then Constr.Unsafe.is_closed x else false) then
-      if List.exist (fun (u, _) => Constr.equal u x) (ents.(contents)) then ()
-      else ents.(contents) := (x, ty) :: ents.(contents)
+      let k := key x in
+      let l := Option.default [] (FMap.find_opt k (seen.(contents))) in
+      if List.exist (Constr.equal x) l then ()
+      else (seen.(contents) := FMap.add k (x :: l) (seen.(contents));
+            ents.(contents) := (x, ty) :: ents.(contents))
     else () in
   let step p :=
     let (h, a) := Names.split_app p in
@@ -1597,7 +1604,7 @@ Ltac2 share_stack (pf : constr) : constr :=
   collect pf;
   if Int.lt (List.length (ents.(contents))) 2 then pf else
   (* a stack's levels are in its last argument *)
-  let (_, close, find) := Names.let_sharing (fun abst u => with_last u (abst (last_arg u))) (ents.(contents)) in
+  let (_, close, find) := Names.let_sharing (fun abst u => with_last u (abst (last_arg u))) key (ents.(contents)) in
   let heads := List.fold_left (fun acc (u, _) => let (f, _) := Names.split_app u in
                  if List.exist (Constr.equal f) acc then acc else f :: acc) [] (ents.(contents)) in
   let v x :=
