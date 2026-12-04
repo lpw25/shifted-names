@@ -58,3 +58,8 @@ elif fam == 'MO':   # a term with n opaque subterms substituted (n nodes, one ad
     for i in range(n, 0, -1): t = '(tapp (g %d%%N) %s)' % (i, t)
     a = lnest(['⟦ %s := (tconst %d) ⟧' % (x(i), i) for i in range(1, n+1)])
     print(hdrL + f'Lemma L (g : BinNums.N -> tm 0) (P : tm 0 -> Prop) : P (({t} : tm 0) [{a}]) -> True.\nProof.\n' + tail('Time cbn. '))
+elif fam == 'MB':   # n opaque subterms under n binders, one 3-entry substitution (the lifted adjustments cbn leaves)
+    t = '(g _ 0%N)'
+    for i in range(n, 0, -1): t = '(tlam (tapp (g _ %d%%N) %s))' % (i, t)
+    a = lnest(['⟦ %s := (tconst %d) ⟧' % (x(i), i) for i in range(1, 4)])
+    print(hdrL + f'Lemma L (g : forall N, BinNums.N -> tm N) (P : tm 0 -> Prop) : P (({t} : tm 0) [{a}]) -> True.\nProof.\n' + tail('Time cbn. '))

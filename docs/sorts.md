@@ -129,7 +129,11 @@ inferred from `f`'s type where the family would not be. It is a record:
   `F` (`act`/`pas`/`shf` of an `ext`, the binders crossed);
 - `sok`: that only `g` is active.
 
-`up` extends one sort's step; `at_var` reads the variable's sort's step:
+`up` extends one sort's step, its scopes `upv i K` (sort `i`'s one more):
+a constant, so that `K` is written once in its type (written out,
+`upd i (S (get i K)) K` has `K` twice, and `k` nested `up`s had `cbn`
+carry `2^k` copies: 23 s at 15 binders, 0.85 s with `upv`); `at_var`
+reads the variable's sort's step:
 active, the part; passive, the variable; shifted, the variable moved out
 by `M - B` past the binders crossed (`shc`). `on` narrows the descent to a
 family's sorts (`nar`) and cuts when they are all passive.

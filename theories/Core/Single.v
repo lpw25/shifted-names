@@ -315,8 +315,12 @@ Arguments sok {sig t g K L} _.
 
 Local Notation sub sig F := (subm sig (f_mask F)).
 
+(** The scopes under a binder of sort [i]: a constant, so that [K] is
+    written once (nested [up]s would otherwise write it [2^k] times). *)
+Definition upv {m} (i : nat) (K : vec m) : vec m := upd m i (S (get m i K)) K.
+
 (** Under a binder of sort [i] (numbered among the family's sorts). *)
-Definition up {sig t g K L} (i : nat) (f : subm sig t g K L) : subm sig t g (upd _ i (S (get _ i K)) K) (upd _ i (S (get _ i L)) L) :=
+Definition up {sig t g K L} (i : nat) (f : subm sig t g K L) : subm sig t g (upv i K) (upv i L) :=
   mksub (sS f) (sB f) (sM f) (sp f) (under _ _ i (sx f)) (sok f).
 
 Lemma act_eqb {o g S0 s} : Is_true_s (only g S0 n) -> Is_true_s (nthb o s) ->
