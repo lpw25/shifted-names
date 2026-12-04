@@ -110,7 +110,7 @@ syntax's instances, its substitution law. `names` makes one pass:
 2. writes a substitution `t [a]` (and `apply a ext_here v` as `cbn`
    leaves it) as the core node `csubst L a t`, which carries the syntax's
    law `L` (`Names.SubstLaw`), read from the instances: by conversion,
-   with `change` (`subst_nodes`);
+   read by the normaliser through the syntax's reader (`read_sub`);
 3. normalises (`names_norm`). Chains of nodes `t [a] [b]` first fuse
    into one, `t [a ⨾ b]` (the law's `sl_comp`, one application per
    chain). The rewrites below are then made together, in one traversal

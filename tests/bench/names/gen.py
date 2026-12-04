@@ -13,6 +13,12 @@ From ShiftedNames.Examples Require Import Lambda.
 Open Scope string_scope.
 Section S.
 '''
+hdrF = '''From Stdlib Require Import String StrictProp NArith.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames.
+From ShiftedNames.Examples Require Import SystemF.
+Open Scope string_scope.
+Section S.
+'''
 def lnest(items):
     s = items[0]
     for it in items[1:]: s = '(%s ⨾ %s)' % (s, it)
@@ -58,6 +64,11 @@ elif fam == 'MO':   # a term with n opaque subterms substituted (n nodes, one ad
     for i in range(n, 0, -1): t = '(tapp (g %d%%N) %s)' % (i, t)
     a = lnest(['⟦ %s := (tconst %d) ⟧' % (x(i), i) for i in range(1, n+1)])
     print(hdrL + f'Lemma L (g : BinNums.N -> tm 0) (P : tm 0 -> Prop) : P (({t} : tm 0) [{a}]) -> True.\nProof.\n' + tail('Time cbn. '))
+elif fam == 'FC':   # System F: n term and n type substitutions alternating on an opaque term (each type substitution commuted inside)
+    t = 'M'
+    for i in range(1, n+1): t = '((%s [[a%d]]) {{b%d}})' % (t, i, i)
+    args = ' '.join('(a%d : sub 0 0 0) (b%d : tsub 0 0)' % (i, i) for i in range(1, n+1))
+    print(hdrF + f'Lemma L (M : tm 0 0) {args} (P : tm 0 0 -> Prop) : P {t} -> True.\nProof.\n' + tail())
 elif fam == 'MB':   # n opaque subterms under n binders, one 3-entry substitution (the lifted adjustments cbn leaves)
     t = '(g _ 0%N)'
     for i in range(n, 0, -1): t = '(tlam (tapp (g _ %d%%N) %s))' % (i, t)

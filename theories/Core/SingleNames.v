@@ -6,8 +6,9 @@
     [G] at the scopes [KG].  What [cbn] leaves of one is the function
     pushed through the term's constructors: under binders, along [up]s of
     it, or along the record [up] and [on] compute to; at a variable of
-    [gi], the adjustment's morphism.  Before [names] normalises, this
-    file's passes write them back:
+    [gi], the adjustment's morphism.  [names]'s normaliser reads them
+    through this file's reader ([read_sub]), in its own traversal, each
+    with the proof it needs; nothing is written in the goal first:
     1. the descents emptied: a substitution along binders (as [up]s, the
        record [on] computes to, or the morphism at a variable) is the one
        at the root, [a] lifted past the sort's own binders and its
@@ -15,8 +16,9 @@
        the weakening shown as the other sorts' substitutions by
        [⟦ \ · as _ ⟧] ([wkp_shift1], [wkp_comp]); at the root, by
        conversion;
-    2. a substitution of another sort outside one, pushed inside when its
-       payloads have no variable of the inner one's sort
+    2. a stack of substitutions of several sorts sorted: one of another
+       sort outside one, pushed inside when its payloads have no variable
+       of the inner one's sort
        ([asub_commute], [bmap_asub]);
     3. the substitutions at the root as nodes of the laws of
        [SingleNamesLaws], by conversion;
@@ -420,21 +422,6 @@ Ltac2 app_of (c : constr) : (constr * gs * constr) option :=
       end
   end.
 
-(** The sort of a substitution application, read cheaply. *)
-Ltac2 app_sort (c : constr) : constr option :=
-  match is_app constr:(@lsub) 11 c with
-  | Some x => Some (Array.get x 2)
-  | None =>
-      match is_app constr:(@gfsub) 14 c with
-      | Some x => Some (Array.get x 2)
-      | None =>
-          match (if user_app c then kl_app c else None) with
-          | Some (_, _, _, _, sb, _) => sub_sort sb
-          | None => None
-          end
-      end
-  end.
-
 (** The payloads' scopes, the substituted sort's at [0]. *)
 Ltac2 canon_bi (g : gs) : constr list := set_nth (g.(g_bi)) (cnt_before (g.(g_ti)) (g.(g_gii))) constr:(O).
 
@@ -454,26 +441,6 @@ Ltac2 bo_of (g : gs) (bi : constr list) : constr :=
       match List.nth_opt bi (cnt_before (g.(g_ti)) o) with Some x => x | None => constr:(O) end
     else constr:(O))).
 
-(** The closed subterms of the goal [p] matches (by the matcher, not an
-    Ltac2 traversal), each rebuilt from its bindings by [mk]. *)
-Ltac2 matches_where (p : pattern) (ids : ident list) (keep : constr array -> bool) (mk : constr array -> constr) : constr list :=
-  let acc := { contents := [] } in
-  let g := Control.goal () in
-  let _ := Control.case (fun () =>
-    let (_, bl) := Pattern.matches_subterm p g in
-    let look id := match List.find_opt (fun (i, _) => Ident.equal i id) bl with Some (_, c) => c | None => Control.throw Not_found end in
-    let b := Array.of_list (List.map look ids) in
-    (if keep b then
-    let c := mk b in
-    (if Constr.Unsafe.is_closed c then
-       (if List.exist (Constr.equal c) (acc.(contents)) then () else acc.(contents) := c :: acc.(contents))
-     else ()) else ());
-    Control.zero Not_found) in
-  List.rev (acc.(contents)).
-
-Ltac2 matches_of (p : pattern) (ids : ident list) (mk : constr array -> constr) : constr list :=
-  matches_where p ids (fun _ => true) mk.
-
 (** [f x₁ … xₙ] with [f] an application: one application. *)
 Ltac2 app_flat (f : constr) (xs : constr list) : constr :=
   let (h, a) := Names.split_app f in Names.app h (List.append (Array.to_list a) xs).
@@ -486,12 +453,6 @@ Ltac2 rec change_all (p : pattern) (f : (unit -> unit) -> constr array -> constr
   let hit := { contents := false } in
   Std.change (Some p) (f (fun () => hit.(contents) := true)) (Names.concl ());
   if hit.(contents) then change_all p f else ().
-
-(** [change] at each match of [p], once: when the replacements hold no
-    match of [p] that was not in a match (no match is checked for
-    after).  A pattern with no match costs one traversal. *)
-Ltac2 change_once (p : pattern) (f : constr array -> constr) : unit :=
-  Std.change (Some p) f (Names.concl ()).
 
 (** [p] (a constant, or a pattern with no variables) occurs in the
     goal: one traversal. *)
@@ -570,26 +531,10 @@ Ltac2 node_of (sc : ((constr * constr) * syn) list ref) (f : constr) (g : gs) (t
     univs_fam termc tv sub l tT ts;
     Names.app constr:(@fsubst) [termc; tv; sub; l; tT; ts; fl; g.(g_nn); g.(g_mm); g.(g_a); t].
 
-Ltac2 to_node (sc : ((constr * constr) * syn) list ref) (c : constr) : constr option :=
-  match kl_app c with
-  | Some (f, _, _, _, sb, t) =>
-      match (match is_app constr:(@gsub) 12 sb with Some x => Some x | None => is_app constr:(@asub) 11 sb end) with
-      | Some _ => match gs_of sb with Some g => Some (node_of sc f g t) | None => None end
-      | None => None
-      end
-  | None => None
-  end.
-
 (** [c] with every substitution in it a node, innermost first: nested
     ones (in a chain, or in an adjustment's terms) at once. *)
 Ltac2 has (ps : pattern list) (c : constr) : bool :=
   List.exist (fun p => match Control.case (fun () => Pattern.matches_subterm p c) with Val _ => true | Err _ => false end) ps.
-
-Ltac2 sub_pats () : pattern list :=
-  (* the user's forms first: a pattern with no match is a whole
-     traversal, one that matches stops at the first *)
-  [pat:(@asub _ _ _ _ _ _ _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _);
-   pat:(@lsub _ _ _ _ _ _ _ _ _ _ _); pat:(@gfsub _ _ _ _ _ _ _ _ _ _ _ _ _ _)].
 
 (** ** Emptying the descents *)
 
@@ -837,14 +782,6 @@ Ltac2 own_fam (sig : constr) (gii : int) (g : constr) : bool :=
 Ltac2 bo_full (nint : int) (ti : bool list) (gii : int) (bi : constr list) : constr :=
   build_vec (set_nth (ext_l nint ti bi (fun _ => constr:(O))) gii constr:(O)).
 
-(** The user's substitution: [asub] on the sort's own family, [gsub]
-    on another; and its descent at the root. *)
-Ltac2 mk_sub (n : constr) (sig : constr) (gi : constr) (gii : int) (ht : constr) (ti : bool list) (nint : int)
-    (bi : constr list) (cs : constr) (kl : constr) (nn : constr) (mm : constr) (a : constr) (g : constr) (kg : constr list) : constr :=
-  if own_fam sig gii g then
-    Names.app constr:(@asub) [n; sig; gi; ht; bo_full nint ti gii bi; cs; kl; nn; mm; a; g]
-  else Names.app constr:(@gsub) [n; sig; gi; ht; build_vec bi; cs; kl; nn; mm; a; g; build_vec kg].
-
 (** The user's substitution application, as [names] writes it back
     ([Names.sub_body] of [lsub] on the sort's own family, of [gfsub] on
     another, [f] its function). *)
@@ -1040,56 +977,8 @@ Ltac2 empty_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr
       end
   end.
 
-(** A descent written out with nothing crossed: every step [ext_here]. *)
-Ltac2 rec here_desc (x : constr) : bool :=
-  match is_app constr:(@pair) 4 x with
-  | Some p =>
-      let e := (let (h, a) := Names.split_app (Array.get p 2) in
-                let k := Array.length a in
-                if Constr.equal h constr:(@act) then Some (Array.get a 4)
-                else if Constr.equal h constr:(@pas) then Some (Array.get a 3)
-                else if Constr.equal h constr:(@shf) then Some (Array.get a 4)
-                else (if Int.equal k 0 then None else None)) in
-      (match e with
-       | Some e => (match is_app constr:(@ext_here) 2 e with Some _ => here_desc (Array.get p 3) | None => false end)
-       | None => false
-       end)
-  | None => Constr.equal x constr:(tt)
-  end.
-
 Ltac2 is_refl (pf : constr) : bool :=
   let (h, _) := Names.split_app pf in Constr.equal h constr:(@eq_refl).
-
-Ltac2 rec empty_subs_if (rs : bool) (rm : bool) : unit :=
-  let sc := { contents := [] } in
-  let app5 b sb := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; sb; Array.get b (Int.sub (Array.length b) 1)] in
-  let cs := List.concat [
-    if Bool.neg rs then [] else matches_of pat:(?a ?b ?c ?d (@up ?e1 ?e2 ?e3 ?e4 ?e5 ?e6 ?e7 ?e8) ?z) [@a; @b; @c; @d; @e1; @e2; @e3; @e4; @e5; @e6; @e7; @e8; @z]
-      (fun b => app5 b (Names.app constr:(@up) (sub_arr b 4 8)));
-    if Bool.neg rs then [] else matches_of pat:(?a ?b ?c ?d (@mksub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z) [@a; @b; @c; @d; @e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @z]
-      (fun b => app5 b (Names.app constr:(@mksub) (sub_arr b 4 12)));
-    if Bool.neg rs then [] else matches_of pat:(?a ?b ?c ?d (@narrow ?e1 ?e2 ?e3 ?e4 ?e5 ?e6 ?e7 ?e8 ?e9) ?z) [@a; @b; @c; @d; @e1; @e2; @e3; @e4; @e5; @e6; @e7; @e8; @e9; @z]
-      (fun b => app5 b (Names.app constr:(@narrow) (sub_arr b 4 9)));
-    if Bool.neg rm then [] else matches_where pat:(@amorph ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14) [@e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @e13; @e14]
-      (* at the root: left to the nodes *)
-      (fun b => match is_app constr:(@top_step) 10 (Array.get b 12) with Some y => Bool.neg (here_desc (Array.get y 9)) | None => true end)
-      (fun b => Names.app constr:(@amorph) (Array.to_list b)) ] in
-  let xs := List.flat_map (fun c => match empty_one sc c with
-                                     | Some (r, pf) =>
-                                         (* a variable at the root: left to the nodes, by conversion *)
-                                         if (if is_refl pf then match amorph_parts c with Some _ => true | None => false end else false)
-                                         then [] else [(c, r, pf)]
-                                     | None => [] end) cs in
-  match xs with
-  | [] => ()
-  | _ =>
-      let bt := Names.new_rb () in
-      List.iter (fun (c, r, pf) => Names.rb_push bt c r pf) xs;
-      Names.rb_flush bt;
-      empty_subs_if true true
-  end.
-
-Ltac2 empty_subs () : unit := empty_subs_if true true.
 
 (** [c] with every substitution in it a node, top-down: a node's term,
     and its adjustment when the matcher finds a substitution in it, at
@@ -1102,23 +991,6 @@ Ltac2 is_const (r : Std.reference) (h : constr) : bool :=
   | Constr.Unsafe.Constructor c _, Std.ConstructRef c' => Constructor.equal c c'
   | _, _ => false
   end.
-
-(** [c] could be a substitution [node_deep] turns into a node: a cheap
-    test on heads, before the full reading. *)
-Ltac2 node_cand (c : constr) : bool :=
-  let (h, args) := Names.split_app c in
-  if is_const reference:(SingleNamesLaws.lsub) h then true
-  else if is_const reference:(gfsub) h then true
-  else if is_const reference:(amorph) h then true
-  else if is_const reference:(narrow) h then false
-  else
-    let n := Array.length args in
-    if Int.lt n 5 then false else
-    let (hb, _) := Names.split_app (Array.get args (Int.sub n 2)) in
-    if is_const reference:(gsub) hb then true
-    else if is_const reference:(asub) hb then true
-    else if is_const reference:(narrow) hb then true
-    else is_const reference:(mksub) hb.
 
 (** [t] a variable of a sort other than the substitution's (its
     constructor among the syntax's, [cs], at another sort): unchanged by
@@ -1159,102 +1031,11 @@ Ltac2 passive_var (g : gs) (t : constr) : constr option :=
   | _ => None
   end.
 
-Ltac2 rec deep_adj (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (a : constr) : constr :=
-  (* the matcher's test first: an Ltac2 traversal of an adjustment with
-     nothing to convert costs far more *)
-  if has ps a then node_deep sc li ps 0 a else a
-
-with node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
-  if Names.is_lit li c then c else
-  let as_node :=
-    if (if Int.equal d 0 then node_cand c else false) then
-      match app_of c with
-      | Some (f, g, t) =>
-          match passive_var g t with Some t' => Some t' | None =>
-          let t' := node_deep sc li ps 0 t in
-          let a' := deep_adj sc li ps (g.(g_a)) in
-          Some (node_of sc f { g with g_a := a' } t')
-          end
-      | None =>
-      match amorph_parts c with
-      | Some _ =>
-          (* a variable's substitution at the root, by conversion *)
-          (match empty_one sc c with
-           | Some (r, pf) => if is_refl pf then Some (node_deep sc li ps 0 r) else None
-           | None => None
-           end)
-      | None =>
-      match kl_app c with
-      | Some (f, _, _, _, sb, t) =>
-          (match sub_sort sb with
-           | Some _ =>
-               (match gs_of sb with
-                | Some g =>
-                    match passive_var g t with Some t' => Some t' | None =>
-                    let t' := node_deep sc li ps 0 t in
-                    let a' := deep_adj sc li ps (g.(g_a)) in
-                    Some (node_of sc f { g with g_a := a' } t')
-                    end
-                | None => None
-                end)
-           | None =>
-               (* the record [on] computes to, at the root: by conversion *)
-               (match record_parts sb with
-                | Some _ =>
-                    (match empty_one sc c with
-                     | Some (r, pf) => if is_refl pf then Some (node_deep sc li ps 0 r) else None
-                     | None => None
-                     end)
-                | None => None
-                end)
-           end)
-      | None => None
-      end
-      end
-      end
-    else None in
-  match as_node with
-  | Some n => n
-  | None => Constr.Unsafe.map_with_binders (fun d _ => Int.add d 1) (node_deep sc li ps) d c
-  end.
-
-Ltac2 nodes_if (r : bool) : unit :=
-  let sc := { contents := [] } in
-  let li := Names.lit_inds () in
-  (* One pass over each substitution: the matcher finds the outermost
-     ones, and those nested in a node's term or adjustment are converted
-     with it. *)
-  let ps_deep := if r then sub_pats () else [pat:(@asub _ _ _ _ _ _ _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)] in
-  (if Bool.neg r then () else (
-  change_once pat:(@amorph ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12 ?e13 ?e14)
-    (fun b =>
-       let c := Names.app constr:(@amorph) (Array.to_list b) in
-       if Constr.Unsafe.is_closed c then node_deep sc li [] 0 c else c);
-  change_once pat:(?a ?b ?c ?d (@mksub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
-    (fun b =>
-       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@mksub) (sub_arr b 4 12); Array.get b 16] in
-       if Constr.Unsafe.is_closed c then node_deep sc li [] 0 c else c);
-  change_once pat:(?a ?b ?c ?d (@narrow ?e1 ?e2 ?e3 ?e4 ?e5 ?e6 ?e7 ?e8 ?e9) ?z)
-    (fun b =>
-       let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@narrow) (sub_arr b 4 9); Array.get b 13] in
-       if Constr.Unsafe.is_closed c then node_deep sc li [] 0 c else c)));
-  change_once pat:(?a ?b ?c ?d (@asub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11) ?z)
-    (fun b => let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@asub) (sub_arr b 4 11); Array.get b 15] in
-              if (if Constr.Unsafe.is_closed c then user_app c else false) then node_deep sc li ps_deep 0 c else c);
-  change_once pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
-    (fun b => let c := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@gsub) (sub_arr b 4 12); Array.get b 16] in
-              if (if Constr.Unsafe.is_closed c then user_app c else false) then node_deep sc li ps_deep 0 c else c).
-
-Ltac2 nodes () : unit := nodes_if true.
-
 (** ** Commuting: a substitution of [gj] outside one of [gi], pushed in
 
     When [gj]'s payloads have no [gi] ([nthb gi tj = false]) and [gi]'s
     payloads are at [b]'s scope in [gj]: [t [a] [b] = t [b] [h <$> a]],
     [h] substituting [b] in a payload ([asub_commute], [bmap_asub]). *)
-
-Ltac2 kg_for (nint : int) (tg : bool list) (ti : bool list) (gii : int) (full : int -> constr) : constr :=
-  build_vec (restr_l tg (List.init nint (fun o => if Int.equal o gii then constr:(O) else if nth_bool ti o then constr:(O) else full o))).
 
 Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr * constr) option :=
   match app_of c with
@@ -1388,35 +1169,6 @@ Ltac2 goal_sorts () : int option :=
       end
   end.
 
-Ltac2 rec commute_subs () : unit :=
-  (* one sort: nothing to commute *)
-  match goal_sorts () with Some 1 => () | Some 0 => () | None => () | _ => commute_subs_go () end
-with commute_subs_go () : unit :=
-  let sc := { contents := [] } in
-  (* the term a substitution of another sort *)
-  let other b k s := match app_sort (Array.get b k) with Some gi => Bool.neg (Constr.equal s gi) | None => false end in
-  let user b := user_app (Array.get b 0) in
-  let cs := List.append
-    (matches_where
-      pat:(?a ?b ?c ?d (@asub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11) ?z)
-      [@a; @b; @c; @d; @e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @z]
-      (fun b => if user b then other b 15 (Array.get b 6) else false)
-      (fun b => app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@asub) (sub_arr b 4 11); Array.get b 15]))
-    (matches_where
-      pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
-      [@a; @b; @c; @d; @e01; @e02; @e03; @e04; @e05; @e06; @e07; @e08; @e09; @e10; @e11; @e12; @z]
-      (fun b => if user b then other b 16 (Array.get b 6) else false)
-      (fun b => app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; Names.app constr:(@gsub) (sub_arr b 4 12); Array.get b 16])) in
-  let xs := List.flat_map (fun c => match comm_one sc c with Some (r, pf) => [(c, r, pf)] | None => [] end) cs in
-  match xs with
-  | [] => ()
-  | _ =>
-      let bt := Names.new_rb () in
-      List.iter (fun (c, r, pf) => Names.rb_push bt c r pf) xs;
-      Names.rb_flush bt;
-      commute_subs_go ()
-  end.
-
 (** ** Back: the nodes as the user's substitutions *)
 
 (** A substitution as the laws unfold it, as the user's: the user's
@@ -1546,35 +1298,6 @@ Ltac2 rec beta_app (f : constr) (xs : constr list) : constr :=
       end
   end.
 
-
-(** What [cbn] leaves at a variable, [var_at f v], as the
-    user's function of sort [o] on it, [kl f (c K v)] (by conversion). *)
-Ltac2 at_vars () : unit :=
-  let cache := { contents := [] } in
-  let ks_of n sig :=
-    match List.find_opt (fun (a, _) => Constr.equal a sig) (cache.(contents)) with
-    | Some (_, k) => k
-    | None =>
-        let inst := constr:(_ : @Syn $n $sig _ _) in
-        let (_, ta) := Names.split_app (Constr.type inst) in
-        let k := Array.get ta 2 in
-        cache.(contents) := (sig, k) :: cache.(contents); k
-    end in
-  change_all pat:(@var_at ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j)
-    (fun hit x =>
-       let c := Names.app constr:(@var_at) (Array.to_list x) in
-       match int_of_nat (Array.get x 2) with
-       | Some o =>
-           (match kl_of (ks_of (Array.get x 0) (Array.get x 1)) o with
-            | Some kl =>
-                hit ();
-                Names.app kl [Array.get x 3; Array.get x 4; Array.get x 5; Array.get x 6;
-                              beta_app (Array.get x 8) [Array.get x 4; Array.get x 9]]
-            | None => c
-            end)
-       | None => c
-       end).
-
 (** [s] (through [up]s, down to [asub] or [gsub]) at the family [F]: the
     same substitution when [F] has the same sorts, by conversion. *)
 Ltac2 rec at_fam (f : constr) (s : constr) : constr option :=
@@ -1630,60 +1353,6 @@ Ltac2 fam_maps () : bool :=
       end
   end.
 
-(** Each function over a substitution of another family with the same
-    sorts: the substitution at the function's family, so that the node
-    finds the function's laws. *)
-Ltac2 at_fams () : unit :=
-  let sc := { contents := [] } in
-  let fix_app c :=
-    match (if user_app c then kl_app c else None) with
-    | Some (f, g0, k, l, sb, t) =>
-        (match root_gsub sb with
-         | Some g =>
-             (match fun_fam sc (g.(g_n)) (g.(g_sig)) (g.(g_cs)) f with
-              | Some fF =>
-                  if Constr.equal fF (g.(g_g)) then c else
-                  (match at_fam fF sb with
-                   | Some sb' => app_flat f [g0; k; l; sb'; t]
-                   | None => c
-                   end)
-              | None => c
-              end)
-         | None => c
-         end)
-    | None => c
-    end in
-  let app5 b sb := app_flat (Array.get b 0) [Array.get b 1; Array.get b 2; Array.get b 3; sb; Array.get b (Int.sub (Array.length b) 1)] in
-  change_once pat:(?a ?b ?c ?d (@asub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11) ?z)
-    (fun b => fix_app (app5 b (Names.app constr:(@asub) (sub_arr b 4 11))));
-  change_once pat:(?a ?b ?c ?d (@gsub ?e01 ?e02 ?e03 ?e04 ?e05 ?e06 ?e07 ?e08 ?e09 ?e10 ?e11 ?e12) ?z)
-    (fun b => fix_app (app5 b (Names.app constr:(@gsub) (sub_arr b 4 12))));
-  change_once pat:(?a ?b ?c ?d (@up ?e1 ?e2 ?e3 ?e4 ?e5 ?e6 ?e7 ?e8) ?z)
-    (fun b => fix_app (app5 b (Names.app constr:(@up) (sub_arr b 4 8)))).
-
-(** The substitutions as written are the user's functions along [asub]
-    and [gsub] ([rs]).  What else [cbn] leaves under binders and inside
-    families ([up], [narrow]), or a variable's [amorph] ([rm]), is
-    emptied first; each pass that matches such residue runs only when
-    some is there. *)
-Ltac2 subst_nodes_from (av : bool) (rs : bool) (rm : bool) : unit :=
-  let (rs, rm) :=
-    if av then
-      Control.plus at_vars (fun _ => ());
-      let rs := if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub) in
-      (rs, occurs pat:(@amorph) constr:(@amorph))
-    else (rs, rm) in
-  (if rs then (if fam_maps () then at_fams () else ()) else ());
-  let res := if rs then (if occurs pat:(@up) constr:(@up) then true else occurs pat:(@narrow) constr:(@narrow)) else false in
-  (if res then empty_subs_if true rm else if rm then empty_subs_if rs true else ());
-  commute_subs ();
-  nodes_if (if res then true else rm).
-
-Ltac2 subst_nodes () : unit :=
-  subst_nodes_from (occurs pat:(@var_at) constr:(@var_at))
-    (if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub))
-    (occurs pat:(@amorph) constr:(@amorph)).
-
 (** ** Reading substitutions for the normaliser
 
     What [names_norm] is given to read a syntax's substitutions with
@@ -1696,7 +1365,7 @@ Ltac2 subst_nodes () : unit :=
     rewritten in the goal: the normaliser composes the proofs with its
     own. *)
 Ltac2 Type rstate := { rs_sc : ((constr * constr) * syn) list ref; mutable rs_fm : bool option;
-                       rs_kc : (constr * constr) list ref }.
+                       rs_kc : (constr * constr) list ref; rs_multi : bool }.
 
 (** A syntax's functions [ks], by instance search, once per signature. *)
 Ltac2 rs_ks (st : rstate) (n : constr) (sig : constr) : constr :=
@@ -1722,18 +1391,18 @@ Ltac2 root_view (st : rstate) (occ : constr) (c : constr) (pf : constr option) :
   match app_of c with
   | Some (f, g, t) =>
       (match passive_var g t with
-       | Some t' => Some { Names.v_occ := occ; Names.v_as := (match pf with Some _ => occ | None => t' end); Names.v_node := t'; Names.v_pf := pf; Names.v_ty := Constr.type t'; Names.v_repl := true }
+       | Some t' => Some { Names.v_occ := occ; Names.v_as := (match pf with Some _ => occ | None => t' end); Names.v_node := t'; Names.v_pf := pf; Names.v_ty := Constr.type t'; Names.v_repl := true; Names.v_next := None }
        | None =>
            let nd := node_of (st.(rs_sc)) f g t in
            Some { Names.v_occ := occ; Names.v_as := (match pf with Some _ => occ | None => nd end); Names.v_node := nd; Names.v_pf := pf;
-                  Names.v_ty := constr:(True); Names.v_repl := false }
+                  Names.v_ty := constr:(True); Names.v_repl := false; Names.v_next := None }
        end)
   | None => None
   end.
 
 (** [c] (an application of a function to a substitution along [up]s down
     to [asub] or [gsub]) at the function's family, when it has another
-    with the same sorts ([at_fams]). *)
+    with the same sorts. *)
 Ltac2 at_fun_fam (st : rstate) (c : constr) : constr :=
   if Bool.neg (rs_fam_maps st) then c else
   match (if user_app c then kl_app c else None) with
@@ -1755,30 +1424,14 @@ Ltac2 at_fun_fam (st : rstate) (c : constr) : constr :=
   end.
 
 (** What [cbn] leaves, at the root by the emptying lemma ([empty_one]). *)
-Ltac2 empty_view (st : rstate) (occ : constr) (c : constr) : Names.view option :=
+Ltac2 empty_form (st : rstate) (c : constr) : (constr * constr option) option :=
   match empty_one (st.(rs_sc)) c with
-  | Some (r, pf) => root_view st occ r (if is_refl pf then None else Some pf)
+  | Some (r, pf) => Some (r, if is_refl pf then None else Some pf)
   | None => None
   end.
 
-Ltac2 read_core (st : rstate) (occ : constr) (c : constr) : Names.view option :=
-  let (h, args) := Names.split_app c in
-  if is_const reference:(amorph) h then empty_view st occ c else
-  let n := Array.length args in
-  if Int.lt n 5 then
-    (if (if is_const reference:(SingleNamesLaws.lsub) h then true else is_const reference:(gfsub) h) then root_view st occ c None else None)
-  else
-  let (hb, _) := Names.split_app (Array.get args (Int.sub n 2)) in
-  if (if is_const reference:(asub) hb then true else is_const reference:(gsub) hb) then
-    (let c' := at_fun_fam st c in root_view st occ c' None)
-  else if is_const reference:(up) hb then empty_view st occ (at_fun_fam st c)
-  else if (if is_const reference:(narrow) hb then true else is_const reference:(mksub) hb) then
-    (if is_const reference:(narrow) h then None else empty_view st occ c)
-  else if (if is_const reference:(SingleNamesLaws.lsub) h then true else is_const reference:(gfsub) h) then root_view st occ c None
-  else None.
-
 (** A variable's substitution, [var_at f … v]: the user's function on the
-    variable, [kl f (c K v)], by conversion ([at_vars]). *)
+    variable, [kl f (c K v)], by conversion. *)
 Ltac2 var_at_form (st : rstate) (c : constr) : constr option :=
   match is_app constr:(@var_at) 10 c with
   | Some x =>
@@ -1794,55 +1447,221 @@ Ltac2 var_at_form (st : rstate) (c : constr) : constr option :=
   | None => None
   end.
 
+(** [c], a substitution application, at the root: the user's function
+    along [asub] or [gsub] (or the laws' [lsub], [gfsub]), at the
+    function's family, and the proof ([None]: by conversion). *)
+Ltac2 root_form (st : rstate) (c : constr) : (constr * constr option) option :=
+  let c := if (let (h0, _) := Names.split_app c in is_const reference:(var_at) h0) then
+             (match var_at_form st c with Some c' => c' | None => c end) else c in
+  let (h, args) := Names.split_app c in
+  let laws := if is_const reference:(SingleNamesLaws.lsub) h then true else is_const reference:(gfsub) h in
+  if is_const reference:(amorph) h then empty_form st c else
+  let n := Array.length args in
+  if Int.lt n 5 then (if laws then Some (c, None) else None) else
+  let (hb, _) := Names.split_app (Array.get args (Int.sub n 2)) in
+  if (if is_const reference:(asub) hb then true else is_const reference:(gsub) hb) then Some (at_fun_fam st c, None)
+  else if is_const reference:(up) hb then empty_form st (at_fun_fam st c)
+  else if (if is_const reference:(narrow) hb then true else is_const reference:(mksub) hb) then
+    (if is_const reference:(narrow) h then None else empty_form st c)
+  else if laws then Some (c, None)
+  else None.
+
+(** [c]'s head is one the reader reads. *)
+Ltac2 sub_head (c : constr) : bool :=
+  let (h, args) := Names.split_app c in
+  if is_const reference:(var_at) h then true
+  else if is_const reference:(amorph) h then true
+  else if is_const reference:(SingleNamesLaws.lsub) h then true
+  else if is_const reference:(gfsub) h then true
+  else
+    let n := Array.length args in
+    if Int.lt n 5 then false else
+    let (hb, _) := Names.split_app (Array.get args (Int.sub n 2)) in
+    if is_const reference:(asub) hb then true
+    else if is_const reference:(gsub) hb then true
+    else if is_const reference:(up) hb then true
+    else if is_const reference:(narrow) hb then true
+    else is_const reference:(mksub) hb.
+
+(** *** Several sorts: a stack of substitutions, sorted
+
+    [t [a₁] … [aₙ]], each [aᵢ] of some sort: each at the root, and a
+    substitution of one sort outside one of another pushed inside when
+    the laws allow ([comm_one]), all the way down, as the commuting law
+    orders them.  Read as a whole, so that the normaliser is given the
+    stack it would have read after commuting, level by level
+    ([v_next]), with one proof for the top. *)
+
+Ltac2 last_arg (r : constr) : constr := let (_, a) := Names.split_app r in Array.get a (Int.sub (Array.length a) 1).
+
+Ltac2 with_last (r : constr) (x : constr) : constr :=
+  let (h, a) := Names.split_app r in
+  let a := Array.copy a in
+  Array.set a (Int.sub (Array.length a) 1) x;
+  Names.app h (Array.to_list a).
+
+(** The type of a substitution application: the user's family at the
+    result's scopes, or its node's. *)
+Ltac2 lvl_ty (st : rstate) (r : constr) : constr :=
+  match (if user_app r then kl_app r else None) with
+  | Some (_, _, _, l, sb, _) =>
+      (match gs_of sb with
+       | Some g => fam_ty (g.(g_n)) (g.(g_g)) l
+       | None => Control.zero Not_found
+       end)
+  | None =>
+  match app_of r with
+  | Some (f, g, t) => Names.node_ty (node_of (st.(rs_sc)) f g t)
+  | None => Control.zero Not_found
+  end
+  end.
+
+(** [p : x = y] then [q : y = z] ([None]: by conversion). *)
+Ltac2 trans (st : rstate) (x : constr) (y : constr) (z : constr) (p : constr option) (q : constr option) : constr option :=
+  match p, q with
+  | None, _ => q
+  | Some _, None => p
+  | Some p, Some q => Some (Names.app constr:(@eq_trans) [lvl_ty st y; x; y; z; p; q])
+  end.
+
+(** [r]'s term [t], [t = t'] by [pt]: [r] with [t'], and [r = r'] when
+    [pt] is a proof. *)
+Ltac2 congr (st : rstate) (r : constr) (t' : constr) (pt : constr option) : constr * constr option :=
+  let r' := with_last r t' in
+  match pt with
+  | None => (r', None)
+  | Some pt =>
+      let t := last_arg r in
+      (* [t] may be what [cbn] leaves, [t'] is at the root: its type *)
+      let aty := lvl_ty st t' in
+      let fn := Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.unsafe_make None Constr.Binder.Relevant aty)
+                  (with_last r (Constr.Unsafe.make (Constr.Unsafe.Rel 1)))) in
+      (r', Some (Names.app constr:(@f_equal) [aty; lvl_ty st r; fn; t; t'; pt]))
+  end.
+
+(** [c] sorted, and [c = c'] *)
+Ltac2 rec sort_at (st : rstate) (c : constr) : (constr * constr option) option :=
+  match root_form st c with
+  | None => None
+  | Some (r, p0) =>
+      let t := last_arg r in
+      let (r1, p1) :=
+        match (if sub_head t then sort_at st t else None) with
+        | Some (t', pt) => if Constr.equal t t' then (r, None) else congr st r t' pt
+        | None => (r, None)
+        end in
+      Some (insert st c r1 (trans st c r r1 p0 p1))
+  end
+(* [r]'s term sorted; [r]'s substitution pushed in as far as it goes *)
+with insert (st : rstate) (x : constr) (r : constr) (p : constr option) : constr * constr option :=
+  match (if user_app r then comm_one (st.(rs_sc)) r else None) with
+  | None => (r, p)
+  | Some (rhs, pc) =>
+      let p := trans st x r rhs p (Some pc) in
+      let inner := last_arg rhs in
+      let (inner', pi) := insert st inner inner None in
+      if Constr.equal inner inner' then (rhs, p) else
+      let (r2, pg) := congr st rhs inner' pi in
+      (r2, trans st x rhs r2 p pg)
+  end.
+
+(** [pf], with each stack it mentions bound once ([Names.let_sharing]):
+    the steps ([trans], [congr]) mention the stacks over and over, and
+    the stacks contain one another.  Only the steps are walked: a law's
+    proof is large, and mentions a stack only as an argument. *)
+Ltac2 share_stack (pf : constr) : constr :=
+  let ents := { contents := [] } in
+  let is_app x := match Constr.Unsafe.kind x with Constr.Unsafe.App _ _ => true | _ => false end in
+  let add ty x :=
+    if (if is_app x then Constr.Unsafe.is_closed x else false) then
+      if List.exist (fun (u, _) => Constr.equal u x) (ents.(contents)) then ()
+      else ents.(contents) := (x, ty) :: ents.(contents)
+    else () in
+  let step p :=
+    let (h, a) := Names.split_app p in
+    if Int.equal (Array.length a) 6 then
+      if Constr.equal h constr:(@eq_trans) then Some (true, a)
+      else if Constr.equal h constr:(@f_equal) then Some (false, a) else None
+    else None in
+  let rec collect p :=
+    match step p with
+    | Some (true, a) =>
+        let ty := Array.get a 0 in
+        add ty (Array.get a 1); add ty (Array.get a 2); add ty (Array.get a 3);
+        collect (Array.get a 4); collect (Array.get a 5)
+    | Some (false, a) =>
+        let ty := Array.get a 0 in
+        add ty (Array.get a 3); add ty (Array.get a 4); collect (Array.get a 5)
+    | None => ()
+    end in
+  collect pf;
+  if Int.lt (List.length (ents.(contents))) 2 then pf else
+  (* a stack's levels are in its last argument *)
+  let (_, close, find) := Names.let_sharing (fun abst u => with_last u (abst (last_arg u))) (ents.(contents)) in
+  let heads := List.fold_left (fun acc (u, _) => let (f, _) := Names.split_app u in
+                 if List.exist (Constr.equal f) acc then acc else f :: acc) [] (ents.(contents)) in
+  let v x :=
+    let (f, a) := Names.split_app x in
+    if (if Int.equal (Array.length a) 0 then false else List.exist (Constr.equal f) heads)
+    then (match find x with Some y => y | None => x end) else x in
+  let rec put p :=
+    let (h, a) := Names.split_app p in
+    match step p with
+    | Some (true, _) =>
+        Names.app h [Array.get a 0; v (Array.get a 1); v (Array.get a 2); v (Array.get a 3); put (Array.get a 4); put (Array.get a 5)]
+    | Some (false, _) =>
+        Names.app h [Array.get a 0; Array.get a 1; Array.get a 2; v (Array.get a 3); v (Array.get a 4); put (Array.get a 5)]
+    | None => if Int.equal (Array.length a) 0 then p else Names.app h (List.map v (Array.to_list a))
+    end in
+  close (put pf).
+
+(** The stack [r] (sorted, at the root) as views, top first. *)
+Ltac2 rec stack_views (st : rstate) (occ : constr) (r : constr) (pf : constr option) : Names.view option :=
+  match root_view st occ r pf with
+  | Some v =>
+      if v.(Names.v_repl) then Some v else
+      let t := last_arg r in
+      let nx := if sub_head t then stack_views st t t None else None in
+      Some { Names.v_occ := v.(Names.v_occ); Names.v_as := v.(Names.v_as); Names.v_node := v.(Names.v_node);
+             Names.v_pf := v.(Names.v_pf); Names.v_ty := v.(Names.v_ty); Names.v_repl := false; Names.v_next := nx }
+  | None => None
+  end.
+
 (** The reader: a head test first, closedness after. *)
 Ltac2 read_sub (st : rstate) (c : constr) : Names.view option :=
-  let (h, args) := Names.split_app c in
-  let cand :=
-    if is_const reference:(var_at) h then true
-    else if is_const reference:(amorph) h then true
-    else if is_const reference:(SingleNamesLaws.lsub) h then true
-    else if is_const reference:(gfsub) h then true
-    else
-      let n := Array.length args in
-      if Int.lt n 5 then false else
-      let (hb, _) := Names.split_app (Array.get args (Int.sub n 2)) in
-      if is_const reference:(asub) hb then true
-      else if is_const reference:(gsub) hb then true
-      else if is_const reference:(up) hb then true
-      else if is_const reference:(narrow) hb then true
-      else is_const reference:(mksub) hb in
-  if Bool.neg cand then None else
+  if Bool.neg (sub_head c) then None else
   if Bool.neg (Constr.Unsafe.is_closed c) then None else
   match Control.case (fun () =>
-    if is_const reference:(var_at) h then
-      (match var_at_form st c with Some c' => read_core st c c' | None => None end)
-    else read_core st c c) with
+    if st.(rs_multi) then
+      (match sort_at st c with
+       | Some (r, pf) => stack_views st c r (match pf with Some p => Some (share_stack p) | None => None end)
+       | None => None
+       end)
+    else
+      (match root_form st c with Some (r, pf) => root_view st c r pf | None => None end)) with
   | Val (r, _) => r
   | Err _ => None
   end.
 
-Ltac2 new_rstate () : rstate := { rs_sc := Ref.ref []; rs_fm := None; rs_kc := Ref.ref [] }.
+Ltac2 new_rstate (multi : bool) : rstate := { rs_sc := Ref.ref []; rs_fm := None; rs_kc := Ref.ref []; rs_multi := multi }.
 
 (** ** The tactic
 
     [names], in one pass (see [Names] for the steps): the substitutions
-    written as nodes ([subst_nodes], step 2), normalised ([names_norm]),
-    variables evaluated ([names_apply]), the nodes written back as the
+    read and normalised ([names_norm_with] with [read_sub]), variables
+    evaluated ([names_apply]), the nodes written back as the
     laws' substitutions ([names_post]) and in the syntax's notations
     ([post]). *)
 Ltac2 names_pass () : unit :=
   let av := occurs pat:(@var_at) constr:(@var_at) in
   let rs := if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub) in
   let rm := occurs pat:(@amorph) constr:(@amorph) in
-  (* no substitution of the core: nothing for [subst_nodes] or [post]
+  (* no substitution of the core: nothing to read or [post]
      (the laws' variables and functions they fold come from one) *)
   let single := if av then true else if rs then true else rm in
-  (* several sorts: substitutions of two may commute, which the passes do
-     on the goal first *)
-  (if single then
-     (match goal_sorts () with Some k => (if Int.lt 1 k then subst_nodes_from av rs rm else ()) | None => () end)
-   else ());
-  let st := new_rstate () in
+  (* several sorts: substitutions of two may commute *)
+  let multi := if single then (match goal_sorts () with Some k => Int.lt 1 k | None => false end) else false in
+  let st := new_rstate multi in
   Names.names_norm_with (if single then read_sub st else Names.no_reader);
   Names.names_apply ();
   Names.names_post ();

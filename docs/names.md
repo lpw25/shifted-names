@@ -44,13 +44,9 @@ goal, and its output needs nothing from the steps before it.
 0. **The user's `cbn`.** This is not part of `names`. Substitution is the
    user's Kleisli function along `gsub`, so `cbn` pushes it through the
    syntax's constructors, and `names` knows nothing about them.
-1. **Commuting** (`SingleNames.v`, `subst_nodes`; see `docs/sorts.md`),
-   for a syntax of several sorts only. A substitution of one sort outside
-   one of another is pushed inside, its payloads mapped
-   (`t [[a]] {{b}} = t {{b}} [[ a <&> {{ b }} ]]`), or the two swapped
-   when neither's payloads have the other's sort. This works on the goal,
-   after writing what `cbn` leaves at the root (below), and before the
-   normaliser reads it.
+1. (Nothing is written in the goal before normalising: what passes once
+   did, emptying what `cbn` leaves, commuting substitutions of two sorts
+   and writing nodes, is now the reading below.)
 2. **Reading.** The normaliser reads the goal's substitutions itself, in
    its own traversal, through a reader the syntax's tactic gives it
    (`Names.reader`; `SingleNames.read_sub`). At a subterm, the reader
@@ -70,6 +66,15 @@ goal, and its output needs nothing from the steps before it.
      substitutions by a shift mapped over it, one map a sort
      (`a <&> {{ ⟦ \ · as _ ⟧ }}`). The emptying lemma's proof comes with
      the node.
+   - for a syntax of several sorts, the reader reads the whole stack of
+     substitutions at a subterm, sorted by the commuting laws: a
+     substitution of one sort outside one of another is pushed inside,
+     its payloads mapped (`t [[a]] {{b}} = t {{b}} [[ a <&> {{ b }} ]]`),
+     or the two swapped when neither's payloads have the other's sort
+     (see `docs/sorts.md`). The normaliser is given the stack level by
+     level, with one proof for the top, in which each stack its steps
+     mention is bound once by a `let` (`share_stack`, through
+     `let_sharing`, which `term_sharing` also uses).
 
    Nothing is written in the goal first. The normaliser composes each
    reading's proof with its own (`eq_trans`, and `f_equal` through a

@@ -2081,7 +2081,8 @@ Ltac2 var_term (heads : vheads) (u : constr) : (constr * constr) option :=
     by the reader [names] is given ([SingleNames]), which knows its
     sorts.  [v_repl]: the substitution is [v_node] itself, not a node (a
     variable the substitution leaves as it is). *)
-Ltac2 Type view := { v_occ : constr; v_as : constr; v_node : constr; v_pf : constr option; v_ty : constr; v_repl : bool }.
+Ltac2 Type rec view := { v_occ : constr; v_as : constr; v_node : constr; v_pf : constr option; v_ty : constr; v_repl : bool;
+                         v_next : view option }.
 
 Ltac2 Type reader := constr -> view option.
 
@@ -2167,32 +2168,29 @@ Ltac2 with_tails (shared : (constr * constr) list) (ety : constr) (xs : constr l
   let body := wrap 0 (pf (fun i => rel (Int.add i 1)) (fun j => rel (Int.add (Int.add n 1) (Int.sub ns j)))) in
   List.fold_right (fun (ty, v) acc => letin ty v acc) shared body.
 
-(** Sharing the terms [xs] (raw terms, [existT _ k u]) that are
-    applications: each is bound once, by a [let] around a proof, with
-    the terms it contains as variables.  Nested substitutions give terms
-    that contain one another: written out at each level, a proof would
-    be quadratic in the nesting depth, and the kernel would hash and lift
-    it as a tree.  The result: the terms, with each shared one as its
-    variable; a function putting the variables for the terms in a term
-    (data that holds no terms is not visited); and one binding the
-    variables around a proof. *)
-Ltac2 term_sharing (xs : constr list) : constr list * (constr -> constr) * (constr -> constr) :=
-  let ents := List.filter (fun (_, u) =>
-                match Constr.Unsafe.kind u with Constr.Unsafe.App _ _ => Constr.Unsafe.is_closed u | _ => false end)
-                (List.map (fun x => let (_, a) := split_app x in (x, Array.get a 3)) xs) in
+(** Sharing [ents], closed applications with their types: each is bound
+    once, by a [let] around a term, with the terms it contains as
+    variables.  Terms that contain one another, written out at each
+    level, would make a proof quadratic in the nesting depth, and the
+    kernel would hash and lift it as a tree.  [body abst u]: [u] with
+    [abst] on the parts that may hold the terms.  The result: a function
+    putting the variables for the terms in a term (data that holds no
+    terms is not visited), one binding the variables around a term (once
+    the variables are put in it), and the variable for a term. *)
+Ltac2 let_sharing (body : (constr -> constr) -> constr -> constr) (ents : (constr * constr) list)
+  : (constr -> constr) * (constr -> constr) * (constr -> constr option) :=
   let n := List.length ents in
-  if Int.le n 1 then (xs, (fun c => c), (fun c => c)) else
   let ea := Array.of_list ents in
   let ids := Array.make n @t in
   let _ := List.fold_left (fun fr i => let id := Fresh.fresh fr @nt in Array.set ids i id; Fresh.Free.add id fr)
              (Fresh.Free.of_goal ()) (List.init n (fun i => i)) in
-  let heads := List.fold_left (fun acc (_, u) => let (f, _) := split_app u in
+  let heads := List.fold_left (fun acc (u, _) => let (f, _) := split_app u in
                  if List.exist (Constr.equal f) acc then acc else f :: acc) [] ents in
   let data := [constr:(String); constr:(Ascii.Ascii); constr:(xO); constr:(xI); constr:(Npos); constr:(S)] in
   let deps := { contents := [] } in
   let find c :=
     let rec go i := if Int.equal i n then None
-                    else let (_, u) := Array.get ea i in if Constr.equal c u then Some i else go (Int.add i 1) in
+                    else let (u, _) := Array.get ea i in if Constr.equal c u then Some i else go (Int.add i 1) in
     go 0 in
   let mk k := Constr.Unsafe.make k in
   let var j := mk (Constr.Unsafe.Var (Array.get ids j)) in
@@ -2213,10 +2211,9 @@ Ltac2 term_sharing (xs : constr list) : constr list * (constr -> constr) * (cons
   with rebind b :=
     Constr.Binder.unsafe_make (Constr.Binder.name b) (Constr.Binder.relevance b) (abst (Constr.Binder.type b)) in
   (* each body, with the terms it contains as variables, and those terms *)
-  let bodies := Array.map (fun (_, u) =>
+  let bodies := Array.map (fun (u, _) =>
                   deps.(contents) := [];
-                  let (f, args) := split_app u in
-                  let b := mk (Constr.Unsafe.App f (Array.map abst args)) in
+                  let b := body abst u in
                   (b, deps.(contents))) ea in
   (* the order: a term after those it contains; innermost [let] first *)
   let seen := Array.make n false in
@@ -2229,27 +2226,39 @@ Ltac2 term_sharing (xs : constr list) : constr list * (constr -> constr) * (cons
      order.(contents) := i :: order.(contents)) in
   List.iter visit (List.init n (fun i => i));
   let inner := order.(contents) in
-  let tyof x := let (_, a) := split_app x in
-                let (fam, k) := (Array.get a 1, Array.get a 2) in
-                match Constr.Unsafe.kind fam with
-                | Constr.Unsafe.Lambda _ b => Constr.Unsafe.substnl [k] 0 b
-                | _ => app fam [k]
-                end in
   let rec wrap l acc :=
     match l with
     | [] => acc
     | i :: rest =>
         let outer := List.map (fun j => Array.get ids j) rest in
         let (b, _) := Array.get bodies i in
-        let (x, _) := Array.get ea i in
-        let bd := Constr.Binder.unsafe_make (Some (Array.get ids i)) Constr.Binder.Relevant (tyof x) in
+        let (_, ty) := Array.get ea i in
+        let bd := Constr.Binder.unsafe_make (Some (Array.get ids i)) Constr.Binder.Relevant ty in
         wrap rest (mk (Constr.Unsafe.LetIn bd (Constr.Unsafe.closenl outer 1 b) acc))
     end in
   let close pf := wrap inner (Constr.Unsafe.closenl (List.map (fun j => Array.get ids j) inner) 1 pf) in
+  (abst, close, (fun c => match find c with Some j => Some (var j) | None => None end)).
+
+(** Sharing the terms [xs] (raw terms, [existT _ k u]) that are
+    applications ([let_sharing]).  The result: the terms, with each
+    shared one as its variable, and [let_sharing]'s first two functions. *)
+Ltac2 term_sharing (xs : constr list) : constr list * (constr -> constr) * (constr -> constr) :=
+  let ents := List.filter (fun (_, u) =>
+                match Constr.Unsafe.kind u with Constr.Unsafe.App _ _ => Constr.Unsafe.is_closed u | _ => false end)
+                (List.map (fun x => let (_, a) := split_app x in (x, Array.get a 3)) xs) in
+  if Int.le (List.length ents) 1 then (xs, (fun c => c), (fun c => c)) else
+  let tyof x := let (_, a) := split_app x in
+                let (fam, k) := (Array.get a 1, Array.get a 2) in
+                match Constr.Unsafe.kind fam with
+                | Constr.Unsafe.Lambda _ b => Constr.Unsafe.substnl [k] 0 b
+                | _ => app fam [k]
+                end in
+  let args abst u := let (f, a) := split_app u in Constr.Unsafe.make (Constr.Unsafe.App f (Array.map abst a)) in
+  let (abst, close, find) := let_sharing args (List.map (fun (x, u) => (u, tyof x)) ents) in
   let vterms := List.map (fun x =>
                   let (f, a) := split_app x in
                   match find (Array.get a 3) with
-                  | Some j => app f [Array.get a 0; Array.get a 1; Array.get a 2; var j]
+                  | Some v => app f [Array.get a 0; Array.get a 1; Array.get a 2; v]
                   | None => x
                   end) xs in
   (vterms, abst, close).
@@ -2682,7 +2691,7 @@ Ltac2 each (f : 'a -> unit) (cs : 'a list) : unit :=
 Ltac2 node_adj (c : constr) : constr := let (_, na) := split_app c in Array.get na (Int.add (node_off c) 2).
 
 (** A node of the goal, read as itself. *)
-Ltac2 self_view (c : constr) : view := { v_occ := c; v_as := c; v_node := c; v_pf := None; v_ty := constr:(True); v_repl := false }.
+Ltac2 self_view (c : constr) : view := { v_occ := c; v_as := c; v_node := c; v_pf := None; v_ty := constr:(True); v_repl := false; v_next := None }.
 
 (** [c] read: a node, or what the reader makes of it (the reader tests
     heads first and closedness after, so that a traversal stays linear). *)
@@ -2768,7 +2777,7 @@ Ltac2 fuse_views (vs : view list) : view :=
                 | None => (fz, xs)
                 | Some e => (app constr:(@eq_trans) [ty; top.(v_occ); xs; fused; e; fz], top.(v_occ))
                 end in
-      { v_occ := top.(v_occ); v_as := st; v_node := fused; v_pf := Some pf; v_ty := ty; v_repl := false }
+      { v_occ := top.(v_occ); v_as := st; v_node := fused; v_pf := Some pf; v_ty := ty; v_repl := false; v_next := None }
   end.
 
 Ltac2 Type item := [ INode (view) | IAdj (constr) ].
@@ -2795,7 +2804,8 @@ with outer_from (li : inductive list) (cs : constr * constr) (hs : heads) (rd : 
   (* the chain from [v], outermost first, and what is under it *)
   let rec coll v vs :=
     let t := node_tm (v.(v_node)) in
-    match (if is_lit li t then None else read_at cs rd t) with
+    (* what is under [v]: as the reader gave it with [v], or read *)
+    match (match v.(v_next) with Some w => Some w | None => if is_lit li t then None else read_at cs rd t end) with
     | Some w => if chainable v w then coll w (v :: vs) else (List.rev (v :: vs), Some w, t)
     | None => (List.rev (v :: vs), None, t)
     end in
@@ -2900,12 +2910,13 @@ Ltac2 names_norm () : unit := names_norm_with no_reader.
 (** ** The steps
 
     The [names] tactic ([SingleNames]), in one pass:
-    1. for a syntax of several sorts, commutes substitutions of two sorts
-       in the goal ([SingleNames.subst_nodes]);
+    1. (none: nothing is written in the goal before normalising)
     2. normalises ([names_norm_with]), reading the goal's substitutions
        as nodes [csubst L a t] (and a family's [fsubst]) through the
        syntax's [reader], each with the proof the reading needs (none
-       for a conversion); a chain of nodes is read as one
+       for a conversion; for a syntax of several sorts, a stack of
+       substitutions read sorted, by the commuting laws); a chain of
+       nodes is read as one
        ([fuse_views]); in each node's adjustment, the terms
        that are substitutions become payloads and those that are
        variables look-ups, all the way down ([conv_one]); then a node on

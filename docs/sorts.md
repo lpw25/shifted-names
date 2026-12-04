@@ -223,13 +223,18 @@ traversal of the goal, through `SingleNames.read_sub` (a `Names.reader`):
 at a subterm whose head is one of the core's, after a test of the head
 and then of closedness, the reader gives the node and, for what `cbn`
 leaves, the emptying lemma's proof, which the normaliser composes with
-its own. Nothing is written in the goal before normalising. Emptying,
-the nodes and the at-a-family fix below are this reading, at one
-subterm each. Only commuting (2) is still a pass over the goal, run
-first when the syntax has several sorts, with the emptying and nodes
-passes it needs (a substitution must be at the root, and a node, for
-two to commute); the reader then reads the nodes those leave as they
-are.
+its own. Nothing is written in the goal before normalising: emptying,
+commuting, the nodes and the at-a-family fix below are this reading.
+On a syntax of one sort, it reads one substitution at a subterm, and
+the normaliser reads the term under it next. On a syntax of several,
+it reads the whole stack of substitutions at a subterm, each at the
+root (1), sorted by the commuting laws (2: the stack's term sorted
+first, then the outer substitution pushed in as far as it goes), with
+one proof for the top (`f_equal` for what changed under a level,
+`eq_trans` between steps, each stack they mention bound once by a `let`:
+written out, the steps would repeat the stacks, which contain one
+another); the normaliser is given the stack as it reads it, level by
+level (`v_next`), so nothing is read twice.
 
 1. **Emptying.** What `cbn` leaves under binders, the user's function
    along `up`s of a substitution (or along `narrow f`, which `on` leaves
@@ -259,10 +264,9 @@ are.
    from a value's function) has the substitution rewritten, by
    conversion and before the emptying, at the function's family (its
    own in the syntax's tuple, else its `FamKl` instance), which the
-   node's laws are found by. That pass runs only when the first
-   substitution's syntax has two families with the same sorts (a
-   `FamKl` family, or two sorts' own families alike), so other
-   syntaxes' goals do not pay its traversals (9 ms each on VR 300).
+   node's laws are found by. The reader looks for that only when the
+   first substitution's syntax has two families with the same sorts (a
+   `FamKl` family, or two sorts' own families alike), once per call.
    The laws are found by
    instance search (`Syn`, once per syntax in a pass; `FamKl` for a
    family no sort's own).
@@ -273,21 +277,12 @@ are.
    along `asub` and `gsub`, and the law's variables (`tv`) with the
    user's constructor.
 
-On a syntax of several sorts, these passes find substitutions with the
-matcher (`Std.change` with a pattern), not with Ltac2 traversals: a goal
-is mostly labels, and an Ltac2 traversal costs microseconds a node, the
-matcher a fraction of one. The reader adds no traversal: the normaliser
-traverses the goal anyway (skipping labels), and the reader costs it a
-test of the head at each application. Each pass is one traversal of the goal, so they keep their
-number down: what only `cbn` leaves (`var_at`, `up`, `narrow`,
-`amorph`) is probed for once each, its passes run only when some is
-there. Nodes are converted in one pass over `asub` and one over `gsub`
-(the user's function applied along one, `?f … (asub …) ?t`), a node's
-term and adjustment at once, top-down: the matcher finds the outermost
-substitutions, and those in a node's term or adjustment (nested
-payloads) are converted with it. `narrow` (a substitution `on` leaves
-at a family inside) is not the user's function, so a match headed by it
-is left to the emptying pass. Written back by `names` in the notations'
+The reader adds no traversal: the normaliser traverses the goal anyway
+(skipping labels, which are most of a goal), and the reader costs it a
+test of the head at each application, closedness only after. Before
+the reader, each of these steps was a pass over the goal with the
+matcher (`Std.change` with a pattern), each rewriting the goal for the
+next. Written back by `names` in the notations'
 form, nodes need no conversion after it; the law's variables are shown
 with the user's constructor. `pmap h a` is read by
 `reify_pmap` (from the old `PMap.v`): `a` reified on its own, its
