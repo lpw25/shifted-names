@@ -751,13 +751,31 @@ Ltac2 ctor_at (cs : constr) (gii : int) (k : constr) (v : constr) : constr optio
 Ltac2 fam_ty (n : constr) (f : constr) (l : constr) : constr :=
   Names.app constr:(@fam_at) [Names.app constr:(@cnt) [Names.app constr:(@f_mask) [n; f]; n]; l; Names.app constr:(@f_fam) [n; f]].
 
-(** [d] times [lift]. *)
-Ltac2 rec liftn_c (d : int) (a : constr) : constr :=
+(** [⟦ · | a ⟧ : adj T (S N) (S M)], over [T N M a]: elaborated once. *)
+Ltac2 lift_tpl () : constr :=
+  let rec under4 k c := if Int.equal k 0 then c else
+                         match Constr.Unsafe.kind c with
+                         | Constr.Unsafe.Lambda _ b => under4 (Int.sub k 1) b
+                         | _ => Control.throw Not_found
+                         end in
+  under4 4 (strip_casts constr:(fun (T : nat -> Type) (nn mm : nat) (a : adj T nn mm) => (⟦ · | a ⟧ : adj T (S nn) (S mm)))).
+
+(** [d] times [lift]: the template instantiated, the scopes counted (no
+    typing of the growing term). *)
+Ltac2 liftn_c (d : int) (a : constr) : constr :=
   if Int.le d 0 then a else
-  let a' := liftn_c (Int.sub d 1) a in
-  match is_app constr:(@adj) 3 (Constr.type a') with
-  | Some x => let (tT, nn, mm) := (Array.get x 0, Array.get x 1, Array.get x 2) in strip_casts constr:((⟦ · | $a' ⟧ : adj $tT (S $nn) (S $mm)))
-  | None => constr:(⟦ · | $a' ⟧)
+  match is_app constr:(@adj) 3 (Constr.type a) with
+  | Some x =>
+      let tpl := lift_tpl () in
+      let tT := Array.get x 0 in
+      let rec go d nn mm a :=
+        if Int.le d 0 then a else
+        go (Int.sub d 1) (Names.app constr:(S) [nn]) (Names.app constr:(S) [mm])
+           (Constr.Unsafe.substnl [a; mm; nn; tT] 0 tpl) in
+      go d (Array.get x 1) (Array.get x 2) a
+  | None =>
+      let rec go d a := if Int.le d 0 then a else go (Int.sub d 1) constr:(⟦ · | $a ⟧) in
+      go d a
   end.
 
 (** The vector [xs] of all the sorts, [ti]'s kept. *)
@@ -1139,7 +1157,12 @@ Ltac2 passive_var (g : gs) (t : constr) : constr option :=
   | _ => None
   end.
 
-Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
+Ltac2 rec deep_adj (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (a : constr) : constr :=
+  (* one traversal: a test for substitutions first would be another, at
+     each level of nesting *)
+  match ps with [] => a | _ => node_deep sc li ps 0 a end
+
+with node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive list) (ps : pattern list) (d : int) (c : constr) : constr :=
   if Names.is_lit li c then c else
   let as_node :=
     if (if Int.equal d 0 then node_cand c else false) then
@@ -1147,7 +1170,7 @@ Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive li
       | Some (f, g, t) =>
           match passive_var g t with Some t' => Some t' | None =>
           let t' := node_deep sc li ps 0 t in
-          let a' := if has ps (g.(g_a)) then node_deep sc li ps 0 (g.(g_a)) else g.(g_a) in
+          let a' := deep_adj sc li ps (g.(g_a)) in
           Some (node_of sc f { g with g_a := a' } t')
           end
       | None =>
@@ -1167,7 +1190,7 @@ Ltac2 rec node_deep (sc : ((constr * constr) * syn) list ref) (li : inductive li
                 | Some g =>
                     match passive_var g t with Some t' => Some t' | None =>
                     let t' := node_deep sc li ps 0 t in
-                    let a' := if has ps (g.(g_a)) then node_deep sc li ps 0 (g.(g_a)) else g.(g_a) in
+                    let a' := deep_adj sc li ps (g.(g_a)) in
                     Some (node_of sc f { g with g_a := a' } t')
                     end
                 | None => None

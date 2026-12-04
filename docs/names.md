@@ -555,3 +555,14 @@ Earlier recorded baselines were D100 at 0.46 + 0.35 s, D300 at 1.5 +
   keyed by name). Keying the rest was measured and is not worth it: the
   comparison is `Constr.equal`, native and fast, and a key computed in
   Ltac2 costs more than the scan (VT 300: reification 0.33 s in all).
+- **Typing each lift (fixed).** On a term under `k` binders, what `cbn`
+  leaves is `a` lifted `k` times (`⇑⇑…a`); emptying a descent wrote the
+  lifts with a quotation each, typing the growing term every time: 0.62 s
+  for one substitution 20 binders deep, 5 s of `names`' 6.3 s on MB 20
+  (`tests/bench/names`, family MB). The lift is now elaborated once and
+  instantiated (`liftn_c`): MB 20 1.7 s, MB 30 3.6 s (21 s before).
+- **A scan before each nested payload (fixed).** The node pass tested
+  each node's adjustment for substitutions (`has`, a traversal) before
+  converting it, so nested payloads were scanned once per level: NS 60's
+  pass was 2.0 s. It now converts the adjustment directly (one
+  traversal in all): 0.5 s.
