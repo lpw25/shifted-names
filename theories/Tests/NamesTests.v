@@ -186,7 +186,18 @@ Notation N0 := (fun _ : nat => nat).
 (** Constants, as a family of terms of every scope. *)
 Definition C (K : nat) : Type := nat.
 Example slot_by_number : (⟦ "x" as (mk_slot 1 0 stt) \ "y" as _ ⟧ : adj N0 0 0) = ⟦ "x" \ "y" ⟧.
-Proof. names; reflexivity. Qed. (* the slot is left as a record, [as {| slot_ix := 0; … |}] *)
+Proof. names; same_form. Qed.
+
+(** Numbered from the innermost output, positional outputs included. *)
+Example slots_by_number :
+  (⟦ "x" as (mk_slot 3 2 stt); "y" as (mk_slot 3 0 stt); "z" \ "a" as _; "p"; "b" as _ ⟧ : adj N0 0 0)
+  = ⟦ "x" as v; "y" as u; "z" \ "a" as u; "p"; "b" as v ⟧.
+Proof. names; same_form. Qed.
+
+Example swap_by_number {N} :
+  (⟦ · as (mk_slot 2 1 stt); · as (mk_slot 2 0 stt) \ · as _; · as _ ⟧ : adj N0 (S (S N)) (S (S N)))
+  = ⟦ · as b; · as a \ · as a; · as b ⟧.
+Proof. names; same_form. Qed.
 
 (** A term substituted in is in its entry's scope, the output scope of a
     full form, with the identity payload: in [y := u] below, [u]'s [x₀]

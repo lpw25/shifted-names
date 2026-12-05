@@ -244,7 +244,10 @@ End Indexed.
     u⟨| σ ⟩] gives [u], of any scope, the payload [σ] into that scope, and
     [x := u⟨ c ⟩] is [x := u⟨| ⟦ c ⟧ ⟩]. *)
 
-(** A slot of an output context of [K] entries: a position in it. *)
+(** A slot of an output context of [K] entries: a position in it,
+    counting the outputs from the innermost, positional ones included.
+    Inputs name slots ([x as a]) or give them by number
+    ([x as (mk_slot K n stt)]); [names] reads either. *)
 Record slot (K : nat) : Type := mk_slot { slot_ix : nat; slot_ok : Is_true_s (Nat.ltb slot_ix K) }.
 
 Arguments slot_ix {K} _.

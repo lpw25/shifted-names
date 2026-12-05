@@ -448,9 +448,16 @@ with reify_octx (s : st) (t : constr) (o : constr) (x0 : constr) : constr :=
 with reify_ictx (s : st) (t : constr) (i : constr) (env : constr list) (pos : constr list) (slots : constr list)
     (x : constr) : constr :=
   let h := s.(heads) in
+  (* a slot: bound by its output ([x as a]), or written by number,
+     counting the outputs from the innermost *)
   let slot c :=
     match Constr.Unsafe.kind c with
     | Constr.Unsafe.Rel r => List.nth slots (Int.sub r 1)
+    | Constr.Unsafe.App f a =>
+        if Constr.equal f constr:(@mk_slot) then
+          let n := int_of_nat (Array.get a 1) in
+          if Int.lt n (List.length env) then List.nth env n else Control.zero Not_found
+        else Control.zero Not_found
     | _ => Control.zero Not_found
     end in
   let posn p := List.nth pos (int_of_nat p) in
