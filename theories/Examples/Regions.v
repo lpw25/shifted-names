@@ -10,6 +10,7 @@
 From Stdlib Require Import Arith List StrictProp Lia.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap
   Single SingleLaws SingleSubst SingleNamesLaws SingleNames.
+From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
 
 (** ** The syntax *)
