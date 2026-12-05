@@ -105,7 +105,7 @@ Example subst_fuse {N M K} (a : sub M K) (b : sub N M) (t : tm N) : t [b] [a] = 
 Proof. exact (sl_comp _ _ _ tm_law N M K a b t). Qed.
 
 Example subst_under {N M} (a : sub N M) (b : tm (S N)) : (tlam b) [a] = tlam (b [lift a]).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 Example subst_id {N} (t : tm N) : t [⟦⟧] = t.
 Proof. exact (sl_id _ _ _ tm_law N t). Qed.
@@ -122,96 +122,96 @@ Proof. transitivity (u [⟦⟧]); [reflexivity|exact (sl_id _ _ _ tm_law N u)]. 
     constructors, and [names] does the rest. *)
 Example subst_tlam {N M} (a : sub N M) (b : tm (S N)) :
   (tlam b) [a] = tlam b [lift a].
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 Example subst_two_binders {N M} (a : sub N M) (b c : tm (S (S N))) :
   (tlam (tlam (tapp b c))) [a]
   = tlam (tlam (tapp b [lift (lift a)] c [lift (lift a)])).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 (** Opening the innermost bound variable as [x] is [t [⟦ · \ x ⟧]],
     closing [x] is [t [⟦ x \ · ⟧]], and instantiating with a term [u] is
     [t [⟦ · := u ⟧]]. *)
 Theorem open_close {N} x (t : tm N) : t [⟦ x \ · ⟧] [⟦ · \ x ⟧] = t.
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Theorem close_open {N} x (t : tm (S N)) : t [⟦ · \ x ⟧] [⟦ x \ · ⟧] = t.
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Theorem open_subst_lift {N M} x (a : sub N M) (t : tm (S N)) :
   t [lift a] [⟦ · \ x ⟧] = t [⟦ · | Γ \ x | Γ[a] ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Theorem inst_subst_lift {N M} (u : tm M) (a : sub N M) (t : tm (S N)) :
   t [lift a] [⟦ · := u ⟧] = t [⟦ · := u | a ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Example names_terms {N} x (t : tm (S N)) (u : tm N) :
   (tapp (tlam t) u) [⟦ x \ · ⟧] [⟦ · \ x ⟧] = tapp (tlam t) u.
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Example subst_var {N} x : (tvar bvar0 : tm (S N)) [⟦ · \ x ⟧] = tvar x.
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 (** A term that is a variable is substituted as a renaming. *)
 Example subst_var_term x y (M : tm 0) : M [⟦ x := (tvar (fvar y 0)) ⟧] = M [⟦ x as (fvar y 0) ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Example subst_var_term_atom x y (M : tm 0) (s : sub 0 0) :
   M [⟦ x := (tvar (fvar y 0)) ⟧ ⨾ s] = M [(⟦ x as (fvar y 0) ⟧ : sub 0 0)] [s].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 (** A variable that a substitution sends through an atom is left there. *)
 Example var_through_atom x y (s : sub 0 0) :
   (tvar (fvar x 0) : tm 0) [⟦ x := (tvar (fvar y 0)) ⟧ ⨾ s] = (tvar (fvar y 0)) [s].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 (** Substitutions nested in substitutions are converted all the way down. *)
 Example nested_var_var x y z (M : tm 0) :
   M [⟦ x := ((tvar (fvar y 0)) [⟦ y := (tvar (fvar z 0)) ⟧]) ⟧] = M [⟦ x as (fvar z 0) ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Example nested_var_term x y (u M : tm 0) (s : sub 0 0) :
   M [⟦ x := ((tvar (fvar y 0)) [⟦ y := u ⟧ ⨾ s]) ⟧] = M [⟦ x := (u [s]) ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 (** A payload with an atom in it is materialised. *)
 Example mat_atom x y (N L M : tm 0) (s : sub 0 0) :
   M [⟦ x := N ⟧] [⟦ y := L ⟧] [s] = M [⟦ x := (N [⟦ y := L ⟧ ⨾ s]); y := (L [s]) | s ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 (** A substitution in a term of a substitution is normalised as part of
     the payload of that term. *)
 Example nested_var x y z (u M : tm 0) :
   M [⟦ x := (u [⟦ y := (tvar (fvar z 0)) ⟧]) ⟧] = M [⟦ x := (u [(⟦ y as (fvar z 0) ⟧ : sub 0 0)]) ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Example nested_open_close x y (u N M : tm 0) :
   M [⟦ x := (u [⟦ y := N ⟧ ⨾ ⟦ y \ · ⟧ ⨾ ⟦ · \ y ⟧]) ⟧] = M [⟦ x := (u [⟦ y := N ⟧]) ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Example nested_after x y (u N L M : tm 0) :
   M [⟦ x := (u [⟦ y := N ⟧]) ⟧ ⨾ ⟦ y := L ⟧] = M [⟦ x := (u [⟦ y := N ⟧ ⨾ ⟦ y := L ⟧]); y := L ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 (** With open terms: substituting after instantiating, the de Bruijn
     substitution lemma, and opening then substituting for the name. *)
 Theorem inst_subst {N M} (u : tm N) (a : sub N M) (t : tm (S N)) :
   t [⟦ · := u ⟧] [a] = t [lift a] [⟦ · := (u [a]) ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Theorem inst_inst {N} (u : tm (S N)) (v : tm N) (t : tm (S (S N))) :
   t [⟦ · := u ⟧] [⟦ · := v ⟧] = t [lift ⟦ · := v ⟧] [⟦ · := (u [⟦ · := v ⟧]) ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Theorem open_inst {N} x (u : tm N) (t : tm (S N)) :
   t [⟦ · \ x ⟧] [⟦ x := u ⟧] = t [⟦ · := u ⟧].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 (** Barendregt's substitution lemma. *)
 Theorem barendregt x y (L N M : tm 0) : label_lt x y ->
   M [⟦ x := N ⟧] [⟦ y := L ⟧] = M [⟦ y := (L [⟦ \ x as _ ⟧]) ⟧] [⟦ x := (N [⟦ y := L ⟧]) ⟧].
-Proof. intros; names; reflexivity. Qed.
+Proof. intros; names; same_form. Qed.
 
 From Stdlib Require Import String.
 Open Scope string_scope.
@@ -238,4 +238,4 @@ Proof. exact (sl_id _ _ _ tm_law 0 t). Qed.
 
 Example trm_names (t u : trm) x :
   (tapp t (tvar (fvar x 0)) : trm) [⟦ x := u ⟧] = tapp (t [⟦ x := u ⟧]) u.
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.

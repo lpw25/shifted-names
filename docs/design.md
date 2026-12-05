@@ -96,7 +96,10 @@ compute, so closed equations hold by `vm_compute` (`Tests/CoreTests.v`).
 ### The `names` tactic (`Core/HNorm.v`, `Core/Names.v`)
 
 `names` normalises; it does not close goals (`names; reflexivity` or
-`names; easy` does). It knows nothing about any term language: `subst` is
+`names; easy` does). The examples and tests close with `names;
+same_form`, which closes `x = y` only when both sides print the same:
+`reflexivity` would also accept a form `names` should have rewritten,
+since the two sides are convertible. It knows nothing about any term language: `subst` is
 an abbreviation for the Kleisli extension of the library's `apply` at the
 top, users push it through their own constructors with `cbn`, and a
 library contributes monad laws (a rewrite database) and, from the

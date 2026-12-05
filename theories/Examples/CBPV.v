@@ -158,49 +158,49 @@ Notation "x .[ a ]" := (var_at (gsub (a : _)) x) (at level 1, left associativity
 
 Example sub_clam {N M} (a : vsub N M) (c : comp (S N)) :
   (clam c) {{ a }} = clam (c {{ lift a }}).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 Example sub_cbind {N M} (a : vsub N M) (c : comp N) (k : comp (S N)) :
   (cbind c k) {{ a }} = cbind (c {{ a }}) (k {{ lift a }}).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 Example sub_csplit {N M} (a : vsub N M) (v : val N) (c : comp (S (S N))) :
   (csplit v c) {{ a }} = csplit (v [a]) (c {{ lift (lift a) }}).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 Example sub_vthunk {N M} (a : vsub N M) (c : comp N) :
   (vthunk c) [a] = vthunk (c {{ a }}).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 (** A computation under a binder in a value: [cbn] leaves the value's
     substitution lifted, as a substitution of computations. *)
 Example sub_vthunk_clam {N M} (a : vsub N M) (c : comp (S N)) :
   (vthunk (clam c)) [a] = vthunk (clam (c {{ lift a }})).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 (** A value in a computation in a value: [cbn] leaves the substitution
     passed from family to family as it was built. *)
 Example sub_vthunk_cret {N M} (a : vsub N M) (w : val (S N)) :
   (vthunk (clam (cret (vthunk (cret w))))) [a] = vthunk (clam (cret (vthunk (cret (w [lift a]))))).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 Example csub_fuse {N M P} (a : vsub M P) (b : vsub N M) (c : comp N) :
   c {{ b }} {{ a }} = c {{ b ⨾ a }}.
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Theorem copen_close {N} x (c : comp N) : c {{ ⟦ x \ · ⟧ }} {{ ⟦ · \ x ⟧ }} = c.
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Theorem cinst_subst_lift {N M} (v : val M) (a : vsub N M) (c : comp (S N)) :
   c {{ lift a }} {{ ⟦ · := v ⟧ }} = c {{ ⟦ · := v | a ⟧ }}.
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 (** Payloads are values, substituted as values. *)
 Example csub_mat x y (v w : val 0) (s : vsub 0 0) (c : comp 0) :
   c {{ ⟦ x := v ⟧ }} {{ ⟦ y := w ⟧ }} {{ s }} = c {{ ⟦ x := (v [⟦ y := w ⟧ ⨾ s]); y := (w [s]) | s ⟧ }}.
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 (** A value variable substituted, inside a computation. *)
 Example sub_cret_var x (v : val 0) :
   (cret (vvar (fvar x 0))) {{ ⟦ x := v ⟧ }} = cret v.
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.

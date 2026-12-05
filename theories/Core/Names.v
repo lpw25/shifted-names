@@ -6,7 +6,7 @@
     shown as context forms, with any other adjustment as an atom; it then
     evaluates the variables those normal forms send to variables or terms.
     Equal adjustments get the same normal form, so an equation is proved
-    by [names; reflexivity].  Labels may be concrete strings or
+    by [names; same_form].  Labels may be concrete strings or
     variables; the order between label variables comes from hypotheses
     [label_lt x y] in the context ([label_compare] provides them by case
     analysis).

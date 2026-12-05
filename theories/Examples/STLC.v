@@ -35,7 +35,7 @@ Proof.
   - destruct (Hσ v A Hv) as [w [Ew Hw]]; rewrite subst_tvar_eval, (eval_rename _ _ _ _ _ Ew); constructor; exact Hw.
   - constructor.
   - cbn; constructor; intros x.
-    apply (conv _ (IH x _ _ (ctx_map_under Γ Δ σ x x A Hσ))); names; reflexivity.
+    apply (conv _ (IH x _ _ (ctx_map_under Γ Δ σ x x A Hσ))); names; same_form.
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
 Qed.
 
@@ -49,12 +49,12 @@ Proof.
   - apply Hσ, Hv.
   - constructor.
   - cbn; constructor; intros x.
-    refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); [apply forall_has_cons|names; reflexivity].
-    + apply (conv (tvar (fvar x 0))); [apply VAR, has_here|names; reflexivity].
+    refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); [apply forall_has_cons|names; same_form].
+    + apply (conv (tvar (fvar x 0))); [apply VAR, has_here|names; same_form].
     + intros y b Hy.
       apply (conv _ (weakening (Hσ y b Hy) _ _ (ctx_map_weaken _ _ _ x A (ctx_map_id Δ)))).
       replace (tvar (vshift_free x y)) with ((tvar y) [⟦ \ x as _ ⟧])
-        by (apply subst_tvar_rename, apply_var_weaken); names; reflexivity.
+        by (apply subst_tvar_rename, apply_var_weaken); names; same_form.
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
 Qed.
 
@@ -62,32 +62,32 @@ Qed.
 
 Corollary weakening1 {Γ e A} x B : Γ ⊢ e ~ A -> Γ & x ~ B ⊢ e [⟦ \ x as _ ⟧] ~ A.
 Proof.
-  intros H; apply (conv _ (weakening H _ _ (ctx_map_weaken _ _ _ x B (ctx_map_id Γ)))); names; reflexivity.
+  intros H; apply (conv _ (weakening H _ _ (ctx_map_weaken _ _ _ x B (ctx_map_id Γ)))); names; same_form.
 Qed.
 
 Corollary renaming1 {Γ e A} x y B : Γ & x ~ B ⊢ e ~ A -> Γ & y ~ B ⊢ e [⟦ x \ y ⟧] ~ A.
 Proof.
-  intros H; apply (conv _ (weakening H _ _ (ctx_map_under _ _ _ x y B (ctx_map_id Γ)))); names; reflexivity.
+  intros H; apply (conv _ (weakening H _ _ (ctx_map_under _ _ _ x y B (ctx_map_id Γ)))); names; same_form.
 Qed.
 
 Corollary renaming1' {Γ e A} x y B : Γ & y ~ B ⊢ e [⟦ x \ y ⟧] ~ A -> Γ & x ~ B ⊢ e ~ A.
 Proof.
   intros H; apply (conv _ (renaming1 y x _ H)).
-  names; reflexivity.
+  names; same_form.
 Qed.
 
 Corollary substitution1 {Γ e e' A} x B : Γ & x ~ B ⊢ e ~ A -> Γ ⊢ e' ~ B -> Γ ⊢ e [⟦ x := e' ⟧] ~ A.
 Proof.
   intros He He'; apply (substitution He), forall_has_cons.
-  - apply (conv _ He'); names; reflexivity.
+  - apply (conv _ He'); names; same_form.
   - intros y b Hy; apply (conv (tvar y)); [constructor; exact Hy|].
     replace (tvar (vshift_free x y)) with ((tvar y) [⟦ \ x as _ ⟧])
-        by (apply subst_tvar_rename, apply_var_weaken); names; reflexivity.
+        by (apply subst_tvar_rename, apply_var_weaken); names; same_form.
 Qed.
 
 (** A binder can be typed by opening with one chosen name. *)
 Lemma LAM' x {Γ body A B} : Γ & x ~ A ⊢ body [⟦ · \ x ⟧] ~ B -> Γ ⊢ tlam body ~ Fn A B.
 Proof.
   intros H; apply LAM; intros y; apply (renaming1' y x).
-  apply (conv _ H); names; reflexivity.
+  apply (conv _ H); names; same_form.
 Qed.

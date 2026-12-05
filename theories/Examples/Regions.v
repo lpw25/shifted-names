@@ -183,45 +183,45 @@ Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub (gi := 1) (b : _)) u) 
 (** Regions in types, under a region binder: lifted. *)
 Example rsub_tyrall {R R' N} (r : rsub R R') (A : ty (S R) N) :
   (tyrall A) ⦃ r ⦄ = tyrall (A ⦃ lift r ⦄).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 (** Types under a region binder: the payloads' regions weakened. *)
 Example tsub_tyrall {R N M} (a : tsub R N M) (A : ty (S R) N) :
   (tyrall A) [ a ] = tyrall (A [ a <&> ⦃ ⟦ \ · as _ ⟧ ⦄ ]).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 (** Types in terms, under a region binder (a sort the carrier, types,
     keeps): the same. *)
 Example tsub_rlam {R N M K} (a : tsub R N M) (b : tm (S R) N K) :
   (rlam b) {{ a }} = rlam (b {{ a <&> ⦃ ⟦ \ · as _ ⟧ ⦄ }}).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 (** Terms under a region binder, and under a type binder: the payloads
     weakened past it by that sort's substitution. *)
 Example sub_rlam {R N K K'} (a : sub R N K K') (b : tm (S R) N K) :
   (rlam b) [[ a ]] = rlam (b [[ a <&> ⦃⦃ ⟦ \ · as _ ⟧ ⦄⦄ ]]).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 Example sub_tlam {R N K K'} (a : sub R N K K') (b : tm R (S N) K) :
   (tlam b) [[ a ]] = tlam (b [[ a <&> {{ ⟦ \ · as _ ⟧ }} ]]).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 (** Under both: the payloads mapped past each, in turn. *)
 Example sub_rlam_tlam {R N K K'} (a : sub R N K K') (b : tm (S R) (S N) K) :
   (rlam (tlam b)) [[ a ]] = rlam (tlam (b [[ a <&> ⦃⦃ ⟦ \ · as _ ⟧ ⦄⦄ <&> {{ ⟦ \ · as _ ⟧ }} ]])).
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 (** Under both, composed. *)
 Example sub_rlam_compose {R N K K' K''} (a1 : sub R N K K') (a2 : sub R N K' K'') (b : tm (S R) (S N) K) :
   (rlam (tlam b)) [[a1]] [[a2]] = (rlam (tlam b)) [[a1 ⨾ a2]].
-Proof. cbn; names; reflexivity. Qed.
+Proof. cbn; names; same_form. Qed.
 
 (** ** Fusing *)
 
 Example sub_fuse {R N K K' K''} (a1 : sub R N K K') (a2 : sub R N K' K'') (t : tm R N K) :
   t [[a1]] [[a2]] = t [[a1 ⨾ a2]].
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
 
 Example rsub_fuse {R R' R'' N K} (r1 : rsub R R') (r2 : rsub R' R'') (t : tm R N K) :
   t ⦃⦃ r1 ⦄⦄ ⦃⦃ r2 ⦄⦄ = t ⦃⦃ r1 ⨾ r2 ⦄⦄.
-Proof. names; reflexivity. Qed.
+Proof. names; same_form. Qed.
