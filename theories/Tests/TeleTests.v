@@ -23,3 +23,15 @@ Proof. vm_compute; reflexivity. Qed.
 
 Example get_x2 : tget G0 "x" 2 = None.
 Proof. vm_compute; reflexivity. Qed.
+
+(** Transport along a weakening past [x]: every [x] moves up one. *)
+Definition wkx : adj V 0 0 := out_free "x" identity.
+
+Example trans_x2 : tget (ttrans wkx G0) "x" 2 = option_map (pmapc wkx) (tget G0 "x" 1).
+Proof. vm_compute; reflexivity. Qed.
+
+Example trans_y0 : tget (ttrans wkx G0) "y" 0 = option_map (pmapc wkx) (tget G0 "y" 0).
+Proof. vm_compute; reflexivity. Qed.
+
+Example trans_x0 : tget (ttrans wkx G0) "x" 0 = None.
+Proof. vm_compute; reflexivity. Qed.

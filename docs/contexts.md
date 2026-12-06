@@ -118,18 +118,31 @@ structure.
   telescope's label counts when it was added (a persistent count map,
   shared between entries, one update per extension), and the telescope
   keeps the current counts; the weakening past the inner entries is the
-  shift by the difference, an adjustment the library already has
-  ("weakening as a shift substitution"). Looking `x^i` up finds the entry
+  shift by the difference (`shiftc d`: an adjustment with root counts `d`
+  and no entries, `y^j ↦ y^(d(y)+j)`, equal on the nose to the
+  corresponding `⟦ \ x ⟧`s). Looking `x^i` up finds the entry
   (a trie keyed by labels' keys holding skew-binary sequences, as for
   `vmap`: O(|key| + log n)) and returns its payload with that shift
   composed onto `ρ`, still delayed: `u⟨ρ ⨾ ⟦ \ inner ⟧⟩`, which `names`
   normalises when a goal needs the value.
-- **Adjustments act lazily too.** Renaming or substituting a telescope
-  composes onto the delayed adjustments (one pending adjustment kept at
-  the root and composed on look-up, as adjustments keep pending shifts),
-  so a singleton substitution `⟦ x := u ⟧` on `Γ & x ~ A & Θ` removes the
-  entry and leaves `Θ`'s values with `⟦ x := u ⟧` pending. Outer entries
+- **Adjustments act on payloads only.** Transporting a telescope along
+  `σ` (`ttrans`, `Core/Tele.v`) moves each entry to its variable's image
+  under `σ` (dropping it when `σ` substitutes it by a term) and composes
+  `σ` onto its payload; no value is touched. The key structure is
+  rebuilt, O(n) in the entries, and the entries' counts restart. A
+  pending adjustment kept at the root would make transport O(1), but a
+  look-up through it has to find which entry `σ` sends to the variable
+  asked for, an inverse of `σ` the library does not compute; transport
+  is rare next to look-up and extension, so it pays the O(n). A
+  singleton substitution `⟦ x := u ⟧` on `Γ & x ~ A & Θ` drops the entry
+  and leaves `Θ`'s payloads with `⟦ x := u ⟧` composed on. Outer entries
   are unaffected because their delayed weakening past `x` comes first.
+- **Invariant.** A telescope carries a boolean check (its proof in
+  `SProp`) that its counts are keyed, 0 by default and at the bound
+  label, and that every entry's counts are below them; the shift for an
+  entry is then exactly the number of entries added after it, per
+  label. The check is never run: extension and transport build its proof
+  from the previous one.
 - **Equality** is on the nose, as for adjustments: same entries in the same
   order with the same payload data. Two payloads with the same value up
   to `names` are different data, as they are in adjustments. No proof in
@@ -483,7 +496,7 @@ nothing above prevents it.
    look-up, extension, transport (injective case), maps; unordered
    contexts and usage vectors on it. `Core/Tele.v`: telescopes, entries
    as payloads, delayed weakenings by count snapshots, look-up,
-   extension, lazy transport.
+   extension, transport (injective case). *Done.*
 2. `All` (unordered, at `Prop`) as the primitive; the relation, `⊆` and
    their lemmas from it (`Core/Context.v`, rewritten); `names` on
    relation goals; STLC on the new contexts.
@@ -502,7 +515,8 @@ nothing above prevents it.
 ## Decisions
 
 1. Unordered contexts whose values mention another sort keep one pending
-   adjustment at the root, as telescopes do.
+   adjustment at the root (it acts on the values, not the keys, so a
+   look-up needs no inverse of it).
 2. `names` reduces relation goals; there is no separate tactic.
 3. Usage environments as Wood and Atkey do them: relational linear maps,
    look-ups quantified over related usages, kits.

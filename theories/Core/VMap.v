@@ -489,6 +489,22 @@ Proof.
   exfalso; apply (Hv x' i'); [congruence|exact Ef'].
 Qed.
 
+(** Transport keeps any property of the values. *)
+Lemma vrename_forall (P : D -> Prop) f m :
+  P vdef -> (forall x i, P (vget m x i)) -> forall y j, P (vget (vrename f m) y j).
+Proof.
+  intros Hd Hm y j; unfold vrename.
+  assert (HL : forall x i a, In (x, i, a) (vsupport m) -> P a)
+    by (intros x i a Hin; apply In_vsupport in Hin as [<- _]; apply Hm).
+  generalize (vsupport m) HL; clear HL; intros L.
+  assert (Hacc : forall y j, P (vget vempty y j)) by (intros; rewrite vget_empty; exact Hd).
+  generalize vempty Hacc; clear Hacc; induction L as [|[[x i] a] L IH]; intros acc Hacc HL; [apply Hacc|].
+  cbn [fold_left]; apply IH; [|intros; eapply HL; right; eassumption].
+  intros y' j'; destruct (f x i) as [[y'' j'']|]; [|apply Hacc].
+  rewrite vget_vupd; destruct (_ && _); [|apply Hacc].
+  apply (HL x i a); left; reflexivity.
+Qed.
+
 End VMap.
 
 Arguments vmap D {_}.

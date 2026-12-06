@@ -154,14 +154,6 @@ Section Morphisms.
 Context {T : nat -> Type} {A : Type}.
 
 (** The variables an adjustment sends to variables. *)
-Lemma apply_var_rename_inv {N M} (σ : adj T N M) (v : var N) (w : var M) :
-  apply_var σ v = Rename w -> rapply (adj_raw σ) (var_raw v) = inl (var_raw w).
-Proof.
-  unfold apply_var; generalize (apply_wf σ v); unfold apply.
-  destruct (rapply (adj_raw σ) (var_raw v)) as [w0|[u ρ]]; intros H E; [|discriminate].
-  injection E as <-; reflexivity.
-Qed.
-
 (** What some context forms do to variables. *)
 Lemma apply_var_weaken {N} x (v : var N) : apply_var (⟦ \ x as _ ⟧ : adj T N N) v = Rename (vshift_free x v).
 Proof.
