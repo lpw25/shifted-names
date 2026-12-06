@@ -170,7 +170,8 @@ rules:
 The transport laws need `σ` to be injective on the context's variables
 (no two entries meet); every adjustment in the examples is (weakening,
 renaming, opening, closing, lifting, singleton substitution).
-Contraction, which is not, is stated through the relation instead.
+Contraction, which is not, is stated through the relation instead
+(decision 7).
 
 ## The relation
 
@@ -504,24 +505,15 @@ nothing above prevents it.
    for telescopes may come later. Environments of semantic values are
    not contexts; they would be adjustments to closed terms, possibly
    later.
+6. Gaps in domains are allowed: a context is a finite map with `option`
+   entries, so `⟦ \ x ⟧ ▹ Γ` (nothing at `x⁰`) is a context, transport is
+   total, and the normal form's tail `σ ▹ Γ` is itself a context.
+7. Contraction is stated only through the relation (`⟦ x¹ := x⁰ ⟧ :
+   Γ & x ~ A & x ~ A ⇒[ren] Γ & x ~ A`). Transport is used only along
+   adjustments injective on the context's entries (weakening, renaming,
+   opening, closing, lifting, singleton substitution), and its laws
+   carry that side condition; there is no collision rule for contexts.
 
 ## Questions
 
-1. Gaps in domains. `⟦ \ x ⟧ ▹ Γ` (`Γ` with its `x`s renamed one up) has
-   no entry at `x⁰`. Should the context type allow that (entries are
-   `option`s, any finite domain: transport is total and the normal form's
-   tail `σ ▹ Γ` is itself a context), or exclude it (each label's
-   entries are `x⁰ … xᵏ` with no holes: every context is one a user could
-   write with `∅` and `&`, but `σ ▹ Γ` is a context only for some `σ`, and
-   the normal form's tail is not one)?
-2. Contraction. Transport moves the entry at `v` to `σ v`. When `σ` sends
-   two variables with entries to the same place (merging `x⁰` and `x¹`,
-   say), the two entries collide, and for contexts there is no good
-   collision rule (for usages there is: add). Either transport is only
-   used where `σ` is injective on the context's entries (every
-   adjustment in the examples is), its laws carrying that side
-   condition, and contraction is only ever stated through the relation
-   (`⟦ x¹ := x⁰ ⟧ ; lren … : Γ & x ~ A & x ~ A ⇒[ren] Γ & x ~ A`); or
-   transport gets a collision rule (keep the inner entry, say) and laws
-   that hold without the side condition only when the colliding values
-   agree.
+None open. Next: the plan above, from step 1.
