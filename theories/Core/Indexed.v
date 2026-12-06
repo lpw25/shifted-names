@@ -227,6 +227,31 @@ Proof.
   injection E as <-; reflexivity.
 Qed.
 
+(** [apply_var] is read off the raw result. *)
+Lemma to_target_apply_var {N M} (a : adj T N M) (v : var N) :
+  rtarget_result (to_target (apply_var a v)) = apply a v.
+Proof. unfold apply_var; generalize (apply_wf a v); destruct (apply a v) as [w|[[K u] ρ]]; reflexivity. Qed.
+
+Lemma apply_var_of {N M} (a : adj T N M) (v : var N) (t : target T M) :
+  apply a v = rtarget_result (to_target t) -> apply_var a v = t.
+Proof.
+  intros E; unfold apply_var; generalize (apply_wf a v); rewrite E; intros H.
+  destruct t as [w|K u ρ]; cbn; f_equal; first [apply var_eq; reflexivity|apply adj_eq; reflexivity].
+Qed.
+
+(** Where [a] renames the named variable [x⁽ⁱ⁾] to a named one. *)
+Definition ren_at {N M} (a : adj T N M) (x : label) (i : nat) : option (label * nat) :=
+  match apply a (fvar x i) with inl (mk_rvar (Some y) j) => Some (y, j) | _ => None end.
+
+Lemma ren_at_some {N M} (a : adj T N M) x i y j :
+  ren_at a x i = Some (y, j) <-> apply_var a (fvar x i) = Rename (fvar y j).
+Proof.
+  split.
+  - unfold ren_at; destruct (apply a (fvar x i)) as [[[y'|] j']|] eqn:E; try discriminate.
+    intros H; injection H as <- <-; apply apply_var_rename, E.
+  - intros E; apply apply_var_rename_inv in E; unfold ren_at, apply; rewrite E; reflexivity.
+Qed.
+
 End Indexed.
 (** ** Context forms
 

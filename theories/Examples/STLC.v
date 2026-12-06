@@ -1,7 +1,7 @@
 (** * The simply typed λ-calculus
 
-    Typing for the λ-calculus of [Lambda.v], with contexts and context
-    morphisms from the library, and the usual metatheory: weakening (along
+    Typing for the λ-calculus of [Lambda.v], with contexts and their
+    relations from the library, and the usual metatheory: weakening (along
     any context morphism), the substitution lemma, and their corollaries.
     Binders are typed in the locally nameless style, by opening with any
     name. *)
@@ -27,48 +27,59 @@ where "Γ ⊢ e ~ A" := (types Γ e A).
 Lemma conv {Γ} e {e' A} : Γ ⊢ e ~ A -> e = e' -> Γ ⊢ e' ~ A.
 Proof. intros H <-; exact H. Qed.
 
-(** ** Weakening, along any context morphism *)
+(** ** Weakening, along any renaming of contexts *)
 
 Theorem weakening {Γ e A} :
-  Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, Γ =[σ]=> Δ -> Δ ⊢ e [σ] ~ A.
+  Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, σ ∷ Γ ⇒[ren] Δ -> Δ ⊢ e [σ] ~ A.
 Proof.
   induction 1 as [Γ v A Hv|Γ k|Γ body A B _ IH|Γ f e A B _ IHf _ IHe]; intros σ Δ Hσ.
   - destruct (Hσ v A Hv) as [w [Ew Hw]]; rewrite subst_tvar_eval, (eval_rename _ _ _ _ _ Ew); constructor; exact Hw.
   - constructor.
   - cbn; constructor; intros x.
-    apply (conv _ (IH x _ _ (ctx_map_under Γ Δ σ x x A Hσ))); names; same_form.
+    apply (conv _ (IH x _ _ (ren_under σ Γ Δ x x A Hσ))); names; same_form.
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
+Qed.
+
+Corollary weakening1 {Γ e A} x B : Γ ⊢ e ~ A -> Γ & x ~ B ⊢ e [⟦ \ x as _ ⟧] ~ A.
+Proof.
+  intros H; apply (conv _ (weakening H _ _ (ren_weaken _ _ _ x B (ren_id Γ)))); names; same_form.
 Qed.
 
 (** ** The substitution lemma *)
 
+(** Where a substitution sends a variable, as a term. *)
+Definition tterm (t : target tm 0) : tm 0 := match t with Rename w => tvar w | Bind u ρ => u [ρ] end.
+
+Lemma subst_tvar_tterm (σ : sub 0 0) v : (tvar v) [σ] = tterm (apply_var σ v).
+Proof. rewrite subst_tvar_eval; reflexivity. Qed.
+
+(** Typing, on where a substitution sends a variable. *)
+Definition typed (Δ : ctx ty) (t : target tm 0) (A : ty) : Prop := Δ ⊢ tterm t ~ A.
+
+Lemma typed_wk : wk_stable typed.
+Proof.
+  intros Δ [w|K u ρ] A y B H; apply (conv _ (weakening1 y B H)); cbn [tterm tout].
+  - rewrite subst_tvar_tterm, apply_var_weaken; reflexivity.
+  - names; same_form.
+Qed.
+
 Theorem substitution {Γ e A} :
-  Γ ⊢ e ~ A ->
-  forall (σ : sub 0 0) Δ, forall_has Γ (fun v B => Δ ⊢ (tvar v) [σ] ~ B) -> Δ ⊢ e [σ] ~ A.
+  Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, σ ∷ Γ ⇒[typed] Δ -> Δ ⊢ e [σ] ~ A.
 Proof.
   induction 1 as [Γ v A Hv|Γ k|Γ body A B _ IH|Γ f e A B _ IHf _ IHe]; intros σ Δ Hσ.
-  - apply Hσ, Hv.
+  - rewrite subst_tvar_tterm; apply Hσ, Hv.
   - constructor.
   - cbn; constructor; intros x.
-    refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); [apply forall_has_cons|names; same_form].
-    + apply (conv (tvar (fvar x 0))); [apply VAR, has_here|names; same_form].
-    + intros y b Hy.
-      apply (conv _ (weakening (Hσ y b Hy) _ _ (ctx_map_weaken _ _ _ x A (ctx_map_id Δ)))).
-      replace (tvar (vshift_free x y)) with ((tvar y) [⟦ \ x as _ ⟧])
-        by (apply subst_tvar_rename, apply_var_weaken); names; same_form.
+    refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); [|names; same_form].
+    apply crel_under; [apply VAR, has_here|apply typed_wk|exact Hσ].
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
 Qed.
 
 (** ** Corollaries *)
 
-Corollary weakening1 {Γ e A} x B : Γ ⊢ e ~ A -> Γ & x ~ B ⊢ e [⟦ \ x as _ ⟧] ~ A.
-Proof.
-  intros H; apply (conv _ (weakening H _ _ (ctx_map_weaken _ _ _ x B (ctx_map_id Γ)))); names; same_form.
-Qed.
-
 Corollary renaming1 {Γ e A} x y B : Γ & x ~ B ⊢ e ~ A -> Γ & y ~ B ⊢ e [⟦ x \ y ⟧] ~ A.
 Proof.
-  intros H; apply (conv _ (weakening H _ _ (ctx_map_under _ _ _ x y B (ctx_map_id Γ)))); names; same_form.
+  intros H; apply (conv _ (weakening H _ _ (ren_under _ _ _ x y B (ren_id Γ)))); names; same_form.
 Qed.
 
 Corollary renaming1' {Γ e A} x y B : Γ & y ~ B ⊢ e [⟦ x \ y ⟧] ~ A -> Γ & x ~ B ⊢ e ~ A.
@@ -79,11 +90,9 @@ Qed.
 
 Corollary substitution1 {Γ e e' A} x B : Γ & x ~ B ⊢ e ~ A -> Γ ⊢ e' ~ B -> Γ ⊢ e [⟦ x := e' ⟧] ~ A.
 Proof.
-  intros He He'; apply (substitution He), forall_has_cons.
-  - apply (conv _ He'); names; same_form.
-  - intros y b Hy; apply (conv (tvar y)); [constructor; exact Hy|].
-    replace (tvar (vshift_free x y)) with ((tvar y) [⟦ \ x as _ ⟧])
-        by (apply subst_tvar_rename, apply_var_weaken); names; same_form.
+  intros He He'; apply (substitution He), crel_single.
+  - apply (conv _ He'); cbn [tterm]; names; same_form.
+  - intros v C Hv; apply VAR, Hv.
 Qed.
 
 (** A binder can be typed by opening with one chosen name. *)

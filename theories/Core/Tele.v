@@ -354,8 +354,7 @@ Qed.
     payloads are stored in the scope of the whole transported telescope.
     The laws need [σ] injective on the entries. *)
 
-Definition tmapf (σ : adj T 0 0) (x : label) (i : nat) : option (label * nat) :=
-  match apply σ (fvar x i) with inl (mk_rvar (Some y) j) => Some (y, j) | _ => None end.
+Definition tmapf (σ : adj T 0 0) : label -> nat -> option (label * nat) := ren_at σ.
 
 Definition tmove (σ : adj T 0 0) (c : counts) (o : option tentry) : option tentry :=
   match o with
@@ -384,12 +383,7 @@ Lemma tget_none Γ x i : tget Γ x i <> None <-> vget (tents Γ) x i <> None.
 Proof. unfold tget; destruct (vget _ x i); split; congruence. Qed.
 
 Lemma tmapf_some σ x i y j : tmapf σ x i = Some (y, j) <-> apply_var σ (fvar x i) = Rename (fvar y j).
-Proof.
-  split.
-  - unfold tmapf; destruct (apply σ (fvar x i)) as [[[y'|] j']|] eqn:E; try discriminate.
-    intros H; injection H as <- <-; apply apply_var_rename, E.
-  - intros E; apply apply_var_rename_inv in E; unfold tmapf, apply; rewrite E; reflexivity.
-Qed.
+Proof. apply ren_at_some. Qed.
 
 Lemma tmapf_vinj σ Γ : tinj σ Γ -> vinj (tmapf σ) (vmapf (tmove σ (tnow Γ)) (tents Γ)).
 Proof.
