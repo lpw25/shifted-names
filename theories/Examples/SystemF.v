@@ -80,19 +80,29 @@ Proof. pose proof ty_laws; pose proof tm_laws; kleisli_syntax. Qed.
 Notation tsub N M := (adj ty N M).
 Notation sub N K K' := (adj (tm N) K K').
 
-(** Each substitution is the user's function along the library's
-    substitution: the form [cbn] and [names] leave, so one notation
-    prints it everywhere.  Parsing spells out what printing leaves
-    implicit. *)
-Notation "A [ a ]" := (kl_ty (@asub _ sysF 0 stt (pair 0 (pair 0 tt)) csF kl_ty _ _ (a : tsub _ _) ty_s) A)
+(** A sort's substitution of its own variables is declared once, by its
+    [Subst] instance (the library's, for that sort of the syntax, the
+    other sorts' scopes given), and written [subst a t]; a substitution
+    of another sort's variables is the user's function along the
+    library's [gsub].  Each is the form [names] leaves; [cbn] unfolds
+    [subst] to the function along [asub], printed the same way.  Parsing
+    spells out what printing leaves implicit. *)
+#[export] Instance ty_subst : Subst ty (@tyvar) := syn_subst sysF_syn 0 (pair 0 (pair 0 tt)).
+#[export] Instance tm_subst K : Subst (tm K) (@tmvar K) := syn_subst sysF_syn 1 (pair K (pair 0 tt)).
+
+Notation "A [ a ]" := (@subst ty _ _ _ _ a A)
   (at level 1, left associativity, only parsing).
 Notation "t {{ a }}" := (kl_tm (@gsub _ sysF 0 stt (pair 0 tt) csF kl_ty _ _ (a : tsub _ _) tm_s (pair 0 (pair _ tt))) t)
   (at level 1, left associativity, only parsing).
-Notation "t [[ a ]]" := (kl_tm (@asub _ sysF 1 stt (pair _ (pair 0 tt)) csF kl_tm _ _ (a : adj (tm _) _ _) tm_s) t)
+Notation "t [[ a ]]" := (@subst (tm _) _ _ _ _ a t)
   (at level 1, left associativity, only parsing).
 (** Under binders [cbn] leaves the substitutions lifted, [up g s],
     printed [⇑ s]; the type substitution [a] of a term at a type in it
     is [narrow (gsub a)], printed [A {{ a }}]. *)
+Notation "A [ a ]" := (@subst ty _ _ _ _ a A)
+  (at level 1, left associativity, format "A  [ a ]", only printing).
+Notation "t [[ a ]]" := (@subst (tm _) _ _ _ _ a t)
+  (at level 1, left associativity, format "t  [[ a ]]", only printing).
 Notation "A [ s ]" := (kl_ty s A)
   (at level 1, left associativity, format "A  [ s ]", only printing).
 Notation "t [[ s ]]" := (kl_tm s t)

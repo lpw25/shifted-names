@@ -275,7 +275,21 @@ level (`v_next`), so nothing is read twice.
    each term of its adjustment.
 4. After `names`, the nodes are written back as the user's functions
    along `asub` and `gsub`, and the law's variables (`tv`) with the
-   user's constructor.
+   user's constructor. A sort's own substitution with a `Subst`
+   instance (`syn_subst`, below) is written back as its `subst`.
+
+A sort's own substitution is declared once, as an instance of
+`NamesLaws.Subst T tv` built by `syn_subst` from the syntax's `Syn`
+instance, the sort and the other sorts' scopes:
+
+    Instance ty_subst : Subst ty (@tyvar) := syn_subst sysF_syn 0 (pair 0 (pair 0 tt)).
+    Instance tm_subst K : Subst (tm K) (@tmvar K) := syn_subst sysF_syn 1 (pair K (pair 0 tt)).
+
+The user's notation `t [a]` is `subst a t`. `names` reads `subst a t`
+as the user's function along `asub` that the instance unfolds to, and
+the context library (`Context.v`, `Tele.v`) finds the variables and the
+laws from `T`. Substitutions of another sort's variables (`{{ a }}`,
+along `gsub`) and maps of payloads (`<&>`) are written as before.
 
 The reader adds no traversal: the normaliser traverses the goal anyway
 (skipping labels, which are most of a goal), and the reader costs it a

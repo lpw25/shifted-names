@@ -202,16 +202,22 @@ context and `V` its values,
 (`crel`, `Core/Context.v`; for a telescope the value is also moved,
 `A [σ]`). As with substitution, the user never sees where `σ` sends a
 variable as data (a renaming or a term with its payload): only the
-term `(var v) [σ]`, which `names` computes. The syntax's variable
-constructor and substitution, with their laws, come from a `SubstLaw`
-found by instance search. The user declares nothing for it: the
-syntax's `Syn` instance is enough. `SingleNames` derives the law for
-every sort (`subst_of_syn`, with the hint `syn_law_tac`). It finds the
-sort whose family is `mkfam idx f` with `T` being `f` at the other
-sorts' scopes (`tm`, or `tm K` in System F), and it states the law with
-the user's constructor and function, written as the user's notations
-elaborate them. Goals therefore read `(tvar v) [σ]`, and rewriting with
-hypotheses from the relation matches the user's own terms.
+term `(var v) [σ]`, which `names` computes. The syntax's variables and
+substitution, with their laws, come from the sort's `Subst T tv`
+instance (`Core/NamesLaws.v`), found from the term family `T`. This is
+the instance the user declares anyway, to write `t [a]` (which is
+`subst a t`):
+
+    (* Lambda *)
+    Instance tm_subst : Subst tm (@tvar) := syn_subst lam_syn 0 (pair 0 tt).
+    (* System F: terms at type scope K, sort 1 *)
+    Instance tm_subst K : Subst (tm K) (@tmvar K) := syn_subst sysF_syn 1 (pair K (pair 0 tt)).
+
+`syn_subst` takes the syntax's `Syn` instance, the sort and the other
+sorts' scopes, and packages the library's substitution of that sort
+with its laws. Goals therefore read `(tvar v) [σ]`, `names` leaves its
+results as `subst`, and rewriting with hypotheses from the relation
+matches the user's own terms.
 
 Two judgements cover the uses:
 

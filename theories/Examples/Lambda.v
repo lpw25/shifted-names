@@ -58,11 +58,13 @@ Proof. pose proof tm_laws; kleisli_syntax. Qed.
 Notation sub N M := (adj tm N M).
 
 Declare Scope tm_scope.
-(** [t [a]] is [kl] along the library's substitution [asub a]: the form
-    [cbn] and [names] leave, so one notation prints it everywhere.
-    Parsing spells out what printing leaves implicit. *)
-Notation "t [ a ]" := (kl (@asub _ lamS 0 stt (pair 0 tt) csL kl _ _ (a : sub _ _) tm_s) t)
-  (at level 1, left associativity, only parsing) : tm_scope.
+(** The sort's substitution, declared once: the library's, for the
+    syntax's sort [0] (the scopes of other sorts, here none, given).
+    [t [a]] is [subst a t], the form [names] leaves; [cbn] unfolds it to
+    [kl] along the library's [asub a], printed the same way. *)
+#[export] Instance tm_subst : Subst tm (@tvar) := syn_subst lam_syn 0 (pair 0 tt).
+Notation "t [ a ]" := (@subst tm _ _ _ _ a t)
+  (at level 1, left associativity, format "t  [ a ]") : tm_scope.
 Open Scope tm_scope.
 (** Under binders [cbn] leaves the substitution lifted, [up 0 (asub a)],
     printed [⇑ a]: [tlam b] becomes [tlam (b [⇑ a])]. *)

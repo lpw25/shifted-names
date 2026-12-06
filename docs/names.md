@@ -56,7 +56,10 @@ goal, and its output needs nothing from the steps before it.
    `FL` (`Names.FamLaw`: `fl_rel`, `fl_id`, `fl_comp`; the library's
    `gfam_law`), and why it is that node:
    - the user's function along `asub` or `gsub` is its node by
-     conversion, at the function's own family;
+     conversion, at the function's own family; so is a sort's declared
+     substitution `subst a t` (`NamesLaws.Subst`, an instance built by
+     `syn_subst`), read as the function along `asub` its instance
+     unfolds to;
    - a variable of a passive sort under one is the variable;
    - what `cbn` leaves under binders (the function along `up`s of a
      `gsub`, along `narrow f`, which `on` leaves, a variable's `var_at`,
@@ -161,7 +164,10 @@ goal, and its output needs nothing from the steps before it.
    has the `Syn` tuple's function and the signature's family where the
    user wrote their own; `user_funs` reads those off (`kl`, `tm_s`), so
    the result is the user's function along `asub` or `gsub`, the form
-   the notations print. What step 3
+   the notations print. When the sort has a `Subst` instance for that
+   substitution, the body is its `subst` instead (`Names.sub_render`,
+   which `SingleNames` sets), so results read `t [a]` as the user's
+   notation elaborates it. What step 3
    rewrites to it already builds this way. A
    materialised term under a shared definition's binder is in the
    syntax's form too; step 3 reads it back as a node (`as_node`), so a

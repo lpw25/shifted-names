@@ -1511,11 +1511,18 @@ Ltac2 rec user_funs (c : constr) : constr :=
   | None => Constr.Unsafe.map user_funs c
   end.
 
+(** A sort's substitution as the user declared it ([SingleNames]): for
+    [lsub …], its body under [N M a t], when it has one. *)
+Ltac2 mutable sub_render : constr -> constr option := fun _ => None.
+
 (** [sub]'s body under its four binders, [N M a t]: the constant
     unfolded, a syntax's ([lsub], [gfsub]) with the user's functions
-    ([user_funs]). *)
+    ([user_funs]), or as the user declared it ([sub_render]). *)
 Ltac2 sub_body (sub : constr) : constr option :=
   let (h, _) := split_app sub in
+  match (if Constr.equal h constr:(@SingleNamesLaws.lsub) then sub_render sub else None) with
+  | Some b => Some b
+  | None =>
   match Constr.Unsafe.kind h with
   | Constr.Unsafe.Constant k _ =>
       let rec strip n c := if Int.equal n 0 then Some c else
@@ -1525,6 +1532,7 @@ Ltac2 sub_body (sub : constr) : constr option :=
       then (match b with Some b => Some (user_funs b) | None => None end)
       else b
   | _ => None
+  end
   end.
 
 (** A substitution node ([cs] is [@csubst]). *)

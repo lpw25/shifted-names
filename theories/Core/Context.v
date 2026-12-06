@@ -215,64 +215,62 @@ End Adjust.
 
 (** ** Relations along adjustments
 
-    The syntax's variables [tv] and substitution [sub] come with their
-    laws [L], found by instance search.  [σ ∷ Γ ⇒[ P ] Δ] says that [P]
+    The syntax's variables [tv] and substitution [subst] come with their
+    laws, from its [Subst] instance, found from [T].  [σ ∷ Γ ⇒[ P ] Δ] says that [P]
     accepts each variable of [Γ] substituted by [σ], against [Δ] at its
     value. *)
 
-Definition crel {T : nat -> Type} {tv : forall K, var K -> T K} {sub : forall N M, adj T N M -> T N -> T M}
-  {L : SubstLaw T tv sub} {V : Type} (P : ctx V -> T 0 -> V -> Prop) (σ : adj T 0 0) (Γ Δ : ctx V) : Prop :=
-  All Γ (fun v A => P Δ (sub 0 0 σ (tv 0 v)) A).
+Definition crel {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type} (P : ctx V -> T 0 -> V -> Prop) (σ : adj T 0 0) (Γ Δ : ctx V) : Prop :=
+  All Γ (fun v A => P Δ (subst σ (tv 0 v)) A).
 
 (** The renaming judgement: a variable of [Δ] with the value. *)
-Definition ren {T : nat -> Type} {tv : forall K, var K -> T K} {sub : forall N M, adj T N M -> T N -> T M}
-  {L : SubstLaw T tv sub} {V : Type} (Δ : ctx V) (t : T 0) (A : V) : Prop :=
+Definition ren {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type} (Δ : ctx V) (t : T 0) (A : V) : Prop :=
   exists w, t = tv 0 w /\ has Δ w A.
 
 (** [P] is stable under weakening by an entry. *)
-Definition wk_stable {T : nat -> Type} {tv : forall K, var K -> T K} {sub : forall N M, adj T N M -> T N -> T M}
-  {L : SubstLaw T tv sub} {V : Type} (P : ctx V -> T 0 -> V -> Prop) : Prop :=
-  forall Δ t A y B, P Δ t A -> P (ctx_cons Δ y B) (sub 0 0 ⟦ \ y as _ ⟧ t) A.
+Definition wk_stable {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type} (P : ctx V -> T 0 -> V -> Prop) : Prop :=
+  forall Δ t A y B, P Δ t A -> P (ctx_cons Δ y B) (subst ⟦ \ y as _ ⟧ t) A.
 
 Section Relations.
 
-Context {T : nat -> Type} {tv : forall K, var K -> T K} {sub : forall N M, adj T N M -> T N -> T M}
-  {L : SubstLaw T tv sub} {V : Type}.
+Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}.
+
+Local Notation L := (@subst_law T tv Sb).
 
 Implicit Types (Γ Δ : ctx V) (A B : V) (σ : adj T 0 0) (P : ctx V -> T 0 -> V -> Prop).
 
 (** A variable substituted is read off where the adjustment sends it. *)
 Lemma sub_tv_same {N M} (a a' : adj T N M) v v' :
-  apply_var a v = apply_var a' v' -> sub N M a (tv N v) = sub N M a' (tv N v').
+  apply_var a v = apply_var a' v' -> subst a (tv N v) = subst a' (tv N v').
 Proof. intros E; rewrite !(sl_var _ _ _ L); unfold Indexed.eval; rewrite E; reflexivity. Qed.
 
-Lemma sub_tv_rename {N M} (a : adj T N M) v w : apply_var a v = Rename w -> sub N M a (tv N v) = tv M w.
+Lemma sub_tv_rename {N M} (a : adj T N M) v w : apply_var a v = Rename w -> subst a (tv N v) = tv M w.
 Proof. intros E; rewrite (sl_var _ _ _ L); unfold Indexed.eval; rewrite E; reflexivity. Qed.
 
-Lemma sub_tv_bind {N M K} (a : adj T N M) v (u : T K) ρ : apply_var a v = Bind u ρ -> sub N M a (tv N v) = sub K M ρ u.
+Lemma sub_tv_bind {N M K} (a : adj T N M) v (u : T K) ρ : apply_var a v = Bind u ρ -> subst a (tv N v) = subst ρ u.
 Proof. intros E; rewrite (sl_var _ _ _ L); unfold Indexed.eval; rewrite E; reflexivity. Qed.
 
-Lemma ren_wk : wk_stable (L := L) (V := V) ren.
+Lemma ren_wk : wk_stable (Sb := Sb) (V := V) ren.
 Proof.
   intros Δ t A y B [w [-> Hw]]; exists (vshift_free y w); split; [|apply has_shift, Hw].
   apply sub_tv_rename, apply_var_weaken.
 Qed.
 
 Lemma crel_impl P Q σ Γ Δ :
-  crel (L := L) P σ Γ Δ -> (forall t A, P Δ t A -> Q Δ t A) -> crel (L := L) Q σ Γ Δ.
+  crel (Sb := Sb) P σ Γ Δ -> (forall t A, P Δ t A -> Q Δ t A) -> crel (Sb := Sb) Q σ Γ Δ.
 Proof. intros H1 H2; apply (All_impl _ _ _ H1); intros v A; apply H2. Qed.
 
 #[local] Transparent identity out_free in_free cform cform_id.
 
-Theorem crel_id P Γ : (forall v A, has Γ v A -> P Γ (tv 0 v) A) -> crel (L := L) P identity Γ Γ.
+Theorem crel_id P Γ : (forall v A, has Γ v A -> P Γ (tv 0 v) A) -> crel (Sb := Sb) P identity Γ Γ.
 Proof. intros H v A Hv; rewrite (sl_id _ _ _ L); apply H, Hv. Qed.
 
-Corollary ren_id Γ : crel (L := L) ren identity Γ Γ.
+Corollary ren_id Γ : crel (Sb := Sb) ren identity Γ Γ.
 Proof. apply crel_id; intros v A H; exists v; split; [reflexivity|exact H]. Qed.
 
 (** Weakening the target by a new innermost [y]. *)
 Theorem crel_weaken P σ Γ Δ y B :
-  wk_stable (L := L) P -> crel (L := L) P σ Γ Δ -> crel (L := L) P ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (ctx_cons Δ y B).
+  wk_stable (Sb := Sb) P -> crel (Sb := Sb) P σ Γ Δ -> crel (Sb := Sb) P ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (ctx_cons Δ y B).
 Proof.
   intros Hw H v A Hv; change ⟦ | Γ \ y as _ | Γ[σ] ⟧ with (out_free y σ).
   rewrite out_free_compose, <- (sl_comp _ _ _ L); apply Hw, H, Hv.
@@ -280,8 +278,8 @@ Qed.
 
 (** Going under a binder, [x] in the source and [y] in the target. *)
 Theorem crel_under P σ Γ Δ x y A :
-  P (ctx_cons Δ y A) (tv 0 (fvar y 0)) A -> wk_stable (L := L) P ->
-  crel (L := L) P σ Γ Δ -> crel (L := L) P ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y A).
+  P (ctx_cons Δ y A) (tv 0 (fvar y 0)) A -> wk_stable (Sb := Sb) P ->
+  crel (Sb := Sb) P σ Γ Δ -> crel (Sb := Sb) P ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y A).
 Proof.
   intros H0 Hw H; change ⟦ x | Γ \ y | Γ[σ] ⟧ with (in_free x (Rename (fvar y 0)) (out_free y σ)).
   apply All_cons; split.
@@ -291,16 +289,16 @@ Proof.
 Qed.
 
 Corollary ren_under σ Γ Δ x y A :
-  crel (L := L) ren σ Γ Δ -> crel (L := L) ren ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y A).
+  crel (Sb := Sb) ren σ Γ Δ -> crel (Sb := Sb) ren ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y A).
 Proof. apply crel_under; [exists (fvar y 0); split; [reflexivity|apply has_here]|apply ren_wk]. Qed.
 
 Corollary ren_weaken σ Γ Δ y B :
-  crel (L := L) ren σ Γ Δ -> crel (L := L) ren ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (ctx_cons Δ y B).
+  crel (Sb := Sb) ren σ Γ Δ -> crel (Sb := Sb) ren ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (ctx_cons Δ y B).
 Proof. apply crel_weaken, ren_wk. Qed.
 
 (** A singleton substitution. *)
 Theorem crel_single P Γ x A (u : T 0) :
-  P Γ u A -> (forall v B, has Γ v B -> P Γ (tv 0 v) B) -> crel (L := L) P ⟦ x := u ⟧ (ctx_cons Γ x A) Γ.
+  P Γ u A -> (forall v B, has Γ v B -> P Γ (tv 0 v) B) -> crel (Sb := Sb) P ⟦ x := u ⟧ (ctx_cons Γ x A) Γ.
 Proof.
   intros H0 H; change (⟦ x := u ⟧ : adj T 0 0) with (in_free x (Bind u identity) (@identity T 0)).
   apply All_cons; split.
@@ -312,15 +310,15 @@ Qed.
 (** *** Splitting over entries, for [names] *)
 
 Theorem crel_cons_intro P σ Γ Δ x A :
-  P Δ (sub 0 0 σ (tv 0 (fvar x 0))) A -> crel (L := L) P (compose σ ⟦ \ x as _ ⟧) Γ Δ ->
-  crel (L := L) P σ (ctx_cons Γ x A) Δ.
+  P Δ (subst σ (tv 0 (fvar x 0))) A -> crel (Sb := Sb) P (compose σ ⟦ \ x as _ ⟧) Γ Δ ->
+  crel (Sb := Sb) P σ (ctx_cons Γ x A) Δ.
 Proof.
   intros H0 H; apply All_cons; split; [exact H0|].
   intros v B Hv; rewrite (sub_tv_same _ (compose σ ⟦ \ x as _ ⟧) _ v) by (symmetry; apply apply_var_compose_weaken).
   apply H, Hv.
 Qed.
 
-Theorem crel_empty P σ Δ : crel (L := L) P σ ctx_empty Δ.
+Theorem crel_empty P σ Δ : crel (Sb := Sb) P σ ctx_empty Δ.
 Proof. apply All_empty. Qed.
 
 (** *** Transport and the renaming relation say the same, for a [σ] that
@@ -329,7 +327,7 @@ Proof. apply All_empty. Qed.
 Theorem incl_ctrans σ Γ Δ :
   (forall w w' : var 0, tv 0 w = tv 0 w' -> w = w') ->
   cinj σ Γ -> All Γ (fun v _ => exists w, apply_var σ v = Rename w) ->
-  incl (ctrans σ Γ) Δ <-> crel (L := L) ren σ Γ Δ.
+  incl (ctrans σ Γ) Δ <-> crel (Sb := Sb) ren σ Γ Δ.
 Proof.
   intros Htv Hi Hr; split.
   - intros H v A Hv; destruct (Hr v A Hv) as [w E]; exists w; split; [apply sub_tv_rename, E|].

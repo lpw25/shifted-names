@@ -119,17 +119,23 @@ Proof. pose proof val_laws; kleisli_syntax. Qed.
 Notation vsub N M := (adj val N M).
 
 Declare Scope cbpv_scope.
-(** Each substitution is the user's function along the library's
-    substitution: the form [cbn] and [names] leave, so one notation
-    prints it everywhere.  Parsing spells out what printing leaves
-    implicit. *)
-Notation "v [ a ]" := (kl_val (@asub _ cbS 0 stt (pair 0 tt) csC kl_val _ _ (a : vsub _ _) val_s) v)
+(** A sort's substitution of its own variables is declared once, by its
+    [Subst] instance (the library's, for that sort of the syntax, the
+    other sorts' scopes given), and written [subst a t]; a substitution
+    of another sort's variables is the user's function along the
+    library's [gsub].  Each is the form [names] leaves; [cbn] unfolds
+    [subst] to the function along [asub], printed the same way.  Parsing
+    spells out what printing leaves implicit. *)
+#[export] Instance val_subst : Subst val (@vvar) := syn_subst cbpv_syn 0 (pair 0 tt).
+
+Notation "v [ a ]" := (@subst val _ _ _ _ a v)
   (at level 1, left associativity, only parsing) : cbpv_scope.
 Notation "c {{ a }}" := (kl_comp (@gsub _ cbS 0 stt (pair 0 tt) csC kl_val _ _ (a : vsub _ _) comp_s (pair 0 tt)) c)
   (at level 1, left associativity, only parsing) : cbpv_scope.
 Open Scope cbpv_scope.
 (** Under binders [cbn] leaves the substitution lifted, [up 0 s],
     printed [⇑ s]. *)
+Notation "v [ a ]" := (@subst val _ _ _ _ a v) (at level 1, left associativity, format "v  [ a ]", only printing).
 Notation "v [ s ]" := (kl_val s v) (at level 1, left associativity, format "v  [ s ]", only printing).
 Notation "c {{ s }}" := (kl_comp s c) (at level 1, left associativity, format "c  {{ s }}", only printing).
 Notation "⇑ s" := (up 0 s) (at level 9, s at level 9, format "⇑ s", only printing).

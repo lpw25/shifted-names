@@ -109,15 +109,21 @@ Notation tsub R N M := (adj (ty R) N M).
 Notation sub R N K K' := (adj (tm R N) K K').
 
 Declare Scope rg_scope.
-(** Each substitution is the user's function along the library's
-    substitution: the form [cbn] and [names] leave, so one notation
-    prints it everywhere.  Parsing spells out what printing leaves
-    implicit. *)
-Notation "A [ a ]" := (kl_ty (@asub _ rgS 1 stt (pair _ (pair 0 (pair 0 tt))) csR kl_ty _ _ (a : adj (ty _) _ _) ty_s) A)
+(** A sort's substitution of its own variables is declared once, by its
+    [Subst] instance (the library's, for that sort of the syntax, the
+    other sorts' scopes given), and written [subst a t]; a substitution
+    of another sort's variables is the user's function along the
+    library's [gsub].  Each is the form [names] leaves; [cbn] unfolds
+    [subst] to the function along [asub], printed the same way.  Parsing
+    spells out what printing leaves implicit. *)
+#[export] Instance ty_subst R : Subst (ty R) (@tyvar R) := syn_subst rg_syn 1 (pair R (pair 0 (pair 0 tt))).
+#[export] Instance tm_subst R N : Subst (tm R N) (@tmvar R N) := syn_subst rg_syn 2 (pair R (pair N (pair 0 tt))).
+
+Notation "A [ a ]" := (@subst (ty _) _ _ _ _ a A)
   (at level 1, left associativity, only parsing) : rg_scope.
 Notation "A ⦃ r ⦄" := (kl_ty (@gsub _ rgS 0 stt (pair 0 tt) csR kl_rg _ _ (r : rsub _ _) ty_s (pair 0 (pair _ tt))) A)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t [[ a ]]" := (kl_tm (@asub _ rgS 2 stt (pair _ (pair _ (pair 0 tt))) csR kl_tm _ _ (a : adj (tm _ _) _ _) tm_s) t)
+Notation "t [[ a ]]" := (@subst (tm _ _) _ _ _ _ a t)
   (at level 1, left associativity, only parsing) : rg_scope.
 Notation "t {{ a }}" := (kl_tm (@gsub _ rgS 1 stt (pair _ (pair 0 tt)) csR kl_ty _ _ (a : adj (ty _) _ _) tm_s (pair 0 (pair 0 (pair _ tt)))) t)
   (at level 1, left associativity, only parsing) : rg_scope.
@@ -128,6 +134,8 @@ Open Scope rg_scope.
     printed [⇑ s]; a substitution of a term or type at a type or region
     in it is narrowed, [narrow s], printed [↓ s] (and the usual way when
     [s] is the user's: [A {{ a }}], [A ⦃ r ⦄], [ρ ⦃ r ⦄]). *)
+Notation "A [ a ]" := (@subst (ty _) _ _ _ _ a A) (at level 1, left associativity, format "A  [ a ]", only printing).
+Notation "t [[ a ]]" := (@subst (tm _ _) _ _ _ _ a t) (at level 1, left associativity, format "t  [[ a ]]", only printing).
 Notation "A [ s ]" := (kl_ty s A) (at level 1, left associativity, format "A  [ s ]", only printing).
 Notation "t [[ s ]]" := (kl_tm s t) (at level 1, left associativity, format "t  [[ s ]]", only printing).
 Notation "ρ ⦃ s ⦄" := (kl_rg s ρ) (at level 1, left associativity, format "ρ  ⦃ s ⦄", only printing).
