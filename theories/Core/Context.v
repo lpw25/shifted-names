@@ -15,7 +15,7 @@
     singleton substitution, and transport along injective renamings. *)
 
 From Stdlib Require Import List String Bool StrictProp Arith Lia PArith.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed VMap.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed VMap NamesLaws.
 Import ListNotations.
 
 Notation ctx V := (vmap (option V)).
@@ -110,36 +110,13 @@ Notation "Γ & x ~ a" := (ctx_cons Γ x a) (at level 50, left associativity) : c
 Notation "Γ ∋ v ~ a" := (has Γ v a) (at level 60, v at next level).
 Notation "Γ ⊆ Δ" := (incl Γ Δ) (at level 70) : ctx_scope.
 
-(** ** Relations along adjustments *)
+(** ** What some adjustments do to variables *)
 
-Section Relations.
+Section Adjust.
 
 Context {T : nat -> Type} {V : Type}.
 
 Implicit Types (Γ Δ : ctx V) (A B : V) (σ : adj T 0 0).
-
-(** [σ ∷ Γ ⇒[ P ] Δ]: [P] accepts where [σ] sends each variable of [Γ],
-    against [Δ] at its value. *)
-Definition crel (P : ctx V -> target T 0 -> V -> Prop) σ Γ Δ : Prop :=
-  All Γ (fun v A => P Δ (apply_var σ v) A).
-
-(** The renaming judgement: a variable of [Δ] with the value. *)
-Definition ren Δ (t : target T 0) A : Prop := exists w, t = Rename w /\ has Δ w A.
-
-(** A target, seen past a new innermost [y]. *)
-Definition tout {M} (y : label) (t : target T M) : target T M :=
-  match t with Rename w => Rename (vshift_free y w) | Bind u ρ => Bind u ⟦ | Γ \ y as _ | Γ[ρ] ⟧ end.
-
-(** [P] is stable under weakening by an entry. *)
-Definition wk_stable (P : ctx V -> target T 0 -> V -> Prop) : Prop :=
-  forall Δ t A y B, P Δ t A -> P (ctx_cons Δ y B) (tout y t) A.
-
-Lemma ren_wk : wk_stable ren.
-Proof. intros Δ t A y B [w [-> Hw]]; exists (vshift_free y w); split; [reflexivity|apply has_shift, Hw]. Qed.
-
-Lemma crel_impl (P Q : ctx V -> target T 0 -> V -> Prop) σ Γ Δ :
-  crel P σ Γ Δ -> (forall t A, P Δ t A -> Q Δ t A) -> crel Q σ Γ Δ.
-Proof. intros H1 H2; apply (All_impl _ _ _ H1); intros v A; apply H2. Qed.
 
 #[local] Transparent identity out_free in_free cform cform_id.
 
@@ -148,16 +125,17 @@ Proof. intros H1 H2; apply (All_impl _ _ _ H1); intros v A; apply H2. Qed.
 Lemma apply_var_identity {N} (v : var N) : apply_var (@identity T N) v = Rename v.
 Proof. apply apply_var_rename; cbn [adj_raw identity]; apply rapply_identity. Qed.
 
-Lemma apply_var_out_free {N M} y (σ : adj T N M) v : apply_var (out_free y σ) v = tout y (apply_var σ v).
+(** [out_free y σ] is [σ] then the weakening past [y]. *)
+Lemma out_free_compose {N M} y (σ : adj T N M) : out_free y σ = compose ⟦ \ y as _ ⟧ σ.
 Proof.
-  apply apply_var_of; unfold apply; cbn [adj_raw out_free]; rewrite rapply_push_outer.
-  fold (apply σ v); rewrite <- to_target_apply_var; destruct (apply_var σ v); reflexivity.
+  apply adj_eq; change (adj_raw (⟦ \ y as _ ⟧ : adj T M M)) with (rpush_outer (Some y) (@ridentity (sigT T))).
+  cbn [adj_raw out_free compose]; apply rpush_outer_as_compose.
 Qed.
 
 Lemma apply_var_weaken {N} x (v : var N) : apply_var (⟦ \ x as _ ⟧ : adj T N N) v = Rename (vshift_free x v).
 Proof.
-  change (⟦ \ x as _ ⟧ : adj T N N) with (out_free x (@identity T N)).
-  rewrite apply_var_out_free, apply_var_identity; reflexivity.
+  apply apply_var_rename; change (adj_raw (⟦ \ x as _ ⟧ : adj T N N)) with (rpush_outer (Some x) (@ridentity (sigT T))).
+  rewrite rapply_push_outer, rapply_identity; reflexivity.
 Qed.
 
 Lemma apply_var_in_free_here {N M} x (t : target T M) (σ : adj T N M) :
@@ -179,54 +157,6 @@ Proof.
   - rewrite unshift_shift_rvar, to_target_apply_var; reflexivity.
 Qed.
 
-(** *** The lemmas *)
-
-Theorem crel_id (P : ctx V -> target T 0 -> V -> Prop) Γ :
-  (forall v A, has Γ v A -> P Γ (Rename v) A) -> crel P identity Γ Γ.
-Proof. intros H v A Hv; rewrite apply_var_identity; apply H, Hv. Qed.
-
-Corollary ren_id Γ : crel ren identity Γ Γ.
-Proof. apply crel_id; intros v A H; exists v; split; [reflexivity|exact H]. Qed.
-
-(** Weakening the target by a new innermost [y]. *)
-Theorem crel_weaken (P : ctx V -> target T 0 -> V -> Prop) σ Γ Δ y B :
-  wk_stable P -> crel P σ Γ Δ -> crel P ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (ctx_cons Δ y B).
-Proof.
-  intros Hw H v A Hv; change ⟦ | Γ \ y as _ | Γ[σ] ⟧ with (out_free y σ).
-  rewrite apply_var_out_free; apply Hw, H, Hv.
-Qed.
-
-(** Going under a binder, [x] in the source and [y] in the target. *)
-Theorem crel_under (P : ctx V -> target T 0 -> V -> Prop) σ Γ Δ x y A :
-  P (ctx_cons Δ y A) (Rename (fvar y 0)) A -> wk_stable P ->
-  crel P σ Γ Δ -> crel P ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y A).
-Proof.
-  intros H0 Hw H; change ⟦ x | Γ \ y | Γ[σ] ⟧ with (in_free x (Rename (fvar y 0)) (out_free y σ)).
-  apply All_cons; split.
-  - rewrite apply_var_in_free_here; exact H0.
-  - intros v B Hv; rewrite apply_var_in_free_shift, apply_var_out_free; apply Hw, H, Hv.
-Qed.
-
-Corollary ren_under σ Γ Δ x y A :
-  crel ren σ Γ Δ -> crel ren ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y A).
-Proof. apply crel_under; [exists (fvar y 0); split; [reflexivity|apply has_here]|apply ren_wk]. Qed.
-
-Corollary ren_weaken σ Γ Δ y B : crel ren σ Γ Δ -> crel ren ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (ctx_cons Δ y B).
-Proof. apply crel_weaken, ren_wk. Qed.
-
-(** A singleton substitution. *)
-Theorem crel_single (P : ctx V -> target T 0 -> V -> Prop) Γ x A (u : T 0) :
-  P Γ (Bind u identity) A -> (forall v B, has Γ v B -> P Γ (Rename v) B) ->
-  crel P ⟦ x := u ⟧ (ctx_cons Γ x A) Γ.
-Proof.
-  intros H0 H; change (⟦ x := u ⟧ : adj T 0 0) with (in_free x (Bind u identity) (@identity T 0)).
-  apply All_cons; split.
-  - rewrite apply_var_in_free_here; exact H0.
-  - intros v B Hv; rewrite apply_var_in_free_shift, apply_var_identity; apply H, Hv.
-Qed.
-
-(** *** Splitting over entries, for [names] *)
-
 Lemma apply_var_compose_weaken x σ (v : var 0) :
   apply_var (compose σ ⟦ \ x as _ ⟧) v = apply_var σ (vshift_free x v).
 Proof.
@@ -235,16 +165,6 @@ Proof.
   change (shift_rvar (mk_rvar (Some x) 0) (var_raw v)) with (var_raw (vshift_free x v)).
   fold (apply σ (vshift_free x v)); rewrite to_target_apply_var; reflexivity.
 Qed.
-
-Theorem crel_cons_intro (P : ctx V -> target T 0 -> V -> Prop) σ Γ Δ x A :
-  P Δ (apply_var σ (fvar x 0)) A -> crel P (compose σ ⟦ \ x as _ ⟧) Γ Δ -> crel P σ (ctx_cons Γ x A) Δ.
-Proof.
-  intros H0 H; apply All_cons; split; [exact H0|].
-  intros v B Hv; rewrite <- apply_var_compose_weaken; apply H, Hv.
-Qed.
-
-Theorem crel_empty (P : ctx V -> target T 0 -> V -> Prop) σ Δ : crel P σ ctx_empty Δ.
-Proof. apply All_empty. Qed.
 
 (** *** Transport along a renaming: [σ ▹ Γ]
 
@@ -291,16 +211,132 @@ Proof.
     apply ren_at_some, Ev.
 Qed.
 
-(** Transport and the renaming relation say the same, for a [σ] that
-    renames every entry. *)
-Theorem incl_ctrans σ Γ Δ : cinj σ Γ -> All Γ (fun v _ => exists w, apply_var σ v = Rename w) ->
-  incl (ctrans σ Γ) Δ <-> crel ren σ Γ Δ.
+End Adjust.
+
+(** ** Relations along adjustments
+
+    The syntax's variables [tv] and substitution [sub] come with their
+    laws [L], found by instance search.  [σ ∷ Γ ⇒[ P ] Δ] says that [P]
+    accepts each variable of [Γ] substituted by [σ], against [Δ] at its
+    value. *)
+
+Definition crel {T : nat -> Type} {tv : forall K, var K -> T K} {sub : forall N M, adj T N M -> T N -> T M}
+  {L : SubstLaw T tv sub} {V : Type} (P : ctx V -> T 0 -> V -> Prop) (σ : adj T 0 0) (Γ Δ : ctx V) : Prop :=
+  All Γ (fun v A => P Δ (sub 0 0 σ (tv 0 v)) A).
+
+(** The renaming judgement: a variable of [Δ] with the value. *)
+Definition ren {T : nat -> Type} {tv : forall K, var K -> T K} {sub : forall N M, adj T N M -> T N -> T M}
+  {L : SubstLaw T tv sub} {V : Type} (Δ : ctx V) (t : T 0) (A : V) : Prop :=
+  exists w, t = tv 0 w /\ has Δ w A.
+
+(** [P] is stable under weakening by an entry. *)
+Definition wk_stable {T : nat -> Type} {tv : forall K, var K -> T K} {sub : forall N M, adj T N M -> T N -> T M}
+  {L : SubstLaw T tv sub} {V : Type} (P : ctx V -> T 0 -> V -> Prop) : Prop :=
+  forall Δ t A y B, P Δ t A -> P (ctx_cons Δ y B) (sub 0 0 ⟦ \ y as _ ⟧ t) A.
+
+Section Relations.
+
+Context {T : nat -> Type} {tv : forall K, var K -> T K} {sub : forall N M, adj T N M -> T N -> T M}
+  {L : SubstLaw T tv sub} {V : Type}.
+
+Implicit Types (Γ Δ : ctx V) (A B : V) (σ : adj T 0 0) (P : ctx V -> T 0 -> V -> Prop).
+
+(** A variable substituted is read off where the adjustment sends it. *)
+Lemma sub_tv_same {N M} (a a' : adj T N M) v v' :
+  apply_var a v = apply_var a' v' -> sub N M a (tv N v) = sub N M a' (tv N v').
+Proof. intros E; rewrite !(sl_var _ _ _ L); unfold Indexed.eval; rewrite E; reflexivity. Qed.
+
+Lemma sub_tv_rename {N M} (a : adj T N M) v w : apply_var a v = Rename w -> sub N M a (tv N v) = tv M w.
+Proof. intros E; rewrite (sl_var _ _ _ L); unfold Indexed.eval; rewrite E; reflexivity. Qed.
+
+Lemma sub_tv_bind {N M K} (a : adj T N M) v (u : T K) ρ : apply_var a v = Bind u ρ -> sub N M a (tv N v) = sub K M ρ u.
+Proof. intros E; rewrite (sl_var _ _ _ L); unfold Indexed.eval; rewrite E; reflexivity. Qed.
+
+Lemma ren_wk : wk_stable (L := L) (V := V) ren.
 Proof.
-  intros Hi Hr; split.
-  - intros H v A Hv; destruct (Hr v A Hv) as [w E]; exists w; split; [exact E|].
+  intros Δ t A y B [w [-> Hw]]; exists (vshift_free y w); split; [|apply has_shift, Hw].
+  apply sub_tv_rename, apply_var_weaken.
+Qed.
+
+Lemma crel_impl P Q σ Γ Δ :
+  crel (L := L) P σ Γ Δ -> (forall t A, P Δ t A -> Q Δ t A) -> crel (L := L) Q σ Γ Δ.
+Proof. intros H1 H2; apply (All_impl _ _ _ H1); intros v A; apply H2. Qed.
+
+#[local] Transparent identity out_free in_free cform cform_id.
+
+Theorem crel_id P Γ : (forall v A, has Γ v A -> P Γ (tv 0 v) A) -> crel (L := L) P identity Γ Γ.
+Proof. intros H v A Hv; rewrite (sl_id _ _ _ L); apply H, Hv. Qed.
+
+Corollary ren_id Γ : crel (L := L) ren identity Γ Γ.
+Proof. apply crel_id; intros v A H; exists v; split; [reflexivity|exact H]. Qed.
+
+(** Weakening the target by a new innermost [y]. *)
+Theorem crel_weaken P σ Γ Δ y B :
+  wk_stable (L := L) P -> crel (L := L) P σ Γ Δ -> crel (L := L) P ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (ctx_cons Δ y B).
+Proof.
+  intros Hw H v A Hv; change ⟦ | Γ \ y as _ | Γ[σ] ⟧ with (out_free y σ).
+  rewrite out_free_compose, <- (sl_comp _ _ _ L); apply Hw, H, Hv.
+Qed.
+
+(** Going under a binder, [x] in the source and [y] in the target. *)
+Theorem crel_under P σ Γ Δ x y A :
+  P (ctx_cons Δ y A) (tv 0 (fvar y 0)) A -> wk_stable (L := L) P ->
+  crel (L := L) P σ Γ Δ -> crel (L := L) P ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y A).
+Proof.
+  intros H0 Hw H; change ⟦ x | Γ \ y | Γ[σ] ⟧ with (in_free x (Rename (fvar y 0)) (out_free y σ)).
+  apply All_cons; split.
+  - rewrite (sub_tv_rename _ _ (fvar y 0)) by apply apply_var_in_free_here; exact H0.
+  - intros v B Hv; rewrite (sub_tv_same _ (out_free y σ) _ v) by apply apply_var_in_free_shift.
+    rewrite out_free_compose, <- (sl_comp _ _ _ L); apply Hw, H, Hv.
+Qed.
+
+Corollary ren_under σ Γ Δ x y A :
+  crel (L := L) ren σ Γ Δ -> crel (L := L) ren ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y A).
+Proof. apply crel_under; [exists (fvar y 0); split; [reflexivity|apply has_here]|apply ren_wk]. Qed.
+
+Corollary ren_weaken σ Γ Δ y B :
+  crel (L := L) ren σ Γ Δ -> crel (L := L) ren ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (ctx_cons Δ y B).
+Proof. apply crel_weaken, ren_wk. Qed.
+
+(** A singleton substitution. *)
+Theorem crel_single P Γ x A (u : T 0) :
+  P Γ u A -> (forall v B, has Γ v B -> P Γ (tv 0 v) B) -> crel (L := L) P ⟦ x := u ⟧ (ctx_cons Γ x A) Γ.
+Proof.
+  intros H0 H; change (⟦ x := u ⟧ : adj T 0 0) with (in_free x (Bind u identity) (@identity T 0)).
+  apply All_cons; split.
+  - rewrite (sub_tv_bind _ _ u identity) by apply apply_var_in_free_here; rewrite (sl_id _ _ _ L); exact H0.
+  - intros v B Hv; rewrite (sub_tv_rename _ _ v); [apply H, Hv|].
+    rewrite apply_var_in_free_shift; apply apply_var_identity.
+Qed.
+
+(** *** Splitting over entries, for [names] *)
+
+Theorem crel_cons_intro P σ Γ Δ x A :
+  P Δ (sub 0 0 σ (tv 0 (fvar x 0))) A -> crel (L := L) P (compose σ ⟦ \ x as _ ⟧) Γ Δ ->
+  crel (L := L) P σ (ctx_cons Γ x A) Δ.
+Proof.
+  intros H0 H; apply All_cons; split; [exact H0|].
+  intros v B Hv; rewrite (sub_tv_same _ (compose σ ⟦ \ x as _ ⟧) _ v) by (symmetry; apply apply_var_compose_weaken).
+  apply H, Hv.
+Qed.
+
+Theorem crel_empty P σ Δ : crel (L := L) P σ ctx_empty Δ.
+Proof. apply All_empty. Qed.
+
+(** *** Transport and the renaming relation say the same, for a [σ] that
+    renames every entry injectively (and a syntax whose variables are
+    distinct terms). *)
+Theorem incl_ctrans σ Γ Δ :
+  (forall w w' : var 0, tv 0 w = tv 0 w' -> w = w') ->
+  cinj σ Γ -> All Γ (fun v _ => exists w, apply_var σ v = Rename w) ->
+  incl (ctrans σ Γ) Δ <-> crel (L := L) ren σ Γ Δ.
+Proof.
+  intros Htv Hi Hr; split.
+  - intros H v A Hv; destruct (Hr v A Hv) as [w E]; exists w; split; [apply sub_tv_rename, E|].
     apply H, has_ctrans; [exact Hi|exists v; split; assumption].
   - intros H w A Hw; apply has_ctrans in Hw as [v [Hv Ev]]; [|exact Hi].
-    destruct (H v A Hv) as [w' [E Hw']]; rewrite Ev in E; injection E as ->; exact Hw'.
+    destruct (H v A Hv) as [w' [E Hw']]; rewrite (sub_tv_rename _ _ _ Ev) in E.
+    apply Htv in E as ->; exact Hw'.
 Qed.
 
 End Relations.

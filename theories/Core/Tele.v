@@ -14,7 +14,7 @@
 
 From Stdlib Require Import List String Bool StrictProp Arith Lia PArith.
 From ShiftedNames.Core Require Import Strict Trie Label Var Counts Based Skew ATrie Repr Point Deep
-  Adjustment Laws Scoped Indexed VMap.
+  Adjustment Laws Scoped Indexed VMap NamesLaws.
 Import ListNotations.
 
 (** ** Shifting by a count map
@@ -422,3 +422,65 @@ Proof.
 Qed.
 
 End Tele.
+
+(** ** Values
+
+    What users see: the value at [x⁽ⁱ⁾] as a term of the whole
+    telescope, the payload substituted by the syntax's laws (found by
+    instance search). *)
+
+Definition tval {T : nat -> Type} {tv : forall K, var K -> T K} {sub : forall N M, adj T N M -> T N -> T M}
+  {L : SubstLaw T tv sub} (Γ : tele (T := T)) (x : label) (i : nat) : option (T 0) :=
+  match tget Γ x i with Some p => Some (sub (pK p) 0 (pρ p) (pu p)) | None => None end.
+
+Section Values.
+
+Context {T : nat -> Type} {tv : forall K, var K -> T K} {sub : forall N M, adj T N M -> T N -> T M}
+  {L : SubstLaw T tv sub}.
+
+Local Notation tval := (tval (L := L)).
+
+#[local] Transparent identity out_free cform cform_id.
+
+Theorem tval_empty x i : tval tempty x i = None.
+Proof. unfold tval; rewrite tget_empty; reflexivity. Qed.
+
+(** The new entry, weakened past itself. *)
+Theorem tval_here (Γ : tele (T := T)) x A : tval (tcons Γ x A) x 0 = Some (sub 0 0 ⟦ \ x as _ ⟧ A).
+Proof. unfold tval; rewrite tget_here; reflexivity. Qed.
+
+Lemma tval_shift x (o : option (pay T 0)) :
+  match option_map (pmapc (out_free x identity)) o with Some p => Some (sub (pK p) 0 (pρ p) (pu p)) | None => None end
+  = option_map (sub 0 0 ⟦ \ x as _ ⟧) (match o with Some p => Some (sub (pK p) 0 (pρ p) (pu p)) | None => None end).
+Proof.
+  destruct o as [p|]; [|reflexivity]; cbn [option_map pmapc pK pu pρ]; f_equal.
+  change (⟦ \ x as _ ⟧ : adj T 0 0) with (out_free x (@identity T 0)); symmetry; apply (sl_comp _ _ _ L).
+Qed.
+
+(** An older entry, weakened past the new one. *)
+Theorem tval_there (Γ : tele (T := T)) x A i : tval (tcons Γ x A) x (S i) = option_map (sub 0 0 ⟦ \ x as _ ⟧) (tval Γ x i).
+Proof. unfold tval; rewrite tget_there; apply tval_shift. Qed.
+
+Theorem tval_other (Γ : tele (T := T)) x A y i : x <> y ->
+  tval (tcons Γ x A) y i = option_map (sub 0 0 ⟦ \ x as _ ⟧) (tval Γ y i).
+Proof. intros Hne; unfold tval; rewrite tget_other by exact Hne; apply tval_shift. Qed.
+
+(** Transport: an entry moves to its variable's image, substituted. *)
+Theorem tval_ttrans σ (Γ : tele (T := T)) x i y j A : tinj σ Γ ->
+  apply_var σ (fvar x i) = Rename (fvar y j) -> tval Γ x i = Some A ->
+  tval (ttrans σ Γ) y j = Some (sub 0 0 σ A).
+Proof.
+  intros Hi Ev; unfold tval; destruct (tget Γ x i) as [p|] eqn:Ep; [|discriminate].
+  intros E; injection E as <-; rewrite (tget_ttrans σ Γ x i y j p Hi Ev Ep); cbn [pmapc pK pu pρ].
+  f_equal; symmetry; apply (sl_comp _ _ _ L).
+Qed.
+
+Theorem tval_ttrans_none σ (Γ : tele (T := T)) y j : tinj σ Γ ->
+  (forall x i, tval Γ x i <> None -> apply_var σ (fvar x i) <> Rename (fvar y j)) ->
+  tval (ttrans σ Γ) y j = None.
+Proof.
+  intros Hi Hn; unfold tval; rewrite tget_ttrans_none; [reflexivity|exact Hi|].
+  intros x i Hx; apply Hn; unfold tval; destruct (tget Γ x i); [discriminate|contradiction].
+Qed.
+
+End Values.

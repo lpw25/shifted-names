@@ -86,6 +86,10 @@ Notation "v .[ a ]" := (var_at (asub (a : _)) v)
 (** The substitution law: [t [a]] is its substitution, by conversion. *)
 Definition tm_law := subst_law lamS 0 stt (pair 0 (tt : vec 0)) csL ksL syn_all syn_vars.
 
+(** The laws, for the context library: its relations read variables and
+    substitution from here. *)
+#[export] Instance tm_subst : SubstLaw tm (fun K v => tvar v) (fun N M a t => t [a]) := tm_law.
+
 (** A substitution on a variable: what the adjustment sends it to. *)
 Lemma subst_tvar_eval {N M} (a : sub N M) (v : var N) :
   (tvar v) [a] = Indexed.eval (fun v => tvar v) (fun K ρ u => u [ρ]) a v.

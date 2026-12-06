@@ -194,51 +194,65 @@ Contraction, which is not, is stated through the relation instead
 
 ## The relation
 
-For a judgement `P : C → target T 0 → V → Prop`, `C` either kind of
-context and `V` its values, on *where `σ` sends a variable* (a target: a
-variable `Rename w`, or a term with its payload `Bind u ρ`),
+For a judgement `P : C → T 0 → V → Prop` on terms, `C` either kind of
+context and `V` its values,
 
-    σ ∷ Γ ⇒[P] Δ   :=   All Γ (fun v A => P Δ (apply_var σ v) A)
+    σ ∷ Γ ⇒[P] Δ   :=   All Γ (fun v A => P Δ ((var v) [σ]) A)
 
 (`crel`, `Core/Context.v`; for a telescope the value is also moved,
-`A [σ]`). Stating `P` on targets keeps the library free of any syntax.
+`A [σ]`). As with substitution, the user never sees where `σ` sends a
+variable as data (a renaming or a term with its payload): only the
+term `(var v) [σ]`, which `names` computes. The syntax's variable
+constructor and substitution, with their laws, come from its
+`SubstLaw`, found by instance search; a syntax declares it once, stated
+with its own notations so that goals read in them:
+
+    Instance tm_subst : SubstLaw tm (fun K v => tvar v) (fun N M a t => t [a]) := tm_law.
+
 Two judgements cover the uses:
 
-- renaming (`ren`): `P Δ t A := ∃ w, t = Rename w ∧ Δ ∋ w ~ A`;
-- the user's typing: `P Δ t A := Δ ⊢ tterm t ~ A`, with `tterm` the
-  syntax's reading of a target (`tvar w`, or `u [ρ]`), so that
-  `(tvar v) [σ] = tterm (apply_var σ v)` (STLC's `typed`).
+- renaming (`ren`): `P Δ t A := ∃ w, t = var w ∧ Δ ∋ w ~ A`;
+- the user's typing itself: `P := types`, `σ ∷ Γ ⇒[types] Δ`.
 
 The library proves, for any `P` (`Core/Context.v`):
 
 | lemma | needs of `P` |
 |---|---|
-| `crel_id`: `⟦⟧ ∷ Γ ⇒[P] Γ` | `P Γ (Rename v) A` when `Γ ∋ v ~ A` |
-| `crel_under`: `σ ∷ Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ ∷ Γ & x ~ A ⇒[P] Δ & y ~ A` | the variable case, and `P` stable under weakening (`wk_stable`) |
+| `crel_id`: `⟦⟧ ∷ Γ ⇒[P] Γ` | `P Γ (var v) A` when `Γ ∋ v ~ A` |
+| `crel_under`: `σ ∷ Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ ∷ Γ & x ~ A ⇒[P] Δ & y ~ A` | `P (Δ & y ~ A) (var y) A`, and `P` stable under weakening (`wk_stable`: `P Δ t A → P (Δ & y ~ B) (t [⟦ \ y as _ ⟧]) A`) |
 | `crel_weaken`: `σ ∷ Γ ⇒[P] Δ → ⟦ \| R \ y as _ \| R[σ] ⟧ ∷ Γ ⇒[P] Δ & y ~ B` | stable under weakening |
-| `crel_single`: `P Γ (Bind u ⟦⟧) A → ⟦ x := u ⟧ ∷ Γ & x ~ A ⇒[P] Γ` | the variable case |
+| `crel_single`: `P Γ u A → ⟦ x := u ⟧ ∷ Γ & x ~ A ⇒[P] Γ` | the variable case |
 | `incl_ctrans`: for `σ` renaming `Γ`'s entries injectively, `σ ▹ Γ ⊆ Δ ↔ σ ∷ Γ ⇒[ren] Δ` | — |
 | composition | `P` stable under the relation (the substitution lemma itself): not in the library |
 
 with `ren_id`, `ren_under`, `ren_weaken` the renaming instances.
 "Stable under weakening" for the renaming judgement is generic
 (`ren_wk`); for typing it is the user's weakening lemma, proved first
-with the renaming judgement. That is the usual two-step metatheory, and
-the library's part of it is the table above.
+with the renaming judgement (STLC's `types_wk` is `weakening1`). That is
+the usual two-step metatheory, and the library's part of it is the table
+above.
+
+Telescopes read values the same way: `tval Γ x i` is the entry's value
+as a term of the whole telescope, its payload substituted through the
+syntax's laws (`tval_here`: `tval (Γ & x ~ A) x 0 = Some (A [⟦ \ x as _ ⟧])`,
+`tval_there`, `tval_other`, `tval_ttrans`). The side conditions of
+transport (`σ` renames `x⁽ⁱ⁾` to `y⁽ʲ⁾`, injectivity) are still stated on
+where `σ` sends a variable (`apply_var σ v = Rename w`), since transport
+drops entries `σ` substitutes by a term even when the term is a
+variable; `names` evaluates them.
 
 **Reducing relation goals.** `names` splits `σ ∷ Γ ⇒[P] Δ` when `Γ` is
 built by `&` (`crel_cons_intro`): one goal per entry,
-`P Δ (apply_var σ x) A`, and one for the rest,
-`⟦ \ x as _ ⟧ ⨾ σ ∷ Γ' ⇒[P] Δ`; `∅` closes. Its usual pass then evaluates
-the `apply_var`s (`Rename w` or `Bind u ρ`) and normalises the
-adjustments, and a goal left with the rest is closed by a hypothesis
-or, when the adjustment is the identity, becomes the variable case
-(`crel_id`). So `⟦ x := e ⟧ ∷ Γ & x ~ B ⇒[typed] Γ` becomes
-`typed Γ (Bind e ⟦⟧) B` and the variable case, and STLC's
-`substitution1` is `apply (substitution He); names` and two one-line
-goals. Proofs of the lemmas above stay lemmas (`crel_under` in the LAM
-cases); `names` does not apply them, since they leave the user's side
-conditions.
+`P Δ ((var x) [σ]) A`, and one for the rest,
+`⟦ \ x as _ ⟧ ⨾ σ ∷ Γ' ⇒[P] Δ`; `∅` closes. Its usual pass then computes
+the substituted variables and normalises the adjustments, and a goal
+left with the rest is closed by a hypothesis or, when the adjustment is
+the identity, becomes the variable case (`crel_id`). So
+`⟦ x := e ⟧ ∷ Γ & x ~ B ⇒[types] Γ` becomes `Γ ⊢ e ~ B` and
+`∀ v A, Γ ∋ v ~ A → Γ ⊢ tvar v ~ A`, and STLC's `substitution1` is
+`apply (substitution He); names` with `exact He'` and the variable rule.
+The lemmas above stay lemmas (`crel_under` in the LAM cases); `names`
+does not apply them, since they leave the user's side conditions.
 
 ### How general the relation is
 

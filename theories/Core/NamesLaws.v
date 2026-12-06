@@ -39,6 +39,11 @@ Record SubstLaw (term : nat -> Type) (tv : forall K, var K -> term K) (sub : for
   sl_comp : forall N M P (a : adj term M P) (b : adj term N M) (t : term N),
     sub M P a (sub N M b t) = sub N P (compose a b) t }.
 
+(** A syntax's laws are found by instance search: a syntax declares
+    [SubstLaw term (fun K v => var v) (fun N M a t => t [a])], and the
+    context library reads its variables and substitution from it. *)
+Existing Class SubstLaw.
+
 Definition csubst {term tv sub} (L : SubstLaw term tv sub) {N M} (a : adj term N M) (t : term N) : term M :=
   sub N M a t.
 

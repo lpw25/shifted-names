@@ -35,3 +35,11 @@ Proof. vm_compute; reflexivity. Qed.
 
 Example trans_x0 : tget (ttrans wkx G0) "x" 0 = None.
 Proof. vm_compute; reflexivity. Qed.
+
+(** Values as terms, through the syntax's laws. *)
+From ShiftedNames.Core Require Import Names SingleNames.
+From ShiftedNames.Examples Require Import Lambda.
+
+Example tval_lam (A B : tm 0) :
+  tval (tcons (tcons tempty "x" A) "y" B) "x" 0 = Some (A [⟦ \ "x" as _ ⟧] [⟦ \ "y" as _ ⟧]).
+Proof. rewrite tval_other, tval_here by discriminate; reflexivity. Qed.

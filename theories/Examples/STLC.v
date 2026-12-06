@@ -33,7 +33,7 @@ Theorem weakening {Γ e A} :
   Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, σ ∷ Γ ⇒[ren] Δ -> Δ ⊢ e [σ] ~ A.
 Proof.
   induction 1 as [Γ v A Hv|Γ k|Γ body A B _ IH|Γ f e A B _ IHf _ IHe]; intros σ Δ Hσ.
-  - destruct (Hσ v A Hv) as [w [Ew Hw]]; rewrite subst_tvar_eval, (eval_rename _ _ _ _ _ Ew); constructor; exact Hw.
+  - destruct (Hσ v A Hv) as [w [-> Hw]]; constructor; exact Hw.
   - constructor.
   - cbn; constructor; intros x.
     apply (conv _ (IH x _ _ (ren_under σ Γ Δ x x A Hσ))); names; same_form.
@@ -47,31 +47,18 @@ Qed.
 
 (** ** The substitution lemma *)
 
-(** Where a substitution sends a variable, as a term. *)
-Definition tterm (t : target tm 0) : tm 0 := match t with Rename w => tvar w | Bind u ρ => u [ρ] end.
-
-Lemma subst_tvar_tterm (σ : sub 0 0) v : (tvar v) [σ] = tterm (apply_var σ v).
-Proof. rewrite subst_tvar_eval; reflexivity. Qed.
-
-(** Typing, on where a substitution sends a variable. *)
-Definition typed (Δ : ctx ty) (t : target tm 0) (A : ty) : Prop := Δ ⊢ tterm t ~ A.
-
-Lemma typed_wk : wk_stable typed.
-Proof.
-  intros Δ [w|K u ρ] A y B H; apply (conv _ (weakening1 y B H)); cbn [tterm tout].
-  - rewrite subst_tvar_tterm, apply_var_weaken; reflexivity.
-  - names; same_form.
-Qed.
+Lemma types_wk : wk_stable types.
+Proof. intros Δ t A y B H; exact (weakening1 y B H). Qed.
 
 Theorem substitution {Γ e A} :
-  Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, σ ∷ Γ ⇒[typed] Δ -> Δ ⊢ e [σ] ~ A.
+  Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, σ ∷ Γ ⇒[types] Δ -> Δ ⊢ e [σ] ~ A.
 Proof.
   induction 1 as [Γ v A Hv|Γ k|Γ body A B _ IH|Γ f e A B _ IHf _ IHe]; intros σ Δ Hσ.
-  - rewrite subst_tvar_tterm; apply Hσ, Hv.
+  - apply Hσ, Hv.
   - constructor.
   - cbn; constructor; intros x.
     refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); [|names; same_form].
-    apply crel_under; [apply VAR, has_here|apply typed_wk|exact Hσ].
+    apply crel_under; [apply VAR, has_here|apply types_wk|exact Hσ].
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
 Qed.
 
@@ -91,7 +78,7 @@ Qed.
 Corollary substitution1 {Γ e e' A} x B : Γ & x ~ B ⊢ e ~ A -> Γ ⊢ e' ~ B -> Γ ⊢ e [⟦ x := e' ⟧] ~ A.
 Proof.
   intros He He'; apply (substitution He); names.
-  - apply (conv _ He'); cbn [tterm]; names; same_form.
+  - exact He'.
   - intros v C Hv; apply VAR, Hv.
 Qed.
 
