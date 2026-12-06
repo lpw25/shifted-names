@@ -112,22 +112,29 @@ Declare Scope rg_scope.
 (** A sort's substitution of its own variables is declared once, by its
     [Subst] instance (the library's, for that sort of the syntax, the
     other sorts' scopes given), and written [subst a t]; a substitution
-    of another sort's variables is the user's function along the
-    library's [gsub].  Each is the form [names] leaves; [cbn] unfolds
+    of another sort's variables in a family by its [SubstOn] instance
+    (the library's, for that sort and the family's function's laws, the
+    family's other scopes given), written [subst_on a t].  Each is the form [names] leaves; [cbn] unfolds
     [subst] to the function along [asub], printed the same way.  Parsing
     spells out what printing leaves implicit. *)
 #[export] Instance ty_subst R : Subst (ty R) (@tyvar R) := syn_subst rg_syn 1 (pair R (pair 0 (pair 0 tt))).
 #[export] Instance tm_subst R N : Subst (tm R N) (@tmvar R N) := syn_subst rg_syn 2 (pair R (pair N (pair 0 tt))).
+#[export] Instance rg_subst : Subst rg (@rvar) := syn_subst rg_syn 0 (pair 0 (pair 0 (pair 0 tt))).
+#[export] Instance ty_rgsubst N : SubstOn rg (fun R => ty R N) := syn_subst_on rg_syn 0 (pair 0 tt) ty_laws (pair 0 (pair N tt)).
+#[export] Instance tm_rgsubst N K : SubstOn rg (fun R => tm R N K) := syn_subst_on rg_syn 0 (pair 0 tt) tm_laws (pair 0 (pair N (pair K tt))).
+#[export] Instance tm_tysubst R K : SubstOn (ty R) (fun N => tm R N K) := syn_subst_on rg_syn 1 (pair R (pair 0 tt)) tm_laws (pair 0 (pair 0 (pair K tt))).
 
 Notation "A [ a ]" := (@subst (ty _) _ _ _ _ a A)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "A ⦃ r ⦄" := (kl_ty (@gsub _ rgS 0 stt (pair 0 tt) csR kl_rg _ _ (r : rsub _ _) ty_s (pair 0 (pair _ tt))) A)
+Notation "ρ ⦃ r ⦄" := (@subst rg _ _ _ _ r ρ)
+  (at level 1, left associativity, only parsing) : rg_scope.
+Notation "A ⦃ r ⦄" := (@subst_on rg _ _ _ (ty_rgsubst _) _ _ r A)
   (at level 1, left associativity, only parsing) : rg_scope.
 Notation "t [[ a ]]" := (@subst (tm _ _) _ _ _ _ a t)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t {{ a }}" := (kl_tm (@gsub _ rgS 1 stt (pair _ (pair 0 tt)) csR kl_ty _ _ (a : adj (ty _) _ _) tm_s (pair 0 (pair 0 (pair _ tt)))) t)
+Notation "t {{ a }}" := (@subst_on (ty _) _ _ _ (tm_tysubst _ _) _ _ a t)
   (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t ⦃⦃ r ⦄⦄" := (kl_tm (@gsub _ rgS 0 stt (pair 0 tt) csR kl_rg _ _ (r : rsub _ _) tm_s (pair 0 (pair _ (pair _ tt)))) t)
+Notation "t ⦃⦃ r ⦄⦄" := (@subst_on rg _ _ _ (tm_rgsubst _ _) _ _ r t)
   (at level 1, left associativity, only parsing) : rg_scope.
 Open Scope rg_scope.
 (** Under binders [cbn] leaves the substitutions lifted, [up g s],
@@ -136,6 +143,10 @@ Open Scope rg_scope.
     [s] is the user's: [A {{ a }}], [A ⦃ r ⦄], [ρ ⦃ r ⦄]). *)
 Notation "A [ a ]" := (@subst (ty _) _ _ _ _ a A) (at level 1, left associativity, format "A  [ a ]", only printing).
 Notation "t [[ a ]]" := (@subst (tm _ _) _ _ _ _ a t) (at level 1, left associativity, format "t  [[ a ]]", only printing).
+Notation "ρ ⦃ r ⦄" := (@subst rg _ _ _ _ r ρ) (at level 1, left associativity, format "ρ  ⦃ r ⦄", only printing).
+Notation "A ⦃ r ⦄" := (@subst_on _ _ _ _ (ty_rgsubst _) _ _ r A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
+Notation "t {{ a }}" := (@subst_on _ _ _ _ (tm_tysubst _ _) _ _ a t) (at level 1, left associativity, format "t  {{ a }}", only printing).
+Notation "t ⦃⦃ r ⦄⦄" := (@subst_on _ _ _ _ (tm_rgsubst _ _) _ _ r t) (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
 Notation "A [ s ]" := (kl_ty s A) (at level 1, left associativity, format "A  [ s ]", only printing).
 Notation "t [[ s ]]" := (kl_tm s t) (at level 1, left associativity, format "t  [[ s ]]", only printing).
 Notation "ρ ⦃ s ⦄" := (kl_rg s ρ) (at level 1, left associativity, format "ρ  ⦃ s ⦄", only printing).
@@ -170,12 +181,15 @@ Notation "v .[ a ]" := (var_at (asub (a : _)) v) (at level 1, left associativity
 
 (** Payloads mapped by a substitution of another sort: [a <&> ⦃ r ⦄]
     (types), [a <&> ⦃⦃ r ⦄⦄] and [a <&> {{ b }}] (terms). *)
-Notation "a <&> ⦃ r ⦄" := (@pmap (ty _) (ty _) (fun k u => kl_ty (@gsub _ rgS 0 stt (pair 0 tt) csR kl_rg _ _ (r : rsub _ _) ty_s (pair 0 (pair k tt))) u) _ _ a)
+Notation "a <&> ⦃ r ⦄" := (@pmap (ty _) (ty _) (fun k u => @subst_on rg _ _ _ (ty_rgsubst k) _ _ r u) _ _ a)
   (at level 50, left associativity, only parsing).
-Notation "a <&> ⦃⦃ r ⦄⦄" := (@pmap (tm _ _) (tm _ _) (fun k u => kl_tm (@gsub _ rgS 0 stt (pair 0 tt) csR kl_rg _ _ (r : rsub _ _) tm_s (pair 0 (pair _ (pair k tt)))) u) _ _ a)
+Notation "a <&> ⦃⦃ r ⦄⦄" := (@pmap (tm _ _) (tm _ _) (fun k u => @subst_on rg _ _ _ (tm_rgsubst _ k) _ _ r u) _ _ a)
   (at level 50, left associativity, only parsing).
-Notation "a <&> {{ b }}" := (@pmap (tm _ _) (tm _ _) (fun k u => kl_tm (@gsub _ rgS 1 stt (pair _ (pair 0 tt)) csR kl_ty _ _ (b : adj (ty _) _ _) tm_s (pair 0 (pair 0 (pair k tt)))) u) _ _ a)
+Notation "a <&> {{ b }}" := (@pmap (tm _ _) (tm _ _) (fun k u => @subst_on (ty _) _ _ _ (tm_tysubst _ k) _ _ b u) _ _ a)
   (at level 50, left associativity, only parsing).
+Notation "a <&> ⦃ r ⦄" := (pmap (fun k u => @subst_on _ _ _ _ (ty_rgsubst _) _ _ r u) a) (at level 50, left associativity, format "a  <&>  ⦃ r ⦄", only printing).
+Notation "a <&> ⦃⦃ r ⦄⦄" := (pmap (fun k u => @subst_on _ _ _ _ (tm_rgsubst _ _) _ _ r u) a) (at level 50, left associativity, format "a  <&>  ⦃⦃ r ⦄⦄", only printing).
+Notation "a <&> {{ b }}" := (pmap (fun k u => @subst_on _ _ _ _ (tm_tysubst _ _) _ _ b u) a) (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
 Notation "a <&> ⦃ r ⦄" := (pmap (fun k u => kl_ty (gsub (gi := 0) r) u) a) (at level 50, left associativity, format "a  <&>  ⦃ r ⦄", only printing).
 Notation "a <&> ⦃ r ⦄" := (pmap (fun k u => kl_ty (gsub (gi := 0) (r : _)) u) a) (at level 50, left associativity, format "a  <&>  ⦃ r ⦄", only printing).
 Notation "a <&> ⦃⦃ r ⦄⦄" := (pmap (fun k u => kl_tm (gsub (gi := 0) r) u) a) (at level 50, left associativity, format "a  <&>  ⦃⦃ r ⦄⦄", only printing).
