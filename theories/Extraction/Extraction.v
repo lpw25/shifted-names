@@ -50,15 +50,22 @@ Extraction Implicit ext_right [N P K L].
 Extract Inlined Constant ext_depth => "(fun e -> e)".
 
 (** Trie keys of labels, without going through character lists: the same
-    bits as [string_key], last character innermost, bit 7 first. *)
+    bits as [string_key], last character innermost, bit 7 first.  The
+    operations ask for the same labels' keys over and over, so the last
+    keys are kept in a small direct-mapped cache (bounded, so a program
+    making many fresh names does not keep them all; its initial entries,
+    [""] with key [XH], are right). *)
 Extract Constant string_key =>
-  "(fun s -> let p = ref XH in
+  "(let ks = Array.make 1024 """" and vs = Array.make 1024 XH in
+    fun s -> let h = Hashtbl.hash s land 1023 in
+     if String.equal ks.(h) s then vs.(h) else begin
+     let p = ref XH in
      for i = String.length s - 1 downto 0 do
        let c = Char.code s.[i] in
        for b = 7 downto 0 do
          p := (if (c lsr b) land 1 = 1 then XI !p else XO !p)
        done
-     done; !p)".
+     done; ks.(h) <- s; vs.(h) <- !p; !p end)".
 
 (** Decoding a key back to its label ([key_label]), reading eight bits per
     character into a buffer instead of through bit lists. *)
