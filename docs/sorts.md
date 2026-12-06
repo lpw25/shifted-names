@@ -77,9 +77,8 @@ laws together by the combined induction scheme (`CBPV.v`, `vc_id` and
 `vc_sq`, one line each) and give them to `kleisli_syntax` in the
 context.
 
-Nothing else is declared: every substitution's instance is found from
-`Syn` by type class search (`Core/SingleNames.v`, *Instances derived
-from the syntax's laws*). For `Subst T _`, `T` a sort's own family at
+Every substitution's instance is found from `Syn` by type class search
+(`Core/SingleNames.v`, *Instances derived from the syntax's laws*). For `Subst T _`, `T` a sort's own family at
 the other sorts' scopes (`ty`, `tm N`), the search finds the syntax
 whose families include `T`'s head, reads the sort and the scopes off
 `T`, and builds the library's substitution of that sort (`syn_subst`),
@@ -91,6 +90,25 @@ A family that is no sort's own (CBPV's computations) has its
 function's laws declared as an instance instead
 (`#[export] Instance comp_laws : kl_laws cbS ksC csC comp_s kl_comp`),
 found by the family's head the same way.
+
+Each substitution is then named once, its body left to the search:
+
+```coq
+#[export] Instance ty_subst : Subst ty _ := _.
+#[export] Instance tm_subst K : Subst (tm K) _ := _.
+#[export] Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := _.
+```
+
+Nothing needs naming for the substitutions to work, but naming them
+is what keeps them fast. A found instance is a term, not a constant: its
+type is the library's (`Subst (pterm sysF 1 …) (tv …)`), which every
+occurrence of it in a statement, a goal or a proof must be computed
+to be the user's (`Subst (tm K) (@tmvar K)`), in the elaborator and
+again in the kernel; and each use runs the search, a few milliseconds
+where a named instance takes a tenth of that. Named, an instance's
+type is the user's as declared. Without the names, `names` was up to
+20% slower on System F and `Qed` up to 80% slower; with them, both are
+as fast as before the derivation.
 
 The notations are short: `A [a]` is `subst a A`, `t {{ a }}` is
 `subst_on a t`, and `a <&> {{ b }}` maps `b` over `a`'s payloads (`a`,

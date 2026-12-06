@@ -386,6 +386,7 @@ Ltac2 kl_app (c : constr) : (constr * constr * constr * constr * constr * constr
 (** The instance [s], unfolded down to [h] at [k] arguments: its
     arguments. *)
 Ltac2 rec inst_args (h : constr) (k : int) (s : constr) : constr array option :=
+  let s := uncast s in
   match is_app h k s with
   | Some x => Some x
   | None =>
@@ -535,32 +536,6 @@ Ltac2 instance_of (fam : constr) (n : constr) (sig : constr) (gi : constr) (bo :
       let pt := Names.app constr:(@pterm) [n; sig; gi; bo] in
       user_fam constr:(fun k : nat => $pt k)
     else fam in
-  (* the syntax's laws declared: the instance derived from them, built
-     as the derivation does ([syn_subst_], the scopes of the sort and
-     of the sorts not the family's at [0]) *)
-  let direct :=
-    match syn_inst n sig, int_of_nat gi, int_of_nat n, list_of_vec bo with
-    | Some (ks, cs', h), Some gii, Some nint, Some bl =>
-        (match kl_of ks gii, fam_of sig gii with
-         | Some kl', Some fc =>
-             if (if Constr.equal cs' cs then Constr.equal kl' kl else false) then
-               let mask := mask_of fc in
-               let bo' := build_vec (List.mapi (fun s y => if Int.equal s gii then constr:(O)
-                                                          else if nth_bool mask s then y else constr:(O)) bl) in
-               if Int.equal (List.length bl) nint then
-                 let tvu := match Control.case (fun () => user_tv n sig cs gii bo') with
-                            | Val (x, _) => x
-                            | Err _ => Names.app constr:(@SingleNamesLaws.tv) [n; sig; gi; constr:(stt); bo'; cs]
-                            end in
-                 Some (t, tvu,
-                       Names.app constr:(@syn_subst_) [n; sig; ks; cs; h; gi; constr:(stt); bo'])
-               else None
-             else None
-         | _, _ => None
-         end)
-    | _, _, _, _ => None
-    end in
-  match direct with Some r => Some r | None =>
   match Control.case (fun () => constr:(_ : NamesLaws.Subst $t _)) with
   | Val (s, _) =>
       let s := uncast s in
@@ -578,12 +553,22 @@ Ltac2 instance_of (fam : constr) (n : constr) (sig : constr) (gi : constr) (bo :
            let same_kl := match kl_of (Array.get x 2) gii with Some k => Constr.equal k kl | None => false end in
            if (if (if Constr.equal (Array.get x 1) sig then Constr.equal (Array.get x 5) gi else false)
                then (if Constr.equal (Array.get x 3) cs then same_kl else false) else false)
-           then (if same_bo then Some (t, Array.get ta 1, s) else None)
+           then (if same_bo then
+                   (* the variables as the user's constructor, as the
+                      derivation gives them, when the instance is one
+                      it derived ([tv …] in its type) *)
+                   let tv := Array.get ta 1 in
+                   let tv := match is_app constr:(@SingleNamesLaws.tv) 6 tv with
+                             | Some _ =>
+                                 (match Control.case (fun () => user_tv n sig cs gii (Array.get x 7)) with
+                                  | Val (u, _) => u | Err _ => tv end)
+                             | None => tv
+                             end in
+                   Some (t, tv, s) else None)
            else None
        | _, _ => None
        end)
   | Err _ => None
-  end
   end.
 
 (** The sort's terms [pterm n sig gi Bo], written as the user's family
@@ -632,35 +617,6 @@ Ltac2 instance_on_of (x : constr array) : constr option :=
         else [])) in
       (match fam_carrier fc bl (cnt_before ti gii), fam_carrier g comps (cnt_before tg gii) with
        | Some a, Some fam =>
-           let mk inst :=
-             let (_, ta) := Names.split_app (Constr.type inst) in
-             Names.app constr:(@NamesLaws.subst_on)
-               [a; Array.get ta 1; Array.get ta 2; fam; inst;
-                Constr.Unsafe.make (Constr.Unsafe.Rel 4); Constr.Unsafe.make (Constr.Unsafe.Rel 3);
-                Constr.Unsafe.make (Constr.Unsafe.Rel 2); Constr.Unsafe.make (Constr.Unsafe.Rel 1)] in
-           (* the syntax's laws declared: the derived instance, built as
-              the derivation does *)
-           let rec gidx o := match fam_of sig o with
-                             | Some f => if Constr.equal f g then Some o else gidx (Int.add o 1)
-                             | None => None end in
-           let direct :=
-             match syn_inst n sig, gidx 0 with
-             | Some (ks', cs', h), Some gk =>
-                 (match kl_of ks gk with
-                  | Some kg' =>
-                      if (if Constr.equal ks' ks then Constr.equal cs' cs else false) then
-                        if Constr.equal kg' kg then
-                          let hg := Names.app constr:(@kl_all_get)
-                                      [n; sig; ks; cs; Names.app constr:(@syn_all) [n; sig; ks; cs; h]; nat_of_int gk] in
-                          Some (mk (Names.app constr:(@syn_subst_on_)
-                                      [n; sig; ks; cs; h; gi; constr:(stt); build_vec (cbi bl); g; kg; hg; build_vec (ckg kl)]))
-                        else None
-                      else None
-                  | None => None
-                  end)
-             | _, _ => None
-             end in
-           (match direct with Some r => Some r | None =>
            (match Control.case (fun () => constr:(_ : @NamesLaws.SubstOn $a _ _ $fam)) with
             | Val (inst, _) =>
                 let inst := uncast inst in
@@ -687,7 +643,7 @@ Ltac2 instance_on_of (x : constr array) : constr option :=
                  | None => None
                  end)
             | Err _ => None
-            end) end)
+            end)
        | _, _ => None
        end)
   | _, _, _, _ => None
@@ -811,7 +767,7 @@ Ltac2 read_sort (body : constr) :=
 
 Ltac2 derive_subst () :=
   lazy_match! goal with
-  | [ |- @NamesLaws.Subst ?t _ ] =>
+  | [ |- @NamesLaws.Subst ?t ?tvg ] =>
       let (n, sig, _, cs, hh, gi, mask, args) := read_sort (eta_body t) in
       let nint := match int_of_nat n with Some k => k | None => fail_d () end in
       let bo := build_vec (List.init nint (fun s =>
@@ -819,7 +775,8 @@ Ltac2 derive_subst () :=
                   else if nth_bool mask s then List.nth args (cnt_before mask s) else constr:(O))) in
       let tvu := user_tv n sig cs gi bo in
       let gi := nat_of_int gi in
-      exact (syn_subst_ $hh $gi stt $bo : NamesLaws.Subst $t $tvu)
+      Std.unify tvg tvu;
+      exact (syn_subst_ $hh $gi stt $bo)
   end.
 
 Ltac2 derive_subst_on () :=

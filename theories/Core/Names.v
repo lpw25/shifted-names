@@ -2145,6 +2145,8 @@ Ltac2 rec pmatch (holes : constr option array) (p : constr) (c : constr) : bool 
         end
       else Constr.equal p c
   | Constr.Unsafe.App f args =>
+      (* no hole below: compared at once *)
+      if Constr.Unsafe.is_closed p then Constr.equal p c else
       match Constr.Unsafe.kind c with
       | Constr.Unsafe.App g args' =>
           if Int.equal (Array.length args) (Array.length args') then
