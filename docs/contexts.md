@@ -1,8 +1,9 @@
-# Contexts: unopened contexts, telescopes, usage vectors (proposal)
+# Contexts: unordered contexts, telescopes, usage vectors (proposal)
 
 Status: a proposal for review, second version, with the usage vectors
-redone after Wood and Atkey, and contexts binding labelled variables
-only. Nothing here is implemented. The first version (contexts as adjustments) is withdrawn:
+redone after Wood and Atkey, contexts binding labelled variables only,
+and two structures: unordered contexts (no weakening) and telescopes
+(entries with delayed weakenings). Nothing here is implemented. The first version (contexts as adjustments) is withdrawn:
 an adjustment sends every variable somewhere, mostly to a variable,
 which is not what a context is.
 
@@ -35,13 +36,14 @@ needed are all of the form "this adjustment relates these two contexts":
 
 The other calculi in view need the same, plus a little:
 
-- **System F**: two contexts (type variables, term variables whose values
-  are types over the type variables). A type substitution relates the
-  type contexts and *maps* the values of the term context; going under a
-  type binder maps them by a weakening.
-- **Dependent types**: values mention the variables of the context, so a
-  relation carries the values across, `Δ`'s value at `σ v` is `A [σ]`;
-  2 then also substitutes the binder's value.
+- **System F**: two unordered contexts (type variables, term variables
+  whose values are types over the type variables). A type substitution
+  relates the type contexts and *maps* the values of the term context;
+  going under a type binder maps them by a weakening.
+- **Dependent types**: values mention the variables of the context, so
+  the context is a telescope, and a relation carries the values across,
+  `Δ`'s value at `σ v` is `A [σ]`; 2 then also substitutes the binder's
+  value.
 - **Linear and graded systems**: the relation also carries usages, as a
   matrix whose rows are the usages of the images, with the target usage
   bounded by the source usage times the matrix (Wood and Atkey; see
@@ -51,10 +53,28 @@ So the design starts from the relation, and the data type and its
 constructors are chosen so that relation goals between concrete-ish
 contexts reduce mechanically.
 
-## The data type
+## The data types
 
-One extensional structure for finite maps on variables, shared by
-contexts and usage vectors:
+Two kinds of context, for two kinds of system:
+
+- **Unordered contexts**, for systems whose values never need weakening:
+  a value does not mention the context's own variables (STLC's types;
+  System F's term contexts, whose values mention type variables only).
+  Extension touches no value, so the context is a finite map, with no
+  order: contexts that differ only in the order of their entries are
+  equal.
+- **Telescopes**, for systems whose values do mention the context's
+  variables (dependent types): an entry's value is in the scope of the
+  entries outside it. Extension would weaken every value already there,
+  so, as adjustments do with their payloads, entries carry a *delayed*
+  weakening instead. Telescopes are ordered; independent entries cannot
+  be swapped on the nose, which is right: the order is part of a
+  telescope.
+
+Usage vectors are unordered (their values are scalars) and use the first
+structure.
+
+### Unordered: `vmap`
 
     vmap D d N        a map from var N to D, equal to d almost everywhere
 
@@ -66,17 +86,12 @@ contexts and usage vectors:
   the bound label's sequence is at most `N` long. Checked by a boolean, its
   proof in `SProp` (as for adjustments), so two maps are equal exactly
   when they agree at every variable (`vmap_ext`).
-- **Contexts**: `ctx V := vmap (option (V 0)) None 0`. A context binds
+- **Unordered contexts**: `ctx V := vmap (option V) None 0`. A context binds
   labelled variables only, never bound ones: its keys are labels' keys
-  (the bound label's sequence is empty at `N = 0`), its values have no
-  bound variables, and a binder is gone under by opening it with a label
-  (see [Binders](#binders)). A value is in the context's own scope: looking a variable up gives its value as it is
-  seen from the whole context, already weakened past the entries inside
-  it. A telescope is a context whose values mention only variables
-  outside their entry; that is a property (a user's well-formedness
-  judgement), not a shape, so contexts that differ only by the order of
-  independent entries are equal. Domains may have gaps (a weakening
-  without an entry leaves one), which a judgement can rule out.
+  (the bound label's sequence is empty at `N = 0`), and a binder is gone
+  under by opening it with a label (see [Binders](#binders)). Domains may
+  have gaps (a weakening without an entry leaves one), which a judgement
+  can rule out.
 - **Usage vectors**: `use R N := vmap R 0 N`, for `R` a partially ordered
   semiring with decidable equality (see [Usage vectors](#usage-vectors)).
   The usages of a context are a `use R 0`; vectors with bound entries
@@ -85,37 +100,67 @@ contexts and usage vectors:
   A context and a usage vector are separate: the types are shared by all
   premises of a rule, only the usages split.
 
-Extending a context by `x` shifts the keys of label `x` (one cons on that
-label's sequence) and weakens every value by `x`. For closed values (a
-constant family, STLC's types) weakening is the identity and costs
-nothing; for values with variables it is a pass over the values. A
-pending weakening kept at the root, as adjustments do, would make it
-O(1), but values stored with a pending weakening are no longer canonical
-(the same value can be stored weakened or pending), so the first version
-is eager and canonical.
+### Telescopes: `tele`
+
+    tele V            entries x ~ A, each A in the scope of the entries outside it
+
+- **Entries are payloads.** An entry is a label and a payload in the
+  library's own form `u⟨ρ⟩` (`Bind u ρ`: a value `u : V K` with an
+  adjustment `ρ` still to be applied to it). Extending by `x ~ A` stores
+  `A⟨⟦⟧⟩`; nothing already there is touched.
+- **Delayed weakenings.** The weakening of an entry past the entries
+  inside it is never applied to the stored value. Each entry records the
+  telescope's label counts when it was added (a persistent count map,
+  shared between entries, one update per extension), and the telescope
+  keeps the current counts; the weakening past the inner entries is the
+  shift by the difference, an adjustment the library already has
+  ("weakening as a shift substitution"). Looking `x^i` up finds the entry
+  (a trie keyed by labels' keys holding skew-binary sequences, as for
+  `vmap`: O(|key| + log n)) and returns its payload with that shift
+  composed onto `ρ`, still delayed: `u⟨ρ ⨾ ⟦ \ inner ⟧⟩`, which `names`
+  normalises when a goal needs the value.
+- **Adjustments act lazily too.** Renaming or substituting a telescope
+  composes onto the delayed adjustments (one pending adjustment kept at
+  the root and composed on look-up, as adjustments keep pending shifts),
+  so a singleton substitution `⟦ x := u ⟧` on `Γ & x ~ A & Θ` removes the
+  entry and leaves `Θ`'s values with `⟦ x := u ⟧` pending. Outer entries
+  are unaffected because their delayed weakening past `x` comes first.
+- **Equality** is on the nose, as for adjustments: same entries in the same
+  order with the same payload data. Two payloads with the same value up
+  to `names` are different data, as they are in adjustments. No proof in
+  view states an equation between contexts; they are related by
+  adjustments (the relation below), which compare values through look-ups
+  and `names`.
 
 ## Constructors, and their normal form
 
-What users write, and what `names` keeps open terms in:
+What users write, and what `names` keeps open terms in, for both kinds:
 
     ∅                         the empty context
     Γ & x ~ A                 extension by an entry for the label x
     σ ▹ Γ                     transport along an adjustment σ of the keys' sort:
                               a variable σ renames moves (its value under σ),
                               one σ substitutes by a term leaves the context
+                              (and, in a telescope, is substituted into the
+                              entries inside it)
     Γ {{ ρ }}                 values substituted by an adjustment of another
                               sort (System F's term contexts)
 
 with `u & x ~ q`, `u + w`, `q · u`, `0`, `δ v` and `u [W]` (a vector
 times a matrix) for usage vectors.
 
-Every expression built from these over atoms (variables `Γ`) normalises to
-a finite list of entries over one transported atom,
+Every expression built from these over atoms (context variables `Γ`,
+which are never expanded) normalises to a finite list of entries over one
+transported atom,
 
     ⟪ y ~ B; x ~ A | σ ▹ Γ ⟫        innermost first, as context forms are
 
 with `σ` an adjustment in its normal form (`docs/hnorm.md`), and the
-entries the values at the variables `σ`'s image leaves free. The rules:
+entries the values at the variables `σ`'s image leaves free. For an
+unordered context the entries are a set (`names` lists them in a fixed
+order); for a telescope they are in the telescope's order, each value in
+the scope of the entries outside it, and `σ ▹ Γ` is outside them all. The
+rules:
 
 - `Γ & x ~ A` is `⟪ x ~ A | ⟦ \ x as _ ⟧ ▹ Γ ⟫`;
 - transport composes, `σ ▹ (τ ▹ Γ) = (τ ⨾ σ) ▹ Γ`, and moves each entry to
@@ -130,7 +175,9 @@ Contraction, which is not, is stated through the relation instead.
 
 ## The relation
 
-For a judgement `P : ctx V M → T M → V M → Prop` on terms,
+For a judgement `P : C → T 0 → V → Prop` on terms, `C` either kind of
+context and `V` its values (`Γ ∋ v ~ A` giving, for a telescope, the value
+as seen from the whole telescope, its delayed weakening applied),
 
     σ : Γ ⇒[P] Δ   :=   ∀ v A, Γ ∋ v ~ A → P Δ ((var v) [σ]) (A [σ])
 
@@ -180,15 +227,6 @@ its `LAM'`.) In the substitution lemma the LAM case is "under" for
 `⟦ x | R \ y | R[σ] ⟧`, and the term equation it needs (the opened body
 substituted under the binder against the substituted body opened) is a
 `names` goal, as it is now.
-
-## Unopened contexts
-
-A context variable `Γ` is kept unopened: it is never expanded into
-entries, and what is built on it (extensions, transports, maps of
-values) stays as the normal form `⟪ entries | σ ▹ Γ ⟫` above, whose
-look-ups at the entries compute and whose look-ups elsewhere go through
-`σ` to `Γ`. Relation goals on unopened contexts reduce as in
-[The relation](#the-relation), to one goal per entry and one on `Γ`.
 
 ## Usage vectors
 
@@ -373,15 +411,17 @@ above prevents it.
 
 ## Plan
 
-1. `Core/VMap.v`: the structure, canonicity, extensionality, look-up,
-   extension, transport (injective case), maps; contexts and usage
-   vectors on it.
+1. `Core/VMap.v`: the unordered structure, canonicity, extensionality,
+   look-up, extension, transport (injective case), maps; unordered
+   contexts and usage vectors on it. `Core/Tele.v`: telescopes, entries
+   as payloads, delayed weakenings by count snapshots, look-up,
+   extension, lazy transport.
 2. The relation and its lemmas (`Core/Context.v`, rewritten); `ctx_rel`;
    STLC on the new contexts.
 3. `names`: normal forms of context expressions (the display
    `⟪ … | σ ▹ Γ ⟫`, look-ups in them).
 4. System F typing (`{{ ρ }}` on term contexts), and a small dependent
-   calculus.
+   calculus on telescopes.
 5. Usage vectors (`Core/Usage.v`): the posemiring class and instances,
    `use` as a syntax with its `SubstLaw`, the usage relation and its
    lemmas, the normaliser and `usage` tactic; a linear λ-calculus (the
@@ -391,16 +431,17 @@ above prevents it.
 
 ## Questions
 
-1. Values in the context's own scope, weakened eagerly on extension
-   (canonical), or a pending weakening (O(1) extension, not canonical)?
+1. Unordered contexts whose values mention another sort (System F): map
+   them eagerly under `{{ ρ }}` (a pass over the values, canonical), or keep
+   one pending adjustment at the root as telescopes do?
 2. Gaps in domains: allowed (so transport along a weakening is total),
    or excluded by the type?
 3. The relation as the primary interface, with `ctx_rel` reducing its
    goals: is a tactic separate from `names` right, or should `names`
    rewrite relation goals itself?
 4. Contraction (non-injective transport): through the relation only, or
-   should transport handle collisions for contexts too (as it does for
-   usages, by adding)?
+   should transport handle collisions for contexts too (as `u [W]` does
+   for usages, by adding)?
 5. Matrices as functions (adjustments of usage vectors, so `names`
    computes with them), not Wood and Atkey's relational linear maps,
    which they chose for Agda's pattern matching and which they note must
