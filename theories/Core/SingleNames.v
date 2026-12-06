@@ -1681,10 +1681,10 @@ Ltac2 other_funs (sig : constr) (ks : constr) : bool :=
   let rec scan c :=
     if found.(contents) then () else
     match Constr.Unsafe.kind c with
-    | Constr.Unsafe.Fix _ _ bs _ => if Int.gt (Array.length bs) 1 then found.(contents) := true else Constr.Unsafe.iter scan c
+    | Constr.Unsafe.Fix _ _ bs _ => if Int.gt (Array.length bs) 1 then (found.(contents) := true) else Constr.Unsafe.iter scan c
     | Constr.Unsafe.Constant _ _ =>
         if List.exist (Constr.equal c) own then () else
-        (match fun_fam_ty sig c with Some _ => found.(contents) := true | None => ())
+        (match fun_fam_ty sig c with Some _ => (found.(contents) := true) | None => () end)
     | _ => Constr.Unsafe.iter scan c
     end in
   List.iter (fun k => scan (unfold_const k)) own;

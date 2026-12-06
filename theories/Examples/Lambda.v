@@ -86,7 +86,7 @@ Notation "v .[ a ]" := (var_at (asub (a : _)) v)
   (at level 1, left associativity, format "v .[ a ]", only printing).
 
 (** The substitution law: [t [a]] is its substitution, by conversion. *)
-Definition tm_law := subst_law lamS 0 stt (pair 0 (tt : vec 0)) csL ksL syn_all syn_vars.
+Definition tm_law := subst_law lamS 0 stt (pair 0 (tt : vec 0)) csL ksL (syn_all _ _ _ lam_syn) (syn_vars _ _ _ lam_syn).
 
 (** A substitution on a variable: what the adjustment sends it to. *)
 Lemma subst_tvar_eval {N M} (a : sub N M) (v : var N) :
