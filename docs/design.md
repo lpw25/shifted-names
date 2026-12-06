@@ -26,8 +26,9 @@ git log.
 A syntax is its families, each with the sorts of variable it has, and one
 Kleisli function per family, structural on terms: at a variable
 `at_var`, under a binder `up`, on a subterm of a family inside `on`. The
-laws are one tactic per family (`kleisli_laws`), and the syntax's instance
-`Syn` (`kleisli_syntax`). The λ-calculus (`Examples/Lambda.v`):
+laws are one tactic per family (`kleisli_laws`), and the syntax's laws
+`Syn` (`kleisli_syntax`), which the substitutions' instances are built
+from. The λ-calculus (`Examples/Lambda.v`):
 
 ```coq
 Definition tm_s : fam 1 := mkfam [0] tm.
@@ -46,8 +47,10 @@ Declare the scope as a non-uniform *parameter*
 (`Inductive tm (N : nat) := ... | tlam (b : tm (S N))`), not an index.
 Constructors then store no scope.
 
-Substitution `t [a]` is a notation for the function along `gsub`, the
-substitution of a sort by an adjustment; its laws (identity, lifting,
+Substitution `t [a]` is a notation for `subst a t`, by the sort's
+`Subst` instance (`syn_subst`), the library's substitution of the sort
+by an adjustment; a sort's substitution in another family is
+`subst_on a t`, by a `SubstOn` instance (`syn_subst_on`); its laws (identity, lifting,
 composition, weakening past other sorts' binders, commuting across
 sorts) and `names` on it are in `docs/sorts.md`. `Examples/Lambda.v` is a
 complete client: the λ-calculus with open, close and instantiation and

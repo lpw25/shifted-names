@@ -108,11 +108,8 @@ Proof.
     exact (proj2 (vc_sq rf rg rf' rg' Hr _) t Lm Lm' L xf xg xf' xg').
 Qed.
 
-#[export] Instance cbpv_syn : Syn cbS ksC csC.
+Lemma cbpv_syn : Syn cbS ksC csC.
 Proof. pose proof val_laws; kleisli_syntax. Qed.
-
-(** Computations: a family no sort's own, its laws found by instance. *)
-#[export] Instance comp_kl : FamKl cbS ksC csC comp_s kl_comp := comp_laws.
 
 (** ** Substitutions *)
 

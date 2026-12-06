@@ -99,7 +99,7 @@ Proof. pose proof rg_laws. kleisli_laws. Qed.
 Lemma tm_laws : kl_laws rgS ksR csR tm_s kl_tm.
 Proof. pose proof rg_laws; pose proof ty_laws. kleisli_laws. Qed.
 
-#[export] Instance rg_syn : Syn rgS ksR csR.
+Lemma rg_syn : Syn rgS ksR csR.
 Proof. pose proof rg_laws; pose proof ty_laws; pose proof tm_laws; kleisli_syntax. Qed.
 
 (** ** Substitutions *)

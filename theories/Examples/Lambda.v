@@ -50,7 +50,7 @@ Definition csL : ctors lamS 0 := @pair (ctor tm_s 0) unit (fun K v => tvar v) tt
 Lemma tm_laws : kl_laws lamS ksL csL tm_s kl.
 Proof. kleisli_laws. Qed.
 
-#[export] Instance lam_syn : Syn lamS ksL csL.
+Lemma lam_syn : Syn lamS ksL csL.
 Proof. pose proof tm_laws; kleisli_syntax. Qed.
 
 (** ** Substitution, from the library *)

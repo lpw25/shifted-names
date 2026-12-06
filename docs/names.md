@@ -51,15 +51,16 @@ goal, and its output needs nothing from the steps before it.
    its own traversal, through a reader the syntax's tactic gives it
    (`Names.reader`; `SingleNames.read_sub`). At a subterm, the reader
    says which node it is, `csubst L a t` with the syntax's law `L`
-   (`Names.SubstLaw`, the library's `subst_law`, found from the syntax's
-   `Syn` instance) or `fsubst FL a t` for another family with its law
+   (`Names.SubstLaw`, the library's `subst_law`, from the syntax's
+   `Syn` laws read off the user's instances) or `fsubst FL a t` for another family with its law
    `FL` (`Names.FamLaw`: `fl_rel`, `fl_id`, `fl_comp`; the library's
    `gfam_law`), and why it is that node:
    - the user's function along `asub` or `gsub` is its node by
      conversion, at the function's own family; so is a sort's declared
      substitution `subst a t` (`NamesLaws.Subst`, an instance built by
-     `syn_subst`), read as the function along `asub` its instance
-     unfolds to;
+     `syn_subst`) or `subst_on a t` on another family
+     (`NamesLaws.SubstOn`, built by `syn_subst_on`), read as the function
+     along `asub` or `gsub` its instance unfolds to;
    - a variable of a passive sort under one is the variable;
    - what `cbn` leaves under binders (the function along `up`s of a
      `gsub`, along `narrow f`, which `on` leaves, a variable's `var_at`,
@@ -165,9 +166,10 @@ goal, and its output needs nothing from the steps before it.
    user wrote their own; `user_funs` reads those off (`kl`, `tm_s`), so
    the result is the user's function along `asub` or `gsub`, the form
    the notations print. When the sort has a `Subst` instance for that
-   substitution, the body is its `subst` instead (`Names.sub_render`,
-   which `SingleNames` sets), so results read `t [a]` as the user's
-   notation elaborates it. What step 3
+   substitution, or the family a `SubstOn` instance, the body is its
+   `subst` or `subst_on` instead (`Names.sub_render`, which `SingleNames`
+   sets), so results read `t [a]` and `t {{a}}` as the user's notations
+   elaborate them. What step 3
    rewrites to it already builds this way. A
    materialised term under a shared definition's binder is in the
    syntax's form too; step 3 reads it back as a node (`as_node`), so a

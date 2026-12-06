@@ -72,7 +72,7 @@ Proof. kleisli_laws. Qed.
 Lemma tm_laws : kl_laws sysF ksF csF tm_s kl_tm.
 Proof. pose proof ty_laws. kleisli_laws. Qed.
 
-#[export] Instance sysF_syn : Syn sysF ksF csF.
+Lemma sysF_syn : Syn sysF ksF csF.
 Proof. pose proof ty_laws; pose proof tm_laws; kleisli_syntax. Qed.
 
 (** ** Substitutions *)

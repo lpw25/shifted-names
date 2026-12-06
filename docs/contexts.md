@@ -213,7 +213,7 @@ the instance the user declares anyway, to write `t [a]` (which is
     (* System F: terms at type scope K, sort 1 *)
     Instance tm_subst K : Subst (tm K) (@tmvar K) := syn_subst sysF_syn 1 (pair K (pair 0 tt)).
 
-`syn_subst` takes the syntax's `Syn` instance, the sort and the other
+`syn_subst` takes the syntax's `Syn` laws, the sort and the other
 sorts' scopes, and packages the library's substitution of that sort
 with its laws. Goals therefore read `(tvar v) [σ]`, `names` leaves its
 results as `subst`, and rewriting with hypotheses from the relation
