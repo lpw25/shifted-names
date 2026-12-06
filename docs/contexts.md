@@ -1,229 +1,217 @@
 # Contexts: unopened contexts, telescopes, usage vectors (proposal)
 
-Status: a proposal for review. Nothing here is implemented yet, apart
-from the experiments quoted (run against the current `names`).
+Status: a proposal for review, second version. Nothing here is
+implemented. The first version (contexts as adjustments) is withdrawn:
+an adjustment sends every variable somewhere, mostly to a variable,
+which is not what a context is.
 
-## What there is now
+## How contexts are used
 
-`Core/Context.v` has contexts `ctx A` of **named** variables only, with
-values in a fixed type `A`: a trie of per-label lists, innermost first,
-so entries for different labels commute by `eq` (`ctx_cons_comm`). Look-up
-is a relation `Γ ∋ v ~ a`; a bound variable is never in a context.
-Morphisms `Γ =[σ]=> Δ` are renamings only. `Examples/STLC.v` uses them
-and shows the limits:
+Only `Examples/STLC.v` uses contexts (`Core/Context.v`). Every use in
+its proofs is one adjustment relating two contexts, in one of two
+flavours:
 
-- typing is on closed terms `tm 0`; a binder is typed by opening it
-  with every name (`forall x, Γ & x ~ A ⊢ body [⟦ · \ x ⟧] ~ B`);
-- values cannot mention variables, so there are no dependent contexts,
-  and System F's term contexts (types over type variables) cannot be
-  written;
-- proofs leak the representation: `vshift_free`, `forall_has`, and
-  `replace (tvar (vshift_free x y)) with ((tvar y) [⟦ \ x as _ ⟧])` by
-  hand before `names` can finish;
-- nothing for substructural systems.
+| where | what is used | flavour |
+|---|---|---|
+| `weakening`, VAR | `Γ =[σ]=> Δ` gives `w` with `σ v = w` and `Δ ∋ w ~ A` | renaming |
+| `weakening`, LAM | `ctx_map_under`: `Γ =[σ]=> Δ → Γ & x ~ A =[⟦ x \| R \ y \| R[σ] ⟧]=> Δ & y ~ A` | renaming |
+| `substitution` | `forall_has Γ (fun v B => Δ ⊢ (tvar v) [σ] ~ B)` | substitution |
+| `substitution`, LAM | `forall_has_cons`, `has_here`, and the old relation weakened (`ctx_map_weaken`, `ctx_map_id`) plus `vshift_free` rewritten by hand | substitution, under a binder |
+| `weakening1`, `renaming1` | `ctx_map_weaken`, `ctx_map_under` on `ctx_map_id` | renaming |
+| `substitution1` | the relation for `⟦ x := e' ⟧` from `Γ & x ~ B` to `Γ`, built by `forall_has_cons` | substitution |
 
-## Goals
+No proof states an equation between contexts, and no proof looks a
+variable up except through `has_here` and the relation. The properties
+needed are all of the form "this adjustment relates these two contexts":
 
-1. **Unopened contexts.** A context for a scope `N` gives values to its
-   `N` bound variables as well as to named ones, so typing works on
-   `tm N` and goes under a binder without opening it: `Γ & · ~ A ⊢ b ~ B`.
-   Opening stays available, as a lemma.
-2. **Telescopes.** A value may mention the variables outside its entry
-   (dependent types; System F's term contexts, whose values mention type
-   variables). Looking up a variable gives its value weakened past the
-   entries inside it.
-3. **Usage vectors.** A context's variables carry usages from a semiring
-   (`0`, `1`, `ω`; or counts), added and scaled by the typing rules, so
-   linear, affine and graded systems are written with one context and an
-   algebra of usages, never by splitting contexts.
-4. **`names` normalises** all of it: contexts built by extensions, maps and
-   substitutions; look-ups in them; usage-vector arithmetic.
+1. it holds for the identity;
+2. it is preserved by going under a binder, named (`x` to `y`) or bound;
+3. it is preserved by weakening the target by an entry;
+4. a singleton substitution `⟦ x := u ⟧` (or `⟦ · := u ⟧`) relates
+   `Γ & x ~ A` to `Γ` when `u` is a good term for `A` in `Γ`;
+5. what it gives at a variable: `σ v` is a variable of `Δ` with `v`'s value
+   (renaming), or a term judged against `v`'s value (substitution).
 
-## The proposal: a context is an adjustment
+The other calculi in view need the same, plus a little:
 
-A context for scope `N` with values in `V` (a family `nat → Type`) is an
-adjustment `adj V N N`: a variable in the context goes to its value (a
-`Bind` target, the value with a payload), a variable not in it to itself.
+- **System F**: two contexts (type variables, term variables whose values
+  are types over the type variables). A type substitution relates the
+  type contexts and *maps* the values of the term context; going under a
+  type binder maps them by a weakening.
+- **Dependent types**: values mention the variables of the context, so a
+  relation carries the values across, `Δ`'s value at `σ v` is `A [σ]`;
+  2 then also substitutes the binder's value.
+- **Linear and graded systems**: the relation also carries usages: the
+  target usage is the sum, over the source's variables, of each one's
+  usage times its image's.
 
-    ctx V N := adj V N N
-    Γ & x ~ A := ⟦ x := A⟨ \ x as _ ⟩ | Γ ⨾ ⟦ \ x as _ ⟧ ⟧       (x named, ctx V N)
-    Γ & · ~ A := ⟦ · := A⟨ \ · as _ ⟩ | Γ ⨾ ⟦ \ · as _ ⟧ ⟧       (ctx V (S N))
-    ∅         := ⟦⟧
+So the design starts from the relation, and the data type and its
+constructors are chosen so that relation goals between concrete-ish
+contexts reduce mechanically.
 
-Everything the goals ask for then comes from what the library already
-has:
+## The data type
 
-- **Canonical, with exchange.** Adjustments are canonical, so two contexts
-  are equal exactly when every variable has the same value, by `eq`. For
-  closed values that is today's `ctx_cons_comm`; for a telescope it is
-  exchange done right, each value weakened past the other entry. `names`
-  proves it now (experiment, with `x ~ A⟨| r ⟩` taking a value with a
-  payload):
+One extensional structure for finite maps on variables, shared by
+contexts and usage vectors:
 
-      (Γ & x ~ A) & y ~ B⟨ \ x as _ ⟩ = (Γ & y ~ B) & x ~ A⟨ \ y as _ ⟩     names; same_form
+    vmap D d N        a map from var N to D, equal to d almost everywhere
 
-  and leaves the same with `y := x` as it is, as it must.
-- **Telescopes for free.** A value is stored with the weakening past the
-  entries added inside it as its payload, composed lazily: extending a
-  context costs one step, not a pass over it, and a look-up returns the
-  value already in the context's scope.
-- **Look-up is `apply_var`** (with `look Γ v`, the value as an
-  `option (V N)`, and `v ∈ Γ`, on top), which `names` already computes
-  through concrete entries: `apply_var (Γ & x ~ A) x` normalises to
-  `Bind A ⟦ \ x as _ ⟧` today.
-- **Substituting the values is composition.** `Γ ⨾ σ` sends each variable
-  to its value under `σ`: the `A [σ]` of the substitution lemma, which
-  `names` normalises (experiment: `(Γ & x ~ A) ⨾ σ` normalises to
-  `⟦ x := A⟨| ⟦ \ x as _ ⟧ ⨾ σ ⟩ | Γ ⨾ ⟦ \ x as _ ⟧ ⨾ σ ⟧`).
-- **Values of another sort are a map.** System F's term contexts have
-  values `ty N` for term variables: `ctx (fun _ => ty N) K`. Going under a
-  type binder weakens them all, `Γ <&> {{ ⟦ \ · as _ ⟧ }}`, a payload map,
-  which `names` already reads (`docs/sorts.md`; not yet tried on
-  contexts).
-- **Telescopes over a context are context forms with a tail.**
-  `Γ ++ Δ`, for `Δ` a list of entries, is `⟦ entries of Δ | Γ ⨾ wk Δ ⟧`,
-  and lifting a substitution past `Δ`'s entries is the short form
-  `⟦ labels of Δ | σ ⟧`.
+- **Raw form**: a trie keyed by labels' keys (the bound label included),
+  each holding a skew-binary sequence of `D`, innermost first, built
+  like adjustments' tries and sequences (`ATrie.v`, `Skew.v`), so a look-up
+  is O(|key| + log n) and an extension O(|key|).
+- **Canonical**: no sequence ends in `d`, no empty sequence is stored, and
+  the bound label's sequence is at most `N` long. Checked by a boolean, its
+  proof in `SProp` (as for adjustments), so two maps are equal exactly
+  when they agree at every variable (`vmap_ext`).
+- **Contexts**: `ctx V N := vmap (option (V N)) None N`. A value is in the
+  context's own scope: looking a variable up gives its value as it is
+  seen from the whole context, already weakened past the entries inside
+  it. A telescope is a context whose values mention only variables
+  outside their entry; that is a property (a user's well-formedness
+  judgement), not a shape, so contexts that differ only by the order of
+  independent entries are equal. Domains may have gaps (a weakening
+  without an entry leaves one), which a judgement can rule out.
+- **Usage vectors**: `use R N := vmap R 0 N`, for `R` a commutative
+  semiring with decidable equality (instances for `nat` and `{0, 1, ω}`).
 
-The values need a substitution for a payload to mean something: `V` is a
-syntax (an instance of `Syn`, which every syntax already has), and the
-library provides one for constant families (`fun _ => ty`, the closed
-types of STLC), whose substitution is the identity, so that
-`A⟨| r ⟩` is `A` and `names` drops such payloads.
+Extending a context by `x` shifts the keys of label `x` (one cons on that
+label's sequence) and weakens every value by `x`. For closed values (a
+constant family, STLC's types) weakening is the identity and costs
+nothing; for values with variables it is a pass over the values. A
+pending weakening kept at the root, as adjustments do, would make it
+O(1), but values stored with a pending weakening are no longer canonical
+(the same value can be stored weakened or pending), so the first version
+is eager and canonical.
 
-### Notation and printing
+## Constructors, and their normal form
 
-Contexts would print as contexts, not as the adjustment forms above:
+What users write, and what `names` keeps open terms in:
 
-    ⟪ y ~ B; x ~ A; · ~ C | Γ ⟫        innermost first, as context forms are
+    ∅                         the empty context
+    Γ & x ~ A,  Γ & · ~ A     extension by a named or a bound entry
+    σ ▹ Γ                     transport along an adjustment σ of the keys' sort:
+                              a variable σ renames moves (its value under σ),
+                              one σ substitutes by a term leaves the context
+    Γ {{ ρ }}                 values substituted by an adjustment of another
+                              sort (System F's term contexts)
 
-`names` shows a context's normal form in this notation when it is one
-(every entry a value with exactly the weakening of the entries inside
-it as its payload, the tail `Γ ⨾` those weakenings), and `x ~ A⟨| r ⟩`
-when a value carries more (a telescope after a substitution). `Γ & x ~ A`
-stays as input syntax.
+with `u & x ~ q`, `u + w`, `q · u`, `δ v` and `σ ▹ u` (collisions add,
+which is contraction) for usage vectors.
 
-### Morphisms
+Every expression built from these over atoms (variables `Γ`) normalises to
+a finite list of entries over one transported atom,
 
-`Γ =[σ]=> Δ` generalises to any adjustment and any judgement on what a
-variable is sent to, so one definition covers weakening, renaming and
-substitution:
+    ⟪ y ~ B; x ~ A; · ~ C | σ ▹ Γ ⟫        innermost first, as context forms are
 
-    ctx_map (J : ctx V M → target T M → V M → Prop) Γ σ Δ :=
-      ∀ v A, look Γ v = Some A → J Δ (apply_var σ v) (A [σ])
+with `σ` an adjustment in its normal form (`docs/hnorm.md`), and the
+entries the values at the variables `σ`'s image leaves free. The rules:
 
-with `A [σ]` the value under the substitution (for closed values, `A`).
-For renamings, `J Δ (Rename w) A := look Δ w = Some A`; for the
-substitution lemma, `J Δ t A := Δ ⊢ t ~ A`. The library proves the
-generic lemmas once: identity, composition, going under an entry (named
-or bound), weakening by an entry, and the singleton substitutions
-`⟦ x := u ⟧` and `⟦ · := u ⟧`. Their statements mention only context
-forms, look-ups and substitutions, so `names` closes the side goals
-that `STLC.v` now does by hand.
+- `Γ & x ~ A` is `⟪ x ~ A | ⟦ \ x as _ ⟧ ▹ Γ ⟫`;
+- transport composes, `σ ▹ (τ ▹ Γ) = (τ ⨾ σ) ▹ Γ`, and moves each entry to
+  its image under `σ` (or drops it, when `σ` substitutes it), its value
+  under `σ`;
+- maps of values fuse and go through entries and transports.
+
+The transport laws need `σ` to be injective on the context's variables
+(no two entries meet); every adjustment in the examples is (weakening,
+renaming, opening, closing, lifting, singleton substitution).
+Contraction, which is not, is stated through the relation instead.
+
+## The relation
+
+For a judgement `P : ctx V M → T M → V M → Prop` on terms,
+
+    σ : Γ ⇒[P] Δ   :=   ∀ v A, Γ ∋ v ~ A → P Δ ((var v) [σ]) (A [σ])
+
+with `var` the syntax's variable constructor, and `A [σ]` the value under
+`σ` (`A` itself for closed values). Two judgements cover the uses:
+
+- renaming: `P Δ t A := ∃ w, t = var w ∧ Δ ∋ w ~ A`;
+- the user's typing: `P Δ t A := Δ ⊢ t ~ A`.
+
+The library proves, for any `P`:
+
+| lemma | needs of `P` |
+|---|---|
+| identity: `⟦⟧ : Γ ⇒[P] Γ` | `P Γ (var v) A` when `Γ ∋ v ~ A` |
+| under: `σ : Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ : Γ & x ~ A ⇒[P] Δ & y ~ A [σ]`, and the bound version | the variable case, and `P` stable under weakening |
+| weaken: `σ : Γ ⇒[P] Δ → σ ⨾ ⟦ \ y as _ ⟧ : Γ ⇒[P] Δ & y ~ B` | stable under weakening |
+| singleton: `P Γ u A → ⟦ x := u ⟧ : Γ & x ~ A ⇒[P] Γ`, and `⟦ · := u ⟧` | the variable case |
+| composition | `P` stable under the relation (the substitution lemma itself) |
+| transport: for `σ` renaming `Γ` injectively, `σ : Γ ⇒[ren] Δ ↔ σ ▹ Γ ⊆ Δ` | — |
+
+"Stable under weakening" for the renaming judgement is generic; for
+typing it is the user's weakening lemma, proved first with the renaming
+judgement. That is the usual two-step metatheory, and the library's part
+of it is the table above.
+
+**Reducing relation goals.** On normal forms, `σ : ⟪ e₁; …; eₙ | τ ▹ Γ ⟫ ⇒[P] Δ`
+splits into one goal per entry, `P Δ ((var vᵢ) [σ]) (Aᵢ [σ])`, with the
+term computed by `names` (it already computes `(var v) [σ]` for concrete
+forms), and one for the tail, `τ ⨾ σ : Γ ⇒[P] Δ`, which is a hypothesis
+or one of the lemmas above. A tactic (`ctx_rel`) does that split and
+tries the lemmas, so STLC's LAM cases become `apply IH; ctx_rel` and its
+substitution case needs no `vshift_free`.
 
 ## Unopened contexts
 
-With `Γ : ctx V N`, typing is on `tm N`:
+With `Γ : ctx V N`, typing is on `tm N` and goes under a binder with a
+bound entry:
 
-    | VAR v A : look Γ v = Some A → Γ ⊢ tvar v ~ A
+    | VAR v A : Γ ∋ v ~ A → Γ ⊢ tvar v ~ A
     | LAM b A B : Γ & · ~ A ⊢ b ~ B → Γ ⊢ tlam b ~ Fn A B
 
-Opening is a theorem from the renaming morphism
-`Γ & · ~ A =[ ⟦ · \ x ⟧ ]=> Γ & x ~ A` (and back), so a development can
-state rules either way and switch. `STLC.v` would be rewritten unopened,
-with the opened rule as a corollary, as a test of both.
+Opening is the relation `⟦ · \ x ⟧ : Γ & · ~ A ⇒[ren] Γ & x ~ A` (and
+closing back), an instance of "under", so the opened rule is a
+corollary of weakening. STLC would be rewritten unopened, with the opened
+rule as a corollary, as the first test.
 
 ## Usage vectors
 
-A usage vector gives each variable of a scope a usage from a commutative
-semiring `R`, zero almost everywhere:
+The relation with usages:
 
-    use R N            canonical: per label, a list innermost first with
-                       no trailing zeros; the bound list at most N long
-    0, u + w, q · u    the module operations
-    δ v                1 at v, 0 elsewhere
-    u & x ~ q, u & · ~ q   extension, as for contexts
-    u ⊛ W              the matrix action: Σ_v u(v) · W v, for
-                       W : var N → use R M (a substitution's usages)
-    σ_* u              u ⊛ (δ ∘ σ) for a renaming σ (pushforward)
+    σ : (Γ ; u) ⇒[P] (Δ ; w)  :=  ∃ W, (∀ v A, Γ ∋ v ~ A → P Δ (W v) ((var v) [σ]) (A [σ]))
+                                     ∧ w = Σ_v u v · W v
 
-`R` comes as a class with decidable equality and its laws (instances
-for `nat`, counting uses, and for `{0, 1, ω}`). Contexts are never split:
-a judgement is `Γ ; u ⊢ t ~ A`, with `Γ` shared and only the usages
-divided:
+with `P` now also taking the usage of the term. For renamings `W v` is
+`δ (σ v)`, and `w` is the transport `σ ▹ u`. The lemmas are those above
+with usages (`u & · ~ q` and `w & · ~ q` under a binder; weakening adds
+an entry used `0`; `⟦ x := e ⟧` relates `(Γ & x ~ A ; u & x ~ q)` to
+`(Γ ; u + q · w')` for an `e` used as `w'`), plus
+linearity: relations for `(Γ; u₁)` and `(Γ; u₂)` add. A linear
+λ-calculus's rules then split usages, never contexts:
 
-    | VAR v A : look Γ v = Some A → Γ ; δ v ⊢ tvar v ~ A
-    | LAM b A B : Γ & · ~ A ; u & · ~ 1 ⊢ b ~ B → Γ ; u ⊢ tlam b ~ Fn A B
     | APP f e A B : Γ ; u ⊢ f ~ Fn A B → Γ ; w ⊢ e ~ A → Γ ; u + w ⊢ tapp f e ~ B
 
-The library proves the module laws, `⊛`'s linearity in both arguments,
-`δ v ⊛ W = W v`, `(u & · ~ q) ⊛ ⇑W = (u ⊛ W) & · ~ q`, functoriality of
-`σ_*`, and the shape of the linear substitution lemma
-(`Γ ; u ⊢ t ~ A` and `Δ ; W v ⊢ σ v ~ Γ v` for each `v` give
-`Δ ; u ⊛ W ⊢ t [σ] ~ A`), for a user's calculus to instantiate.
-
-## What `names` needs
-
-Free, from the representation: canonical contexts, exchange, extension
-and composition with substitutions, maps of values of another sort,
-look-ups through concrete entries. To add:
-
-1. **Look-ups through an atom.** `apply_var (Γ ⨾ ⟦ \ x as _ ⟧) y` should
-   become `apply_var Γ y` weakened (today it stays whole). The follower
-   already reaches the atom with the rest of the word; this is a rewrite
-   for `apply_var` and `look` where it now does one for substitution
-   nodes.
-2. **Constant values.** Drop payloads on values of a constant family, so
-   that closed-type contexts normalise to `⟪ y ~ B; x ~ A | Γ ⟫`.
-3. **The context display** above.
-4. **A usage-vector normaliser.** Expressions in `0`, `+`, `·`, `δ`, `&`,
-   `⊛`, `σ_*` normalise to a sum `Σ qᵢ · aᵢ + c`: `aᵢ` atoms (abstract
-   vectors, or an atom under `⊛ W` or `σ_*`, its adjustment normalised as
-   now), one per atom in the order of the goal's atom table, `qᵢ` and the
-   concrete part `c` computed in `R` by `vm_compute`. One reflective
-   lemma, `ueval e = ueval (unorm e)`, proved once from the semiring laws;
-   no setoids. Scalars are constants of `R` at first; scalars that are
-   variables would need a polynomial normaliser for the coefficients.
-
-## Alternative considered
-
-A dedicated structure, extending today's: per-label lists including the
-bound label, values stored at their entry's scope, look-up weakening them
-on the way out. It prints as itself without a display layer and needs no
-`Syn` instance for closed values. But exchange for telescopes needs the
-values in the context's scope to be canonical, which means weakening
-every value at each extension (a pass per entry) or payloads, which are
-the adjustments again; and every `names` step above that is free would be
-new code (look-up, composition, maps, normal forms). I recommend the
-adjustment representation.
+`names` normalises usage expressions to `Σ qᵢ · aᵢ + c`, the `aᵢ`
+transported atoms (`σ ▹ u`, `σ` normalised) in the order of the goal's
+atom table, `qᵢ` and the concrete part `c` computed in `R`: one
+reflective lemma from the semiring laws, no setoids.
 
 ## Plan
 
-1. `Core/Context.v` rewritten on adjustments: `ctx`, `&`, `look`, `∈`,
-   `ctx_map` with its generic lemmas; the constant-family syntax;
-   `names` items 1 and 2. `STLC.v` unopened, opened rule as a corollary.
-2. The context display (`names` item 3), and tests in
-   `Tests/NamesTests.v`.
-3. System F typing (`Examples/SystemF.v`: kinding context, term context
-   with values over type variables, type substitution on contexts as
-   `<&>`) and a small dependent calculus (λΠ with a universe of types,
-   to exercise telescopes and `Γ ++ Δ`).
-4. `Core/Usage.v`: `use`, the semiring class and instances, the
-   operations and laws; the usage normaliser (`names` item 4); a linear
-   λ-calculus example with its substitution lemma.
-
-Each step keeps `names`' families at their times (`docs/names.md`).
+1. `Core/VMap.v`: the structure, canonicity, extensionality, look-up,
+   extension, transport (injective case), maps; contexts and usage
+   vectors on it.
+2. The relation and its lemmas (`Core/Context.v`, rewritten); `ctx_rel`;
+   STLC unopened, with the opened rule as a corollary.
+3. `names`: normal forms of context expressions (the display
+   `⟪ … | σ ▹ Γ ⟫`, look-ups in them).
+4. System F typing (`{{ ρ }}` on term contexts), and a small dependent
+   calculus.
+5. Usage vectors' relation and normaliser; a linear λ-calculus with its
+   substitution lemma.
 
 ## Questions
 
-1. The representation: contexts as adjustments (recommended), or the
-   dedicated structure?
-2. Exchange as `eq` for telescopes (contexts equal when every variable
-   has the same value): is that what you want, rather than telescopes as
-   ordered lists?
-3. Usages: is a commutative semiring with decidable equality the right
-   generality, or do you want partial addition or an order
-   (sub-usaging: affine `1 ≤ 0`)? Are constant scalars enough at first?
-4. Examples: STLC unopened, System F typing, a small dependent calculus,
-   a linear λ-calculus. Anything else you want covered, such as CBPV or
-   regions?
+1. Values in the context's own scope, weakened eagerly on extension
+   (canonical), or a pending weakening (O(1) extension, not canonical)?
+2. Gaps in domains: allowed (so transport along a weakening is total),
+   or excluded by the type?
+3. The relation as the primary interface, with `ctx_rel` reducing its
+   goals: is a tactic separate from `names` right, or should `names`
+   rewrite relation goals itself?
+4. Contraction (non-injective transport): through the relation only, or
+   should transport handle collisions for contexts too (as it does for
+   usages, by adding)?
