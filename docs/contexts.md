@@ -1,7 +1,8 @@
 # Contexts: unopened contexts, telescopes, usage vectors (proposal)
 
 Status: a proposal for review, second version, with the usage vectors
-redone after Wood and Atkey. Nothing here is implemented. The first version (contexts as adjustments) is withdrawn:
+redone after Wood and Atkey, and contexts binding labelled variables
+only. Nothing here is implemented. The first version (contexts as adjustments) is withdrawn:
 an adjustment sends every variable somewhere, mostly to a variable,
 which is not what a context is.
 
@@ -25,9 +26,9 @@ variable up except through `has_here` and the relation. The properties
 needed are all of the form "this adjustment relates these two contexts":
 
 1. it holds for the identity;
-2. it is preserved by going under a binder, named (`x` to `y`) or bound;
+2. it is preserved by going under a binder (`x` to `y`);
 3. it is preserved by weakening the target by an entry;
-4. a singleton substitution `⟦ x := u ⟧` (or `⟦ · := u ⟧`) relates
+4. a singleton substitution `⟦ x := u ⟧` relates
    `Γ & x ~ A` to `Γ` when `u` is a good term for `A` in `Γ`;
 5. what it gives at a variable: `σ v` is a variable of `Δ` with `v`'s value
    (renaming), or a term judged against `v`'s value (substitution).
@@ -65,8 +66,11 @@ contexts and usage vectors:
   the bound label's sequence is at most `N` long. Checked by a boolean, its
   proof in `SProp` (as for adjustments), so two maps are equal exactly
   when they agree at every variable (`vmap_ext`).
-- **Contexts**: `ctx V N := vmap (option (V N)) None N`. A value is in the
-  context's own scope: looking a variable up gives its value as it is
+- **Contexts**: `ctx V := vmap (option (V 0)) None 0`. A context binds
+  labelled variables only, never bound ones: its keys are labels' keys
+  (the bound label's sequence is empty at `N = 0`), its values have no
+  bound variables, and a binder is gone under by opening it with a label
+  (see [Binders](#binders)). A value is in the context's own scope: looking a variable up gives its value as it is
   seen from the whole context, already weakened past the entries inside
   it. A telescope is a context whose values mention only variables
   outside their entry; that is a property (a user's well-formedness
@@ -75,6 +79,9 @@ contexts and usage vectors:
   without an entry leaves one), which a judgement can rule out.
 - **Usage vectors**: `use R N := vmap R 0 N`, for `R` a partially ordered
   semiring with decidable equality (see [Usage vectors](#usage-vectors)).
+  The usages of a context are a `use R 0`; vectors with bound entries
+  exist only because vectors form a syntax, whose family must be defined
+  at every scope (the rows of a matrix through an opening, for one).
   A context and a usage vector are separate: the types are shared by all
   premises of a rule, only the usages split.
 
@@ -92,7 +99,7 @@ is eager and canonical.
 What users write, and what `names` keeps open terms in:
 
     ∅                         the empty context
-    Γ & x ~ A,  Γ & · ~ A     extension by a named or a bound entry
+    Γ & x ~ A                 extension by an entry for the label x
     σ ▹ Γ                     transport along an adjustment σ of the keys' sort:
                               a variable σ renames moves (its value under σ),
                               one σ substitutes by a term leaves the context
@@ -105,7 +112,7 @@ times a matrix) for usage vectors.
 Every expression built from these over atoms (variables `Γ`) normalises to
 a finite list of entries over one transported atom,
 
-    ⟪ y ~ B; x ~ A; · ~ C | σ ▹ Γ ⟫        innermost first, as context forms are
+    ⟪ y ~ B; x ~ A | σ ▹ Γ ⟫        innermost first, as context forms are
 
 with `σ` an adjustment in its normal form (`docs/hnorm.md`), and the
 entries the values at the variables `σ`'s image leaves free. The rules:
@@ -138,9 +145,9 @@ The library proves, for any `P`:
 | lemma | needs of `P` |
 |---|---|
 | identity: `⟦⟧ : Γ ⇒[P] Γ` | `P Γ (var v) A` when `Γ ∋ v ~ A` |
-| under: `σ : Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ : Γ & x ~ A ⇒[P] Δ & y ~ A [σ]`, and the bound version | the variable case, and `P` stable under weakening |
+| under: `σ : Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ : Γ & x ~ A ⇒[P] Δ & y ~ A [σ]` | the variable case, and `P` stable under weakening |
 | weaken: `σ : Γ ⇒[P] Δ → σ ⨾ ⟦ \ y as _ ⟧ : Γ ⇒[P] Δ & y ~ B` | stable under weakening |
-| singleton: `P Γ u A → ⟦ x := u ⟧ : Γ & x ~ A ⇒[P] Γ`, and `⟦ · := u ⟧` | the variable case |
+| singleton: `P Γ u A → ⟦ x := u ⟧ : Γ & x ~ A ⇒[P] Γ` | the variable case |
 | composition | `P` stable under the relation (the substitution lemma itself) |
 | transport: for `σ` renaming `Γ` injectively, `σ : Γ ⇒[ren] Δ ↔ σ ▹ Γ ⊆ Δ` | — |
 
@@ -157,18 +164,31 @@ or one of the lemmas above. A tactic (`ctx_rel`) does that split and
 tries the lemmas, so STLC's LAM cases become `apply IH; ctx_rel` and its
 substitution case needs no `vshift_free`.
 
-## Unopened contexts
+## Binders
 
-With `Γ : ctx V N`, typing is on `tm N` and goes under a binder with a
-bound entry:
+Typing is on terms with no bound variables (`tm 0`), and a rule goes
+under a binder by opening it with a label, as STLC does now:
 
     | VAR v A : Γ ∋ v ~ A → Γ ⊢ tvar v ~ A
-    | LAM b A B : Γ & · ~ A ⊢ b ~ B → Γ ⊢ tlam b ~ Fn A B
+    | LAM b A B : (∀ x, Γ & x ~ A ⊢ b [⟦ · \ x ⟧] ~ B) → Γ ⊢ tlam b ~ Fn A B
 
-Opening is the relation `⟦ · \ x ⟧ : Γ & · ~ A ⇒[ren] Γ & x ~ A` (and
-closing back), an instance of "under", so the opened rule is a
-corollary of weakening. STLC would be rewritten unopened, with the opened
-rule as a corollary, as the first test.
+Any label works: extending by `x` shifts the `x` already in `Γ`, and
+opening with `x` shifts those in `b` the same way, so there is no
+freshness side condition and no cofinite quantification. (STLC's rule
+quantifies over `x`; with shifting, one `x` is as good as all, which is
+its `LAM'`.) In the substitution lemma the LAM case is "under" for
+`⟦ x | R \ y | R[σ] ⟧`, and the term equation it needs (the opened body
+substituted under the binder against the substituted body opened) is a
+`names` goal, as it is now.
+
+## Unopened contexts
+
+A context variable `Γ` is kept unopened: it is never expanded into
+entries, and what is built on it (extensions, transports, maps of
+values) stays as the normal form `⟪ entries | σ ▹ Γ ⟫` above, whose
+look-ups at the entries compute and whose look-ups elsewhere go through
+`σ` to `Γ`. Relation goals on unopened contexts reduce as in
+[The relation](#the-relation), to one goal per entry and one on `Γ`.
 
 ## Usage vectors
 
@@ -271,11 +291,11 @@ a renaming sending two variables to one adds their usages, because
 with collisions adding", which is `u [σ]` for a renaming `σ`.)
 
 **Contexts and usages stay apart.** A judgement is `Γ ; u ⊢ t ~ A`, with
-`Γ : ctx V N` the types and `u : use N` the usages. Rules split `u`, never
+`Γ : ctx V` the types and `u : use R 0` the usages. Rules split `u`, never
 `Γ`, and binders extend both:
 
     | VAR v A    : Γ ∋ v ~ A → u ≤ δ v → Γ ; u ⊢ tvar v ~ A
-    | LAM b A B  : Γ & · ~ A ; u & · ~ 1 ⊢ b ~ B → Γ ; u ⊢ tlam b ~ Lol A B
+    | LAM b A B  : (∀ x, Γ & x ~ A ; u & x ~ 1 ⊢ b [⟦ · \ x ⟧] ~ B) → Γ ; u ⊢ tlam b ~ Lol A B
     | APP f e A B u₁ u₂ : u ≤ u₁ + u₂ → Γ ; u₁ ⊢ f ~ Lol A B → Γ ; u₂ ⊢ e ~ A
                           → Γ ; u ⊢ tapp f e ~ B
     | BOX e r A u₁ : u ≤ r · u₁ → Γ ; u₁ ⊢ e ~ A → Γ ; u ⊢ tbox r e ~ Bang r A
@@ -330,7 +350,7 @@ generic syntax the library does not have, so it is left out.
 substitution does (`W` in adjustment normal form), and the
 expressions normalise to
 
-    q₁ · a₁ [W₁] + … + qₙ · aₙ [Wₙ] + ⟪ x ~ p; y ~ p'; · ~ p'' ⟫
+    q₁ · a₁ [W₁] + … + qₙ · aₙ [Wₙ] + ⟪ x ~ p; y ~ p' ⟫
 
 atoms in the order of the goal's atom table, coefficients and the
 entries computed in `R`. One reflective lemma from the semiring laws, no
@@ -357,7 +377,7 @@ above prevents it.
    extension, transport (injective case), maps; contexts and usage
    vectors on it.
 2. The relation and its lemmas (`Core/Context.v`, rewritten); `ctx_rel`;
-   STLC unopened, with the opened rule as a corollary.
+   STLC on the new contexts.
 3. `names`: normal forms of context expressions (the display
    `⟪ … | σ ▹ Γ ⟫`, look-ups in them).
 4. System F typing (`{{ ρ }}` on term contexts), and a small dependent
