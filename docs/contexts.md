@@ -211,6 +211,63 @@ or one of the lemmas above. A tactic (`ctx_rel`) does that split and
 tries the lemmas, so STLC's LAM cases become `apply IH; ctx_rel` and its
 substitution case needs no `vshift_free`.
 
+### How general the relation is
+
+`⇒[P]` is one instance of a more basic form, the conjunction over a
+context's entries:
+
+    All Γ Q   :=   ∀ v A, Γ ∋ v ~ A → Q v A
+    σ : Γ ⇒[P] Δ   =   All Γ (fun v A => P Δ ((var v) [σ]) (A [σ]))
+
+and `All` is complete for what can be "mapped out of" a context, in
+these senses:
+
+- **Unordered contexts** are finite maps: as an object, a context is the
+  coproduct of its variables, so a map out of it is a product over its
+  entries, and a map into a commutative monoid out of it is a fold.
+  `All` is the fold into `(Prop, ∧, True)`; at `Type` (`∀ v A, Γ ∋ v ~ A →
+  D A`) it is an environment of anything, semantic values included. Any
+  property computed entry by entry, independently of order, is a fold,
+  and every fold into `Prop` is equivalent to an `All` (a conjunction is
+  a conjunction of its parts).
+- **Telescopes**: a map into `Γ` from `Δ` is, by the universal property of
+  context extension, a substitution for the first entries and a term
+  for the last whose type is the last value under that substitution: an
+  iterated dependent pair. Once `σ` is given as data, every component's
+  type is known (`A [σ]` uses `σ` on the entries outside `v`, which are
+  all there), so the iterated pair is a product again: `⇒[P]`, with `P`
+  the typing judgement, is exactly the well-typed substitutions. That is
+  why the data (an adjustment) and the property (`All`) are kept apart.
+- **Usage-annotated contexts**: a map out of `(Γ ; u)` at the resources `w`
+  is an iterated separating conjunction of scaled entries,
+  `(⊛ᵥ uᵥ · Qᵥ) w`, with Wood and Atkey's `∗` and `r ·` (a variable used
+  `r` gets `r` copies). Unfolding them and collapsing the nested
+  inequalities by monotonicity and transitivity,
+
+      (⊛ᵥ uᵥ · Qᵥ) w   ↔   ∃ W, (∀ v, Qᵥ (W v)) ∧ w ≤ Σᵥ uᵥ · W v
+
+  which is the matrix form above with `W` named. So the usage relation
+  is complete in the same way, and the matrix is just the choice of
+  witnesses for the nested `∗` and `r ·`, made once for all entries.
+
+What `All` does *not* cover:
+
+- **Properties of a telescope's structure** rather than maps out of it,
+  such as well-formedness (each value is a type in the entries outside
+  it). These need the prefix: `AllT Γ Q := ∀ v Γ₀ A, Γ = Γ₀ & v ~ A & … →
+  Q Γ₀ A`, the ordered fold. The relation does not need it; a dependent
+  calculus's `⊢ Γ` does.
+- **Non-local properties** (the number of entries, "no gaps"): ordinary
+  folds, which the structure provides but which are not relations.
+- **Environments of things other than terms**: `⇒[P]` takes its data as
+  an adjustment, whose images are variables and terms of the syntax.
+  An environment of semantic values (an interpreter, normalisation by
+  evaluation, Wood and Atkey's denotational semantics) is `All` at `Type`
+  instead, and gets the same lemmas (empty, extension, look-up), but not
+  `names` (it is not an adjustment). Relations between two substitutions
+  (binary logical relations) are `All Γ (fun v A => R A ((var v) [σ₁])
+  ((var v) [σ₂]))`, two adjustments, and are covered.
+
 ## Binders
 
 Typing is on terms with no bound variables (`tm 0`), and a rule goes
@@ -449,3 +506,10 @@ above prevents it.
 6. Equational posemiring laws (2022), not the skew inequalities (2021):
    the `SubstLaw` route needs `1 · x = x`, `x * 1 = x` and associativity as
    equations. Every example semiring satisfies them.
+7. `All` (at `Prop` and at `Type`) as the primitive, with `⇒[P]`, the
+   usage relation and `⊆` defined from it and the lemmas proved once for
+   `All`; and the ordered `AllT` for telescopes' well-formedness. Is an
+   environment of semantic values (`All` at `Type`) wanted in the first
+   version, and should it be a function (as above) or data (a `vmap` of
+   values on the context's keys, so its equality is decidable and
+   `names` can look up in it)?
