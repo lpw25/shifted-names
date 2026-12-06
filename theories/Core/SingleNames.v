@@ -1520,10 +1520,12 @@ Ltac2 first_sub () : (constr * constr * syn option) option :=
   (* the user's [subst] first: what goals are written with *)
   grab pat:(@NamesLaws.subst _ _ ?s _ _ _ _)
     (fun b => match subst_args (Array.get b 0) with Some x => Some (Array.get x 0, Array.get x 1, Some (syn_mk x)) | None => None end);
-  grab pat:(@NamesLaws.subst_on _ _ _ _ ?s _ _ _ _)
-    (fun b => match subst_on_args (Array.get b 0) with Some x => Some (Array.get x 0, Array.get x 1, Some (syn_mk x)) | None => None end);
   grab pat:(@asub ?a ?b _ _ _ _ _ _ _ _ _) (fun b => Some (Array.get b 0, Array.get b 1, None));
   grab pat:(@gsub ?a ?b _ _ _ _ _ _ _ _ _ _) (fun b => Some (Array.get b 0, Array.get b 1, None));
+  (* a substitution on another family, only when nothing else is there
+     (what [cbn] leaves of it is along [gsub]) *)
+  grab pat:(@NamesLaws.subst_on _ _ _ _ ?s _ _ _ _)
+    (fun b => match subst_on_args (Array.get b 0) with Some x => Some (Array.get x 0, Array.get x 1, Some (syn_mk x)) | None => None end);
   r.(contents).
 
 (** ** Back: the nodes as the user's substitutions *)
