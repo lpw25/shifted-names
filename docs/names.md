@@ -515,14 +515,17 @@ and is now read by the reader, which sorts the stack itself:
 
 | FC | n | 5861970 | now |
 |---|---|---|---|
-| | 5 | 1.39 + 0.27 s | 1.06 + 0.38 s |
-| | 10 | 7.45 + 1.26 s | 4.45 + 1.10 s |
-| | 20 | 71.5 + 9.2 s | 32.9 + 6.5 s |
+| | 5 | 1.39 + 0.27 s | 0.89 + 0.26 s |
+| | 10 | 7.45 + 1.27 s | 3.00 + 1.05 s |
+| | 20 | 71.5 + 9.2 s | 16.3 + 6.2 s |
 
-FC 5's `Qed` is the collector's: with it all but off, 0.265 s against
-5861970's 0.249 s. Written out, the reader's proof repeats the stacks at
-each step (FC 10 1.6 s, FC 20 14.9 s); bound once by `let`s, it is the
-times above. The examples of several sorts compile in 3.65 s (System F,
+Written out, the reader's proof repeats the stacks at each step (FC 10
+1.6 s, FC 20 14.9 s); bound once by `let`s, it is the times above. The
+functions in a commuting step's proof (`fun k u => …`, a display and a
+proof for each payload) are built with `Names.lam_in`, which closes the
+body over its variables without type checking it: built by `refine` in
+`Constr.in_context`, the body was type checked, which was half of FC's
+time (FC 20 32.9 s; FC 5's `Qed` was then 0.38 s). The examples of several sorts compile in 3.65 s (System F,
 from 3.77 s) and 3.81 s (Regions, from 4.00 s).
 
 The `Qed` times move by up to 50 ms from one run to the next with the

@@ -108,6 +108,21 @@ Ltac2 tbl_add (lets : ident FSet.t) (t : tbl) (x : constr) : int :=
 
 Ltac2 app (f : constr) (args : constr list) : constr := Constr.Unsafe.make (Constr.Unsafe.App f (Array.of_list args)).
 
+(** [fun (x : ty) => f x], with [f] run where [x] is a hypothesis.  The
+    body is never type checked here (the kernel checks the proof at
+    [Qed]): [Constr.in_context] with [refine] would type check it, which
+    on proof bodies costs more than building them. *)
+Ltac2 lam_in (x : ident) (ty : constr) (f : constr -> constr) : constr :=
+  let r := { contents := None } in
+  let _ := Constr.in_context x ty (fun () =>
+    r.(contents) := Some (f (Control.hyp x));
+    Std.unify (Control.goal ()) constr:(True); Std.exact_no_check constr:(I)) in
+  match r.(contents) with
+  | Some b => Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.unsafe_make (Some x) Constr.Binder.Relevant ty)
+                                                      (Constr.Unsafe.closenl [x] 1 b))
+  | None => Control.throw Not_found
+  end.
+
 (** [f ()], or [g e] if it fails with [e], leaving no choice point: a
     failure later does not come back to try [g] ([Control.plus] would,
     and its choice points multiply). *)
@@ -541,11 +556,7 @@ with reify_pmap (s : st) (t : constr) (n : constr) (m : constr) (a : constr) : c
       if (if Constr.equal f0 constr:(@pmap) then Int.equal (Array.length ar0) 6 else false) then
         let (tT', g, a00) := (Array.get ar0 0, Array.get ar0 2, Array.get ar0 5) in
         let (ik, iu) := (Fresh.in_goal @k, Fresh.in_goal @u) in
-        let h' := Constr.in_context ik constr:(nat) (fun () =>
-                    let k := Control.hyp ik in
-                    let body := Constr.in_context iu (app tT' [k]) (fun () =>
-                      let u := Control.hyp iu in Control.refine (fun () => beta2 h k (beta2 g k u))) in
-                    Control.refine (fun () => body)) in
+        let h' := lam_in ik constr:(nat) (fun k => lam_in iu (app tT' [k]) (fun u => beta2 h k (beta2 g k u))) in
         let e := constr:(@pmap_pmap $tT' $tT $tU $h $g $n $m $a00) in
         fuse tT' h' a00 (e :: eqs) ((tT', tT, h, g) :: steps)
       else (tT, h, a0, eqs, List.rev steps) in

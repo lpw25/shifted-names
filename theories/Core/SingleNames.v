@@ -885,24 +885,20 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
         go None u None chain in
       let fresh_k := Names.fresh @k in
       let lam2 (body : constr -> constr -> constr) :=
-        Constr.in_context fresh_k constr:(nat) (fun () =>
-          let k := Control.hyp fresh_k in
+        Names.lam_in fresh_k constr:(nat) (fun k =>
           let fresh_u := Names.fresh @u in
           let ut := Std.eval_cbn RedFlags.all (Names.app tT [k]) in
-          let b := Constr.in_context fresh_u ut (fun () => let u := Control.hyp fresh_u in Control.refine (fun () => body k u)) in
-          Control.refine (fun () => b)) in
+          Names.lam_in fresh_u ut (fun u => body k u)) in
       let ucache := { contents := [] } in
       let hdisp := lam2 (fun k u => let (w, _) := walk k u in user_form ucache w) in
       let e := lam2 (fun k u => match walk k u with (_, Some q) => q | (_, None) => Control.throw Not_found end) in
       let pe := Names.app constr:(@pmap_ext) [tT; tU; wk; hdisp; e; nn; mm; a] in
       (* shown one map a step: [a <&> h₁ <&> … <&> hₘ], one map by [pmap_pmap] *)
       let lam_at (ti : constr) (body : constr -> constr -> constr) :=
-        Constr.in_context fresh_k constr:(nat) (fun () =>
-          let k := Control.hyp fresh_k in
+        Names.lam_in fresh_k constr:(nat) (fun k =>
           let fresh_u := Names.fresh @u in
           let ut := Std.eval_cbn RedFlags.all (Names.app ti [k]) in
-          let b := Constr.in_context fresh_u ut (fun () => let u := Control.hyp fresh_u in Control.refine (fun () => body k u)) in
-          Control.refine (fun () => b)) in
+          Names.lam_in fresh_u ut (fun u => body k u)) in
       let rec maps ch prevT acc g q :=
         match ch with
         | [] => (acc, q)
@@ -933,8 +929,7 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
                   Names.app constr:(@pmap) [tT; tU; wk; nn; mm; a]; Names.app constr:(@pmap) [tT; tU; hdisp; nn; mm; a]; a1;
                   pe; Names.app constr:(@eq_sym) [Names.app constr:(@adj) [tU; nn; mm]; a1; Names.app constr:(@pmap) [tT; tU; hdisp; nn; mm; a]; q]] in
       let fa := Names.fresh @a0 in
-      let lam := Constr.in_context fa (Names.app constr:(@adj) [tU; nn; mm]) (fun () =>
-                   Control.refine (fun () => disp (Control.hyp fa))) in
+      let lam := Names.lam_in fa (Names.app constr:(@adj) [tU; nn; mm]) disp in
       let p1 := Names.app constr:(@asub_empty) [n; sig; gi; ht; cs; ks; syn_all s; syn_vars s; fF; f; hf; bov; bov'; hm; dc; nn; mm; a; kv; lv; r.(r_x); x'; t] in
       let rhs := disp a1 in
       let ty := fam_ty n fF lv in
@@ -1128,12 +1123,10 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
     let at_k k := (build_vec (restr_l ti (set_nth ba gii k)), build_vec (restr_l ti (set_nth ba' gii k))) in
     let lam2 (body : constr -> constr -> constr) :=
       let fk := Names.fresh @k in
-      Constr.in_context fk constr:(nat) (fun () =>
-        let k := Control.hyp fk in
+      Names.lam_in fk constr:(nat) (fun k =>
         let fu := Names.fresh @u in
         let ut := Std.eval_cbn RedFlags.all (Names.app tT [k]) in
-        let bd := Constr.in_context fu ut (fun () => let u := Control.hyp fu in Control.refine (fun () => body k u)) in
-        Control.refine (fun () => bd)) in
+        Names.lam_in fu ut (fun u => body k u)) in
     let ucache := { contents := [] } in
     let hdisp := lam2 (fun k u =>
       let (kk, lk) := at_k k in
@@ -1145,7 +1138,7 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
                                       dc; refl_n; Names.app constr:(@comm_same) [n; gjc; succ_n d mb; bav]; k; u; xk]) in
     let pe := Names.app constr:(@pmap_ext) [tT; tU; bm; hdisp; e; na; ma; a] in
     let fa := Names.fresh @a0 in
-    let lam := Constr.in_context fa (Names.app constr:(@adj) [tU; na; ma]) (fun () => Control.refine (fun () => disp (Control.hyp fa))) in
+    let lam := Names.lam_in fa (Names.app constr:(@adj) [tU; na; ma]) disp in
     let a1 := Names.app constr:(@pmap) [tT; tU; hdisp; na; ma; a] in
     let am := Names.app constr:(@pmap) [tT; tU; bm; na; ma; a] in
     let rhs := disp a1 in
