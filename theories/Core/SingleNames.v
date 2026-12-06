@@ -409,31 +409,47 @@ Ltac2 rec subst_args (s : constr) : constr array option :=
       end
   end.
 
-(** [subst a t] as the user's function along [asub] (no elaboration:
-    the function's scopes written as [lsub] has them). *)
-Ltac2 subst_user (c : constr) : constr option :=
-  match is_app constr:(@NamesLaws.subst) 7 c with
-  | Some x =>
-      (match subst_args (Array.get x 2) with
-       | Some y =>
-           let (n, sig, ks, cs, gi, ht, bo) := (Array.get y 0, Array.get y 1, Array.get y 2, Array.get y 3, Array.get y 5,
-                                                Array.get y 6, Array.get y 7) in
-           (match int_of_nat gi with
-            | Some gii =>
-                (match kl_of ks gii, fam_of sig gii with
-                 | Some kl, Some f =>
-                     let (nn, mm, a, t) := (Array.get x 3, Array.get x 4, Array.get x 5, Array.get x 6) in
-                     let mask := Names.app constr:(@f_mask) [n; f] in
-                     let sc k := Names.app constr:(@restr) [mask; n; Names.app constr:(@upd) [n; gi; k; bo]] in
-                     Some (Names.app kl [gi; sc nn; sc mm; Names.app constr:(@asub) [n; sig; gi; ht; bo; cs; kl; nn; mm; a; f]; t])
-                 | _, _ => None
-                 end)
-            | None => None
+(** What [subst a t] is along its instance [s], but for [N M a t]: the
+    user's function [kl] and the arguments of [asub] around them. *)
+Ltac2 Type subst_info := { si_n : constr; si_sig : constr; si_gi : constr; si_ht : constr; si_bo : constr;
+                           si_cs : constr; si_kl : constr; si_f : constr; si_mask : constr }.
+
+Ltac2 subst_info_of (s : constr) : subst_info option :=
+  match subst_args s with
+  | Some y =>
+      let (n, sig, ks, cs, gi, ht, bo) := (Array.get y 0, Array.get y 1, Array.get y 2, Array.get y 3, Array.get y 5,
+                                           Array.get y 6, Array.get y 7) in
+      (match int_of_nat gi with
+       | Some gii =>
+           (match kl_of ks gii, fam_of sig gii with
+            | Some kl, Some f =>
+                Some { si_n := n; si_sig := sig; si_gi := gi; si_ht := ht; si_bo := bo; si_cs := cs; si_kl := kl; si_f := f;
+                       si_mask := Names.app constr:(@f_mask) [n; f] }
+            | _, _ => None
             end)
        | None => None
        end)
   | None => None
   end.
+
+(** [subst a t] as the user's function along [asub] (no elaboration:
+    the function's scopes written as [lsub] has them), given how to
+    read an instance. *)
+Ltac2 subst_user_with (info : constr -> subst_info option) (c : constr) : constr option :=
+  match is_app constr:(@NamesLaws.subst) 7 c with
+  | Some x =>
+      (match info (Array.get x 2) with
+       | Some i =>
+           let (nn, mm, a, t) := (Array.get x 3, Array.get x 4, Array.get x 5, Array.get x 6) in
+           let sc k := Names.app constr:(@restr) [i.(si_mask); i.(si_n); Names.app constr:(@upd) [i.(si_n); i.(si_gi); k; i.(si_bo)]] in
+           Some (Names.app (i.(si_kl)) [i.(si_gi); sc nn; sc mm;
+                   Names.app constr:(@asub) [i.(si_n); i.(si_sig); i.(si_gi); i.(si_ht); i.(si_bo); i.(si_cs); i.(si_kl); nn; mm; a; i.(si_f)]; t])
+       | None => None
+       end)
+  | None => None
+  end.
+
+Ltac2 subst_user (c : constr) : constr option := subst_user_with subst_info_of c.
 
 Ltac2 is_subst (c : constr) : bool :=
   match Constr.Unsafe.kind c with
@@ -441,13 +457,18 @@ Ltac2 is_subst (c : constr) : bool :=
   | _ => false
   end.
 
-(** The sort of [asub n sig gi ht bo cs kl …]: its instance, when it has
-    one and it is that substitution (the same syntax, function and
-    scopes). *)
-Ltac2 instance_of (n : constr) (sig : constr) (gi : constr) (bo : constr) (cs : constr) (kl : constr) : (constr * constr * constr) option :=
-  (* the family as the user's ([tm], [tm K]): at a scope [k], computed, then eta *)
-  let pt := Names.app constr:(@pterm) [n; sig; gi; bo] in
-  let t := user_fam (Std.eval_cbn RedFlags.all constr:(fun k : nat => $pt k)) in
+(** The instance of the sort of [lsub n sig gi ht bo cs …] on terms of
+    family [fam] ([True] when not known), when it has one and it is that
+    substitution (the same syntax, function and scopes). *)
+Ltac2 instance_of (fam : constr) (n : constr) (sig : constr) (gi : constr) (bo : constr) (cs : constr) (kl : constr) : (constr * constr * constr) option :=
+  (* the family as the user's ([tm], [tm K]): the node's, else at a
+     scope [k], computed, then eta *)
+  let t :=
+    let (h, _) := Names.split_app fam in
+    if (if Constr.equal fam constr:(True) then true else Constr.equal h constr:(@pterm)) then
+      let pt := Names.app constr:(@pterm) [n; sig; gi; bo] in
+      user_fam constr:(fun k : nat => $pt k)
+    else fam in
   match Control.case (fun () => constr:(_ : NamesLaws.Subst $t _)) with
   | Val (s, _) =>
       let s := uncast s in
@@ -474,14 +495,14 @@ Ltac2 instance_of (n : constr) (sig : constr) (gi : constr) (bo : constr) (cs : 
 
 (** [lsub …] written back as [subst] when its sort has an instance:
     the body under [N M a t]. *)
-Ltac2 Set Names.sub_render := fun sub =>
+Ltac2 Set Names.sub_render := fun fam sub =>
   match is_app constr:(@SingleNamesLaws.lsub) 7 sub with
   | Some x =>
       (match int_of_nat (Array.get x 2) with
        | Some gii =>
            (match kl_of (Array.get x 6) gii with
             | Some kl =>
-                (match instance_of (Array.get x 0) (Array.get x 1) (Array.get x 2) (Array.get x 4) (Array.get x 5) kl with
+                (match instance_of fam (Array.get x 0) (Array.get x 1) (Array.get x 2) (Array.get x 4) (Array.get x 5) kl with
                  | Some (t, tv, s) =>
                      Some (Names.app constr:(@NamesLaws.subst)
                              [t; tv; s; Constr.Unsafe.make (Constr.Unsafe.Rel 4); Constr.Unsafe.make (Constr.Unsafe.Rel 3);
@@ -892,7 +913,7 @@ Ltac2 shift_step (r : rs) (ks : constr) (j : int) (bo : constr list) (k : constr
 Ltac2 rec user_form (cache : (constr * constr option) list ref) (c : constr) : constr :=
   match is_app constr:(@gfsub) 14 c with
   | Some x =>
-      Names.sub_at cache (Names.app constr:(@gfsub) (Array.to_list (Array.sub x 0 10)))
+      Names.sub_at cache constr:(True) (Names.app constr:(@gfsub) (Array.to_list (Array.sub x 0 10)))
         [Array.get x 10; Array.get x 11; Array.get x 12; user_form cache (Array.get x 13)]
   | None => c
   end.
@@ -916,7 +937,7 @@ Ltac2 mk_app (n : constr) (sig : constr) (gi : constr) (gii : int) (ht : constr)
   let sub :=
     if own_fam sig gii g then Names.app constr:(@lsub) [n; sig; gi; ht; bo_full nint ti gii bi; cs; ks]
     else Names.app constr:(@gfsub) [n; sig; gi; ht; build_vec bi; cs; ks; g; f; build_vec kg] in
-  Names.sub_at { contents := [] } sub [nn; mm; a; t].
+  Names.sub_at { contents := [] } constr:(True) sub [nn; mm; a; t].
 
 Ltac2 mk_desc (n : constr) (sig : constr) (gi : constr) (gii : int) (ti : bool list) (nint : int)
     (bi : constr list) (nn : constr) (mm : constr) (g : constr) (kg : constr list) : constr :=
@@ -1276,23 +1297,33 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
   end
   end.
 
-(** The number of sorts of the syntax of some substitution in the goal. *)
-Ltac2 goal_sorts () : int option :=
-  match Control.case (fun () => Pattern.matches_subterm pat:(@asub ?n _ _ _ _ _ _ _ _ _ _) (Control.goal ())) with
-  | Val ((_, b), _) => (match b with (_, n) :: _ => int_of_nat n | [] => None end)
-  | Err _ =>
-      match Control.case (fun () => Pattern.matches_subterm pat:(@gsub ?n _ _ _ _ _ _ _ _ _ _ _) (Control.goal ())) with
-      | Val ((_, b), _) => (match b with (_, n) :: _ => int_of_nat n | [] => None end)
-      | Err _ =>
-          match Control.case (fun () => Pattern.matches_subterm pat:(@NamesLaws.subst _ _ ?s _ _ _ _) (Control.goal ())) with
-          | Val ((_, b), _) =>
-              (match b with
-               | (_, sc) :: _ => (match subst_args sc with Some x => int_of_nat (Array.get x 0) | None => None end)
-               | [] => None
-               end)
-          | Err _ => None
-          end
-      end
+Ltac2 Type exn ::= [ SubAt (constr * constr) ].
+
+(** The syntax [n sig] of the first substitution in [c] (along [asub] or
+    [gsub], or a sort's declared [subst]): one traversal, ended by the
+    first. *)
+Ltac2 first_sub (c : constr) : (constr * constr) option :=
+  let rec go c :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App h a =>
+        (if Int.lt 1 (Array.length a) then
+           if (if is_const reference:(asub) h then true else is_const reference:(gsub) h)
+           then Control.zero (SubAt (Array.get a 0, Array.get a 1))
+           else if (if is_const reference:(NamesLaws.subst) h then
+                      (if Int.equal (Array.length a) 7 then Constr.Unsafe.is_closed (Array.get a 2) else false) else false)
+           then (match subst_args (Array.get a 2) with
+                 | Some x => Control.zero (SubAt (Array.get x 0, Array.get x 1))
+                 | None => ()
+                 end)
+           else ()
+         else ());
+        go h; Array.iter go a
+    | _ => Constr.Unsafe.iter go c
+    end in
+  match Control.case (fun () => go c) with
+  | Val _ => None
+  | Err (SubAt p) => Some p
+  | Err e => Control.zero e
   end.
 
 (** ** Back: the nodes as the user's substitutions *)
@@ -1341,7 +1372,7 @@ Ltac2 rec back_deep cache (li : inductive list) (ps : pattern list) (d : int) (c
       match fold_back c with
       | Some (sub, args) =>
           (match args with
-           | [n; m; a; t] => Some (Names.sub_at cache sub [n; m; deep_in a; deep_in t])
+           | [n; m; a; t] => Some (Names.sub_at cache constr:(True) sub [n; m; deep_in a; deep_in t])
            | _ => None
            end)
       | None => None
@@ -1448,28 +1479,7 @@ Ltac2 rec at_fam (f : constr) (s : constr) : constr option :=
     substitution's syntax (its probe stops there), so that other
     syntaxes' goals are not traversed for it. *)
 Ltac2 fam_maps () : bool :=
-  let r := { contents := None } in
-  let grab p :=
-    match r.(contents) with
-    | Some _ => ()
-    | None =>
-        let _ := Control.case (fun () =>
-          Std.change (Some p) (fun b => r.(contents) := Some (Array.get b 0, Array.get b 1); Control.zero Not_found)
-            (Names.concl ()); Control.zero Not_found) in ()
-    end in
-  grab pat:(@asub ?a ?b _ _ _ _ _ _ _ _ _);
-  grab pat:(@gsub ?a ?b _ _ _ _ _ _ _ _ _ _);
-  (match r.(contents) with
-   | Some _ => ()
-   | None =>
-       let _ := Control.case (fun () =>
-         Std.change (Some pat:(@NamesLaws.subst _ _ ?s _ _ _ _))
-           (fun b => (match subst_args (Array.get b 0) with
-                      | Some x => r.(contents) := Some (Array.get x 0, Array.get x 1)
-                      | None => () end); Control.zero Not_found)
-           (Names.concl ()); Control.zero Not_found) in ()
-   end);
-  match r.(contents) with
+  match first_sub (Control.goal ()) with
   | None => true
   | Some (n, sig) =>
       let unf x := match Constr.Unsafe.kind x with
@@ -1501,7 +1511,16 @@ Ltac2 fam_maps () : bool :=
     rewritten in the goal: the normaliser composes the proofs with its
     own. *)
 Ltac2 Type rstate := { rs_sc : ((constr * constr) * syn) list ref; mutable rs_fm : bool option;
-                       rs_kc : (constr * constr) list ref; rs_multi : bool }.
+                       rs_kc : (constr * constr) list ref; rs_multi : bool;
+                       rs_si : (constr * subst_info option) list ref }.
+
+(** How [subst] reads along an instance ([subst_info_of]), once per
+    instance. *)
+Ltac2 rs_info (st : rstate) (s : constr) : subst_info option :=
+  match List.find_opt (fun (a, _) => Constr.equal a s) (st.(rs_si).(contents)) with
+  | Some (_, x) => x
+  | None => let x := subst_info_of s in st.(rs_si).(contents) := (s, x) :: st.(rs_si).(contents); x
+  end.
 
 (** A syntax's functions [ks], by instance search, once per signature. *)
 Ltac2 rs_ks (st : rstate) (n : constr) (sig : constr) : constr :=
@@ -1592,7 +1611,7 @@ Ltac2 var_at_form (st : rstate) (c : constr) : constr option :=
     along [asub] or [gsub] (or the laws' [lsub], [gfsub]), at the
     function's family, and the proof ([None]: by conversion). *)
 Ltac2 root_form (st : rstate) (c : constr) : (constr * constr option) option :=
-  let c := if is_subst c then (match subst_user c with Some c' => c' | None => c end) else c in
+  let c := if is_subst c then (match subst_user_with (rs_info st) c with Some c' => c' | None => c end) else c in
   let c := if (let (h0, _) := Names.split_app c in is_const reference:(var_at) h0) then
              (match var_at_form st c with Some c' => c' | None => c end) else c in
   let (h, args) := Names.split_app c in
@@ -1797,7 +1816,7 @@ Ltac2 read_sub (st : rstate) (c : constr) : Names.view option :=
   | Err _ => None
   end.
 
-Ltac2 new_rstate (multi : bool) : rstate := { rs_sc := Ref.ref []; rs_fm := None; rs_kc := Ref.ref []; rs_multi := multi }.
+Ltac2 new_rstate (multi : bool) : rstate := { rs_sc := Ref.ref []; rs_fm := None; rs_kc := Ref.ref []; rs_multi := multi; rs_si := Ref.ref [] }.
 
 (** ** The tactic
 
@@ -1808,14 +1827,14 @@ Ltac2 new_rstate (multi : bool) : rstate := { rs_sc := Ref.ref []; rs_fm := None
     ([post]). *)
 Ltac2 names_pass () : unit :=
   let av := occurs pat:(@var_at) constr:(@var_at) in
-  let rs := if occurs pat:(@asub) constr:(@asub) then true
-            else if occurs pat:(@gsub) constr:(@gsub) then true else occurs pat:(@NamesLaws.subst) constr:(@NamesLaws.subst) in
+  let fs := first_sub (Control.goal ()) in
+  let rs := match fs with Some _ => true | None => false end in
   let rm := occurs pat:(@amorph) constr:(@amorph) in
   (* no substitution of the core: nothing to read or [post]
      (the laws' variables and functions they fold come from one) *)
   let single := if av then true else if rs then true else rm in
   (* several sorts: substitutions of two may commute *)
-  let multi := if single then (match goal_sorts () with Some k => Int.lt 1 k | None => false end) else false in
+  let multi := if single then (match fs with Some (n, _) => (match int_of_nat n with Some k => Int.lt 1 k | None => false end) | None => false end) else false in
   let st := new_rstate multi in
   Names.names_norm_with (if single then read_sub st else Names.no_reader);
   Names.names_apply ();

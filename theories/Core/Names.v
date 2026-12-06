@@ -1512,15 +1512,17 @@ Ltac2 rec user_funs (c : constr) : constr :=
   end.
 
 (** A sort's substitution as the user declared it ([SingleNames]): for
-    [lsub …], its body under [N M a t], when it has one. *)
-Ltac2 mutable sub_render : constr -> constr option := fun _ => None.
+    [lsub …] on terms of family [fam], its body under [N M a t], when it
+    has one. *)
+Ltac2 mutable sub_render : constr -> constr -> constr option := fun _ _ => None.
 
 (** [sub]'s body under its four binders, [N M a t]: the constant
     unfolded, a syntax's ([lsub], [gfsub]) with the user's functions
-    ([user_funs]), or as the user declared it ([sub_render]). *)
-Ltac2 sub_body (sub : constr) : constr option :=
+    ([user_funs]), or as the user declared it ([sub_render]), on terms
+    of family [fam]. *)
+Ltac2 sub_body (fam : constr) (sub : constr) : constr option :=
   let (h, _) := split_app sub in
-  match (if Constr.equal h constr:(@SingleNamesLaws.lsub) then sub_render sub else None) with
+  match (if Constr.equal h constr:(@SingleNamesLaws.lsub) then sub_render fam sub else None) with
   | Some b => Some b
   | None =>
   match Constr.Unsafe.kind h with
@@ -1585,11 +1587,11 @@ Ltac2 node_with (c : constr) (n : constr) (m : constr) (a : constr) (t : constr)
     constant ([sub_body], remembered in [cache]).  A node [csubst L a t]
     ([c]) as the law's [sub] at its [N M a t], which it is by
     conversion; a node [fsubst FL a t] as the family's [tsub] likewise. *)
-Ltac2 sub_at (cache : (constr * constr option) list ref) (sub : constr) (args : constr list) : constr :=
+Ltac2 sub_at (cache : (constr * constr option) list ref) (fam : constr) (sub : constr) (args : constr list) : constr :=
   let body :=
     match List.find_opt (fun (s, _) => Constr.equal s sub) (cache.(contents)) with
     | Some (_, b) => b
-    | None => let b := sub_body sub in cache.(contents) := (sub, b) :: cache.(contents); b
+    | None => let b := sub_body fam sub in cache.(contents) := (sub, b) :: cache.(contents); b
     end in
   match body with
   | Some b => Constr.Unsafe.substnl (List.rev args) 0 b
@@ -1599,8 +1601,8 @@ Ltac2 sub_at (cache : (constr * constr option) list ref) (sub : constr) (args : 
 Ltac2 node_to_sub (cache : (constr * constr option) list ref) (c : constr) : constr :=
   let (_, a) := split_app c in
   let o := node_off c in
-  let sub := Array.get a (if Int.equal o 7 then 5 else 2) in
-  sub_at cache sub [Array.get a o; Array.get a (Int.add o 1); Array.get a (Int.add o 2); Array.get a (Int.add o 3)].
+  let (fam, sub) := if Int.equal o 7 then (Array.get a 4, Array.get a 5) else (Array.get a 0, Array.get a 2) in
+  sub_at cache fam sub [Array.get a o; Array.get a (Int.add o 1); Array.get a (Int.add o 2); Array.get a (Int.add o 3)].
 
 (** Step 5: every node in the goal written as [sub], which it is by
     conversion: [change] with the pattern of a node, each match replaced
@@ -2312,7 +2314,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
   let e := reify_adj s ty n m a in
   let cs := constr:(@csubst) in
   let vh := var_heads vr in
-  let sbody := sub_body sub in
+  let sbody := sub_body term sub in
   (* a nested substitution: as the law's, or as the reader reads it by
      conversion (at this node's law) *)
   let as_node_rd cs term vr sub lw sbody u :=
@@ -2529,7 +2531,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
   let nsub :=
     if fam then
       let (tf, ts, fl) := (Array.get na 4, Array.get na 5, Array.get na 6) in
-      match sub_body ts with
+      match sub_body tf ts with
       | Some body => fun kk mm rc uc => Constr.Unsafe.substnl [uc; rc; mm; kk] 0 body
       | None => fun kk mm rc uc => app constr:(@fsubst) [term; vr; sub; lw; tf; ts; fl; kk; mm; rc; uc]
       end
