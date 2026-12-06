@@ -74,30 +74,36 @@ Two kinds of context, for two kinds of system:
 Usage vectors are unordered (their values are scalars) and use the first
 structure.
 
-### Unordered: `vmap`
+### Unordered: `vmap` (`Core/VMap.v`)
 
-    vmap D d N        a map from var N to D, equal to d almost everywhere
+    vmap D            a map from named variables to D, equal to the
+                      default (VDefault D) almost everywhere
 
-- **Raw form**: a trie keyed by labels' keys (the bound label included),
-  each holding a skew-binary sequence of `D`, innermost first, built
-  like adjustments' tries and sequences (`ATrie.v`, `Skew.v`), so a look-up
-  is O(|key| + log n) and an extension O(|key|).
-- **Canonical**: no sequence ends in `d`, no empty sequence is stored, and
-  the bound label's sequence is at most `N` long. Checked by a boolean, its
-  proof in `SProp` (as for adjustments), so two maps are equal exactly
-  when they agree at every variable (`vmap_ext`).
-- **Unordered contexts**: `ctx V := vmap (option V) None 0`. A context binds
-  labelled variables only, never bound ones: its keys are labels' keys
-  (the bound label's sequence is empty at `N = 0`), and a binder is gone
+- **Raw form**: a trie keyed by labels' keys, each holding a skew-binary
+  sequence of `D`, innermost first (`Trie.v`, `Skew.v` with elements that
+  use no variables), so a look-up is O(|key| + log n) and an extension
+  O(|key|).
+- **Canonical**: no sequence ends in the default and no empty sequence is
+  stored; a sequence may hold defaults before its end (holes). Checked
+  by a boolean, its proof in `SProp` (as for adjustments), so two maps are
+  equal exactly when they agree at every variable (`vmap_ext`).
+- **Operations**: `vget`, `vcons` (extension, O(|key|)), `vput`/`vupd`
+  (replacing a label's entries, O(n) in them), `vmapf` and `vzip` (maps
+  and pointwise combinations, for usage vectors), `vsupport` (the
+  variables with values), `vrename` (transport along a renaming of
+  variables, its laws under injectivity on the support).
+- **Unordered contexts**: `ctx V := vmap (option V)` (default `None`). A
+  context binds labelled variables only, never bound ones, and a binder is gone
   under by opening it with a label (see [Binders](#binders)). Domains may
   have gaps: `⟦ \ x ⟧ ▹ Γ` (`Γ` with its `x`s renamed one up) has nothing
   at `x⁰`, so a label's entries need not start at index 0 or be
   contiguous. The normal form below needs such contexts (`Γ & x ~ A` is
   the entry `x ~ A` over `⟦ \ x ⟧ ▹ Γ`).
-- **Usage vectors**: `use := vmap R 0 0`, for `R` a partially ordered
-  semiring with decidable equality (see [Usage vectors](#usage-vectors)),
-  keyed by labels only, like contexts. A context and a usage vector are separate: the types are shared by all
-  premises of a rule, only the usages split.
+- **Usage vectors**: `use := vmap R` (default `0`), for `R` a partially
+  ordered semiring with decidable equality (see
+  [Usage vectors](#usage-vectors)). A context and a usage vector are
+  separate: the types are shared by all premises of a rule, only the
+  usages split.
 
 ### Telescopes: `tele`
 
@@ -362,7 +368,7 @@ contexts, `All`, and `names` on the vector expressions.
 goals). Instances: `{0, 1, ω}`, `nat` with `=` (exact counting), the
 one-element semiring.
 
-**Vectors.** `use := vmap R 0 0` (default `0`, so finite support, keyed
+**Vectors.** `use := vmap R` (default `0`, so finite support, keyed
 by labels only, like contexts), with `0`, `u + w`, `r · u`, `δ v`,
 `u & x ~ q`, the pointwise `≤`, and transport along a renaming
 `σ ▹ u`, which adds the usages of variables sent to the same place.

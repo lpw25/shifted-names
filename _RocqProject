@@ -37,6 +37,7 @@ theories/Core/Conv.v
 theories/Core/MatShow.v
 theories/Core/NamesLaws.v
 theories/Core/Names.v
+theories/Core/VMap.v
 theories/Core/Context.v
 theories/Core/Syntax.v
 theories/Core/GApply.v
@@ -62,3 +63,4 @@ theories/Tests/SameForm.v
 theories/Tests/NamesTests.v
 theories/Tests/SingleTests.v
 theories/Tests/SingleSubstTests.v
+theories/Tests/VMapTests.v
