@@ -100,7 +100,9 @@ Proof.
     exact (proj1 (vc_sq rf rg rf' rg' Hr _) t Lm Lm' L xf xg xf' xg').
 Qed.
 
-Lemma comp_laws : kl_laws cbS ksC csC comp_s kl_comp.
+(** Computations are no sort's own family: their function's laws are
+    declared as an instance, for the substitution of values in them. *)
+#[export] Instance comp_laws : kl_laws cbS ksC csC comp_s kl_comp.
 Proof.
   constructor.
   - intros g r K x Hp t; kl_scopes K; exact (proj2 (vc_id _) t g r x Hp).
@@ -108,24 +110,19 @@ Proof.
     exact (proj2 (vc_sq rf rg rf' rg' Hr _) t Lm Lm' L xf xg xf' xg').
 Qed.
 
-Lemma cbpv_syn : Syn cbS ksC csC.
-Proof. pose proof val_laws; kleisli_syntax. Qed.
+#[export] Instance cbpv_syn : Syn cbS ksC csC.
+Proof. pose proof val_laws; pose proof comp_laws; kleisli_syntax. Qed.
 
 (** ** Substitutions *)
 
 Notation vsub N M := (adj val N M).
 
 Declare Scope cbpv_scope.
-(** A sort's substitution of its own variables is declared once, by its
-    [Subst] instance (the library's, for that sort of the syntax, the
-    other sorts' scopes given), and written [subst a t]; a substitution
-    of another sort's variables in a family by its [SubstOn] instance
-    (the library's, for that sort and the family's function's laws, the
-    family's other scopes given), written [subst_on a t].  Each is the form [names] leaves; [cbn] unfolds
-    [subst] to the function along [asub], printed the same way.  Parsing
-    spells out what printing leaves implicit. *)
-#[export] Instance val_subst : Subst val (@vvar) := syn_subst cbpv_syn 0 (pair 0 tt).
-#[export] Instance comp_subst : SubstOn val comp := syn_subst_on cbpv_syn 0 (pair 0 tt) comp_laws (pair 0 tt).
+(** The substitutions are found from the syntax's laws, the instance
+    [cbpv_syn]: values' own, written [subst a v] ([Subst val _]), and
+    values substituted in computations, written [subst_on a c]
+    ([SubstOn val comp]).  Each is the form [names] leaves; [cbn] unfolds
+    [subst] to the function along [asub], printed the same way. *)
 
 Notation "v [ a ]" := (@subst val _ _ _ _ a v)
   (at level 1, left associativity, only parsing) : cbpv_scope.

@@ -16,9 +16,8 @@ the same pass). The files, in order:
 - `Core/SingleNamesLaws.v`: the laws `names` takes (`SubstLaw`,
   `FamLaw`);
 - `Core/SingleNames.v`: `names` (its passes for the core around `Names.v`'s
-  steps), the syntax's laws `Syn`, and the builders of the user's
-  substitution instances (`syn_subst`, `syn_subst_on`), which `names`
-  reads the laws off.
+  steps), the syntax's laws `Syn`, and the substitution instances
+  derived from them by type class search (`syn_subst`, `syn_subst_on`).
 
 The examples are `Lambda.v`, `STLC.v`, `SystemF.v` (with its typing in
 `SystemFTyping.v`), `Regions.v` (three
@@ -60,55 +59,52 @@ Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm @ L :=
   families (CBPV's values and computations) pass `f` to each other's
   function as it is, since substitutions are keyed on the sorts (below).
 
-Then the functions and constructors as tuples, the laws by one tactic
-each (with the laws of the families inside in the context), and the
-syntax's instance:
+Then the functions and constructors as tuples, and the syntax's laws,
+declared once as an instance:
 
 ```coq
 Definition ksF : klts sysF sysF := pair kl_ty (pair kl_tm tt).
 Definition csF : ctors sysF 0 := … (fun K v => tyvar v) … (fun K v => tmvar v) ….
 
-Lemma ty_laws : kl_laws sysF ksF csF ty_s kl_ty.
-Proof. kleisli_laws. Qed.
-Lemma tm_laws : kl_laws sysF ksF csF tm_s kl_tm.
-Proof. pose proof ty_laws. kleisli_laws. Qed.
-
-Lemma sysF_syn : Syn sysF ksF csF.
-Proof. pose proof ty_laws; pose proof tm_laws; kleisli_syntax. Qed.
+#[export] Instance sysF_syn : Syn sysF ksF csF.
+Proof. kleisli_syntax. Qed.
 ```
 
-Mutually recursive functions prove their laws together by the combined
-induction scheme (`CBPV.v`, `vc_id` and `vc_sq`, one line each).
+`kleisli_syntax` proves each family's laws in turn (`kleisli_laws`, by
+induction on the term), each in the context of the later families'
+proofs, then the syntax's. Mutually recursive functions prove their
+laws together by the combined induction scheme (`CBPV.v`, `vc_id` and
+`vc_sq`, one line each) and give them to `kleisli_syntax` in the
+context.
 
-Each substitution is declared once, as an instance built from these
-laws: a sort's substitution of its own variables as a `Subst` instance
-on its family (`syn_subst`: the laws, the sort, the other sorts'
-scopes), and its substitution in another family as a `SubstOn`
-instance (`syn_subst_on`: the laws, the sort, its other scopes, the
-family's function's laws, the family's other scopes):
-
-```coq
-#[export] Instance ty_subst : Subst ty (@tyvar) := syn_subst sysF_syn 0 (pair 0 (pair 0 tt)).
-#[export] Instance tm_subst K : Subst (tm K) (@tmvar K) := syn_subst sysF_syn 1 (pair K (pair 0 tt)).
-#[export] Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := syn_subst_on sysF_syn 0 (pair 0 tt) tm_laws (pair 0 (pair N tt)).
-```
-
-A family that is no sort's own (CBPV's computations) is one only
-another sort's substitution acts on: its `SubstOn` instance
-(`SubstOn val comp`) carries its function's laws (`comp_laws`).
+Nothing else is declared: every substitution's instance is found from
+`Syn` by type class search (`Core/SingleNames.v`, *Instances derived
+from the syntax's laws*). For `Subst T _`, `T` a sort's own family at
+the other sorts' scopes (`ty`, `tm N`), the search finds the syntax
+whose families include `T`'s head, reads the sort and the scopes off
+`T`, and builds the library's substitution of that sort (`syn_subst`),
+with the user's variable constructor (`@tmvar N`). For `SubstOn A T`,
+`A` a sort's family and `T` a family with `A`'s sort's scope varying
+(`fun N => tm N K`), it builds the sort's substitution acting on that
+family (`syn_subst_on`), with the family's function's laws from `Syn`.
+A family that is no sort's own (CBPV's computations) has its
+function's laws declared as an instance instead
+(`#[export] Instance comp_laws : kl_laws cbS ksC csC comp_s kl_comp`),
+found by the family's head the same way.
 
 The notations are short: `A [a]` is `subst a A`, `t {{ a }}` is
 `subst_on a t`, and `a <&> {{ b }}` maps `b` over `a`'s payloads (`a`,
 then `b` on its payloads, in sequence as `⨾` and postfix substitution
-read). Parsing names the instance of a family whose index is not the
-varying one, so that the other index is not taken to be the varying
-one's variable:
+read). Parsing gives the family `T` of `subst_on` when its varying
+index is not its last, with the other indices outside the binder
+(`(fun K N => tm N K) _`): an index written inside it (`fun N => tm N _`)
+could be taken for the varying one's variable when the two are equal.
 
 ```coq
 Notation "A [ a ]" := (@subst ty _ _ _ _ a A).
 Notation "t [[ a ]]" := (@subst (tm _) _ _ _ _ a t).
-Notation "t {{ a }}" := (@subst_on ty _ _ _ (tm_tysubst _) _ _ a t).
-Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => @subst_on ty _ _ _ (tm_tysubst k) _ _ b u) _ _ a).
+Notation "t {{ a }}" := (@subst_on ty _ _ ((fun K N => tm N K) _) _ _ _ a t).
+Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => @subst_on ty _ _ (fun N => tm N k) _ _ _ b u) _ _ a).
 ```
 
 Printing-only versions read the same forms, and what `cbn` leaves (the
@@ -283,18 +279,18 @@ level (`v_next`), so nothing is read twice.
    first substitution's syntax has two families with the same sorts (a
    sort's function calls a family's no sort's own, or two sorts' own
    families alike), once per call.
-   The laws are read off the user's instances: the syntax's (`Syn`) off
-   the goal's first substitution's instance, else a sort's `Subst`
-   instance, once per syntax in a pass; a family's no sort's own off its
-   `SubstOn` instance.
+   The laws are the syntax's `Syn` instance, found by its signature
+   once per syntax in a pass (else read off a sort's `Subst` instance);
+   a family's no sort's own off its `SubstOn` instance.
    A node's terms are typed at the user's family (`tm`, `tm N`), not
    at the law's `pterm`, so that the kernel does not unfold `pterm` at
    each term of its adjustment.
 4. After `names`, the nodes are written back as the user's
    substitutions: `subst a t` along the sort's `Subst` instance,
    `subst_on a t` along the family's `SubstOn` instance (the same
-   syntax, functions and scopes); a node with no instance as the user's
-   function along `asub` or `gsub`. The law's variables (`tv`) are
+   syntax, functions and scopes; with `Syn` declared, built directly as
+   the derivation builds them, without a search); a node with no
+   instance as the user's function along `asub` or `gsub`. The law's variables (`tv`) are
    written with the user's constructor.
 
 `names` reads `subst a t` and `subst_on a t` as the user's function

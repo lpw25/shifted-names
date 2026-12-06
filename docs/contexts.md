@@ -205,18 +205,19 @@ context and `V` its values,
 variable as data (a renaming or a term with its payload): only the
 term `(var v) [σ]`, which `names` computes. The syntax's variables and
 substitution, with their laws, come from the sort's `Subst T tv`
-instance (`Core/NamesLaws.v`), found from the term family `T`. This is
-the instance the user declares anyway, to write `t [a]` (which is
-`subst a t`):
+instance (`Core/NamesLaws.v`), found from the term family `T`: the
+instance `t [a]` (which is `subst a t`) is written with, derived from
+the syntax's laws, which the user declares once:
 
-    (* Lambda *)
-    Instance tm_subst : Subst tm (@tvar) := syn_subst lam_syn 0 (pair 0 tt).
-    (* System F: terms at type scope K, sort 1 *)
-    Instance tm_subst K : Subst (tm K) (@tmvar K) := syn_subst sysF_syn 1 (pair K (pair 0 tt)).
+    (* Lambda: found for Subst tm _ *)
+    Instance lam_syn : Syn lamS ksL csL.
+    (* System F: found for Subst ty _ and Subst (tm K) _ *)
+    Instance sysF_syn : Syn sysF ksF csF.
 
-`syn_subst` takes the syntax's `Syn` laws, the sort and the other
-sorts' scopes, and packages the library's substitution of that sort
-with its laws. Goals therefore read `(tvar v) [σ]`, `names` leaves its
+The derived instance is the library's substitution of that sort
+(`syn_subst`: the syntax's laws, the sort, the other sorts' scopes)
+with the user's variable constructor (`@tvar`, `@tmvar K`). Goals
+therefore read `(tvar v) [σ]`, `names` leaves its
 results as `subst`, and rewriting with hypotheses from the relation
 matches the user's own terms.
 

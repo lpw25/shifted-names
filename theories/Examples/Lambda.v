@@ -47,22 +47,21 @@ Fixpoint kl [g K L] (f : sub lamS tm_s g K L) (t : tm @ K) : tm (first L) :=
 Definition ksL : klts lamS lamS := pair kl tt.
 Definition csL : ctors lamS 0 := @pair (ctor tm_s 0) unit (fun K v => tvar v) tt.
 
-Lemma tm_laws : kl_laws lamS ksL csL tm_s kl.
-Proof. kleisli_laws. Qed.
-
-Lemma lam_syn : Syn lamS ksL csL.
-Proof. pose proof tm_laws; kleisli_syntax. Qed.
+(** The syntax's laws, declared once ([kleisli_syntax]: the function's,
+    by induction on terms, then the syntax's); the substitution's
+    instance is found from them. *)
+#[export] Instance lam_syn : Syn lamS ksL csL.
+Proof. kleisli_syntax. Qed.
 
 (** ** Substitution, from the library *)
 
 Notation sub N M := (adj tm N M).
 
 Declare Scope tm_scope.
-(** The sort's substitution, declared once: the library's, for the
-    syntax's sort [0] (the scopes of other sorts, here none, given).
-    [t [a]] is [subst a t], the form [names] leaves; [cbn] unfolds it to
-    [kl] along the library's [asub a], printed the same way. *)
-#[export] Instance tm_subst : Subst tm (@tvar) := syn_subst lam_syn 0 (pair 0 tt).
+(** The sort's substitution is found from the syntax's laws, the
+    instance [lam_syn]: [t [a]] is [subst a t], the form [names] leaves;
+    [cbn] unfolds it to [kl] along the library's [asub a], printed the
+    same way. *)
 Notation "t [ a ]" := (@subst tm _ _ _ _ a t)
   (at level 1, left associativity, format "t  [ a ]") : tm_scope.
 Open Scope tm_scope.

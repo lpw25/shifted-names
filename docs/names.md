@@ -57,9 +57,9 @@ goal, and its output needs nothing from the steps before it.
    `gfam_law`), and why it is that node:
    - the user's function along `asub` or `gsub` is its node by
      conversion, at the function's own family; so is a sort's declared
-     substitution `subst a t` (`NamesLaws.Subst`, an instance built by
-     `syn_subst`) or `subst_on a t` on another family
-     (`NamesLaws.SubstOn`, built by `syn_subst_on`), read as the function
+     substitution `subst a t` (`NamesLaws.Subst`, an instance derived
+     from `Syn` as `syn_subst`) or `subst_on a t` on another family
+     (`NamesLaws.SubstOn`, derived as `syn_subst_on`), read as the function
      along `asub` or `gsub` its instance unfolds to;
    - a variable of a passive sort under one is the variable;
    - what `cbn` leaves under binders (the function along `up`s of a

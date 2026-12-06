@@ -64,37 +64,31 @@ Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm (first L) (fi
 Definition ksF : klts sysF sysF := pair kl_ty (pair kl_tm tt).
 Definition csF : ctors sysF 0 := @pair (ctor ty_s 0) _ (fun K v => tyvar v) (@pair (ctor tm_s 1) unit (fun K v => tmvar v) tt).
 
-(** ** Their laws *)
+(** ** Their laws
 
-Lemma ty_laws : kl_laws sysF ksF csF ty_s kl_ty.
-Proof. kleisli_laws. Qed.
+    The syntax's laws, declared once: each function's, by induction on
+    its terms, then the syntax's. *)
 
-Lemma tm_laws : kl_laws sysF ksF csF tm_s kl_tm.
-Proof. pose proof ty_laws. kleisli_laws. Qed.
-
-Lemma sysF_syn : Syn sysF ksF csF.
-Proof. pose proof ty_laws; pose proof tm_laws; kleisli_syntax. Qed.
+#[export] Instance sysF_syn : Syn sysF ksF csF.
+Proof. kleisli_syntax. Qed.
 
 (** ** Substitutions *)
 
 Notation tsub N M := (adj ty N M).
 Notation sub N K K' := (adj (tm N) K K').
 
-(** A sort's substitution of its own variables is declared once, by its
-    [Subst] instance (the library's, for that sort of the syntax, the
-    other sorts' scopes given), and written [subst a t]; a substitution
-    of another sort's variables in a family by its [SubstOn] instance
-    (the library's, for that sort and the family's function's laws, the
-    family's other scopes given), written [subst_on a t].  Each is the form [names] leaves; [cbn] unfolds
-    [subst] to the function along [asub], printed the same way.  Parsing
-    spells out what printing leaves implicit. *)
-#[export] Instance ty_subst : Subst ty (@tyvar) := syn_subst sysF_syn 0 (pair 0 (pair 0 tt)).
-#[export] Instance tm_subst K : Subst (tm K) (@tmvar K) := syn_subst sysF_syn 1 (pair K (pair 0 tt)).
-#[export] Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := syn_subst_on sysF_syn 0 (pair 0 tt) tm_laws (pair 0 (pair N tt)).
+(** The substitutions are found from the syntax's laws, the instance
+    [sysF_syn]: a sort's substitution of its own variables, written
+    [subst a t] ([Subst ty _], [Subst (tm N) _]), and a substitution of
+    another sort's variables in a family, written [subst_on a t]
+    ([SubstOn ty (fun N => tm N K)]: the family with the type scope
+    varying).  Each is the form [names] leaves; [cbn] unfolds [subst] to
+    the function along [asub], printed the same way.  Parsing gives the
+    family: [(fun K N => tm N K) _], the term scope [K] found from [t]. *)
 
 Notation "A [ a ]" := (@subst ty _ _ _ _ a A)
   (at level 1, left associativity, only parsing).
-Notation "t {{ a }}" := (@subst_on ty _ _ _ (tm_tysubst _) _ _ a t)
+Notation "t {{ a }}" := (@subst_on ty _ _ ((fun K N => tm N K) _) _ _ _ a t)
   (at level 1, left associativity, only parsing).
 Notation "t [[ a ]]" := (@subst (tm _) _ _ _ _ a t)
   (at level 1, left associativity, only parsing).
@@ -143,7 +137,7 @@ Notation "v .[ a ]" := (var_at (asub (a : _)) v)
 
 (** A term substitution's payloads mapped by a type substitution:
     [a <&> {{ b }}], [a] then [b] on its payloads. *)
-Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => @subst_on ty _ _ _ (tm_tysubst k) _ _ b u) _ _ a)
+Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => @subst_on ty _ _ (fun N => tm N k) _ _ _ b u) _ _ a)
   (at level 50, left associativity, only parsing).
 Notation "a <&> {{ b }}" := (pmap (fun k u => subst_on b u) a)
   (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).

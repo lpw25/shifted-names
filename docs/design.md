@@ -26,9 +26,9 @@ git log.
 A syntax is its families, each with the sorts of variable it has, and one
 Kleisli function per family, structural on terms: at a variable
 `at_var`, under a binder `up`, on a subterm of a family inside `on`. The
-laws are one tactic per family (`kleisli_laws`), and the syntax's laws
-`Syn` (`kleisli_syntax`), which the substitutions' instances are built
-from. The λ-calculus (`Examples/Lambda.v`):
+laws, the syntax's `Syn`, are one tactic (`kleisli_syntax`), declared
+once as an instance; every substitution's instance is derived from it
+by type class search. The λ-calculus (`Examples/Lambda.v`):
 
 ```coq
 Definition tm_s : fam 1 := mkfam [0] tm.
@@ -48,9 +48,11 @@ Declare the scope as a non-uniform *parameter*
 Constructors then store no scope.
 
 Substitution `t [a]` is a notation for `subst a t`, by the sort's
-`Subst` instance (`syn_subst`), the library's substitution of the sort
-by an adjustment; a sort's substitution in another family is
-`subst_on a t`, by a `SubstOn` instance (`syn_subst_on`); its laws (identity, lifting,
+`Subst` instance, the library's substitution of the sort by an
+adjustment (`syn_subst`); a sort's substitution in another family is
+`subst_on a t`, by a `SubstOn` instance (`syn_subst_on`). Both are
+derived from the `Syn` instance (`#[export] Instance lam_syn : Syn lamS
+ksL csL. Proof. kleisli_syntax. Qed.`); their laws (identity, lifting,
 composition, weakening past other sorts' binders, commuting across
 sorts) and `names` on it are in `docs/sorts.md`. `Examples/Lambda.v` is a
 complete client: the λ-calculus with open, close and instantiation and
