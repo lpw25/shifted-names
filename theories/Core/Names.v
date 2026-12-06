@@ -1522,7 +1522,7 @@ Ltac2 mutable sub_render : constr -> constr -> constr option := fun _ _ => None.
     of family [fam]. *)
 Ltac2 sub_body (fam : constr) (sub : constr) : constr option :=
   let (h, _) := split_app sub in
-  match (if Constr.equal h constr:(@SingleNamesLaws.lsub) then sub_render fam sub else None) with
+  match (if (if Constr.equal h constr:(@SingleNamesLaws.lsub) then true else Constr.equal h constr:(@SingleNamesLaws.gfsub)) then sub_render fam sub else None) with
   | Some b => Some b
   | None =>
   match Constr.Unsafe.kind h with

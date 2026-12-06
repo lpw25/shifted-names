@@ -129,6 +129,16 @@ Record FamLaw {term tv sub} (L : SubstLaw term tv sub) (T : nat -> Type)
   fl_comp : forall N M P (a : adj term M P) (b : adj term N M) (t : T N),
     tsub M P a (tsub N M b t) = tsub N P (compose a b) t }.
 
+(** Substitution of one sort's variables in another family, as the user
+    declares it: [A]'s substitutions (by its [Subst] instance) acting on
+    [T]'s terms, and their laws (types substituted in terms, values in
+    computations).  The user writes [t {{a}}] for [subst_on a t]. *)
+Class SubstOn (A : nat -> Type) {tvA : forall K, var K -> A K} {SA : Subst A tvA} (T : nat -> Type) := {
+  subst_on : forall {N M}, adj A N M -> T N -> T M;
+  subst_on_law : FamLaw (@subst_law A tvA SA) T (@subst_on) }.
+
+Arguments subst_on {A tvA SA T _ N M} a t.
+
 Definition fsubst {term tv sub} {L : SubstLaw term tv sub} {T tsub} (FL : FamLaw L T tsub) {N M}
     (a : adj term N M) (t : T N) : T M :=
   tsub N M a t.

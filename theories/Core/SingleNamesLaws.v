@@ -512,3 +512,8 @@ Definition gfam_law : FamLaw (subst_law sig gi Ht Bo cs ks HA Hv) (fun k => f_fa
 
 End GFam.
 
+(** [cbn] unfolds [gfsub … a t] (what [subst_on a t] computes to) to the
+    family's function along [gsub], as the user writes it, even when the
+    function is stuck on [t]. *)
+Arguments gfsub n sig gi Ht Bi cs ks G kG KG N M a tm /.
+
