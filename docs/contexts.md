@@ -45,8 +45,8 @@ The other calculi in view need the same, plus a little:
   `Δ`'s value at `σ v` is `A [σ]`; 2 then also substitutes the binder's
   value.
 - **Linear and graded systems**: the relation also carries usages, as a
-  matrix whose rows are the usages of the images, with the target usage
-  bounded by the source usage times the matrix (Wood and Atkey; see
+  linear map relating the source's usages to the target's (Wood and
+  Atkey; see
   [Usage vectors](#usage-vectors)).
 
 So the design starts from the relation, and the data type and its
@@ -90,14 +90,13 @@ structure.
   labelled variables only, never bound ones: its keys are labels' keys
   (the bound label's sequence is empty at `N = 0`), and a binder is gone
   under by opening it with a label (see [Binders](#binders)). Domains may
-  have gaps (a weakening without an entry leaves one), which a judgement
-  can rule out.
-- **Usage vectors**: `use R N := vmap R 0 N`, for `R` a partially ordered
-  semiring with decidable equality (see [Usage vectors](#usage-vectors)).
-  The usages of a context are a `use R 0`; vectors with bound entries
-  exist only because vectors form a syntax, whose family must be defined
-  at every scope (the rows of a matrix through an opening, for one).
-  A context and a usage vector are separate: the types are shared by all
+  have gaps: `⟦ \ x ⟧ ▹ Γ` (`Γ` with its `x`s renamed one up) has nothing
+  at `x⁰`, so a label's entries need not start at index 0 or be
+  contiguous. The normal form below needs such contexts (`Γ & x ~ A` is
+  the entry `x ~ A` over `⟦ \ x ⟧ ▹ Γ`).
+- **Usage vectors**: `use := vmap R 0 0`, for `R` a partially ordered
+  semiring with decidable equality (see [Usage vectors](#usage-vectors)),
+  keyed by labels only, like contexts. A context and a usage vector are separate: the types are shared by all
   premises of a rule, only the usages split.
 
 ### Telescopes: `tele`
@@ -146,8 +145,8 @@ What users write, and what `names` keeps open terms in, for both kinds:
     Γ {{ ρ }}                 values substituted by an adjustment of another
                               sort (System F's term contexts)
 
-with `u & x ~ q`, `u + w`, `q · u`, `0`, `δ v` and `u [W]` (a vector
-times a matrix) for usage vectors.
+with `u & x ~ q`, `u + w`, `q · u`, `0`, `δ v` and `σ ▹ u` (transport
+along a renaming, collisions adding) for usage vectors.
 
 Every expression built from these over atoms (context variables `Γ`,
 which are never expanded) normalises to a finite list of entries over one
@@ -207,9 +206,9 @@ of it is the table above.
 splits into one goal per entry, `P Δ ((var vᵢ) [σ]) (Aᵢ [σ])`, with the
 term computed by `names` (it already computes `(var v) [σ]` for concrete
 forms), and one for the tail, `τ ⨾ σ : Γ ⇒[P] Δ`, which is a hypothesis
-or one of the lemmas above. A tactic (`ctx_rel`) does that split and
-tries the lemmas, so STLC's LAM cases become `apply IH; ctx_rel` and its
-substitution case needs no `vshift_free`.
+or one of the lemmas above. `names` does that split and tries the
+lemmas (there is no separate tactic), so STLC's LAM cases become
+`apply IH; names` and its substitution case needs no `vshift_free`.
 
 ### How general the relation is
 
@@ -225,8 +224,7 @@ these senses:
 - **Unordered contexts** are finite maps: as an object, a context is the
   coproduct of its variables, so a map out of it is a product over its
   entries, and a map into a commutative monoid out of it is a fold.
-  `All` is the fold into `(Prop, ∧, True)`; at `Type` (`∀ v A, Γ ∋ v ~ A →
-  D A`) it is an environment of anything, semantic values included. Any
+  `All` is the fold into `(Prop, ∧, True)`. Any
   property computed entry by entry, independently of order, is a fold,
   and every fold into `Prop` is equivalent to an `All` (a conjunction is
   a conjunction of its parts).
@@ -246,25 +244,25 @@ these senses:
 
       (⊛ᵥ uᵥ · Qᵥ) w   ↔   ∃ W, (∀ v, Qᵥ (W v)) ∧ w ≤ Σᵥ uᵥ · W v
 
-  which is the matrix form above with `W` named. So the usage relation
-  is complete in the same way, and the matrix is just the choice of
-  witnesses for the nested `∗` and `r ·`, made once for all entries.
+  (with `W` the rows of a functional linear map). Wood and Atkey build
+  environments this way entry by entry (`⟨⟩` from `I∗`, `⟨ρ, σ⟩` from `∗`,
+  `⟨M⟩` from `r ·`), and their Definition 4, which the usage relation
+  below follows, is equivalent for kits (`psh`). So the usage relation
+  is complete in the same way.
 
 What `All` does *not* cover:
 
 - **Properties of a telescope's structure** rather than maps out of it,
   such as well-formedness (each value is a type in the entries outside
-  it). These need the prefix: `AllT Γ Q := ∀ v Γ₀ A, Γ = Γ₀ & v ~ A & … →
-  Q Γ₀ A`, the ordered fold. The relation does not need it; a dependent
-  calculus's `⊢ Γ` does.
+  it). These need the prefix, an ordered fold `AllT`, which may be added
+  later; the relation does not need it, a dependent calculus's `⊢ Γ`
+  does.
 - **Non-local properties** (the number of entries, "no gaps"): ordinary
   folds, which the structure provides but which are not relations.
-- **Environments of things other than terms**: `⇒[P]` takes its data as
-  an adjustment, whose images are variables and terms of the syntax.
-  An environment of semantic values (an interpreter, normalisation by
-  evaluation, Wood and Atkey's denotational semantics) is `All` at `Type`
-  instead, and gets the same lemmas (empty, extension, look-up), but not
-  `names` (it is not an adjustment). Relations between two substitutions
+- **Environments of semantic values** (an interpreter, normalisation by
+  evaluation, Wood and Atkey's denotational semantics) are not contexts
+  and are not handled here. They are better handled as adjustments to
+  closed terms (of a syntax of values), possibly later. Relations between two substitutions
   (binary logical relations) are `All Γ (fun v A => R A ((var v) [σ₁])
   ((var v) [σ₂]))`, two adjustments, and are covered.
 
@@ -324,7 +322,10 @@ What they do, then what it becomes here.
   environment from `Q δ` (the term's context) to `P γ` (the result's) is
   `Ψ` with `P ≤ Q Ψ`, and for each `j : A` a thing typed at usage `⟨j|Ψ`.
   The row-vector convention matters without commutativity:
-  `(Q Ψ)ᵢ = Σⱼ Qⱼ * Ψⱼᵢ`.
+  `(Q Ψ)ᵢ = Σⱼ Qⱼ * Ψⱼᵢ`. The 2022 paper states `Ψ` as a *relational*
+  linear map (`Q` related to `P` meaning `P ≤ Q Ψ`), so that proofs of
+  relatedness are built and taken apart by constructors, and the
+  look-up for every pair it relates.
 - **Renamings** have rows that are basis vectors: `Ψ = I_{f×id}`, row `j` is
   `⟨f j|`. Contraction (two rows on one column, so usages add), weakening
   (a zero column) and exchange are all just the shape of `Ψ`.
@@ -350,43 +351,26 @@ What they do, then what it becomes here.
 
 ### Here
 
+As they do it: relational linear maps, environments quantified over
+related usages, kits; the library's own parts are the vectors, the
+contexts, `All`, and `names` on the vector expressions.
+
 **The semiring.** A class `PoSemiring R` with `≤`, the operations, the
 2022 laws as Leibniz equations (no setoids) and decidable `=` and `≤`
-(both needed: `=` to keep `use` canonical, `≤` to decide concrete goals).
-Instances: `{0, 1, ω}`, `nat` with `=` (exact counting), the one-element
-semiring.
+(both needed: `=` to keep vectors canonical, `≤` to decide concrete
+goals). Instances: `{0, 1, ω}`, `nat` with `=` (exact counting), the
+one-element semiring.
 
-**Vectors are a syntax.** `use N := vmap R 0 N` (the [data type](#the-data-type),
-default `0`, so finite support) is a term family in the library's sense:
-
-    var v      := δ v                    (the basis vector ⟨v|)
-    u [W]      := Σ_v (u v) · W v        (W : adj use N M, a matrix)
-
-`W v` is row `v`. The `SubstLaw` laws (`Core/NamesLaws.v`) are the
-posemiring's: `δ v [W] = W v` is `1 · x = x`; `u [⟦⟧] = u` is `x * 1 = x`;
-`u [W] [V] = u [W ⨾ V]` is associativity of `*` with distributivity. So a
-matrix is an **adjustment of usage vectors**, and everything the library
-does with adjustments it does with matrices, through the same `names`:
-
-| Wood and Atkey | here |
-|---|---|
-| `Q Ψ` | `u [W]`, substitution in a vector |
-| `Ψ Φ` (matrix product) | `W ⨾ V`, composition |
-| `I` | `⟦⟧` |
-| `I_{f×id}` (renaming) | the renaming adjustment itself, at `use` |
-| `(Ψ 0; 0 I)` (under a binder) | `⟦ x \| R \ y \| R[W] ⟧`, as for terms |
-| `(I; P)` (single substitution) | `⟦ x := p ⟧` |
-| zero column (weakening) | `⟦ \ y ⟧` |
-
-and for vectors given by entries, `u [W]` computes: `(u & x ~ q) [W]`
-with `W` going under `x` to `y` is `u [W] & y ~ q`, and
-`(u & x ~ q) [⟦ x := p ⟧] = u + q · p`. Contraction needs nothing special:
-a renaming sending two variables to one adds their usages, because
-`u [W]` is a sum. (This replaces the first version's `σ ▹ u`, "transport
-with collisions adding", which is `u [σ]` for a renaming `σ`.)
+**Vectors.** `use := vmap R 0 0` (default `0`, so finite support, keyed
+by labels only, like contexts), with `0`, `u + w`, `r · u`, `δ v`,
+`u & x ~ q`, the pointwise `≤`, and transport along a renaming
+`σ ▹ u`, which adds the usages of variables sent to the same place.
+Every vector over `Γ & x` is `u & x ~ q` for exactly one `u` and `q`
+(`q` is its value at `x`, `u` the rest unshifted), which is how vectors
+are taken apart.
 
 **Contexts and usages stay apart.** A judgement is `Γ ; u ⊢ t ~ A`, with
-`Γ : ctx V` the types and `u : use R 0` the usages. Rules split `u`, never
+`Γ : ctx V` the types and `u : use` the usages. Rules split `u`, never
 `Γ`, and binders extend both:
 
     | VAR v A    : Γ ∋ v ~ A → u ≤ δ v → Γ ; u ⊢ tvar v ~ A
@@ -395,76 +379,96 @@ with collisions adding", which is `u [σ]` for a renaming `σ`.)
                           → Γ ; u ⊢ tapp f e ~ B
     | BOX e r A u₁ : u ≤ r · u₁ → Γ ; u₁ ⊢ e ~ A → Γ ; u ⊢ tbox r e ~ Bang r A
 
-A variable of `Γ` that `u` does not mention has usage `0`, so weakening is
-free; with `ω ≤ 0` such a variable can also be discarded when it has `ω`.
-The order of entries, and the tree-versus-list question the 2022 paper
-deals with (they use trees so extension is injective and renaming smooths
-the rest), do not arise: `vmap` is extensional and keyed by labels.
+A variable of `Γ` that `u` does not mention has usage `0`. The order of
+entries, and the tree-versus-list question the 2022 paper deals with
+(trees so that extension is injective, renaming to smooth over the
+rest), do not arise: `vmap` is extensional and keyed by labels.
 
-**The relation.** As in Wood and Atkey, the rows and the inequality are
-separate. The rows are the [relation](#the-relation) of the plain design,
-indexed by the matrix:
+**Linear maps** (their Definition 3), relational: `Ψ : lin` is a relation
+`Ψ u w` between vectors (read "`w ≤ u Ψ`": `u` the usages of the term's
+context, `w` those of the result's) with
 
-    σ ; W : Γ ⇒[P] Δ   :=   ∀ v A, Γ ∋ v ~ A → P Δ (W v) ((var v) [σ]) (A [σ])
+- `u ≤ u' → w' ≤ w → Ψ u w → Ψ u' w'`;
+- `u ≤ 0 → Ψ u w → w ≤ 0`;
+- `u ≤ u₀ + u₁ → Ψ u w → ∃ w₀ w₁, Ψ u₀ w₀ ∧ Ψ u₁ w₁ ∧ w ≤ w₀ + w₁`;
+- `u ≤ r · u' → Ψ u w → ∃ w', Ψ u' w' ∧ w ≤ r · w'`;
+- `∀ u, ∃ w, Ψ u w ∧ ∀ w', Ψ u w' → w' ≤ w`.
 
-with `P` now also taking a usage. A *usage-correct* environment from
-`(Γ ; u)` to `(Δ ; w)` is that and `w ≤ u [W]`. Two judgements again:
+The library's maps, each a relation stated by taking vectors apart, so
+proofs of relatedness are built and taken apart by those statements:
+
+| map | `Ψ u w` | theirs |
+|---|---|---|
+| `lid` | `w ≤ u` | `I` |
+| `lren σ` (`σ` a renaming) | `w ≤ σ ▹ u` | `I_{f×id}`, Lemma 6.5 |
+| `Ψ ⨾ Φ` | `∃ v, Ψ u v ∧ Φ v w` | `ΨΦ` |
+| `lunder x y Ψ` | on `u & x ~ q` and `w & y ~ q'`: `Ψ u w ∧ q' ≤ q` | `(Ψ 0; 0 I)`, Lemma 6.11 |
+| `lsingle x p` | on `u & x ~ q`: `w ≤ u + q · p` | `(I; P)`, Corollary 6.10 |
+
+**Environments** (their Definition 4). For `σ` an adjustment (the data),
+`Ψ` a linear map, and a judgement `P : ctx V → use → T 0 → V → Prop`,
+
+    σ ; Ψ : Γ ⇒[P] Δ   :=   All Γ (fun v A => ∀ u w, Ψ u w → u ≤ δ v →
+                                                P Δ w ((var v) [σ]) (A [σ]))
+
+and an environment from `(Γ ; u)` to `(Δ ; w)` is that with `Ψ u w`. The
+look-up is quantified over every pair `Ψ` relates, not just `(u, w)`, so
+relocation (their Lemma 1) is immediate: the same `σ ; Ψ` serves any
+`(u', w')` with `Ψ u' w'`, which is how it goes into subterms. Without
+usages (the one-element semiring) it is the plain relation.
+
+**Kits** (their Definition 6.1): what `P` must provide, `psh` (`w ≤ w' →
+P Δ w' t A → P Δ w t A`), `vr` (a usage-checked variable is a `P`), and
+`wk` (weakening by an entry used `0`). Two kits:
 
 - renaming: `P Δ r t A := ∃ y, t = var y ∧ Δ ∋ y ~ A ∧ r ≤ δ y`, with
-  `W := σ` (its rows are the basis vectors `δ (σ v)`);
-- the user's typing: `P Δ r t A := Δ ; r ⊢ t ~ A`, with `W` the usages
-  of the terms put for the variables (and `δ` of the variables).
+  `Ψ := lren σ`;
+- substitution: `P Δ r t A := Δ ; r ⊢ t ~ A`, its `psh` the user's
+  subusaging, its `wk` the user's weakening (from the renaming kit).
 
-The library proves the rows' lemmas exactly as in the plain table (they
-do not involve `u` or `w`: Wood and Atkey's relocation is free here), and
-the inequality's lemmas, which are pure linear algebra:
+The library proves, for a kit:
 
-| lemma | statement |
+| lemma | from |
 |---|---|
-| split | `u ≤ u₁ + u₂ → w ≤ u [W] → w ≤ u₁ [W] + u₂ [W]` |
-| scale | `u ≤ r · u₁ → w ≤ u [W] → w ≤ r · u₁ [W]` |
-| zero | `u ≤ 0 → w ≤ u [W] → w ≤ 0` |
-| under | `w ≤ u [W] → w & y ~ q ≤ (u & x ~ q) [⟦ x \| R \ y \| R[W] ⟧]` |
-| weaken | `w ≤ u [W] → w [⟦ \ y ⟧] ≤ u [W ⨾ ⟦ \ y ⟧]` |
-| single | `(u & x ~ q) [⟦ x := p ⟧] = u + q · p` (an equation, by `names`) |
-| compose | `w ≤ u [W] → z ≤ w [V] → z ≤ u [W ⨾ V]` |
-| subuse | monotonicity of `u [W]` in `u` and in `W` (pointwise on rows) |
+| identity: `⟦⟧ ; lid : Γ ⇒[P] Γ` | `vr`, `psh` |
+| under: `σ ; Ψ : Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ ; lunder x y Ψ : Γ & x ~ A ⇒[P] Δ & y ~ A [σ]` | `vr` for `y`, `wk` for the rest (Lemma 6.11) |
+| weaken: `σ ; Ψ : Γ ⇒[P] Δ → σ ⨾ ⟦ \ y ⟧ ; Ψ ⨾ lren ⟦ \ y ⟧ : Γ ⇒[P] Δ & y ~ B` | `wk` |
+| singleton: `Γ ; p ⊢ e ~ A → ⟦ x := e ⟧ ; lsingle x p : Γ & x ~ A ⇒[⊢] Γ` | `vr`, `psh` |
+| split, scale, zero | the linear-map laws |
+| composition | the substitution lemma itself |
 
-plus subusaging for the renaming judgement. A user's substitution lemma
-is then McBride's kit argument written out once: VAR takes its row,
-multiplicative rules use *split* with `u₁ [W]` and `u₂ [W]` as the
-premises' usages, boxes *scale*, units *zero*, binders *under*, and the
-weakening lemma (renaming) comes first for the binder case, as in the
-plain design. The rules a user writes are ordinary constructors with
-`≤` premises; a generic description language (the 2022 paper's
-`Premises`) would let the library derive all of this, but it needs a
-generic syntax the library does not have, so it is left out.
+and a user's substitution lemma is the traversal written out for their
+syntax: VAR looks up (`u ≤ δ v`), a multiplicative rule splits `u ≤ u₁ + u₂`
+into `w ≤ w₀ + w₁` by the third law and recurses with the same `σ ; Ψ`
+relocated, boxes scale, units use the zero law, binders go under. Rules
+are ordinary constructors with `≤` premises; the 2022 paper's generic
+description language (`Premises`, with `∗`, `×̇`, `r ·`, `I∗`) would let
+the library derive the traversal, but needs a generic syntax the library
+does not have, so it is left out.
 
-**Normal forms in `names`.** Usage expressions are vector syntax, so
-`u [W]` with `u` an atom normalises as any term with a pending
-substitution does (`W` in adjustment normal form), and the
-expressions normalise to
+**`names`** normalises vector expressions to
 
-    q₁ · a₁ [W₁] + … + qₙ · aₙ [Wₙ] + ⟪ x ~ p; y ~ p' ⟫
+    q₁ · σ₁ ▹ a₁ + … + qₙ · σₙ ▹ aₙ + ⟪ x ~ p; y ~ p' ⟫
 
-atoms in the order of the goal's atom table, coefficients and the
-entries computed in `R`. One reflective lemma from the semiring laws, no
-setoids. The `≤` goals are then decided by a `usage` tactic, sound and
-not complete: normalise both sides, compare coefficient by coefficient
-and entry by entry (decidable `≤` on `R`), and use the hypotheses
-`w ≤ u [W]` and `u ≤ u₁ + u₂` by transitivity, which is all the
-substitution lemma needs.
+atoms (vector variables) under transports in the order of the goal's
+atom table, coefficients and entries computed in `R`: one reflective
+lemma from the semiring laws, no setoids. It takes the library's linear
+maps apart (`lunder x y Ψ (u & x ~ q) (w & y ~ q')` to `Ψ u w ∧ q' ≤ q`,
+`lsingle` and `lren` to their inequalities) and decides `≤` between
+normal forms, soundly and incompletely: coefficient by coefficient and
+entry by entry, by `R`'s decidable `≤`, then the hypotheses by
+transitivity.
 
 **Building derivations.** For concrete terms the split premises are
 existentials. The 2022 paper's elaborator becomes, later and optional,
 a tactic that picks `u₁, u₂` from per-semiring inverse tables (all
-`p + q = r`, and so on) with backtracking; for `{0, 1, ω}` only
+`p + q` above `r`, and so on) with backtracking; for `{0, 1, ω}` only
 variables used `1` split two ways. Until then users give the splits.
 
 **Dependent types.** Out of scope for the first version. Quantitative
 type theory (Atkey 2018) checks types at usage `0`, which in this design
-would be a second judgement on the values of `Γ`, with `0 · u`; nothing
-above prevents it.
+would be a second judgement on the values of a telescope, with `0 · u`;
+nothing above prevents it.
 
 ## Plan
 
@@ -473,43 +477,51 @@ above prevents it.
    contexts and usage vectors on it. `Core/Tele.v`: telescopes, entries
    as payloads, delayed weakenings by count snapshots, look-up,
    extension, lazy transport.
-2. The relation and its lemmas (`Core/Context.v`, rewritten); `ctx_rel`;
-   STLC on the new contexts.
+2. `All` (unordered, at `Prop`) as the primitive; the relation, `⊆` and
+   their lemmas from it (`Core/Context.v`, rewritten); `names` on
+   relation goals; STLC on the new contexts.
 3. `names`: normal forms of context expressions (the display
    `⟪ … | σ ▹ Γ ⟫`, look-ups in them).
 4. System F typing (`{{ ρ }}` on term contexts), and a small dependent
    calculus on telescopes.
 5. Usage vectors (`Core/Usage.v`): the posemiring class and instances,
-   `use` as a syntax with its `SubstLaw`, the usage relation and its
-   lemmas, the normaliser and `usage` tactic; a linear λ-calculus (the
+   vectors, relational linear maps and the library's maps, environments
+   and kits with their lemmas, `names` on vector expressions and
+   linear-map goals; a linear λ-calculus (the
    prototypical system above, over `{0, 1, ω}`) with its substitution
    lemma, and the same proof over the trivial semiring as the check that
    nothing is lost for STLC.
 
+## Decisions
+
+1. Unordered contexts whose values mention another sort keep one pending
+   adjustment at the root, as telescopes do.
+2. `names` reduces relation goals; there is no separate tactic.
+3. Usage environments as Wood and Atkey do them: relational linear maps,
+   look-ups quantified over related usages, kits.
+4. Equational posemiring laws (the 2022 paper's).
+5. `All`, unordered and at `Prop`, is the primitive; an ordered `AllT`
+   for telescopes may come later. Environments of semantic values are
+   not contexts; they would be adjustments to closed terms, possibly
+   later.
+
 ## Questions
 
-1. Unordered contexts whose values mention another sort (System F): map
-   them eagerly under `{{ ρ }}` (a pass over the values, canonical), or keep
-   one pending adjustment at the root as telescopes do?
-2. Gaps in domains: allowed (so transport along a weakening is total),
-   or excluded by the type?
-3. The relation as the primary interface, with `ctx_rel` reducing its
-   goals: is a tactic separate from `names` right, or should `names`
-   rewrite relation goals itself?
-4. Contraction (non-injective transport): through the relation only, or
-   should transport handle collisions for contexts too (as `u [W]` does
-   for usages, by adding)?
-5. Matrices as functions (adjustments of usage vectors, so `names`
-   computes with them), not Wood and Atkey's relational linear maps,
-   which they chose for Agda's pattern matching and which they note must
-   be functional anyway for a duplicability modality. Agreed?
-6. Equational posemiring laws (2022), not the skew inequalities (2021):
-   the `SubstLaw` route needs `1 · x = x`, `x * 1 = x` and associativity as
-   equations. Every example semiring satisfies them.
-7. `All` (at `Prop` and at `Type`) as the primitive, with `⇒[P]`, the
-   usage relation and `⊆` defined from it and the lemmas proved once for
-   `All`; and the ordered `AllT` for telescopes' well-formedness. Is an
-   environment of semantic values (`All` at `Type`) wanted in the first
-   version, and should it be a function (as above) or data (a `vmap` of
-   values on the context's keys, so its equality is decidable and
-   `names` can look up in it)?
+1. Gaps in domains. `⟦ \ x ⟧ ▹ Γ` (`Γ` with its `x`s renamed one up) has
+   no entry at `x⁰`. Should the context type allow that (entries are
+   `option`s, any finite domain: transport is total and the normal form's
+   tail `σ ▹ Γ` is itself a context), or exclude it (each label's
+   entries are `x⁰ … xᵏ` with no holes: every context is one a user could
+   write with `∅` and `&`, but `σ ▹ Γ` is a context only for some `σ`, and
+   the normal form's tail is not one)?
+2. Contraction. Transport moves the entry at `v` to `σ v`. When `σ` sends
+   two variables with entries to the same place (merging `x⁰` and `x¹`,
+   say), the two entries collide, and for contexts there is no good
+   collision rule (for usages there is: add). Either transport is only
+   used where `σ` is injective on the context's entries (every
+   adjustment in the examples is), its laws carrying that side
+   condition, and contraction is only ever stated through the relation
+   (`⟦ x¹ := x⁰ ⟧ ; lren … : Γ & x ~ A & x ~ A ⇒[ren] Γ & x ~ A`); or
+   transport gets a collision rule (keep the inner entry, say) and laws
+   that hold without the side condition only when the colliding values
+   agree.
