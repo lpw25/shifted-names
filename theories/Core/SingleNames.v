@@ -1309,10 +1309,11 @@ Ltac2 first_sub () : (constr * constr) option :=
         let _ := Control.case (fun () =>
           Std.change (Some p) (fun b => r.(contents) := f b; Control.zero Not_found) (Names.concl ()); Control.zero Not_found) in ()
     end in
-  grab pat:(@asub ?a ?b _ _ _ _ _ _ _ _ _) (fun b => Some (Array.get b 0, Array.get b 1));
-  grab pat:(@gsub ?a ?b _ _ _ _ _ _ _ _ _ _) (fun b => Some (Array.get b 0, Array.get b 1));
+  (* the user's [subst] first: what goals are written with *)
   grab pat:(@NamesLaws.subst _ _ ?s _ _ _ _)
     (fun b => match subst_args (Array.get b 0) with Some x => Some (Array.get x 0, Array.get x 1) | None => None end);
+  grab pat:(@asub ?a ?b _ _ _ _ _ _ _ _ _) (fun b => Some (Array.get b 0, Array.get b 1));
+  grab pat:(@gsub ?a ?b _ _ _ _ _ _ _ _ _ _) (fun b => Some (Array.get b 0, Array.get b 1));
   r.(contents).
 
 (** ** Back: the nodes as the user's substitutions *)
@@ -1467,8 +1468,8 @@ Ltac2 rec at_fam (f : constr) (s : constr) : constr option :=
     own ([FamKl]), or two sorts' own families alike.  Read off the first
     substitution's syntax (its probe stops there), so that other
     syntaxes' goals are not traversed for it. *)
-Ltac2 fam_maps () : bool :=
-  match first_sub () with
+Ltac2 fam_maps (fs : (constr * constr) option) : bool :=
+  match fs with
   | None => true
   | Some (n, sig) =>
       let unf x := match Constr.Unsafe.kind x with
@@ -1500,7 +1501,7 @@ Ltac2 fam_maps () : bool :=
     rewritten in the goal: the normaliser composes the proofs with its
     own. *)
 Ltac2 Type rstate := { rs_sc : ((constr * constr) * syn) list ref; mutable rs_fm : bool option;
-                       rs_kc : (constr * constr) list ref; rs_multi : bool;
+                       rs_kc : (constr * constr) list ref; rs_multi : bool; rs_fs : (constr * constr) option;
                        rs_si : (constr * subst_info option) list ref }.
 
 (** How [subst] reads along an instance ([subst_info_of]), once per
@@ -1526,7 +1527,7 @@ Ltac2 rs_ks (st : rstate) (n : constr) (sig : constr) : constr :=
 Ltac2 rs_fam_maps (st : rstate) : bool :=
   match st.(rs_fm) with
   | Some b => b
-  | None => let b := fam_maps () in st.(rs_fm) := Some b; b
+  | None => let b := fam_maps (st.(rs_fs)) in st.(rs_fm) := Some b; b
   end.
 
 (** The node of a substitution at the root ([app_of]'s reading): [None]
@@ -1805,7 +1806,8 @@ Ltac2 read_sub (st : rstate) (c : constr) : Names.view option :=
   | Err _ => None
   end.
 
-Ltac2 new_rstate (multi : bool) : rstate := { rs_sc := Ref.ref []; rs_fm := None; rs_kc := Ref.ref []; rs_multi := multi; rs_si := Ref.ref [] }.
+Ltac2 new_rstate (multi : bool) (fs : (constr * constr) option) : rstate :=
+  { rs_sc := Ref.ref []; rs_fm := None; rs_kc := Ref.ref []; rs_multi := multi; rs_fs := fs; rs_si := Ref.ref [] }.
 
 (** ** The tactic
 
@@ -1824,7 +1826,7 @@ Ltac2 names_pass () : unit :=
   let single := if av then true else if rs then true else rm in
   (* several sorts: substitutions of two may commute *)
   let multi := if single then (match fs with Some (n, _) => (match int_of_nat n with Some k => Int.lt 1 k | None => false end) | None => false end) else false in
-  let st := new_rstate multi in
+  let st := new_rstate multi fs in
   Names.names_norm_with (if single then read_sub st else Names.no_reader);
   Names.names_apply ();
   Names.names_post ();
