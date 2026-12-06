@@ -29,6 +29,7 @@
 From Stdlib Require Import PArith NArith Arith Lia List StrictProp.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax Names GPMap Trie Counts Based Skew ATrie Repr Point Deep Normalise HShow Braun HShowB Laws
   Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak SingleCommute SingleNamesLaws SingleEmpty.
+From ShiftedNames.Core Require Context.
 From Ltac2 Require Import Ltac2 RedFlags.
 Set Default Proof Mode "Classic".
 Import ListNotations.
@@ -1672,9 +1673,32 @@ Ltac2 names_pass () : unit :=
   Names.names_post ();
   (if single then post () else ()).
 
+(** ** Relation goals
+
+    [σ ∷ Γ ⇒[ P ] Δ] with [Γ] built by [&] splits into one goal per
+    entry, [P Δ (apply_var σ x) A], and one for the rest,
+    [⟦ \ x as _ ⟧ ⨾ σ ∷ Γ ⇒[ P ] Δ]; the pass then evaluates the
+    [apply_var]s and normalises the adjustments.  A goal left with the
+    rest is closed by a hypothesis, or, for the identity, becomes the
+    variable case ([crel_id]). *)
+Ltac2 rec names_rel () : unit :=
+  lazy_match! goal with
+  | [ |- Context.crel _ _ (Context.ctx_cons _ _ _) _ ] => apply Context.crel_cons_intro; Control.enter names_rel
+  | [ |- Context.crel _ _ Context.ctx_empty _ ] => apply Context.crel_empty
+  | [ |- _ ] => ()
+  end.
+
+Ltac2 names_rel_post () : unit :=
+  lazy_match! goal with
+  | [ |- Context.crel _ _ _ _ ] => first [ assumption | apply Context.crel_id | () ]
+  | [ |- _ ] => ()
+  end.
+
 (** [names] commits to what it does: a failure after it does not backtrack
     into it. *)
-Ltac2 names_tac () : unit := Control.enter (fun () => Control.once names_pass).
+Ltac2 names_tac () : unit :=
+  Control.enter (fun () => Control.once (fun () =>
+    names_rel (); Control.enter (fun () => names_pass (); names_rel_post ()))).
 
 Ltac2 Notation "names" := names_tac ().
 

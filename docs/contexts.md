@@ -1,15 +1,15 @@
 # Contexts: unordered contexts, telescopes, usage vectors (proposal)
 
-Status: a proposal for review, second version, with the usage vectors
-redone after Wood and Atkey, contexts binding labelled variables only,
-and two structures: unordered contexts (no weakening) and telescopes
-(entries with delayed weakenings). Nothing here is implemented. The first version (contexts as adjustments) is withdrawn:
-an adjustment sends every variable somewhere, mostly to a variable,
-which is not what a context is.
+Status: steps 1 and 2 of the [plan](#plan) are implemented
+(`Core/VMap.v`, `Core/Tele.v`, `Core/Context.v`, `names` on relation
+goals, STLC on the new contexts); the rest is a proposal. Contexts bind
+labelled variables only, and there are two structures: unordered
+contexts (no weakening) and telescopes (entries with delayed
+weakenings). Usage vectors follow Wood and Atkey.
 
 ## How contexts are used
 
-Only `Examples/STLC.v` uses contexts (`Core/Context.v`). Every use in
+Before this design only `Examples/STLC.v` used contexts (the old `Core/Context.v`). Every use in
 its proofs is one adjustment relating two contexts, in one of two
 flavours:
 
@@ -194,41 +194,51 @@ Contraction, which is not, is stated through the relation instead
 
 ## The relation
 
-For a judgement `P : C → T 0 → V → Prop` on terms, `C` either kind of
-context and `V` its values (`Γ ∋ v ~ A` giving, for a telescope, the value
-as seen from the whole telescope, its delayed weakening applied),
+For a judgement `P : C → target T 0 → V → Prop`, `C` either kind of
+context and `V` its values, on *where `σ` sends a variable* (a target: a
+variable `Rename w`, or a term with its payload `Bind u ρ`),
 
-    σ : Γ ⇒[P] Δ   :=   ∀ v A, Γ ∋ v ~ A → P Δ ((var v) [σ]) (A [σ])
+    σ ∷ Γ ⇒[P] Δ   :=   All Γ (fun v A => P Δ (apply_var σ v) A)
 
-with `var` the syntax's variable constructor, and `A [σ]` the value under
-`σ` (`A` itself for closed values). Two judgements cover the uses:
+(`crel`, `Core/Context.v`; for a telescope the value is also moved,
+`A [σ]`). Stating `P` on targets keeps the library free of any syntax.
+Two judgements cover the uses:
 
-- renaming: `P Δ t A := ∃ w, t = var w ∧ Δ ∋ w ~ A`;
-- the user's typing: `P Δ t A := Δ ⊢ t ~ A`.
+- renaming (`ren`): `P Δ t A := ∃ w, t = Rename w ∧ Δ ∋ w ~ A`;
+- the user's typing: `P Δ t A := Δ ⊢ tterm t ~ A`, with `tterm` the
+  syntax's reading of a target (`tvar w`, or `u [ρ]`), so that
+  `(tvar v) [σ] = tterm (apply_var σ v)` (STLC's `typed`).
 
-The library proves, for any `P`:
+The library proves, for any `P` (`Core/Context.v`):
 
 | lemma | needs of `P` |
 |---|---|
-| identity: `⟦⟧ : Γ ⇒[P] Γ` | `P Γ (var v) A` when `Γ ∋ v ~ A` |
-| under: `σ : Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ : Γ & x ~ A ⇒[P] Δ & y ~ A [σ]` | the variable case, and `P` stable under weakening |
-| weaken: `σ : Γ ⇒[P] Δ → σ ⨾ ⟦ \ y as _ ⟧ : Γ ⇒[P] Δ & y ~ B` | stable under weakening |
-| singleton: `P Γ u A → ⟦ x := u ⟧ : Γ & x ~ A ⇒[P] Γ` | the variable case |
-| composition | `P` stable under the relation (the substitution lemma itself) |
-| transport: for `σ` renaming `Γ` injectively, `σ : Γ ⇒[ren] Δ ↔ σ ▹ Γ ⊆ Δ` | — |
+| `crel_id`: `⟦⟧ ∷ Γ ⇒[P] Γ` | `P Γ (Rename v) A` when `Γ ∋ v ~ A` |
+| `crel_under`: `σ ∷ Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ ∷ Γ & x ~ A ⇒[P] Δ & y ~ A` | the variable case, and `P` stable under weakening (`wk_stable`) |
+| `crel_weaken`: `σ ∷ Γ ⇒[P] Δ → ⟦ \| R \ y as _ \| R[σ] ⟧ ∷ Γ ⇒[P] Δ & y ~ B` | stable under weakening |
+| `crel_single`: `P Γ (Bind u ⟦⟧) A → ⟦ x := u ⟧ ∷ Γ & x ~ A ⇒[P] Γ` | the variable case |
+| `incl_ctrans`: for `σ` renaming `Γ`'s entries injectively, `σ ▹ Γ ⊆ Δ ↔ σ ∷ Γ ⇒[ren] Δ` | — |
+| composition | `P` stable under the relation (the substitution lemma itself): not in the library |
 
-"Stable under weakening" for the renaming judgement is generic; for
-typing it is the user's weakening lemma, proved first with the renaming
-judgement. That is the usual two-step metatheory, and the library's part
-of it is the table above.
+with `ren_id`, `ren_under`, `ren_weaken` the renaming instances.
+"Stable under weakening" for the renaming judgement is generic
+(`ren_wk`); for typing it is the user's weakening lemma, proved first
+with the renaming judgement. That is the usual two-step metatheory, and
+the library's part of it is the table above.
 
-**Reducing relation goals.** On normal forms, `σ : ⟪ e₁; …; eₙ | τ ▹ Γ ⟫ ⇒[P] Δ`
-splits into one goal per entry, `P Δ ((var vᵢ) [σ]) (Aᵢ [σ])`, with the
-term computed by `names` (it already computes `(var v) [σ]` for concrete
-forms), and one for the tail, `τ ⨾ σ : Γ ⇒[P] Δ`, which is a hypothesis
-or one of the lemmas above. `names` does that split and tries the
-lemmas (there is no separate tactic), so STLC's LAM cases become
-`apply IH; names` and its substitution case needs no `vshift_free`.
+**Reducing relation goals.** `names` splits `σ ∷ Γ ⇒[P] Δ` when `Γ` is
+built by `&` (`crel_cons_intro`): one goal per entry,
+`P Δ (apply_var σ x) A`, and one for the rest,
+`⟦ \ x as _ ⟧ ⨾ σ ∷ Γ' ⇒[P] Δ`; `∅` closes. Its usual pass then evaluates
+the `apply_var`s (`Rename w` or `Bind u ρ`) and normalises the
+adjustments, and a goal left with the rest is closed by a hypothesis
+or, when the adjustment is the identity, becomes the variable case
+(`crel_id`). So `⟦ x := e ⟧ ∷ Γ & x ~ B ⇒[typed] Γ` becomes
+`typed Γ (Bind e ⟦⟧) B` and the variable case, and STLC's
+`substitution1` is `apply (substitution He); names` and two one-line
+goals. Proofs of the lemmas above stay lemmas (`crel_under` in the LAM
+cases); `names` does not apply them, since they leave the user's side
+conditions.
 
 ### How general the relation is
 
@@ -499,7 +509,7 @@ nothing above prevents it.
    extension, transport (injective case). *Done.*
 2. `All` (unordered, at `Prop`) as the primitive; the relation, `⊆` and
    their lemmas from it (`Core/Context.v`, rewritten); `names` on
-   relation goals; STLC on the new contexts.
+   relation goals; STLC on the new contexts. *Done.*
 3. `names`: normal forms of context expressions (the display
    `⟪ … | σ ▹ Γ ⟫`, look-ups in them).
 4. System F typing (`{{ ρ }}` on term contexts), and a small dependent

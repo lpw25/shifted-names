@@ -90,7 +90,7 @@ Qed.
 
 Corollary substitution1 {Γ e e' A} x B : Γ & x ~ B ⊢ e ~ A -> Γ ⊢ e' ~ B -> Γ ⊢ e [⟦ x := e' ⟧] ~ A.
 Proof.
-  intros He He'; apply (substitution He), crel_single.
+  intros He He'; apply (substitution He); names.
   - apply (conv _ He'); cbn [tterm]; names; same_form.
   - intros v C Hv; apply VAR, Hv.
 Qed.

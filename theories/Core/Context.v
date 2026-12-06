@@ -225,6 +225,27 @@ Proof.
   - intros v B Hv; rewrite apply_var_in_free_shift, apply_var_identity; apply H, Hv.
 Qed.
 
+(** *** Splitting over entries, for [names] *)
+
+Lemma apply_var_compose_weaken x σ (v : var 0) :
+  apply_var (compose σ ⟦ \ x as _ ⟧) v = apply_var σ (vshift_free x v).
+Proof.
+  apply apply_var_of; unfold apply; change (⟦ \ x as _ ⟧ : adj T 0 0) with (out_free x (@identity T 0)).
+  cbn [adj_raw compose out_free identity]; rewrite rapply_compose, rapply_push_outer, rapply_identity.
+  change (shift_rvar (mk_rvar (Some x) 0) (var_raw v)) with (var_raw (vshift_free x v)).
+  fold (apply σ (vshift_free x v)); rewrite to_target_apply_var; reflexivity.
+Qed.
+
+Theorem crel_cons_intro (P : ctx V -> target T 0 -> V -> Prop) σ Γ Δ x A :
+  P Δ (apply_var σ (fvar x 0)) A -> crel P (compose σ ⟦ \ x as _ ⟧) Γ Δ -> crel P σ (ctx_cons Γ x A) Δ.
+Proof.
+  intros H0 H; apply All_cons; split; [exact H0|].
+  intros v B Hv; rewrite <- apply_var_compose_weaken; apply H, Hv.
+Qed.
+
+Theorem crel_empty (P : ctx V -> target T 0 -> V -> Prop) σ Δ : crel P σ ctx_empty Δ.
+Proof. apply All_empty. Qed.
+
 (** *** Transport along a renaming: [σ ▹ Γ]
 
     Each entry moves to its variable's image under [σ], or leaves when
@@ -284,5 +305,6 @@ Qed.
 
 End Relations.
 
-Notation "σ ∷ Γ ⇒[ P ] Δ" := (crel P σ Γ Δ) (at level 70, Γ at next level, P at level 200, Δ at next level).
+Notation "σ ∷ Γ ⇒[ P ] Δ" := (crel P σ Γ Δ)
+  (at level 70, Γ at next level, P at level 200, Δ at next level, format "σ  ∷  Γ  ⇒[ P ]  Δ").
 Notation "σ ▹ Γ" := (ctrans σ Γ) (at level 45, right associativity) : ctx_scope.
