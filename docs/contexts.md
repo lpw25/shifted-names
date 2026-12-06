@@ -203,11 +203,15 @@ context and `V` its values,
 `A [σ]`). As with substitution, the user never sees where `σ` sends a
 variable as data (a renaming or a term with its payload): only the
 term `(var v) [σ]`, which `names` computes. The syntax's variable
-constructor and substitution, with their laws, come from its
-`SubstLaw`, found by instance search; a syntax declares it once, stated
-with its own notations so that goals read in them:
-
-    Instance tm_subst : SubstLaw tm (fun K v => tvar v) (fun N M a t => t [a]) := tm_law.
+constructor and substitution, with their laws, come from a `SubstLaw`
+found by instance search. The user declares nothing for it: the
+syntax's `Syn` instance is enough. `SingleNames` derives the law for
+every sort (`subst_of_syn`, with the hint `syn_law_tac`). It finds the
+sort whose family is `mkfam idx f` with `T` being `f` at the other
+sorts' scopes (`tm`, or `tm K` in System F), and it states the law with
+the user's constructor and function, written as the user's notations
+elaborate them. Goals therefore read `(tvar v) [σ]`, and rewriting with
+hypotheses from the relation matches the user's own terms.
 
 Two judgements cover the uses:
 

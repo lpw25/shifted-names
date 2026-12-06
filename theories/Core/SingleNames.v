@@ -1676,9 +1676,9 @@ Ltac2 names_pass () : unit :=
 (** ** Relation goals
 
     [σ ∷ Γ ⇒[ P ] Δ] with [Γ] built by [&] splits into one goal per
-    entry, [P Δ (apply_var σ x) A], and one for the rest,
-    [⟦ \ x as _ ⟧ ⨾ σ ∷ Γ ⇒[ P ] Δ]; the pass then evaluates the
-    [apply_var]s and normalises the adjustments.  A goal left with the
+    entry, [P Δ ((var x) [σ]) A], and one for the rest,
+    [⟦ \ x as _ ⟧ ⨾ σ ∷ Γ ⇒[ P ] Δ]; the pass then computes the
+    substituted variables and normalises the adjustments.  A goal left with the
     rest is closed by a hypothesis, or, for the identity, becomes the
     variable case ([crel_id]). *)
 Ltac2 rec names_rel () : unit :=
@@ -1704,3 +1704,85 @@ Ltac2 Notation "names" := names_tac ().
 
 (** For Ltac1 proofs. *)
 Ltac names := ltac2:(names_tac ()).
+
+(** ** The laws the context library reads
+
+    [Context]'s relations read a syntax's variables and substitution
+    through a [SubstLaw]: here one is found for each sort of a syntax
+    with a [Syn] instance, so a user declares nothing more.  Instance
+    search finds the [Syn]; [syn_law_tac] then finds the sort whose
+    terms are [T] (its family [mkfam idx f], [T] being [f] at the other
+    sorts' scopes) and states the law with the user's constructor and
+    function, so that goals print as written ([(tvar v) [σ]]). *)
+Class SynLaw {n} (sig : list (fam n)) (ks : klts sig sig) (cs : ctors sig 0)
+  (T : nat -> Type) (tv : forall K, var K -> T K) (sb : forall N M, adj T N M -> T N -> T M) : Prop :=
+  syn_law : SubstLaw T tv sb.
+
+#[export] Instance subst_of_syn {n} {sig : list (fam n)} {ks cs} `{Syn n sig ks cs} {T tv sb}
+  `{SynLaw n sig ks cs T tv sb} : SubstLaw T tv sb := syn_law.
+
+Ltac2 syn_law_tac () : unit :=
+  lazy_match! goal with
+  | [ |- @SynLaw ?n ?sig ?ks ?cs ?t _ _ ] =>
+      let fail () := Control.zero (Tactic_failure (Some (Message.of_string "no sort of this syntax has these terms"))) in
+      let nint := match int_of_nat n with Some k => k | None => fail () end in
+      let (th, targs) := Names.split_app t in
+      let targs := Array.to_list targs in
+      let rec find gi :=
+        match fam_of sig gi with
+        | None => fail ()
+        | Some fc =>
+            let pos := List.concat (List.mapi (fun o b => if b then [o] else []) (mask_of fc)) in
+            let ok := match is_app constr:(@mkfam) 3 (unfold_const fc), List.last_opt pos with
+                      | Some y, Some l =>
+                          if Int.equal l gi then
+                            (if Constr.equal (Array.get y 2) th then Int.equal (List.length targs) (Int.sub (List.length pos) 1) else false)
+                          else false
+                      | _, _ => false
+                      end in
+            if ok then (gi, fc, pos) else find (Int.add gi 1)
+        end in
+      let (gi, fc, pos) := find 0 in
+      let rec elab_vec xs := match xs with
+                             | [] => constr:(tt)
+                             | x :: r => let r := elab_vec r in constr:(pair $x $r)
+                             end in
+      let bo := elab_vec (List.init nint (fun o =>
+                  let rec idx j p := match p with
+                                     | [] => None
+                                     | x :: r => if Int.equal x o then Some j else idx (Int.add j 1) r
+                                     end in
+                  match idx 0 pos with
+                  | Some j => (match List.nth_opt targs j with Some x => x | None => constr:(O) end)
+                  | None => constr:(O)
+                  end)) in
+      let gic := nat_of_int gi in
+      let kl := match kl_of ks gi with Some k => k | None => fail () end in
+      let c := match nth_pair (unfold_const cs) gi with Some k => k | None => fail () end in
+      let s := syn_of n sig cs in
+      let law := Names.app constr:(@subst_law) [n; sig; gic; constr:(stt); bo; cs; ks; syn_all s; syn_vars s] in
+      (* the constructor at [K]: its scope arguments computed *)
+      let tvu := Std.eval_cbv RedFlags.beta
+                   constr:(fun (K : nat) (v : var K) => $c (restr (f_mask $fc) $n (upd $n $gic K $bo)) v) in
+      let tvu := match Constr.Unsafe.kind tvu with
+                 | Constr.Unsafe.Lambda bk b1 =>
+                     (match Constr.Unsafe.kind b1 with
+                      | Constr.Unsafe.Lambda bv b2 =>
+                          let (h, args) := Names.split_app b2 in
+                          let args := Array.map (fun x =>
+                                        match Constr.Unsafe.kind x with
+                                        | Constr.Unsafe.Rel _ => x
+                                        | _ => Std.eval_cbv RedFlags.all x
+                                        end) args in
+                          Constr.Unsafe.make (Constr.Unsafe.Lambda bk (Constr.Unsafe.make (Constr.Unsafe.Lambda bv
+                            (Constr.Unsafe.make (Constr.Unsafe.App h args)))))
+                      | _ => tvu
+                      end)
+                 | _ => tvu
+                 end in
+      let sbu := constr:(fun (N M : nat) (a : adj $t N M) (u : $t N) =>
+                           $kl _ _ _ (@asub $n $sig $gic stt $bo $cs $kl N M (a : adj $t N M) $fc) u) in
+      exact ($law : @SynLaw $n $sig $ks $cs $t $tvu $sbu)
+  end.
+
+#[export] Hint Extern 1 (@SynLaw _ _ _ _ _ _ _) => ltac2:(syn_law_tac ()) : typeclass_instances.
