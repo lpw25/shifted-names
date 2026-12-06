@@ -110,6 +110,73 @@ Notation "Γ & x ~ a" := (ctx_cons Γ x a) (at level 50, left associativity) : c
 Notation "Γ ∋ v ~ a" := (has Γ v a) (at level 60, v at next level).
 Notation "Γ ⊆ Δ" := (incl Γ Δ) (at level 70) : ctx_scope.
 
+(** ** Maps of the values
+
+    [cmap g Γ] has [g A] wherever [Γ] has [A]: the keys stay.  System F's
+    term contexts, whose values are types, are mapped this way by a type
+    substitution. *)
+
+Section Maps.
+
+Context {V W : Type}.
+
+Definition cmap (g : V -> W) (Γ : ctx V) : ctx W := vmapf (option_map g) Γ.
+
+#[global] Arguments cmap : simpl never.
+
+Lemma vat_cmap {N} g Γ (v : var N) : vat (cmap g Γ) v = option_map g (vat Γ v).
+Proof. unfold vat; destruct (var_raw v) as [[x|] i]; [apply vget_vmapf|]; reflexivity. Qed.
+
+Lemma has_cmap {N} g Γ (v : var N) A : has Γ v A -> has (cmap g Γ) v (g A).
+Proof. unfold has; rewrite vat_cmap; intros ->; reflexivity. Qed.
+
+Lemma has_cmap_inv {N} g Γ (v : var N) B : has (cmap g Γ) v B -> exists A, has Γ v A /\ B = g A.
+Proof.
+  unfold has; rewrite vat_cmap; destruct (vat Γ v) as [A|]; [|discriminate].
+  intros E; injection E; intros <-; exists A; split; reflexivity.
+Qed.
+
+Lemma All_cmap g Γ (Q : var 0 -> W -> Prop) : All (cmap g Γ) Q <-> All Γ (fun v A => Q v (g A)).
+Proof.
+  split.
+  - intros H v A Hv; apply H, has_cmap, Hv.
+  - intros H v B Hv; apply has_cmap_inv in Hv as [A [Hv ->]]; apply H, Hv.
+Qed.
+
+Lemma cmap_empty g : cmap g ∅ = ∅%ctx.
+Proof. apply vmap_ext; intros x i; unfold cmap, ctx_empty; rewrite vget_vmapf, !vget_empty; reflexivity. Qed.
+
+Lemma cmap_cons g Γ x A : cmap g (Γ & x ~ A) = (cmap g Γ & x ~ g A)%ctx.
+Proof.
+  apply vmap_ext; intros y i; unfold cmap, ctx_cons; rewrite vget_vmapf, !vget_vcons by reflexivity.
+  destruct (String.eqb x y), i; try reflexivity; symmetry; apply vget_vmapf; reflexivity.
+Qed.
+
+(** Maps that agree on the values present give the same context. *)
+Lemma cmap_ext_in (g h : V -> W) Γ : All Γ (fun _ A => g A = h A) -> cmap g Γ = cmap h Γ.
+Proof.
+  intros H; apply vmap_ext; intros x i; unfold cmap; rewrite !vget_vmapf by reflexivity.
+  destruct (vget Γ x i) as [A|] eqn:E; [cbn; f_equal; apply (H (fvar x i)), E|reflexivity].
+Qed.
+
+Lemma cmap_ext (g h : V -> W) Γ : (forall A, g A = h A) -> cmap g Γ = cmap h Γ.
+Proof. intros H; apply cmap_ext_in; intros v A _; apply H. Qed.
+
+End Maps.
+
+Lemma cmap_id {V} (Γ : ctx V) : cmap (fun A => A) Γ = Γ.
+Proof.
+  apply vmap_ext; intros x i; unfold cmap; rewrite vget_vmapf by reflexivity.
+  destruct (vget Γ x i); reflexivity.
+Qed.
+
+Lemma cmap_cmap {U V W} (g : U -> V) (h : V -> W) (Γ : ctx U) :
+  cmap h (cmap g Γ) = cmap (fun A => h (g A)) Γ.
+Proof.
+  apply vmap_ext; intros x i; unfold cmap; rewrite !vget_vmapf by reflexivity.
+  destruct (vget Γ x i); reflexivity.
+Qed.
+
 (** ** What some adjustments do to variables *)
 
 Section Adjust.
@@ -342,3 +409,46 @@ End Relations.
 Notation "σ ∷ Γ ⇒[ P ] Δ" := (crel P σ Γ Δ)
   (at level 70, Γ at next level, P at level 200, Δ at next level, format "σ  ∷  Γ  ⇒[ P ]  Δ").
 Notation "σ ▹ Γ" := (ctrans σ Γ) (at level 45, right associativity) : ctx_scope.
+
+(** ** Substituting the values
+
+    A context whose values are terms of a sort with a [Subst] instance
+    (System F's term contexts, of types) is substituted value by value:
+    [Γ {{ ρ }}], keys unchanged. *)
+
+Definition ctx_subst {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {N M}
+  (ρ : adj T N M) (Γ : ctx (T N)) : ctx (T M) := cmap (subst ρ) Γ.
+
+#[global] Arguments ctx_subst : simpl never.
+
+Notation "Γ {{ ρ }}" := (ctx_subst ρ Γ)
+  (at level 1, left associativity, format "Γ  {{ ρ }}") : ctx_scope.
+
+Section CtxSubst.
+
+Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv}.
+
+Local Notation L := (@subst_law T tv Sb).
+
+Lemma has_ctx_subst {N M K} (ρ : adj T N M) Γ (v : var K) A : has Γ v A -> has (Γ {{ ρ }}) v (subst ρ A).
+Proof. apply has_cmap. Qed.
+
+Lemma ctx_subst_empty {N M} (ρ : adj T N M) : (∅ {{ ρ }} = ∅)%ctx.
+Proof. apply cmap_empty. Qed.
+
+Lemma ctx_subst_cons {N M} (ρ : adj T N M) Γ x A : ((Γ & x ~ A) {{ ρ }} = Γ {{ ρ }} & x ~ subst ρ A)%ctx.
+Proof. apply cmap_cons. Qed.
+
+Lemma ctx_subst_id {N} (Γ : ctx (T N)) : (Γ {{ identity }} = Γ)%ctx.
+Proof. unfold ctx_subst; rewrite <- (cmap_id Γ) at 2; apply cmap_ext, (sl_id _ _ _ L). Qed.
+
+Lemma ctx_subst_comp {N M P} (ρ : adj T M P) (τ : adj T N M) Γ : (Γ {{ τ }} {{ ρ }} = Γ {{ compose ρ τ }})%ctx.
+Proof. unfold ctx_subst; rewrite cmap_cmap; apply cmap_ext, (sl_comp _ _ _ L). Qed.
+
+(** Two substitutions that agree on every value present: the equation
+    on values is what [names] shows. *)
+Lemma ctx_subst_ext {N M} (ρ : adj T N M) (g : T N -> T M) (Γ : ctx (T N)) :
+  (forall A, subst ρ A = g A) -> (Γ {{ ρ }} = cmap g Γ)%ctx.
+Proof. apply cmap_ext. Qed.
+
+End CtxSubst.

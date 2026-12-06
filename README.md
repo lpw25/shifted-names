@@ -61,7 +61,9 @@ condition.
   `STLC.v`: its simply typed version, weakening and the substitution
   lemma; `SystemF.v`: System F's types and terms, with type substitution
   in both (`t {{ a }}` in terms) and term substitution in terms, under
-  type binders too, and commuting; `Regions.v`: System F with regions
+  type binders too, and commuting; `SystemFTyping.v`: its typing, with
+  type and term contexts (`Γ {{ ρ }}`), and the type substitution
+  lemma; `Regions.v`: System F with regions
   (three sorts); `CBPV.v`: call-by-push-value (mutually inductive
   families).
 - `theories/Extraction/Extraction.v`: extraction settings (Zarith numbers,

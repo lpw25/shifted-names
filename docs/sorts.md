@@ -20,7 +20,8 @@ the same pass). The files, in order:
   substitution instances (`syn_subst`, `syn_subst_on`), which `names`
   reads the laws off.
 
-The examples are `Lambda.v`, `STLC.v`, `SystemF.v`, `Regions.v` (three
+The examples are `Lambda.v`, `STLC.v`, `SystemF.v` (with its typing in
+`SystemFTyping.v`), `Regions.v` (three
 sorts: regions, types over regions, terms over both) and `CBPV.v`
 (mutually inductive families); `Tests/SingleTests.v` and
 `Tests/SingleSubstTests.v` build substitutions by hand and state the laws

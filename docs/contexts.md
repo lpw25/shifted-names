@@ -2,7 +2,8 @@
 
 Status: steps 1 and 2 of the [plan](#plan) are implemented
 (`Core/VMap.v`, `Core/Tele.v`, `Core/Context.v`, `names` on relation
-goals, STLC on the new contexts); the rest is a proposal. Contexts bind
+goals, STLC on the new contexts), and the System F half of step 4
+(`Γ {{ ρ }}`, `Examples/SystemFTyping.v`); the rest is a proposal. Contexts bind
 labelled variables only, and there are two structures: unordered
 contexts (no weakening) and telescopes (entries with delayed
 weakenings). Usage vectors follow Wood and Atkey.
@@ -263,6 +264,51 @@ the identity, becomes the variable case (`crel_id`). So
 `apply (substitution He); names` with `exact He'` and the variable rule.
 The lemmas above stay lemmas (`crel_under` in the LAM cases); `names`
 does not apply them, since they leave the user's side conditions.
+
+### System F: term contexts
+
+A term context's values are types, which mention the type variables, so
+a type substitution `ρ` maps them: `Γ {{ ρ }}` (`ctx_subst`,
+`Core/Context.v`) is `cmap (subst ρ) Γ`, the keys unchanged, for any
+sort with a `Subst` instance. `cmap g Γ` maps the values of any context;
+its lemmas are the look-up (`has_cmap`, `has_cmap_inv`, `All_cmap`),
+`cmap_empty`, `cmap_cons`, `cmap_id`, `cmap_cmap` and `cmap_ext`, and for
+`{{ }}` the instances `ctx_subst_cons`, `ctx_subst_id` and
+`ctx_subst_comp` (`Γ {{ τ }} {{ ρ }} = Γ {{ τ ⨾ ρ }}`). The notation is in
+`ctx_scope`, which is bound to `vmap`: an argument of context type reads
+`{{ }}` as `ctx_subst`, and every other position keeps System F's own
+`t {{ a }}`. So the example does not open `ctx_scope`; a context outside
+an argument position is written `(…)%ctx`.
+
+`Examples/SystemFTyping.v` has two contexts, `Δ : ctx unit` for type
+variables and `Γ : ctx (ty 0)`, and opens a type binder with any name,
+weakening `Γ`'s types past it:
+
+    TLAM : (∀ x, Δ & x ~ tt ;; Γ {{ ⟦ \ x as _ ⟧ }} ⊢ b {{ ⟦ · \ x ⟧ }} ~ B [⟦ · \ x ⟧])
+           → Δ ;; Γ ⊢ tlam b ~ tyall B
+
+The type substitution lemma is stated with the relation on type
+contexts, `wfk Δ A _ := wf Δ A` as the judgement:
+
+    ρ ∷ Δ ⇒[wfk] Δ' → Δ ;; Γ ⊢ t ~ A → Δ' ;; Γ {{ ρ }} ⊢ t {{ ρ }} ~ A [ρ]
+
+The proof is the STLC one: `crel_under` under the type binder, `names`
+for every equation between terms, types and adjustments, and the
+contexts compared through `ctx_subst_comp` (two composites of
+adjustments, which `names` shows equal). Its corollaries are weakening
+by a type variable, instantiation (`Δ & x ~ tt ;; Γ {{ ⟦ \ x as _ ⟧ }} ⊢ t ~ B`
+and `wf Δ A` give `Δ ;; Γ ⊢ t {{ ⟦ x := A ⟧ }} ~ B [⟦ x := A ⟧]`, with
+`names` splitting the relation goal), one name sufficing for `TLAM`,
+and preservation of types by the type β-rule. `wf` has the same two
+steps as STLC's typing (renaming, then substitution). Contexts are
+compared value by value: `names` does not normalise context expressions
+yet (step 3), so an equation such as `Γ {{ ⟦ \ x as _ ⟧ }} {{ ⟦ x := A ⟧ }} = Γ`
+is `ctx_subst_comp`, then `ctx_subst_id` and `names` on the adjustment.
+
+Term substitution in System F (a term adjustment's payloads mapped by
+`⟦ \ x as _ ⟧` under a type binder, against `Γ {{ ⟦ \ x as _ ⟧ }}`) needs
+the relation transported along a map of the values and of the payloads;
+it is not done yet.
 
 ### How general the relation is
 
@@ -537,7 +583,8 @@ nothing above prevents it.
 3. `names`: normal forms of context expressions (the display
    `⟪ … | σ ▹ Γ ⟫`, look-ups in them).
 4. System F typing (`{{ ρ }}` on term contexts), and a small dependent
-   calculus on telescopes.
+   calculus on telescopes. *System F done* (`Examples/SystemFTyping.v`,
+   [below](#system-f-term-contexts)); the dependent calculus is not.
 5. Usage vectors (`Core/Usage.v`): the posemiring class and instances,
    vectors, relational linear maps and the library's maps, environments
    and kits with their lemmas, `names` on vector expressions and
