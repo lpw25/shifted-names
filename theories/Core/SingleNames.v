@@ -1297,34 +1297,23 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
   end
   end.
 
-Ltac2 Type exn ::= [ SubAt (constr * constr) ].
-
-(** The syntax [n sig] of the first substitution in [c] (along [asub] or
-    [gsub], or a sort's declared [subst]): one traversal, ended by the
-    first. *)
-Ltac2 first_sub (c : constr) : (constr * constr) option :=
-  let rec go c :=
-    match Constr.Unsafe.kind c with
-    | Constr.Unsafe.App h a =>
-        (if Int.lt 1 (Array.length a) then
-           if (if is_const reference:(asub) h then true else is_const reference:(gsub) h)
-           then Control.zero (SubAt (Array.get a 0, Array.get a 1))
-           else if (if is_const reference:(NamesLaws.subst) h then
-                      (if Int.equal (Array.length a) 7 then Constr.Unsafe.is_closed (Array.get a 2) else false) else false)
-           then (match subst_args (Array.get a 2) with
-                 | Some x => Control.zero (SubAt (Array.get x 0, Array.get x 1))
-                 | None => ()
-                 end)
-           else ()
-         else ());
-        go h; Array.iter go a
-    | _ => Constr.Unsafe.iter go c
+(** The syntax [n sig] of a substitution in the goal (along [asub] or
+    [gsub], or a sort's declared [subst]): the matcher's traversals,
+    each ended by its first match. *)
+Ltac2 first_sub () : (constr * constr) option :=
+  let r := { contents := None } in
+  let grab p f :=
+    match r.(contents) with
+    | Some _ => ()
+    | None =>
+        let _ := Control.case (fun () =>
+          Std.change (Some p) (fun b => r.(contents) := f b; Control.zero Not_found) (Names.concl ()); Control.zero Not_found) in ()
     end in
-  match Control.case (fun () => go c) with
-  | Val _ => None
-  | Err (SubAt p) => Some p
-  | Err e => Control.zero e
-  end.
+  grab pat:(@asub ?a ?b _ _ _ _ _ _ _ _ _) (fun b => Some (Array.get b 0, Array.get b 1));
+  grab pat:(@gsub ?a ?b _ _ _ _ _ _ _ _ _ _) (fun b => Some (Array.get b 0, Array.get b 1));
+  grab pat:(@NamesLaws.subst _ _ ?s _ _ _ _)
+    (fun b => match subst_args (Array.get b 0) with Some x => Some (Array.get x 0, Array.get x 1) | None => None end);
+  r.(contents).
 
 (** ** Back: the nodes as the user's substitutions *)
 
@@ -1479,7 +1468,7 @@ Ltac2 rec at_fam (f : constr) (s : constr) : constr option :=
     substitution's syntax (its probe stops there), so that other
     syntaxes' goals are not traversed for it. *)
 Ltac2 fam_maps () : bool :=
-  match first_sub (Control.goal ()) with
+  match first_sub () with
   | None => true
   | Some (n, sig) =>
       let unf x := match Constr.Unsafe.kind x with
@@ -1827,7 +1816,7 @@ Ltac2 new_rstate (multi : bool) : rstate := { rs_sc := Ref.ref []; rs_fm := None
     ([post]). *)
 Ltac2 names_pass () : unit :=
   let av := occurs pat:(@var_at) constr:(@var_at) in
-  let fs := first_sub (Control.goal ()) in
+  let fs := first_sub () in
   let rs := match fs with Some _ => true | None => false end in
   let rm := occurs pat:(@amorph) constr:(@amorph) in
   (* no substitution of the core: nothing to read or [post]
