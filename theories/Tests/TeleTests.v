@@ -1,0 +1,25 @@
+(** Checks of telescopes by computation. *)
+From Stdlib Require Import List String.
+From ShiftedNames.Core Require Import Indexed VMap Tele.
+Import ListNotations.
+Open Scope string_scope.
+
+Definition V : nat -> Type := fun _ => nat.
+
+(** [x ~ 1, y ~ 2, x ~ 3], innermost last. *)
+Definition G0 : tele (T := V) := tcons (tcons (tcons tempty "x" 1) "y" 2) "x" 3.
+
+#[local] Transparent identity out_free.
+
+(** The first [x] is shifted past itself, [y] and the second [x]. *)
+Example get_x1 : tget G0 "x" 1 = Some (Pay (1 : V 0) (out_free "x" (out_free "y" (out_free "x" identity)))).
+Proof. vm_compute; reflexivity. Qed.
+
+Example get_y0 : tget G0 "y" 0 = Some (Pay (2 : V 0) (out_free "x" (out_free "y" identity))).
+Proof. vm_compute; reflexivity. Qed.
+
+Example get_x0 : tget G0 "x" 0 = Some (Pay (3 : V 0) (out_free "x" identity)).
+Proof. vm_compute; reflexivity. Qed.
+
+Example get_x2 : tget G0 "x" 2 = None.
+Proof. vm_compute; reflexivity. Qed.
