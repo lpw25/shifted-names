@@ -181,35 +181,48 @@ Ltac kleisli_syntax0 := constructor; [kleisli_all | kleisli_vars].
 
 (** ** Reading terms *)
 
+(** Globals read often, by reference (no elaboration). *)
+Ltac2 c_pair () := Env.instantiate reference:(pair).
+Ltac2 c_tt () := Env.instantiate reference:(tt).
+Ltac2 c_O () := Env.instantiate reference:(O).
+Ltac2 c_S () := Env.instantiate reference:(S).
+Ltac2 c_cons () := Env.instantiate reference:(cons).
+Ltac2 c_nil () := Env.instantiate reference:(nil).
+Ltac2 c_true () := Env.instantiate reference:(true).
+Ltac2 c_nat () := Env.instantiate reference:(nat).
+Ltac2 c_vec () := Env.instantiate reference:(vec).
+Ltac2 c_mkfam () := Env.instantiate reference:(mkfam).
+Ltac2 c_fnth () := Env.instantiate reference:(fnth).
+
 Ltac2 is_app (h : constr) (n : int) (c : constr) : constr array option :=
   let (f, a) := Names.split_app c in
   if (if Constr.equal f h then Int.equal (Array.length a) n else false) then Some a else None.
 
 Ltac2 rec list_of_vec (v : constr) : constr list option :=
-  match is_app constr:(@pair) 4 v with
+  match is_app (c_pair ()) 4 v with
   | Some a => match list_of_vec (Array.get a 3) with Some r => Some (Array.get a 2 :: r) | None => None end
-  | None => if Constr.equal v constr:(tt) then Some [] else None
+  | None => if Constr.equal v (c_tt ()) then Some [] else None
   end.
 
 Ltac2 rec nat_of_int (n : int) : constr :=
-  if Int.equal n 0 then constr:(O) else Names.app constr:(S) [nat_of_int (Int.sub n 1)].
+  if Int.equal n 0 then (c_O ()) else Names.app (c_S ()) [nat_of_int (Int.sub n 1)].
 
 Ltac2 rec int_of_nat (c : constr) : int option :=
-  if Constr.equal c constr:(O) then Some 0 else
-  match is_app constr:(S) 1 c with
+  if Constr.equal c (c_O ()) then Some 0 else
+  match is_app (c_S ()) 1 c with
   | Some a => match int_of_nat (Array.get a 0) with Some k => Some (Int.add k 1) | None => None end
   | None => None
   end.
 
 Ltac2 rec build_vec (xs : constr list) : constr :=
   match xs with
-  | [] => constr:(tt)
-  | x :: r => Names.app constr:(@pair) [constr:(nat); Names.app constr:(vec) [nat_of_int (List.length r)]; x; build_vec r]
+  | [] => (c_tt ())
+  | x :: r => Names.app (c_pair ()) [(c_nat ()); Names.app (c_vec ()) [nat_of_int (List.length r)]; x; build_vec r]
   end.
 
 Ltac2 rec list_of_bools (c : constr) : bool list :=
-  match is_app constr:(@cons) 3 c with
-  | Some a => Constr.equal (Array.get a 1) constr:(true) :: list_of_bools (Array.get a 2)
+  match is_app (c_cons ()) 3 c with
+  | Some a => Constr.equal (Array.get a 1) (c_true ()) :: list_of_bools (Array.get a 2)
   | None => []
   end.
 
@@ -233,20 +246,20 @@ Ltac2 rec set_nth (xs : 'a list) (i : int) (y : 'a) : 'a list :=
 
 Ltac2 unfold_const (c : constr) : constr :=
   match Constr.Unsafe.kind c with
-  | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] c
+  | Constr.Unsafe.Constant _ _ => (match Control.case (fun () => Std.eval_red c) with Val (r, _) => r | Err _ => c end)
   | _ => c
   end.
 
 (** The [i]th first of a chain of pairs, the [i]th element of a list,
     written out (after unfolding the constant they are). *)
 Ltac2 rec nth_pair (v : constr) (i : int) : constr option :=
-  match is_app constr:(@pair) 4 v with
+  match is_app (c_pair ()) 4 v with
   | Some a => if Int.equal i 0 then Some (Array.get a 2) else nth_pair (Array.get a 3) (Int.sub i 1)
   | None => None
   end.
 
 Ltac2 rec nth_list (l : constr) (i : int) : constr option :=
-  match is_app constr:(@cons) 3 l with
+  match is_app (c_cons ()) 3 l with
   | Some a => if Int.equal i 0 then Some (Array.get a 1) else nth_list (Array.get a 2) (Int.sub i 1)
   | None => None
   end.
@@ -269,22 +282,22 @@ Ltac2 kl_of (ks : constr) (i : int) : constr option := nth_pair (unfold_const ks
 Ltac2 fam_of (sig : constr) (i : int) : constr option := nth_list (unfold_const sig) i.
 
 Ltac2 rec list_of_nats (c : constr) : int list option :=
-  match is_app constr:(@cons) 3 c with
+  match is_app (c_cons ()) 3 c with
   | Some a => match int_of_nat (Array.get a 1), list_of_nats (Array.get a 2) with
               | Some k, Some r => Some (k :: r) | _, _ => None end
-  | None => if Constr.equal c constr:(@nil nat) then Some [] else None
+  | None => if Constr.equal c (Names.app (c_nil ()) [c_nat ()]) then Some [] else None
   end.
 
 (** A family's mask: read from the indices it is made with ([mkfam]),
     else computed. *)
 Ltac2 mask_of (f : constr) : bool list :=
-  let fc := match is_app constr:(@fnth) 3 f with
+  let fc := match is_app (c_fnth ()) 3 f with
             | Some x => (match int_of_nat (Array.get x 2) with Some i => fam_of (Array.get x 1) i | None => None end)
             | None => Some f
             end in
   let fast := match fc with
               | Some fc =>
-                  (match is_app constr:(@mkfam) 3 (unfold_const fc) with
+                  (match is_app (c_mkfam ()) 3 (unfold_const fc) with
                    | Some y =>
                        (match int_of_nat (Array.get y 0), list_of_nats (Array.get y 1) with
                         | Some n, Some idx => Some (List.init n (fun o => List.exist (Int.equal o) idx))
@@ -333,7 +346,7 @@ Ltac2 gs_of (c : constr) : gs option :=
   | Some x =>
       match int_of_nat (Array.get x 0), int_of_nat (Array.get x 2), list_of_vec (Array.get x 4), list_of_vec (Array.get x 11) with
       | Some nint, Some gii, Some bi, Some kg =>
-          let fi := Names.app constr:(@fnth) [Array.get x 0; Array.get x 1; Array.get x 2] in
+          let fi := Names.app (c_fnth ()) [Array.get x 0; Array.get x 1; Array.get x 2] in
           Some { g_n := Array.get x 0; g_sig := Array.get x 1; g_gi := Array.get x 2; g_gii := gii; g_ht := Array.get x 3;
                  g_bi := bi; g_cs := Array.get x 5; g_kl := Array.get x 6; g_nn := Array.get x 7; g_mm := Array.get x 8;
                  g_a := uncast (Array.get x 9); g_g := Array.get x 10; g_kg := kg;
@@ -345,13 +358,13 @@ Ltac2 gs_of (c : constr) : gs option :=
       | Some x =>
           match int_of_nat (Array.get x 0), int_of_nat (Array.get x 2), list_of_vec (Array.get x 4) with
           | Some nint, Some gii, Some bo =>
-              let fi := Names.app constr:(@fnth) [Array.get x 0; Array.get x 1; Array.get x 2] in
+              let fi := Names.app (c_fnth ()) [Array.get x 0; Array.get x 1; Array.get x 2] in
               let ti := mask_of fi in
               let tg := mask_of (Array.get x 10) in
               Some { g_n := Array.get x 0; g_sig := Array.get x 1; g_gi := Array.get x 2; g_gii := gii; g_ht := Array.get x 3;
                      g_bi := keep_bits ti bo; g_cs := Array.get x 5; g_kl := Array.get x 6; g_nn := Array.get x 7;
                      g_mm := Array.get x 8; g_a := uncast (Array.get x 9); g_g := Array.get x 10;
-                     g_kg := keep_bits tg (List.init nint (fun _ => constr:(O)));
+                     g_kg := keep_bits tg (List.init nint (fun _ => (c_O ())));
                      g_ti := ti; g_tg := tg; g_nint := nint }
           | _, _, _ => None
           end
@@ -451,7 +464,7 @@ Ltac2 subst_info_of (s : constr) : subst_info option :=
            (match kl_of ks gii with
             | Some kl =>
                 let mg := Names.app constr:(@f_mask) [n; g] in
-                let mi := Names.app constr:(@f_mask) [n; Names.app constr:(@fnth) [n; sig; gi]] in
+                let mi := Names.app constr:(@f_mask) [n; Names.app (c_fnth ()) [n; sig; gi]] in
                 let v := Names.app constr:(@ext_vec) [mi; n; bi; Names.app constr:(@ext_vec) [mg; n; kgv; Names.app constr:(@SingleLaws.zeros) [n]]] in
                 Some (fun nn mm a t =>
                   let sc k := Names.app constr:(@restr) [mg; n; Names.app constr:(@upd) [n; gi; k; v]] in
@@ -497,34 +510,43 @@ Ltac2 is_subst (c : constr) : bool :=
 
 Ltac2 fail_d () := Control.zero (Tactic_failure (Some (Message.of_string "no derived instance"))).
 
-Ltac2 lower (x : constr) : constr := Constr.Unsafe.substnl [constr:(O)] 0 x.
+Ltac2 lower (x : constr) : constr := Constr.Unsafe.substnl [(c_O ())] 0 x.
 
 (** The sort's variables as the user's constructor at the other sorts'
     scopes [Bo] ([@tmvar N]): the syntax's constructor [cs] of sort
     [gi], at those scopes, computed and eta-reduced. *)
+Ltac2 tv_eta (t : constr) : constr option :=
+  let rec eta t :=
+    match Constr.Unsafe.kind t with
+    | Constr.Unsafe.Lambda _ b =>
+        let b := eta b in
+        (match Constr.Unsafe.kind b with
+         | Constr.Unsafe.App h a =>
+             let k := Array.length a in
+             if Constr.equal (Array.get a (Int.sub k 1)) (Constr.Unsafe.make (Constr.Unsafe.Rel 1)) then
+               let f := if Int.equal k 1 then h else Constr.Unsafe.make (Constr.Unsafe.App h (Array.sub a 0 (Int.sub k 1))) in
+               if Constr.Unsafe.noccurn 1 f then lower f else Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make None (c_nat ())) b)
+             else t
+         | _ => t
+         end)
+    | _ => t
+    end in
+  let r := eta t in
+  match Constr.Unsafe.kind r with Constr.Unsafe.Lambda _ _ => None | _ => Some r end.
+
 Ltac2 user_tv (n : constr) (sig : constr) (cs : constr) (gi : int) (bo : constr) : constr :=
   match nth_pair (unfold_const cs) gi, fam_of sig gi with
   | Some c, Some f =>
-      let gic := nat_of_int gi in
-      let t := Std.eval_cbv RedFlags.all
-                 constr:(fun (k : nat) (v : var k) => $c (restr (f_mask $f) $n (upd $n $gic k $bo)) v) in
-      let rec eta t :=
-        match Constr.Unsafe.kind t with
-        | Constr.Unsafe.Lambda _ b =>
-            let b := eta b in
-            (match Constr.Unsafe.kind b with
-             | Constr.Unsafe.App h a =>
-                 let k := Array.length a in
-                 if Constr.equal (Array.get a (Int.sub k 1)) (Constr.Unsafe.make (Constr.Unsafe.Rel 1)) then
-                   let f := if Int.equal k 1 then h else Constr.Unsafe.make (Constr.Unsafe.App h (Array.sub a 0 (Int.sub k 1))) in
-                   if Constr.Unsafe.noccurn 1 f then lower f else Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make None constr:(nat)) b)
-                 else t
-             | _ => t
-             end)
-        | _ => t
-        end in
-      let r := eta t in
-      (match Constr.Unsafe.kind r with Constr.Unsafe.Lambda _ _ => t | _ => r end)
+      (* [fun k v => c (restr (f_mask f) n (upd n gi k bo)) v], built
+         as is (elaborating it costs more than computing it) *)
+      let rel i := Constr.Unsafe.make (Constr.Unsafe.Rel i) in
+      let idx := Names.app constr:(@restr)
+                   [Names.app constr:(@f_mask) [n; f]; n; Names.app constr:(@upd) [n; nat_of_int gi; rel 2; bo]] in
+      let t := Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make (Some @k) (c_nat ()))
+                 (Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make (Some @v) (Names.app constr:(var) [rel 1]))
+                    (Names.app c [idx; rel 1])))) in
+      let t := Std.eval_cbv RedFlags.all t in
+      (match tv_eta t with Some r => r | None => t end)
   | _, _ => fail_d ()
   end.
 
@@ -591,7 +613,7 @@ Ltac2 instance_of (fam : constr) (n : constr) (sig : constr) (gi : constr) (bo :
     kernel need not unfold [pterm] at each of them.  [None] when the
     family is not made with [mkfam]. *)
 Ltac2 fam_carrier (fc : constr) (comps : constr list) (p : int) : constr option :=
-  match is_app constr:(@mkfam) 3 (unfold_const fc) with
+  match is_app (c_mkfam ()) 3 (unfold_const fc) with
   | Some y =>
       let f := Array.get y 2 in
       let k := List.length comps in
@@ -599,7 +621,7 @@ Ltac2 fam_carrier (fc : constr) (comps : constr list) (p : int) : constr option 
         Some (match List.firstn p comps with [] => f | xs => Names.app f xs end)
       else
         let args := List.mapi (fun j x => if Int.equal j p then Constr.Unsafe.make (Constr.Unsafe.Rel 1) else x) comps in
-        Some (Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make None constr:(nat)) (Names.app f args)))
+        Some (Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make None (c_nat ())) (Names.app f args)))
   | None => None
   end.
 
@@ -616,18 +638,18 @@ Ltac2 instance_on_of (x : constr array) : constr option :=
   | Some nint, Some bl, Some kl, Some fc =>
       let ti := mask_of fc in
       let tg := mask_of g in
-      let cbi l := set_nth l (cnt_before ti gii) constr:(O) in
+      let cbi l := set_nth l (cnt_before ti gii) (c_O ()) in
       let ckg l := List.mapi (fun j y =>
         let rec pos o k := if Int.ge o nint then o else
                            if nth_bool tg o then (if Int.equal k 0 then o else pos (Int.add o 1) (Int.sub k 1)) else pos (Int.add o 1) k in
         let o := pos 0 j in
-        if Int.equal o gii then constr:(O) else if nth_bool ti o then constr:(O) else y) l in
+        if Int.equal o gii then (c_O ()) else if nth_bool ti o then (c_O ()) else y) l in
       let same l1 l2 := if Int.equal (List.length l1) (List.length l2) then List.for_all2 Constr.equal l1 l2 else false in
       let comps := List.concat (List.init nint (fun o =>
         if nth_bool tg o then
-          [if Int.equal o gii then constr:(O)
-           else if nth_bool ti o then (match List.nth_opt bl (cnt_before ti o) with Some y => y | None => constr:(O) end)
-           else (match List.nth_opt kl (cnt_before tg o) with Some y => y | None => constr:(O) end)]
+          [if Int.equal o gii then (c_O ())
+           else if nth_bool ti o then (match List.nth_opt bl (cnt_before ti o) with Some y => y | None => (c_O ()) end)
+           else (match List.nth_opt kl (cnt_before tg o) with Some y => y | None => (c_O ()) end)]
         else [])) in
       (match fam_carrier fc bl (cnt_before ti gii), fam_carrier g comps (cnt_before tg gii) with
        | Some a, Some fam =>
@@ -717,11 +739,12 @@ Class IsHead {A : Type} (h : A) {n} (G : fam n) : Prop := is_head : True.
 Ltac2 cnt_true (l : bool list) : int := List.length (List.filter (fun b => b) l).
 
 Ltac2 fam_head (fc : constr) : constr option :=
-  match is_app constr:(@mkfam) 3 (unfold_const fc) with Some y => Some (Array.get y 2) | None => None end.
+  match is_app (c_mkfam ()) 3 (unfold_const fc) with Some y => Some (Array.get y 2) | None => None end.
 
 Ltac2 head_index (sig : constr) (h : constr) : int option :=
+  let l := unfold_const sig in
   let rec go o :=
-    match fam_of sig o with
+    match nth_list l o with
     | None => None
     | Some fc => match fam_head fc with
                  | Some f => if Constr.equal f h then Some o else go (Int.add o 1)
@@ -771,35 +794,46 @@ Ltac2 fam_args (mask : bool list) (gi : int) (args : constr list) : constr list 
 
 (** A sort's own family [h args]: the syntax ([SynHas], by [h]), the
     sort, its mask and the arguments. *)
-Ltac2 read_sort (body : constr) :=
+Ltac2 read_sort_in (syn : (constr * constr * constr * constr * constr) option) (body : constr) :=
   let (h, args) := Names.split_app body in
-  let s := match Control.case (fun () => constr:(_ : SynHas $h _ _ _)) with
-           | Val (s, _) => uncast s | Err _ => fail_d () end in
-  let (_, ta) := Names.split_app (Constr.type s) in
-  let (n, sig, ks, cs) := (Array.get ta 2, Array.get ta 3, Array.get ta 4, Array.get ta 5) in
-  let hh := match is_app constr:(@syn_has_i) 8 s with Some y => Array.get y 6 | None => s end in
+  let (n, sig, ks, cs, hh) :=
+    match syn with
+    | Some x => x
+    | None =>
+        let s := match Control.case (fun () => constr:(_ : SynHas $h _ _ _)) with
+                 | Val (s, _) => uncast s | Err _ => fail_d () end in
+        let (_, ta) := Names.split_app (Constr.type s) in
+        (Array.get ta 2, Array.get ta 3, Array.get ta 4, Array.get ta 5,
+         match is_app constr:(@syn_has_i) 8 s with Some y => Array.get y 6 | None => s end)
+    end in
   let o := match head_index sig h with Some o => o | None => fail_d () end in
   let mask := mask_of (match fam_of sig o with Some f => f | None => fail_d () end) in
   (n, sig, ks, cs, hh, o, mask, fam_args mask o (Array.to_list args)).
 
+Ltac2 read_sort (body : constr) := read_sort_in None body.
+
 Ltac2 derive_subst () :=
   lazy_match! goal with
   | [ |- @NamesLaws.Subst ?t ?tvg ] =>
-      let (n, sig, _, cs, hh, gi, mask, args) := read_sort (eta_body t) in
+      let (n, sig, ks, cs, hh, gi, mask, args) := read_sort (eta_body t) in
       let nint := match int_of_nat n with Some k => k | None => fail_d () end in
       let bo := build_vec (List.init nint (fun s =>
-                  if Int.equal s gi then constr:(O)
-                  else if nth_bool mask s then List.nth args (cnt_before mask s) else constr:(O))) in
+                  if Int.equal s gi then (c_O ())
+                  else if nth_bool mask s then List.nth args (cnt_before mask s) else (c_O ()))) in
       let tvu := user_tv n sig cs gi bo in
       let gi := nat_of_int gi in
       Std.unify tvg tvu;
-      exact (syn_subst_ $hh $gi stt $bo)
+      Std.exact_no_check (Names.app constr:(@syn_subst_) [n; sig; ks; cs; hh; gi; constr:(stt); bo])
   end.
 
 Ltac2 derive_subst_on () :=
   lazy_match! goal with
-  | [ |- @NamesLaws.SubstOn ?a _ _ ?t ] =>
-      let (n, sig, ks, cs, hh, gi, ma, aa) := read_sort (eta_body a) in
+  | [ |- @NamesLaws.SubstOn ?a _ ?sa ?t ] =>
+      (* the syntax: the derived substitution's, else found *)
+      let syn := match is_app constr:(@syn_subst_) 8 sa with
+                 | Some y => Some (Array.get y 0, Array.get y 1, Array.get y 2, Array.get y 3, Array.get y 4)
+                 | None => None end in
+      let (n, sig, ks, cs, hh, gi, ma, aa) := read_sort_in syn (eta_body a) in
       let (h, targs) := Names.split_app (eta_body t) in
       (* the family: the syntax's (its laws the syntax's), else one with
          its laws declared *)
@@ -809,7 +843,7 @@ Ltac2 derive_subst_on () :=
             let g := match fam_of sig gk with Some f => f | None => fail_d () end in
             let kg := match kl_of ks gk with Some f => f | None => fail_d () end in
             let gk := nat_of_int gk in
-            (g, kg, constr:(kl_all_get _ _ _ (syn_all _ _ _ $hh) $gk))
+            (g, kg, Names.app constr:(@kl_all_get) [n; sig; ks; cs; Names.app constr:(@syn_all) [n; sig; ks; cs; hh]; gk])
         | None =>
             (match Control.case (fun () => constr:(_ : @FamHas _ $h _ $sig $ks $cs _ _)) with
              | Val (f, _) =>
@@ -825,16 +859,16 @@ Ltac2 derive_subst_on () :=
       let nint := match int_of_nat n with Some k => k | None => fail_d () end in
       let pick m xs s := List.nth xs (cnt_before m s) in
       let sorts m := List.filter (fun s => nth_bool m s) (List.init nint (fun s => s)) in
-      let bi := build_vec (List.map (fun s => if Int.equal s gi then constr:(O) else pick ma aa s) (sorts ma)) in
+      let bi := build_vec (List.map (fun s => if Int.equal s gi then (c_O ()) else pick ma aa s) (sorts ma)) in
       (* a scope both have is [A]'s: the two unified *)
       let kgv := build_vec (List.map (fun s =>
-                   if Int.equal s gi then constr:(O)
+                   if Int.equal s gi then (c_O ())
                    else if nth_bool ma s then
                      (match Control.case (fun () => Std.unify (pick ma aa s) (pick mg ag s)) with
-                      | Val _ => constr:(O) | Err _ => fail_d () end)
+                      | Val _ => (c_O ()) | Err _ => fail_d () end)
                    else pick mg ag s) (sorts mg)) in
       let gi := nat_of_int gi in
-      exact (syn_subst_on_ $hh $gi stt $bi (G := $g) (kG := $kg) $hg $kgv)
+      Std.exact_no_check (Names.app constr:(@syn_subst_on_) [n; sig; ks; cs; hh; gi; constr:(stt); bi; g; kg; hg; kgv])
   end.
 
 Ltac derive_subst_l := ltac2:(derive_subst ()).
@@ -868,7 +902,7 @@ Ltac2 syn_vars (s : syn) : constr := Names.app constr:(@syn_vars) [s.(s_n); s.(s
     others at [0] ([fun K => tm K 0]). *)
 Ltac2 fam_user (g : constr) (o : int) : constr option :=
   let t := mask_of g in
-  if nth_bool t o then fam_carrier g (List.init (cnt_true t) (fun _ => constr:(O))) (cnt_before t o) else None.
+  if nth_bool t o then fam_carrier g (List.init (cnt_true t) (fun _ => (c_O ()))) (cnt_before t o) else None.
 
 Ltac2 syn_of (n : constr) (sig : constr) : syn :=
   match syn_inst n sig with
@@ -996,7 +1030,7 @@ Ltac2 rec app_of (c : constr) : (constr * gs * constr) option :=
               let ti := mask_of fi in
               Some (kl, { g_n := Array.get x 0; g_sig := Array.get x 1; g_gi := Array.get x 2; g_gii := gii; g_ht := Array.get x 3;
                           g_bi := keep_bits ti bo; g_cs := Array.get x 5; g_kl := kl; g_nn := Array.get x 7; g_mm := Array.get x 8;
-                          g_a := uncast (Array.get x 9); g_g := fi; g_kg := keep_bits ti (List.init nint (fun _ => constr:(O)));
+                          g_a := uncast (Array.get x 9); g_g := fi; g_kg := keep_bits ti (List.init nint (fun _ => (c_O ())));
                           g_ti := ti; g_tg := ti; g_nint := nint }, Array.get x 10)
           | _, _ => None
           end
@@ -1009,7 +1043,7 @@ Ltac2 rec app_of (c : constr) : (constr * gs * constr) option :=
           | Some nint, Some gii, Some bi, Some kg =>
               match kl_of (Array.get x 6) gii with
               | Some kl =>
-                  let fi := Names.app constr:(@fnth) [Array.get x 0; Array.get x 1; Array.get x 2] in
+                  let fi := Names.app (c_fnth ()) [Array.get x 0; Array.get x 1; Array.get x 2] in
                   Some (Array.get x 8, { g_n := Array.get x 0; g_sig := Array.get x 1; g_gi := Array.get x 2; g_gii := gii;
                                          g_ht := Array.get x 3; g_bi := bi; g_cs := Array.get x 5; g_kl := kl; g_nn := Array.get x 10;
                                          g_mm := Array.get x 11; g_a := uncast (Array.get x 12); g_g := Array.get x 7; g_kg := kg;
@@ -1033,7 +1067,7 @@ Ltac2 rec app_of (c : constr) : (constr * gs * constr) option :=
   end.
 
 (** The payloads' scopes, the substituted sort's at [0]. *)
-Ltac2 canon_bi (g : gs) : constr list := set_nth (g.(g_bi)) (cnt_before (g.(g_ti)) (g.(g_gii))) constr:(O).
+Ltac2 canon_bi (g : gs) : constr list := set_nth (g.(g_bi)) (cnt_before (g.(g_ti)) (g.(g_gii))) (c_O ()).
 
 (** The family's other scopes, those the payloads' scopes give at [0]. *)
 Ltac2 canon_kg (g : gs) : constr list :=
@@ -1041,15 +1075,15 @@ Ltac2 canon_kg (g : gs) : constr list :=
     let rec pos o k := if Int.ge o (g.(g_nint)) then o else
                        if nth_bool (g.(g_tg)) o then (if Int.equal k 0 then o else pos (Int.add o 1) (Int.sub k 1)) else pos (Int.add o 1) k in
     let o := pos 0 j in
-    if Int.equal o (g.(g_gii)) then constr:(O) else if nth_bool (g.(g_ti)) o then constr:(O) else x) (g.(g_kg)).
+    if Int.equal o (g.(g_gii)) then (c_O ()) else if nth_bool (g.(g_ti)) o then (c_O ()) else x) (g.(g_kg)).
 
 (** The payloads' scopes, all the sorts: [ext_vec ti n Bi (zeros n)]
     written out. *)
 Ltac2 bo_of (g : gs) (bi : constr list) : constr :=
   build_vec (List.init (g.(g_nint)) (fun o =>
     if nth_bool (g.(g_ti)) o then
-      match List.nth_opt bi (cnt_before (g.(g_ti)) o) with Some x => x | None => constr:(O) end
-    else constr:(O))).
+      match List.nth_opt bi (cnt_before (g.(g_ti)) o) with Some x => x | None => (c_O ()) end
+    else (c_O ()))).
 
 (** [f x₁ … xₙ] with [f] an application: one application. *)
 Ltac2 app_flat (f : constr) (xs : constr list) : constr :=
@@ -1094,10 +1128,10 @@ Ltac2 carrier (g : gs) (bi : constr list) : constr option :=
 Ltac2 gcarrier (g : gs) (bi : constr list) (kg : constr list) : constr option :=
   let comps := List.concat (List.init (g.(g_nint)) (fun o =>
     if nth_bool (g.(g_tg)) o then
-      [if Int.equal o (g.(g_gii)) then constr:(O)
+      [if Int.equal o (g.(g_gii)) then (c_O ())
        else if nth_bool (g.(g_ti)) o then
-         (match List.nth_opt bi (cnt_before (g.(g_ti)) o) with Some x => x | None => constr:(O) end)
-       else (match List.nth_opt kg (cnt_before (g.(g_tg)) o) with Some x => x | None => constr:(O) end)]
+         (match List.nth_opt bi (cnt_before (g.(g_ti)) o) with Some x => x | None => (c_O ()) end)
+       else (match List.nth_opt kg (cnt_before (g.(g_tg)) o) with Some x => x | None => (c_O ()) end)]
     else [])) in
   fam_carrier (g.(g_g)) comps (cnt_before (g.(g_tg)) (g.(g_gii))).
 
@@ -1133,12 +1167,12 @@ Ltac2 has (ps : pattern list) (c : constr) : bool :=
 (** [c] is [S (S … b)]: how many. *)
 Ltac2 rec peel (c : constr) (b : constr) : int option :=
   if Constr.equal c b then Some 0 else
-  match is_app constr:(S) 1 c with
+  match is_app (c_S ()) 1 c with
   | Some x => match peel (Array.get x 0) b with Some k => Some (Int.add k 1) | None => None end
   | None => None
   end.
 
-Ltac2 rec succ_n (k : int) (c : constr) : constr := if Int.le k 0 then c else Names.app constr:(S) [succ_n (Int.sub k 1) c].
+Ltac2 rec succ_n (k : int) (c : constr) : constr := if Int.le k 0 then c else Names.app (c_S ()) [succ_n (Int.sub k 1) c].
 
 (** The global sort of a family's [j]th. *)
 Ltac2 glob_of (t : bool list) (j : int) : int :=
@@ -1203,7 +1237,7 @@ Ltac2 record_parts (c : constr) : (constr array * constr * constr) option :=
 Ltac2 rs_of_raw (pre : constr array) (f : constr) (x : constr) : rs option :=
   match int_of_nat (Array.get pre 0), int_of_nat (Array.get pre 2), list_of_vec (Array.get pre 4) with
   | Some nint, Some gii, Some bo =>
-      let fi := Names.app constr:(@fnth) [Array.get pre 0; Array.get pre 1; Array.get pre 2] in
+      let fi := Names.app (c_fnth ()) [Array.get pre 0; Array.get pre 1; Array.get pre 2] in
       let ti := mask_of fi in
       Some { r_n := Array.get pre 0; r_sig := Array.get pre 1; r_gi := Array.get pre 2; r_gii := gii; r_ht := Array.get pre 3;
              r_bi := bi_of_bo ti bo; r_cs := Array.get pre 5; r_kl := Array.get pre 6; r_nn := Array.get pre 7;
@@ -1328,7 +1362,7 @@ Ltac2 liftn_c (d : int) (a : constr) : constr :=
       let tT := Array.get x 0 in
       let rec go d nn mm a :=
         if Int.le d 0 then a else
-        go (Int.sub d 1) (Names.app constr:(S) [nn]) (Names.app constr:(S) [mm])
+        go (Int.sub d 1) (Names.app (c_S ()) [nn]) (Names.app (c_S ()) [mm])
            (Constr.Unsafe.substnl [a; mm; nn; tT] 0 tpl) in
       go d (Array.get x 1) (Array.get x 2) a
   | None =>
@@ -1342,7 +1376,7 @@ Ltac2 restr_l (t : bool list) (xs : constr list) : constr list := bi_of_bo t xs.
 (** All the sorts' scopes from [ti]'s [bi] (others [0]). *)
 Ltac2 ext_l (nint : int) (t : bool list) (bi : constr list) (rest : int -> constr) : constr list :=
   List.init nint (fun o => if nth_bool t o then
-                             match List.nth_opt bi (cnt_before t o) with Some x => x | None => constr:(O) end
+                             match List.nth_opt bi (cnt_before t o) with Some x => x | None => (c_O ()) end
                            else rest o).
 
 (** One weakening step of sort [j] at [Bo] (all the sorts' scopes): the
@@ -1350,16 +1384,16 @@ Ltac2 ext_l (nint : int) (t : bool list) (bi : constr list) (rest : int -> const
 Ltac2 shift_step (r : rs) (ks : constr) (j : int) (bo : constr list) (k : constr) (w : constr) : constr * constr * constr :=
   let (n, sig, gi, cs, nint, ti) := (r.(r_n), r.(r_sig), r.(r_gi), r.(r_cs), r.(r_nint), r.(r_ti)) in
   let jc := nat_of_int j in
-  let fj := Names.app constr:(@fnth) [n; sig; jc] in
+  let fj := Names.app (c_fnth ()) [n; sig; jc] in
   let tj := mask_of fj in
-  let nj := match List.nth_opt bo j with Some x => x | None => constr:(O) end in
-  let bo' := set_nth bo j (Names.app constr:(S) [nj]) in
-  let bj := List.mapi (fun i x => if Int.equal (glob_of tj i) j then constr:(O) else x) (restr_l tj bo) in
+  let nj := match List.nth_opt bo j with Some x => x | None => (c_O ()) end in
+  let bo' := set_nth bo j (Names.app (c_S ()) [nj]) in
+  let bj := List.mapi (fun i x => if Int.equal (glob_of tj i) j then (c_O ()) else x) (restr_l tj bo) in
   let bjv := build_vec bj in
-  let bjfull := build_vec (ext_l nint tj bj (fun _ => constr:(O))) in
-  let kgj := restr_l ti (List.init nint (fun o => if nth_bool tj o then constr:(O) else
+  let bjfull := build_vec (ext_l nint tj bj (fun _ => (c_O ()))) in
+  let kgj := restr_l ti (List.init nint (fun o => if nth_bool tj o then (c_O ()) else
                                                   if Int.equal o (r.(r_gii)) then k else
-                                                  match List.nth_opt bo o with Some x => x | None => constr:(O) end)) in
+                                                  match List.nth_opt bo o with Some x => x | None => (c_O ()) end)) in
   let kgjv := build_vec kgj in
   let klj := match kl_of ks j with Some f => f | None => Control.throw Not_found end in
   let fi := match fam_of sig (r.(r_gii)) with Some f => f | None => Control.throw Not_found end in
@@ -1367,11 +1401,11 @@ Ltac2 shift_step (r : rs) (ks : constr) (j : int) (bo : constr list) (k : constr
   let l1 := build_vec (restr_l ti (set_nth bo' (r.(r_gii)) k)) in
   let pt := pterm_u n sig jc bjfull in
   let sh := strip_casts constr:((⟦ \ · as _ ⟧ : adj $pt $nj (S $nj))) in
-  let gs := Names.app constr:(@gsub) [n; sig; jc; constr:(stt); bjv; cs; klj; nj; Names.app constr:(S) [nj]; sh; fi; kgjv] in
-  let xj := Names.app constr:(@rgen) [Names.app constr:(@f_mask) [n; fj]; Names.app constr:(@f_mask) [n; Names.app constr:(@fnth) [n; sig; gi]];
-                                      n; jc; nj; Names.app constr:(S) [nj]; bjv; kgjv] in
+  let gs := Names.app constr:(@gsub) [n; sig; jc; constr:(stt); bjv; cs; klj; nj; Names.app (c_S ()) [nj]; sh; fi; kgjv] in
+  let xj := Names.app constr:(@rgen) [Names.app constr:(@f_mask) [n; fj]; Names.app constr:(@f_mask) [n; Names.app (c_fnth ()) [n; sig; gi]];
+                                      n; jc; nj; Names.app (c_S ()) [nj]; bjv; kgjv] in
   let _ := (k1, l1, gs) in
-  (Names.app constr:(@gfsub) [n; sig; jc; constr:(stt); bjv; cs; ks; fi; r.(r_kl); kgjv; nj; Names.app constr:(S) [nj]; sh; w], xj, bjfull).
+  (Names.app constr:(@gfsub) [n; sig; jc; constr:(stt); bjv; cs; ks; fi; r.(r_kl); kgjv; nj; Names.app (c_S ()) [nj]; sh; w], xj, bjfull).
 
 (** [gfsub … a t] (each step's display, nested) as [Names.sub_body]
     writes a syntax's substitution, the form [cbn] leaves. *)
@@ -1383,7 +1417,7 @@ Ltac2 rec user_form (cache : (constr * constr option) list ref) (c : constr) : c
   | None => c
   end.
 
-Ltac2 nth_c (l : constr list) (i : int) : constr := match List.nth_opt l i with Some x => x | None => constr:(O) end.
+Ltac2 nth_c (l : constr list) (i : int) : constr := match List.nth_opt l i with Some x => x | None => (c_O ()) end.
 
 (** [g] is sort [gii]'s own family. *)
 Ltac2 own_fam (sig : constr) (gii : int) (g : constr) : bool :=
@@ -1391,7 +1425,7 @@ Ltac2 own_fam (sig : constr) (gii : int) (g : constr) : bool :=
 
 (** The payloads' scopes, all the sorts, the substituted sort's at [0]. *)
 Ltac2 bo_full (nint : int) (ti : bool list) (gii : int) (bi : constr list) : constr :=
-  build_vec (set_nth (ext_l nint ti bi (fun _ => constr:(O))) gii constr:(O)).
+  build_vec (set_nth (ext_l nint ti bi (fun _ => (c_O ()))) gii (c_O ())).
 
 (** The user's substitution application, as [names] writes it back
     ([Names.sub_body] of [lsub] on the sort's own family, of [gfsub] on
@@ -1409,7 +1443,7 @@ Ltac2 mk_desc (n : constr) (sig : constr) (gi : constr) (gii : int) (ti : bool l
   let mg := Names.app constr:(@f_mask) [n; g] in
   if own_fam sig gii g then
     Names.app constr:(@rhere1) [mg; n; gi; nn; mm; bo_full nint ti gii bi]
-  else Names.app constr:(@rgen) [Names.app constr:(@f_mask) [n; Names.app constr:(@fnth) [n; sig; gi]]; mg; n; gi; nn; mm;
+  else Names.app constr:(@rgen) [Names.app constr:(@f_mask) [n; Names.app (c_fnth ()) [n; sig; gi]]; mg; n; gi; nn; mm;
                                  build_vec bi; build_vec kg].
 
 (** [f … gi K L S t] (or a variable's morphism), [S] along a descent: the
@@ -1422,8 +1456,8 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
   let s := syn_get sc n sig cs in
   let ks := s.(s_ks) in
   let kglob o := nth_c kl (cnt_before tf o) in
-  let bi := set_nth (r.(r_bi)) (cnt_before ti gii) constr:(O) in
-  let bo := ext_l nint ti bi (fun _ => constr:(O)) in
+  let bi := set_nth (r.(r_bi)) (cnt_before ti gii) (c_O ()) in
+  let bo := ext_l nint ti bi (fun _ => (c_O ())) in
   match peel (kglob gii) (r.(r_nn)) with
   | None => None
   | Some d =>
@@ -1436,13 +1470,13 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
   let steps := List.concat (List.init nint (fun o => List.init (cnt o) (fun _ => o))) in
   let bo' := List.init nint (fun o => if Int.equal (cnt o) 0 then nth_c bo o else kglob o) in
   let bi' := restr_l ti bo' in
-  let kg' := restr_l tf (List.init nint (fun o => if Int.equal o gii then constr:(O) else if nth_bool ti o then constr:(O) else kglob o)) in
+  let kg' := restr_l tf (List.init nint (fun o => if Int.equal o gii then (c_O ()) else if nth_bool ti o then (c_O ()) else kglob o)) in
   let (bov, bov', biv', kgv') := (build_vec bo, build_vec bo', build_vec bi', build_vec kg') in
   let (nn, mm, a) := (r.(r_nn), r.(r_mm), r.(r_a)) in
   let (dn, dm) := (succ_n d nn, succ_n d mm) in
   let dc := nat_of_int d in
   let fF := r.(r_f) in
-  let fi := Names.app constr:(@fnth) [n; sig; gi] in
+  let fi := Names.app (c_fnth ()) [n; sig; gi] in
   let x' := mk_desc n sig gi gii ti nint bi' dn dm fF kg' in
   let hf := fam_laws s fF f in
   let disp a0 := mk_app (s.(s_sb)) n sig gi gii ht ti nint bi' cs ks dn dm (liftn_c d a0) fF kg' f t in
@@ -1457,7 +1491,7 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
       Some (rhs, pf)
   | _ =>
       (* the scopes after each step, and that they are past [Bo] *)
-      let rec scan bo0 js := (match js with [] => [] | j :: js => let b := set_nth bo0 j (Names.app constr:(S) [nth_c bo0 j]) in b :: scan b js end) in
+      let rec scan bo0 js := (match js with [] => [] | j :: js => let b := set_nth bo0 j (Names.app (c_S ()) [nth_c bo0 j]) in b :: scan b js end) in
       let bos := scan bo steps in
       let lebo_s j b := Names.app constr:(@lebo_S) [n; gi; nat_of_int j; build_vec b] in
       let rec hs prev hprev js bs :=
@@ -1496,7 +1530,7 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
         go None u None chain in
       let fresh_k := Names.fresh @k in
       let lam2 (body : constr -> constr -> constr) :=
-        Names.lam_in fresh_k constr:(nat) (fun k =>
+        Names.lam_in fresh_k (c_nat ()) (fun k =>
           let fresh_u := Names.fresh @u in
           let ut := Std.eval_cbn RedFlags.all (Names.app tT [k]) in
           Names.lam_in fresh_u ut (fun u => body k u)) in
@@ -1506,7 +1540,7 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
       let pe := Names.app constr:(@pmap_ext) [tT; tU; wk; hdisp; e; nn; mm; a] in
       (* shown one map a step: [a <&> h₁ <&> … <&> hₘ], one map by [pmap_pmap] *)
       let lam_at (ti : constr) (body : constr -> constr -> constr) :=
-        Names.lam_in fresh_k constr:(nat) (fun k =>
+        Names.lam_in fresh_k (c_nat ()) (fun k =>
           let fresh_u := Names.fresh @u in
           let ut := Std.eval_cbn RedFlags.all (Names.app ti [k]) in
           Names.lam_in fresh_u ut (fun u => body k u)) in
@@ -1620,7 +1654,7 @@ Ltac2 passive_var (g : gs) (t : constr) : constr option :=
       let rec body c :=
         match Constr.Unsafe.kind c with Constr.Unsafe.Lambda _ b => body b | _ => c end in
       let rec go o v :=
-        match is_app constr:(@pair) 4 v with
+        match is_app (c_pair ()) 4 v with
         | Some x =>
             let (hc, ca) := Names.split_app (body (Array.get x 2)) in
             if (if Constr.equal hc h then Int.equal (Array.length ca) (Array.length ta) else false)
@@ -1662,7 +1696,7 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
     if nth_bool tj gii then None else
     let indep := Bool.neg (nth_bool ti gji) in
     if (if indep then Int.lt gii gji else false) then None else
-    let ba := set_nth (ext_l nint ti (gi.(g_bi)) (fun _ => constr:(O))) gii constr:(O) in
+    let ba := set_nth (ext_l nint ti (gi.(g_bi)) (fun _ => (c_O ()))) gii (c_O ()) in
     let (nb, mb, b) := (gj.(g_nn), gj.(g_mm), gj.(g_a)) in
     (* [a]'s payloads [d] past [b]'s scope in [gj] *)
     let dopt := if indep then Some 0 else peel (nth_c ba gji) nb in
@@ -1670,11 +1704,11 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
     | None => None
     | Some d =>
     (* [b]'s payloads at [a]'s scopes *)
-    let bb := List.init nint (fun o => if Int.equal o gji then constr:(O) else if nth_bool tj o then nth_c ba o else constr:(O)) in
-    let bj_ok := List.for_all (fun o => if nth_bool tj o then Constr.equal (nth_c bb o) (nth_c (ext_l nint tj (gj.(g_bi)) (fun _ => constr:(O))) o) else true)
+    let bb := List.init nint (fun o => if Int.equal o gji then (c_O ()) else if nth_bool tj o then nth_c ba o else (c_O ())) in
+    let bj_ok := List.for_all (fun o => if nth_bool tj o then Constr.equal (nth_c bb o) (nth_c (ext_l nint tj (gj.(g_bi)) (fun _ => (c_O ()))) o) else true)
                    (List.filter (fun o => Bool.neg (Int.equal o gji)) (List.init nint (fun o => o))) in
     if (if indep then false else Bool.neg bj_ok) then None else
-    let bb := if indep then set_nth (ext_l nint tj (gj.(g_bi)) (fun _ => constr:(O))) gji constr:(O) else bb in
+    let bb := if indep then set_nth (ext_l nint tj (gj.(g_bi)) (fun _ => (c_O ()))) gji (c_O ()) else bb in
     let ba' := if indep then ba else set_nth ba gji (succ_n d mb) in
     let (n, sig, cs) := (gi.(g_n), gi.(g_sig), gi.(g_cs)) in
     let s := syn_get sc n sig cs in
@@ -1692,10 +1726,10 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
     let (kv, lmv, lv, lm'v) := (build_vec (restr_l tf kl), build_vec (restr_l tf lml), build_vec (restr_l tf ll), build_vec (restr_l tf lm'l)) in
     let bjl := restr_l tj bb in
     let bil' := restr_l ti ba' in
-    let kg3 := restr_l tf (List.init nint (fun o => if Int.equal o gji then constr:(O) else if nth_bool tj o then constr:(O) else nth_c kl o)) in
-    let kg4 := restr_l tf (List.init nint (fun o => if Int.equal o gii then constr:(O) else if nth_bool ti o then constr:(O) else nth_c lm'l o)) in
-    let mti := Names.app constr:(@f_mask) [n; Names.app constr:(@fnth) [n; sig; gic]] in
-    let mtj := Names.app constr:(@f_mask) [n; Names.app constr:(@fnth) [n; sig; gjc]] in
+    let kg3 := restr_l tf (List.init nint (fun o => if Int.equal o gji then (c_O ()) else if nth_bool tj o then (c_O ()) else nth_c kl o)) in
+    let kg4 := restr_l tf (List.init nint (fun o => if Int.equal o gii then (c_O ()) else if nth_bool ti o then (c_O ()) else nth_c lm'l o)) in
+    let mti := Names.app constr:(@f_mask) [n; Names.app (c_fnth ()) [n; sig; gic]] in
+    let mtj := Names.app constr:(@f_mask) [n; Names.app (c_fnth ()) [n; sig; gjc]] in
     let x1 := mk_desc n sig gic gii ti nint (gi.(g_bi)) na ma fF (gi.(g_kg)) in
     let x2 := mk_desc n sig gjc gji tj nint (gj.(g_bi)) nb mb fF (gj.(g_kg)) in
     let x3 := mk_desc n sig gjc gji tj nint bjl nb mb fF kg3 in
@@ -1714,9 +1748,9 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
       Some (disp a, pf)
     else
     let dc := nat_of_int d in
-    let refl_n := Names.app constr:(@eq_refl) [constr:(nat); nth_c ba gji] in
+    let refl_n := Names.app constr:(@eq_refl) [(c_nat ()); nth_c ba gji] in
     let hn := Names.app constr:(@comm_hnd) [n; gjc; bav; dc; nb; refl_n] in
-    let hj := Names.app constr:(@comm_hjd) [n; gjc; bav; dc; nb; mb; refl_n; Names.app constr:(@eq_refl) [constr:(bool); constr:(true)]] in
+    let hj := Names.app constr:(@comm_hjd) [n; gjc; bav; dc; nb; mb; refl_n; Names.app constr:(@eq_refl) [constr:(bool); (c_true ())]] in
     let hle := Names.app constr:(@comm_hle) [n; gjc; succ_n d mb; bav] in
     let hbb := Names.app constr:(@comm_hbb) [n; mtj; gjc; bav] in
     let p1 := Names.app constr:(@asub_commute)
@@ -1729,12 +1763,12 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
     let tU := pterm_u n sig gic ba'v in
     let bl := liftn_c d b in
     let (dn, dm) := (succ_n d nb, succ_n d mb) in
-    let kgk k := restr_l ti (List.init nint (fun o => if Int.equal o gji then constr:(O) else if nth_bool tj o then constr:(O) else
+    let kgk k := restr_l ti (List.init nint (fun o => if Int.equal o gji then (c_O ()) else if nth_bool tj o then (c_O ()) else
                                                       if Int.equal o gii then k else nth_c ba o)) in
     let at_k k := (build_vec (restr_l ti (set_nth ba gii k)), build_vec (restr_l ti (set_nth ba' gii k))) in
     let lam2 (body : constr -> constr -> constr) :=
       let fk := Names.fresh @k in
-      Names.lam_in fk constr:(nat) (fun k =>
+      Names.lam_in fk (c_nat ()) (fun k =>
         let fu := Names.fresh @u in
         let ut := Std.eval_cbn RedFlags.all (Names.app tT [k]) in
         Names.lam_in fu ut (fun u => body k u)) in
@@ -1878,7 +1912,7 @@ Ltac2 unfold_tvs () : unit :=
          match body (Array.get x 5) (Array.get x 2) with
          | Some b =>
              let (n, sig, gi, bo, k) := (Array.get x 0, Array.get x 1, Array.get x 2, Array.get x 4, Array.get x 6) in
-             let mask := Names.app constr:(@f_mask) [n; Names.app constr:(@fnth) [n; sig; gi]] in
+             let mask := Names.app constr:(@f_mask) [n; Names.app (c_fnth ()) [n; sig; gi]] in
              let kv := Names.app constr:(@restr) [mask; n; Names.app constr:(@upd) [n; gi; k; bo]] in
              hit (); Constr.Unsafe.substnl [Array.get x 7; kv] 0 b
          | None => c
@@ -1963,7 +1997,7 @@ Ltac2 fam_maps (fs : (constr * constr) option) (ks : unit -> constr) : bool :=
       let unf x := match Constr.Unsafe.kind x with
         | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] x
         | _ => x end in
-      let rec fams l := match is_app constr:(@cons) 3 (unf l) with
+      let rec fams l := match is_app (c_cons ()) 3 (unf l) with
         | Some x => Array.get x 1 :: fams (Array.get x 2)
         | None => [] end in
       let ms := List.map mask_of (fams sig) in
@@ -1997,14 +2031,14 @@ Ltac2 rs_info (st : rstate) (s : constr) : subst_info option :=
   end.
 
 (** A syntax's functions [ks], by instance search, once per signature. *)
-Ltac2 rs_ks (st : rstate) (n : constr) (sig : constr) : constr := (syn_get (st.(rs_sc)) n sig constr:(tt)).(s_ks).
+Ltac2 rs_ks (st : rstate) (n : constr) (sig : constr) : constr := (syn_get (st.(rs_sc)) n sig (c_tt ())).(s_ks).
 
 (** [fam_maps], once per call. *)
 Ltac2 rs_fam_maps (st : rstate) : bool :=
   match st.(rs_fm) with
   | Some b => b
   | None =>
-      let ks () := match st.(rs_fs) with Some (n, sig) => rs_ks st n sig | None => constr:(tt) end in
+      let ks () := match st.(rs_fs) with Some (n, sig) => rs_ks st n sig | None => (c_tt ()) end in
       let b := fam_maps (st.(rs_fs)) ks in st.(rs_fm) := Some b; b
   end.
 
@@ -2297,7 +2331,7 @@ Ltac2 read_sub (st : rstate) (c : constr) : Names.view option :=
     read along an instance. *)
 Ltac2 new_rstate (multi : bool) (fs : (constr * constr * syn option) option) : rstate :=
   let (fs, sc) := match fs with
-    | Some (n, sig, y) => (Some (n, sig), match y with Some y => [((sig, constr:(tt)), y)] | None => [] end)
+    | Some (n, sig, y) => (Some (n, sig), match y with Some y => [((sig, (c_tt ())), y)] | None => [] end)
     | None => (None, [])
     end in
   { rs_sc := Ref.ref sc; rs_fm := None; rs_multi := multi; rs_fs := fs; rs_si := Ref.ref [] }.
@@ -2345,16 +2379,16 @@ Ltac2 gen_on (y : constr array) (aA : constr) (tvA : constr) (sA : constr) (f : 
            let kl' := List.map2 (fun e v => match v with Some id => Constr.Unsafe.make (Constr.Unsafe.Var id) | None => e end) kl vars in
            let comps kl := List.concat (List.init nint (fun o =>
              if nth_bool tg o then
-               [if Int.equal o gii then constr:(O)
-                else if nth_bool ti o then (match List.nth_opt bl (cnt_before ti o) with Some y => y | None => constr:(O) end)
-                else (match List.nth_opt kl (cnt_before tg o) with Some y => y | None => constr:(O) end)]
+               [if Int.equal o gii then (c_O ())
+                else if nth_bool ti o then (match List.nth_opt bl (cnt_before ti o) with Some y => y | None => (c_O ()) end)
+                else (match List.nth_opt kl (cnt_before tg o) with Some y => y | None => (c_O ()) end)]
              else [])) in
            let p := cnt_before tg gii in
            (match fam_carrier g (comps kl) p, fam_carrier g (comps kl') p with
             | Some f0, Some fv =>
                 if Bool.neg (if Constr.equal f0 f then true else Constr.equal f0 (Std.eval_cbv RedFlags.beta f)) then None else
-                let rec revec v l := match l, is_app constr:(@pair) 4 v with
-                  | x :: l, Some w => Names.app constr:(@pair) [Array.get w 0; Array.get w 1; x; revec (Array.get w 3) l]
+                let rec revec v l := match l, is_app (c_pair ()) 4 v with
+                  | x :: l, Some w => Names.app (c_pair ()) [Array.get w 0; Array.get w 1; x; revec (Array.get w 3) l]
                   | _, _ => v end in
                 let y' := Array.copy y in
                 Array.set y' 11 (revec kgv kl');
@@ -2363,7 +2397,7 @@ Ltac2 gen_on (y : constr array) (aA : constr) (tvA : constr) (sA : constr) (f : 
                 let ids := List.flat_map (fun v => match v with Some id => [id] | None => [] end) vars in
                 let args := List.flat_map (fun (e, v) => match v with Some _ => [e] | None => [] end) (List.combine kl vars) in
                 let close c := Constr.Unsafe.closenl (List.rev ids) 1 c in
-                let bnd id := Constr.Binder.unsafe_make (Some id) Constr.Binder.Relevant constr:(nat) in
+                let bnd id := Constr.Binder.unsafe_make (Some id) Constr.Binder.Relevant (c_nat ()) in
                 let body := List.fold_right (fun id acc => Constr.Unsafe.make (Constr.Unsafe.Lambda (bnd id) acc)) ids (close body) in
                 let ty := List.fold_right (fun id acc => Constr.Unsafe.make (Constr.Unsafe.Prod (bnd id) acc)) ids (close ty) in
                 Some (body, ty, args)
@@ -2390,22 +2424,25 @@ Ltac2 hoist_in (tbl : (constr * constr * ident) list ref) (used : Fresh.Free.t r
         tbl.(contents) := List.append (tbl.(contents)) [(body, ty, id)]; id
     end in
   let var id := Constr.Unsafe.make (Constr.Unsafe.Var id) in
+  let (c_subst, c_subst_on, c_Subst, c_SubstOn, c_ss, c_sso) :=
+    (constr:(@NamesLaws.subst), constr:(@NamesLaws.subst_on), constr:(@NamesLaws.Subst), constr:(@NamesLaws.SubstOn), constr:(@syn_subst_), constr:(@syn_subst_on_)) in
+  let derived_arity h := if Constr.equal h c_ss then 8 else if Constr.equal h c_sso then 12 else 0 in
   let closed_der k x :=
     let (h, a) := Names.split_app x in
     if (if Int.equal (derived_arity h) k then Int.equal (Array.length a) k else false) then Constr.Unsafe.is_closed x else false in
   (* [Subst t tv]'s instance *)
   let sub_inst t tv s :=
     if (if closed_der 8 s then (if Constr.Unsafe.is_closed t then Constr.Unsafe.is_closed tv else false) else false)
-    then var (reg s (Names.app constr:(@NamesLaws.Subst) [t; tv])) else s in
+    then var (reg s (Names.app c_Subst [t; tv])) else s in
   let rec go c :=
     match Constr.Unsafe.kind c with
     | Constr.Unsafe.App h a =>
-        if (if Constr.equal h constr:(@NamesLaws.subst) then Int.equal (Array.length a) 7 else false) then
+        if (if Constr.equal h c_subst then Int.equal (Array.length a) 7 else false) then
           let a := Array.copy a in
           Array.set a 2 (sub_inst (Array.get a 0) (Array.get a 1) (Array.get a 2));
           Array.set a 6 (go (Array.get a 6)); Array.set a 5 (go (Array.get a 5));
           Constr.Unsafe.make (Constr.Unsafe.App h a)
-        else if (if Constr.equal h constr:(@NamesLaws.subst_on) then Int.equal (Array.length a) 9 else false) then
+        else if (if Constr.equal h c_subst_on then Int.equal (Array.length a) 9 else false) then
           let a := Array.copy a in
           let (aA, tvA, f) := (Array.get a 0, Array.get a 1, Array.get a 3) in
           let sA := sub_inst aA tvA (Array.get a 2) in
@@ -2417,7 +2454,7 @@ Ltac2 hoist_in (tbl : (constr * constr * ident) list ref) (used : Fresh.Free.t r
              | Some (body, ty, args) =>
                  let v := var (reg body ty) in
                  Array.set a 4 (match args with [] => v | _ => Constr.Unsafe.make (Constr.Unsafe.App v (Array.of_list args)) end)
-             | None => Array.set a 4 (var (reg sf (Names.app constr:(@NamesLaws.SubstOn) [aA; tvA; sA; f])))
+             | None => Array.set a 4 (var (reg sf (Names.app c_SubstOn [aA; tvA; sA; f])))
              end
            else ());
           Array.set a 8 (go (Array.get a 8)); Array.set a 7 (go (Array.get a 7));
@@ -2432,6 +2469,7 @@ Ltac2 hoist_in (tbl : (constr * constr * ident) list ref) (used : Fresh.Free.t r
     pass's searches find the user's instances, written with these names
     after): their names. *)
 Ltac2 hoist () : ident list :=
+  if Bool.neg (has [pat:(@syn_subst_on_)] (Control.goal ())) then [] else
   let tbl := Ref.ref [] in
   let used := Ref.ref (Fresh.Free.of_goal ()) in
   let g := Control.goal () in
