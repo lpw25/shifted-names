@@ -91,24 +91,16 @@ function's laws declared as an instance instead
 (`#[export] Instance comp_laws : kl_laws cbS ksC csC comp_s kl_comp`),
 found by the family's head the same way.
 
-Each substitution is then named once, its body left to the search:
-
-```coq
-#[export] Instance ty_subst : Subst ty _ := _.
-#[export] Instance tm_subst K : Subst (tm K) _ := _.
-#[export] Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := _.
-```
-
-Nothing needs naming for the substitutions to work, but naming them
-is what keeps them fast. A found instance is a term, not a constant: its
-type is the library's (`Subst (pterm sysF 1 …) (tv …)`), which every
-occurrence of it in a statement, a goal or a proof must be computed
-to be the user's (`Subst (tm K) (@tmvar K)`), in the elaborator and
-again in the kernel; and each use runs the search, a few milliseconds
-where a named instance takes a tenth of that. Named, an instance's
-type is the user's as declared. Without the names, `names` was up to
-20% slower on System F and `Qed` up to 80% slower; with them, both are
-as fast as before the derivation.
+Nothing else is declared. A found instance is a term, not a constant,
+and its type is the user's (`Subst (tm K) (@tmvar K)`) with nothing to
+compute: the scopes are written out as the user's families have them
+(`gsub`, below). Each statement that uses a substitution runs the
+search, a millisecond or two per occurrence (System F, 20 occurrences:
+54 ms against 5 with the instances named). `names` binds the goal's
+derived instances for its pass (`hoist`, at a type `hidden` from the
+search, so that the pass's own searches find the user's forms) and puts
+them back after, so the proof has each instance once per pass rather
+than at every occurrence.
 
 The notations are short: `A [a]` is `subst a A`, `t {{ a }}` is
 `subst_on a t`, and `a <&> {{ b }}` maps `b` over `a`'s payloads (`a`,
