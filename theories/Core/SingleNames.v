@@ -102,12 +102,12 @@ Definition syn_subst_ {n} {sig : list (fam n)} {ks cs} (H : Syn sig ks cs) (gi :
 
 Notation syn_subst H gi Bo := (syn_subst_ H gi stt Bo).
 
-(** [syn_subst_on H gi Bo HG V] is sort [gi]'s substitution (its
-    payloads at the scopes [Bo]) acting on the family [G] whose
+(** [syn_subst_on_ H gi Ht Bo HG V HV] is sort [gi]'s substitution
+    (its payloads at the scopes [Bo]) acting on the family [G] whose
     function's laws are [HG], at the scopes [V] (the entry of sort [gi]
-    is not read; the others past [Bo]'s): the user declares
-    [Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := syn_subst_on sysF_syn 0 (pair 0 (pair 0 tt)) tm_laws (pair 0 (pair N tt))]
-    and writes [t {{a}}] for [subst_on a t]. *)
+    is not read); [HV] gives, for each other sort of [G], that its scope
+    in [V] extends the one in [Bo].  Type class search derives these:
+    the user writes [t {{a}}] for [subst_on a t] and declares nothing. *)
 Definition syn_subst_on_ {n} {sig : list (fam n)} {ks cs} (H : Syn sig ks cs) (gi : nat)
     (Ht : Is_true_s (nthb gi (f_mask (fnth sig gi)))) (Bo : vec n)
     {G : fam n} {kG : klt sig G} (HG : kl_laws sig ks cs G kG) (V : vec n) (HV : vexts (f_mask G) n gi Bo V)
@@ -115,8 +115,6 @@ Definition syn_subst_on_ {n} {sig : list (fam n)} {ks cs} (H : Syn sig ks cs) (g
   @Build_SubstOn _ _ (syn_subst_ H gi Ht Bo) _
     (@gfsub n sig gi Ht Bo cs ks G kG V HV)
     (@gfam_law n sig gi Ht Bo cs ks (@syn_all n sig ks cs H) (@syn_vars n sig ks cs H) G kG HG V HV).
-
-Notation syn_subst_on H gi Bo HG V := (syn_subst_on_ H gi stt Bo HG V stt).
 
 (** A type that type class search does not see as a class: the type of
     a derived instance [names] binds for a pass, so that the pass's
@@ -2529,10 +2527,8 @@ Ltac2 hoist_in (tbl : (constr * constr * ident) list ref) (used : Fresh.Free.t r
     user's form of its copies has, [hidden] from type class search (the
     pass's searches find the user's instances, written with these names
     after): their names. *)
-Ltac2 mutable hoist_mode : int := 1.
 Ltac2 hoist () : ident list :=
-  if Int.equal hoist_mode 0 then [] else
-  if Bool.neg (if Int.equal hoist_mode 2 then has_derived (Control.goal ()) else has [pat:(@syn_subst_on_)] (Control.goal ())) then [] else
+  if Bool.neg (has_derived (Control.goal ())) then [] else
   let tbl := Ref.ref [] in
   let used := Ref.ref (Fresh.Free.of_goal ()) in
   let g := Control.goal () in
@@ -2557,10 +2553,19 @@ Ltac2 unhoist (ids : ident list) : unit :=
   match defs with
   | [] => ()
   | _ =>
-      let find id := List.find_opt (fun (i, _) => Ident.equal i id) defs in
-      let ids := List.map (fun (i, _) => i) defs in
+      let strip b := match Constr.Unsafe.kind b with Constr.Unsafe.Cast c _ _ => c | _ => b end in
+      let is_fun b := match Constr.Unsafe.kind (strip b) with Constr.Unsafe.Lambda _ _ => true | _ => false end in
+      (* a binding not a function: substituted natively, at once (the
+         goal [names] leaves can be large) *)
+      let g := List.fold_left (fun g (id, b) =>
+        if is_fun b then g else Constr.Unsafe.substnl [strip b] 0 (Constr.Unsafe.closenl [id] 1 g))
+        (Control.goal ()) defs in
+      (* one over scopes, applied: its copies its body, beta-reduced *)
+      let fdefs := List.filter (fun (_, b) => is_fun b) defs in
+      let find id := List.find_opt (fun (i, _) => Ident.equal i id) fdefs in
+      let fids := List.map (fun (i, _) => i) fdefs in
       (* a name in [c] (found natively: abstracting it changes [c]) *)
-      let mentions c := Bool.neg (Constr.equal (Constr.Unsafe.closenl ids 1 c) c) in
+      let mentions c := Bool.neg (Constr.equal (Constr.Unsafe.closenl fids 1 c) c) in
       let rec go c :=
         if Bool.neg (mentions c) then c else
         match Constr.Unsafe.kind c with
@@ -2575,7 +2580,7 @@ Ltac2 unhoist (ids : ident list) : unit :=
              end)
         | _ => Constr.Unsafe.map go c
         end in
-      let g := go (Control.goal ()) in
+      let g := match fids with [] => g | _ => go g end in
       Std.change None (fun _ => g) (Names.concl ());
       Control.plus (fun () => Std.clear (List.map (fun (i, _) => i) defs)) (fun _ => ())
   end.
