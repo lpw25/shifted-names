@@ -476,22 +476,20 @@ End NLaws.
 
 (** ** Another family, at its own scopes
 
-    Substitution by [gsub]: the payloads at [Bi]'s scopes, the family's
-    other sorts at [KG]'s. *)
+    Substitution by [gsub]: the payloads at [Bo]'s scopes, the family at
+    [V]'s, past them. *)
 Section GFam.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
 Local Notation Fi := (fnth sig gi).
 Local Notation t := (f_mask Fi).
-Context (Ht : Is_true_s (nthb gi t)) (Bi : vec (cnt t n)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
+Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
   (Hv : kl_vars sig ks cs).
 Local Notation kl := (kget sig sig gi ks).
-Local Notation Bo := (ext_vec t n Bi (zeros n)).
 Local Notation term := (pterm sig gi Bo).
-Context (G : fam n) (kG : klt sig G) (HG : kl_laws sig ks cs G kG) (KG : vec (cnt (f_mask G) n)).
-Local Notation V := (ext_vec t n Bi (ext_vec (f_mask G) n KG (zeros n))).
+Context (G : fam n) (kG : klt sig G) (HG : kl_laws sig ks cs G kG) (V : vec n) (HV : vexts (f_mask G) n gi Bo V).
 
 Definition gfsub (N M : nat) (a : adj term N M) (tm : f_fam G @ restr (f_mask G) n (upd n gi N V)) : f_fam G @ restr (f_mask G) n (upd n gi M V) :=
-  kG gi _ _ (@gsub _ sig gi Ht Bi cs kl _ _ a G KG) tm.
+  kG gi _ _ (@gsub _ sig gi Ht Bo cs kl _ _ a G V HV) tm.
 
 Lemma gfam_rel {N M} (a a' : adj term N M) :
   (forall v : var N, drel (lawbase (tv sig gi Ht Bo cs) (lsub sig gi Ht Bo cs ks)) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
@@ -515,5 +513,5 @@ End GFam.
 (** [cbn] unfolds [gfsub … a t] (what [subst_on a t] computes to) to the
     family's function along [gsub], as the user writes it, even when the
     function is stuck on [t]. *)
-Arguments gfsub n sig gi Ht Bi cs ks G kG KG N M a tm /.
+Arguments gfsub n sig gi Ht Bo cs ks G kG V HV N M a tm /.
 

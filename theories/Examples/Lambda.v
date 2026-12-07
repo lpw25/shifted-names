@@ -59,11 +59,9 @@ Notation sub N M := (adj tm N M).
 
 Declare Scope tm_scope.
 (** The sort's substitution is found from the syntax's laws, the
-    instance [lam_syn], and named once ([:= _]: its body found, so that
-    it is not found anew at each use).  [t [a]] is [subst a t], the form
-    [names] leaves; [cbn] unfolds it to [kl] along the library's
-    [asub a], printed the same way. *)
-#[export] Instance tm_subst : Subst tm _ := _.
+    instance [lam_syn].  [t [a]] is [subst a t], the form [names]
+    leaves; [cbn] unfolds it to [kl] along the library's [asub a],
+    printed the same way. *)
 Notation "t [ a ]" := (@subst tm _ _ _ _ a t)
   (at level 1, left associativity, format "t  [ a ]") : tm_scope.
 Open Scope tm_scope.

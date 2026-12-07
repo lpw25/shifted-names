@@ -198,9 +198,13 @@ Its payloads are terms of `gi`'s family at scopes `Bo` (`pterm`): each
 payload is substituted by its own adjustment there, the other sorts
 shifted out to where it is used (`nsub`, all at once).
 
-`gsub sig gi Ht Bi cs kl a G KG` is the same on a family `G` other than
-`gi`'s own: `Bi` the payloads' scopes of `gi`'s family's sorts, `KG` the
-scopes of `G`'s other sorts (`rgen` the descent between them). The laws
+`gsub sig gi Ht Bo cs kl a G V E` is the same on a family `G` other than
+`gi`'s own, at the scopes `V`: `E` (`vexts`) the steps of `G`'s other
+sorts from the payloads' scopes `Bo` to `V`'s, `ext_here` at a sort the
+payloads have and `ext0` from `0` at one they have not (`rfull` the
+descent). The vectors are written out, as the user's families have
+them, so that a derived instance's type is the user's with nothing to
+compute. The laws
 are stated over `lsub` (the sort's function along `asub`, from the `Syn`
 tuple) and `gfsub` (a family's along `gsub`); a notation's form is
 theirs by unfolding them, and `names` reads it as a node with `asub` on

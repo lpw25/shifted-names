@@ -109,16 +109,7 @@ Declare Scope rg_scope.
     Each is the form [names] leaves; [cbn] unfolds [subst] to the
     function along [asub], printed the same way.  Parsing gives the
     family, its other scopes found from the term; printing tells the
-    families apart by it, as parsed or as [names] writes it.  Each is
-    named once, its body found ([:= _]), so that it is not found anew
-    at each use (see [SystemF]). *)
-
-#[export] Instance rg_subst : Subst rg _ := _.
-#[export] Instance ty_subst R : Subst (ty R) _ := _.
-#[export] Instance tm_subst R N : Subst (tm R N) _ := _.
-#[export] Instance ty_rgsubst N : SubstOn rg (fun R => ty R N) := _.
-#[export] Instance tm_rgsubst N K : SubstOn rg (fun R => tm R N K) := _.
-#[export] Instance tm_tysubst R K : SubstOn (ty R) (fun N => tm R N K) := _.
+    families apart by it, as parsed or as [names] writes it. *)
 
 Notation "A [ a ]" := (@subst (ty _) _ _ _ _ a A)
   (at level 1, left associativity, only parsing) : rg_scope.

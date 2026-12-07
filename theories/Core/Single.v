@@ -12,7 +12,7 @@ Set Default Proof Mode "Classic".
 Import ListNotations.
 
 Set Primitive Projections.
-Record both (A B : Type) : Type := pair { first : A; second : B }.
+#[universes(template=no)] Record both (A B : Type) : Type := pair { first : A; second : B }.
 Unset Primitive Projections.
 Arguments pair {A B} first second.
 Arguments first {A B} _.

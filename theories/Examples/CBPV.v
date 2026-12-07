@@ -122,12 +122,7 @@ Declare Scope cbpv_scope.
     [cbpv_syn]: values' own, written [subst a v] ([Subst val _]), and
     values substituted in computations, written [subst_on a c]
     ([SubstOn val comp]).  Each is the form [names] leaves; [cbn] unfolds
-    [subst] to the function along [asub], printed the same way.  Each is
-    named once, its body found ([:= _]), so that it is not found anew
-    at each use (see [SystemF]). *)
-
-#[export] Instance val_subst : Subst val _ := _.
-#[export] Instance comp_subst : SubstOn val comp := _.
+    [subst] to the function along [asub], printed the same way. *)
 
 Notation "v [ a ]" := (@subst val _ _ _ _ a v)
   (at level 1, left associativity, only parsing) : cbpv_scope.
