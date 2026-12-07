@@ -1747,9 +1747,18 @@ Ltac2 rewrite_many (eqs : (constr * constr * constr) list) : unit := rewrite_man
     hypotheses their proofs use, to be cleared after. *)
 Ltac2 Type rb := { mutable rb_eqs : (constr * constr * constr) list; mutable rb_hyps : ident list;
                    mutable rb_as : (constr * (constr * constr)) list;
-                   mutable rb_nodes : constr list option }.
+                   mutable rb_nodes : constr list option;
+                   mutable rb_sb : ((constr * constr) * constr option) list }.
 
-Ltac2 new_rb () : rb := { rb_eqs := []; rb_hyps := []; rb_as := []; rb_nodes := None }.
+Ltac2 new_rb () : rb := { rb_eqs := []; rb_hyps := []; rb_as := []; rb_nodes := None; rb_sb := [] }.
+
+(** [sub_body fam sub], once per pass: the user's form of a
+    substitution can take a type class search to find. *)
+Ltac2 rb_sub_body (b : rb) (fam : constr) (sub : constr) : constr option :=
+  match List.find_opt (fun ((f, s), _) => if Constr.equal s sub then Constr.equal f fam else false) (b.(rb_sb)) with
+  | Some (_, r) => r
+  | None => let r := sub_body fam sub in b.(rb_sb) := ((fam, sub), r) :: b.(rb_sb); r
+  end.
 
 Ltac2 rb_push (b : rb) (l : constr) (r : constr) (pf : constr) : unit :=
   if List.exist (fun (l', _, _) => Constr.equal l l') (b.(rb_eqs)) then () else b.(rb_eqs) := (l, r, pf) :: b.(rb_eqs).
@@ -2316,7 +2325,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
   let e := reify_adj s ty n m a in
   let cs := constr:(@csubst) in
   let vh := var_heads vr in
-  let sbody := sub_body term sub in
+  let sbody := rb_sub_body bt term sub in
   (* a nested substitution: as the law's, or as the reader reads it by
      conversion (at this node's law) *)
   let as_node_rd cs term vr sub lw sbody u :=
@@ -2533,7 +2542,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
   let nsub :=
     if fam then
       let (tf, ts, fl) := (Array.get na 4, Array.get na 5, Array.get na 6) in
-      match sub_body tf ts with
+      match rb_sub_body bt tf ts with
       | Some body => fun kk mm rc uc => Constr.Unsafe.substnl [uc; rc; mm; kk] 0 body
       | None => fun kk mm rc uc => app constr:(@fsubst) [term; vr; sub; lw; tf; ts; fl; kk; mm; rc; uc]
       end

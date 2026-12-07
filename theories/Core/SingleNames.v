@@ -536,10 +536,11 @@ Ltac2 instance_of (fam : constr) (n : constr) (sig : constr) (gi : constr) (bo :
       let pt := Names.app constr:(@pterm) [n; sig; gi; bo] in
       user_fam constr:(fun k : nat => $pt k)
     else fam in
-  match Control.case (fun () => constr:(_ : NamesLaws.Subst $t _)) with
-  | Val (s, _) =>
-      let s := uncast s in
-      let (_, ta) := Names.split_app (Constr.type s) in
+  (* elaborated as a statement's [subst] is: the variables as there *)
+  match Control.case (fun () => constr:(@NamesLaws.subst $t _ _)) with
+  | Val (sb, _) =>
+      let (_, ta) := Names.split_app sb in
+      let s := uncast (Array.get ta 2) in
       (match subst_args s, int_of_nat gi with
        | Some x, Some gii =>
            let same_bo :=
@@ -553,18 +554,7 @@ Ltac2 instance_of (fam : constr) (n : constr) (sig : constr) (gi : constr) (bo :
            let same_kl := match kl_of (Array.get x 2) gii with Some k => Constr.equal k kl | None => false end in
            if (if (if Constr.equal (Array.get x 1) sig then Constr.equal (Array.get x 5) gi else false)
                then (if Constr.equal (Array.get x 3) cs then same_kl else false) else false)
-           then (if same_bo then
-                   (* the variables as the user's constructor, as the
-                      derivation gives them, when the instance is one
-                      it derived ([tv …] in its type) *)
-                   let tv := Array.get ta 1 in
-                   let tv := match is_app constr:(@SingleNamesLaws.tv) 6 tv with
-                             | Some _ =>
-                                 (match Control.case (fun () => user_tv n sig cs gii (Array.get x 7)) with
-                                  | Val (u, _) => u | Err _ => tv end)
-                             | None => tv
-                             end in
-                   Some (t, tv, s) else None)
+           then (if same_bo then Some (t, Array.get ta 1, s) else None)
            else None
        | _, _ => None
        end)
@@ -617,9 +607,13 @@ Ltac2 instance_on_of (x : constr array) : constr option :=
         else [])) in
       (match fam_carrier fc bl (cnt_before ti gii), fam_carrier g comps (cnt_before tg gii) with
        | Some a, Some fam =>
-           (match Control.case (fun () => constr:(_ : @NamesLaws.SubstOn $a _ _ $fam)) with
-            | Val (inst, _) =>
-                let inst := uncast inst in
+           (* elaborated as a statement's [subst_on] is: [A]'s
+              variables and instance as there, not as [inst]'s type
+              has them *)
+           (match Control.case (fun () => constr:(@NamesLaws.subst_on $a _ _ $fam _)) with
+            | Val (so, _) =>
+                let (_, sa) := Names.split_app so in
+                let inst := uncast (Array.get sa 4) in
                 (match subst_on_args inst with
                  | Some y =>
                      let ok :=
@@ -634,9 +628,8 @@ Ltac2 instance_on_of (x : constr array) : constr option :=
                          else false
                        else false in
                      if ok then
-                       let (_, ta) := Names.split_app (Constr.type inst) in
                        Some (Names.app constr:(@NamesLaws.subst_on)
-                               [a; Array.get ta 1; Array.get ta 2; fam; inst;
+                               [a; Array.get sa 1; Array.get sa 2; fam; inst;
                                 Constr.Unsafe.make (Constr.Unsafe.Rel 4); Constr.Unsafe.make (Constr.Unsafe.Rel 3);
                                 Constr.Unsafe.make (Constr.Unsafe.Rel 2); Constr.Unsafe.make (Constr.Unsafe.Rel 1)])
                      else None
@@ -833,12 +826,15 @@ Ltac derive_subst_on_l := ltac2:(derive_subst_on ()).
     [tm 0]).  A family no sort's own: its function's laws read off its
     [SubstOn] instance likewise, its family off the function's type. *)
 Ltac2 Type syn := { s_n : constr; s_sig : constr; s_ks : constr; s_cs : constr; s_inst : constr;
-                    s_fl : ((constr * constr) * constr option) list ref }.
+                    s_fl : ((constr * constr) * constr option) list ref;
+                    (* the user's forms of its substitutions, which can
+                       take a type class search to find ([sub_at]) *)
+                    s_sb : (constr * constr option) list ref }.
 
 (** From [syn_subst_]'s or [syn_subst_on_]'s arguments. *)
 Ltac2 syn_mk (x : constr array) : syn :=
   { s_n := Array.get x 0; s_sig := Array.get x 1; s_ks := Array.get x 2; s_cs := Array.get x 3; s_inst := Array.get x 4;
-    s_fl := Ref.ref [] }.
+    s_fl := Ref.ref []; s_sb := Ref.ref [] }.
 
 Ltac2 syn_all (s : syn) : constr := Names.app constr:(@syn_all) [s.(s_n); s.(s_sig); s.(s_ks); s.(s_cs); s.(s_inst)].
 Ltac2 syn_vars (s : syn) : constr := Names.app constr:(@syn_vars) [s.(s_n); s.(s_sig); s.(s_ks); s.(s_cs); s.(s_inst)].
@@ -852,7 +848,7 @@ Ltac2 fam_user (g : constr) (o : int) : constr option :=
 
 Ltac2 syn_of (n : constr) (sig : constr) : syn :=
   match syn_inst n sig with
-  | Some (ks, cs, h) => { s_n := n; s_sig := sig; s_ks := ks; s_cs := cs; s_inst := h; s_fl := Ref.ref [] }
+  | Some (ks, cs, h) => { s_n := n; s_sig := sig; s_ks := ks; s_cs := cs; s_inst := h; s_fl := Ref.ref []; s_sb := Ref.ref [] }
   | None =>
   let rec go o :=
     match fam_of sig o with
@@ -1376,13 +1372,13 @@ Ltac2 bo_full (nint : int) (ti : bool list) (gii : int) (bi : constr list) : con
 (** The user's substitution application, as [names] writes it back
     ([Names.sub_body] of [lsub] on the sort's own family, of [gfsub] on
     another, [f] its function). *)
-Ltac2 mk_app (n : constr) (sig : constr) (gi : constr) (gii : int) (ht : constr) (ti : bool list) (nint : int)
+Ltac2 mk_app (cache : (constr * constr option) list ref) (n : constr) (sig : constr) (gi : constr) (gii : int) (ht : constr) (ti : bool list) (nint : int)
     (bi : constr list) (cs : constr) (ks : constr) (nn : constr) (mm : constr) (a : constr) (g : constr) (kg : constr list)
     (f : constr) (t : constr) : constr :=
   let sub :=
     if own_fam sig gii g then Names.app constr:(@lsub) [n; sig; gi; ht; bo_full nint ti gii bi; cs; ks]
     else Names.app constr:(@gfsub) [n; sig; gi; ht; build_vec bi; cs; ks; g; f; build_vec kg] in
-  Names.sub_at { contents := [] } constr:(True) sub [nn; mm; a; t].
+  Names.sub_at cache constr:(True) sub [nn; mm; a; t].
 
 Ltac2 mk_desc (n : constr) (sig : constr) (gi : constr) (gii : int) (ti : bool list) (nint : int)
     (bi : constr list) (nn : constr) (mm : constr) (g : constr) (kg : constr list) : constr :=
@@ -1425,7 +1421,7 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
   let fi := Names.app constr:(@fnth) [n; sig; gi] in
   let x' := mk_desc n sig gi gii ti nint bi' dn dm fF kg' in
   let hf := fam_laws s fF f in
-  let disp a0 := mk_app n sig gi gii ht ti nint bi' cs ks dn dm (liftn_c d a0) fF kg' f t in
+  let disp a0 := mk_app (s.(s_sb)) n sig gi gii ht ti nint bi' cs ks dn dm (liftn_c d a0) fF kg' f t in
   match steps with
   | [] =>
       let rhs := disp a in
@@ -1480,7 +1476,7 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
           let fresh_u := Names.fresh @u in
           let ut := Std.eval_cbn RedFlags.all (Names.app tT [k]) in
           Names.lam_in fresh_u ut (fun u => body k u)) in
-      let ucache := { contents := [] } in
+      let ucache := s.(s_sb) in
       let hdisp := lam2 (fun k u => let (w, _) := walk k u in user_form ucache w) in
       let e := lam2 (fun k u => match walk k u with (_, Some q) => q | (_, None) => Control.throw Not_found end) in
       let pe := Names.app constr:(@pmap_ext) [tT; tU; wk; hdisp; e; nn; mm; a] in
@@ -1684,8 +1680,8 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
     let hfr := Names.app constr:(@eq_refl) [constr:(bool); constr:(false)] in
     let hf := fam_laws s fF f in
     let kli := gi.(g_kl) in
-    let inner' := mk_app n sig gjc gji (gj.(g_ht)) tj nint bjl cs ks nb mb b fF kg3 f tm in
-    let disp a0 := mk_app n sig gic gii (gi.(g_ht)) ti nint bil' cs ks na ma a0 fF kg4 f inner' in
+    let inner' := mk_app (s.(s_sb)) n sig gjc gji (gj.(g_ht)) tj nint bjl cs ks nb mb b fF kg3 f tm in
+    let disp a0 := mk_app (s.(s_sb)) n sig gic gii (gi.(g_ht)) ti nint bil' cs ks na ma a0 fF kg4 f inner' in
     let ty := fam_ty n fF lv in
     if indep then
       let pf := Names.app constr:(@asub_swap)
@@ -1718,7 +1714,7 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
         let fu := Names.fresh @u in
         let ut := Std.eval_cbn RedFlags.all (Names.app tT [k]) in
         Names.lam_in fu ut (fun u => body k u)) in
-    let ucache := { contents := [] } in
+    let ucache := s.(s_sb) in
     let hdisp := lam2 (fun k u =>
       let (kk, lk) := at_k k in
       let _ := (kk, lk) in
