@@ -120,6 +120,11 @@ Definition syn_subst_on_ {n} {sig : list (fam n)} {ks cs} (H : Syn sig ks cs) (g
 
 Notation syn_subst_on H gi Bi HG KG := (syn_subst_on_ H gi stt Bi HG KG).
 
+(** A type that type class search does not see as a class: the type of
+    a derived instance [names] binds for a pass, so that the pass's
+    searches find the user's forms, not the binding. *)
+#[universes(polymorphic)] Definition hidden (T : Type) : Type := T.
+
 Lemma neq_eqb a b : Nat.eqb a b = false -> a <> b.
 Proof. intros H E; subst; rewrite Nat.eqb_refl in H; discriminate. Qed.
 
@@ -383,6 +388,10 @@ Ltac2 kl_app (c : constr) : (constr * constr * constr * constr * constr * constr
     with an instance are written back as [subst a t]
     ([Names.sub_render]). *)
 
+(** The goal's local definitions; none when no goal is focussed. *)
+Ltac2 local_hyps () : (ident * constr option * constr) list :=
+  match Control.case Control.hyps with Val (l, _) => l | Err _ => [] end.
+
 (** The instance [s], unfolded down to [h] at [k] arguments: its
     arguments. *)
 Ltac2 rec inst_args (h : constr) (k : int) (s : constr) : constr array option :=
@@ -395,6 +404,12 @@ Ltac2 rec inst_args (h : constr) (k : int) (s : constr) : constr array option :=
       | Constr.Unsafe.Constant c _ =>
           inst_args h k (Std.eval_cbv RedFlags.beta
                            (Names.app (Std.eval_unfold [(Std.ConstRef c, Std.AllOccurrences)] hd) (Array.to_list args)))
+      | Constr.Unsafe.Var id =>
+          (* a derived instance bound for the pass ([hoist]) *)
+          (match List.find_opt (fun (i, _, _) => Ident.equal i id) (local_hyps ()) with
+           | Some (_, Some b, _) => inst_args h k (Names.abbr_apply b args)
+           | _ => None
+           end)
       | _ => None
       end
   end.
@@ -513,6 +528,15 @@ Ltac2 user_tv (n : constr) (sig : constr) (cs : constr) (gi : int) (bo : constr)
   | _, _ => fail_d ()
   end.
 
+Ltac2 derived_arity (h : constr) : int :=
+  if Constr.equal h constr:(@syn_subst_) then 8
+  else if Constr.equal h constr:(@syn_subst_on_) then 12 else 0.
+
+Ltac2 Set Names.abbr_head := fun h => Bool.neg (Int.equal (derived_arity h) 0).
+
+(** A found instance with the bound instances' names: as the goal has it. *)
+Ltac2 fold_derived (c : constr) : constr := Names.fold_abbr (Names.abbrevs ()) c.
+
 (** The syntax's laws, when declared as an instance: its functions,
     its variables and the proof. *)
 Ltac2 syn_inst (n : constr) (sig : constr) : (constr * constr * constr) option :=
@@ -554,7 +578,7 @@ Ltac2 instance_of (fam : constr) (n : constr) (sig : constr) (gi : constr) (bo :
            let same_kl := match kl_of (Array.get x 2) gii with Some k => Constr.equal k kl | None => false end in
            if (if (if Constr.equal (Array.get x 1) sig then Constr.equal (Array.get x 5) gi else false)
                then (if Constr.equal (Array.get x 3) cs then same_kl else false) else false)
-           then (if same_bo then Some (t, Array.get ta 1, s) else None)
+           then (if same_bo then Some (t, Array.get ta 1, fold_derived s) else None)
            else None
        | _, _ => None
        end)
@@ -629,7 +653,7 @@ Ltac2 instance_on_of (x : constr array) : constr option :=
                        else false in
                      if ok then
                        Some (Names.app constr:(@NamesLaws.subst_on)
-                               [a; Array.get sa 1; Array.get sa 2; fam; inst;
+                               [a; Array.get sa 1; fold_derived (Array.get sa 2); fam; fold_derived inst;
                                 Constr.Unsafe.make (Constr.Unsafe.Rel 4); Constr.Unsafe.make (Constr.Unsafe.Rel 3);
                                 Constr.Unsafe.make (Constr.Unsafe.Rel 2); Constr.Unsafe.make (Constr.Unsafe.Rel 1)])
                      else None
@@ -834,7 +858,7 @@ Ltac2 Type syn := { s_n : constr; s_sig : constr; s_ks : constr; s_cs : constr; 
 (** From [syn_subst_]'s or [syn_subst_on_]'s arguments. *)
 Ltac2 syn_mk (x : constr array) : syn :=
   { s_n := Array.get x 0; s_sig := Array.get x 1; s_ks := Array.get x 2; s_cs := Array.get x 3; s_inst := Array.get x 4;
-    s_fl := Ref.ref []; s_sb := Ref.ref [] }.
+    s_fl := Ref.ref []; s_sb := Names.new_sub_cache () }.
 
 Ltac2 syn_all (s : syn) : constr := Names.app constr:(@syn_all) [s.(s_n); s.(s_sig); s.(s_ks); s.(s_cs); s.(s_inst)].
 Ltac2 syn_vars (s : syn) : constr := Names.app constr:(@syn_vars) [s.(s_n); s.(s_sig); s.(s_ks); s.(s_cs); s.(s_inst)].
@@ -848,7 +872,7 @@ Ltac2 fam_user (g : constr) (o : int) : constr option :=
 
 Ltac2 syn_of (n : constr) (sig : constr) : syn :=
   match syn_inst n sig with
-  | Some (ks, cs, h) => { s_n := n; s_sig := sig; s_ks := ks; s_cs := cs; s_inst := h; s_fl := Ref.ref []; s_sb := Ref.ref [] }
+  | Some (ks, cs, h) => { s_n := n; s_sig := sig; s_ks := ks; s_cs := cs; s_inst := h; s_fl := Ref.ref []; s_sb := Names.new_sub_cache () }
   | None =>
   let rec go o :=
     match fam_of sig o with
@@ -2285,7 +2309,178 @@ Ltac2 new_rstate (multi : bool) (fs : (constr * constr * syn option) option) : r
     evaluated ([names_apply]), the nodes written back as the
     laws' substitutions ([names_post]) and in the syntax's notations
     ([post]). *)
+(** ** Derived instances, bound once
+
+    An instance found from the syntax's laws ([syn_subst_ H gi …],
+    [syn_subst_on_ H gi …]) is a term, not a constant: the kernel checks
+    it at each of its copies in the proof, and [names]'s proof has many.
+    Its closed part (all but the scopes under the goal's binders) is
+    bound once in the goal's context, as a local definition, for the
+    pass, and written back after: the proof is [let i := … in …]. *)
+(** A [SubstOn] instance at its family's other scopes [KG] (closed),
+    bound as the user's would be declared: over those scopes it does not
+    fix, [fun N… => syn_subst_on_ … (… N …)], of type
+    [forall N…, SubstOn A (fun K => f … N …)], the family as
+    [instance_on_of] writes it.  Its copies, at any scopes (bound ones
+    under [pmap]'s function too), are then [i N…], of the type [names]
+    writes, with nothing to compute.  The binding, its type and its
+    arguments here; [None] when the family is not the occurrence's. *)
+Ltac2 gen_on (y : constr array) (aA : constr) (tvA : constr) (sA : constr) (f : constr) : (constr * constr * constr list) option :=
+  let (n, sig, gi, bi, g, kgv) := (Array.get y 0, Array.get y 1, Array.get y 5, Array.get y 7, Array.get y 8, Array.get y 11) in
+  match int_of_nat n, int_of_nat gi, list_of_vec bi, list_of_vec kgv with
+  | Some nint, Some gii, Some bl, Some kl =>
+      (match fam_of sig gii with
+       | Some fc =>
+           let ti := mask_of fc in
+           let tg := mask_of g in
+           let rec pos o k := if Int.ge o nint then o else
+                              if nth_bool tg o then (if Int.equal k 0 then o else pos (Int.add o 1) (Int.sub k 1)) else pos (Int.add o 1) k in
+           let used := Ref.ref (Fresh.Free.of_goal ()) in
+           let vars := List.mapi (fun j _ =>
+             let o := pos 0 j in
+             if (if Int.equal o gii then false else Bool.neg (nth_bool ti o)) then
+               (let id := Fresh.fresh (used.(contents)) @N in
+                used.(contents) := Fresh.Free.union (used.(contents)) (Fresh.Free.of_ids [id]); Some id)
+             else None) kl in
+           let kl' := List.map2 (fun e v => match v with Some id => Constr.Unsafe.make (Constr.Unsafe.Var id) | None => e end) kl vars in
+           let comps kl := List.concat (List.init nint (fun o =>
+             if nth_bool tg o then
+               [if Int.equal o gii then constr:(O)
+                else if nth_bool ti o then (match List.nth_opt bl (cnt_before ti o) with Some y => y | None => constr:(O) end)
+                else (match List.nth_opt kl (cnt_before tg o) with Some y => y | None => constr:(O) end)]
+             else [])) in
+           let p := cnt_before tg gii in
+           (match fam_carrier g (comps kl) p, fam_carrier g (comps kl') p with
+            | Some f0, Some fv =>
+                if Bool.neg (if Constr.equal f0 f then true else Constr.equal f0 (Std.eval_cbv RedFlags.beta f)) then None else
+                let rec revec v l := match l, is_app constr:(@pair) 4 v with
+                  | x :: l, Some w => Names.app constr:(@pair) [Array.get w 0; Array.get w 1; x; revec (Array.get w 3) l]
+                  | _, _ => v end in
+                let y' := Array.copy y in
+                Array.set y' 11 (revec kgv kl');
+                let body := Constr.Unsafe.make (Constr.Unsafe.App constr:(@syn_subst_on_) y') in
+                let ty := Names.app constr:(@NamesLaws.SubstOn) [aA; tvA; sA; fv] in
+                let ids := List.flat_map (fun v => match v with Some id => [id] | None => [] end) vars in
+                let args := List.flat_map (fun (e, v) => match v with Some _ => [e] | None => [] end) (List.combine kl vars) in
+                let close c := Constr.Unsafe.closenl (List.rev ids) 1 c in
+                let bnd id := Constr.Binder.unsafe_make (Some id) Constr.Binder.Relevant constr:(nat) in
+                let body := List.fold_right (fun id acc => Constr.Unsafe.make (Constr.Unsafe.Lambda (bnd id) acc)) ids (close body) in
+                let ty := List.fold_right (fun id acc => Constr.Unsafe.make (Constr.Unsafe.Prod (bnd id) acc)) ids (close ty) in
+                Some (body, ty, args)
+            | _, _ => None
+            end)
+       | None => None
+       end)
+  | _, _, _, _ => None
+  end.
+
+(** The goal's [subst] and [subst_on] with derived instances: the
+    instances bound ([tbl]: binding, its type, name), their copies their
+    names. *)
+(** [c] has a derived instance (found natively: no term rebuilt). *)
+Ltac2 has_derived (c : constr) : bool := has [pat:(@syn_subst_); pat:(@syn_subst_on_)] c.
+
+Ltac2 hoist_in (tbl : (constr * constr * ident) list ref) (used : Fresh.Free.t ref) (c : constr) : constr :=
+  let reg body ty :=
+    match List.find_opt (fun (b, _, _) => Constr.equal b body) (tbl.(contents)) with
+    | Some (_, _, id) => id
+    | None =>
+        let id := Fresh.fresh (used.(contents)) @inst in
+        used.(contents) := Fresh.Free.union (used.(contents)) (Fresh.Free.of_ids [id]);
+        tbl.(contents) := List.append (tbl.(contents)) [(body, ty, id)]; id
+    end in
+  let var id := Constr.Unsafe.make (Constr.Unsafe.Var id) in
+  let closed_der k x :=
+    let (h, a) := Names.split_app x in
+    if (if Int.equal (derived_arity h) k then Int.equal (Array.length a) k else false) then Constr.Unsafe.is_closed x else false in
+  (* [Subst t tv]'s instance *)
+  let sub_inst t tv s :=
+    if (if closed_der 8 s then (if Constr.Unsafe.is_closed t then Constr.Unsafe.is_closed tv else false) else false)
+    then var (reg s (Names.app constr:(@NamesLaws.Subst) [t; tv])) else s in
+  let rec go c :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App h a =>
+        if (if Constr.equal h constr:(@NamesLaws.subst) then Int.equal (Array.length a) 7 else false) then
+          let a := Array.copy a in
+          Array.set a 2 (sub_inst (Array.get a 0) (Array.get a 1) (Array.get a 2));
+          Array.set a 6 (go (Array.get a 6)); Array.set a 5 (go (Array.get a 5));
+          Constr.Unsafe.make (Constr.Unsafe.App h a)
+        else if (if Constr.equal h constr:(@NamesLaws.subst_on) then Int.equal (Array.length a) 9 else false) then
+          let a := Array.copy a in
+          let (aA, tvA, f) := (Array.get a 0, Array.get a 1, Array.get a 3) in
+          let sA := sub_inst aA tvA (Array.get a 2) in
+          Array.set a 2 sA;
+          let sf := Array.get a 4 in
+          (if (if closed_der 12 sf then (if Constr.Unsafe.is_closed aA then (if Constr.Unsafe.is_closed tvA then Constr.Unsafe.is_closed f else false) else false) else false) then
+             let (_, y) := Names.split_app sf in
+             match gen_on y aA tvA sA f with
+             | Some (body, ty, args) =>
+                 let v := var (reg body ty) in
+                 Array.set a 4 (match args with [] => v | _ => Constr.Unsafe.make (Constr.Unsafe.App v (Array.of_list args)) end)
+             | None => Array.set a 4 (var (reg sf (Names.app constr:(@NamesLaws.SubstOn) [aA; tvA; sA; f])))
+             end
+           else ());
+          Array.set a 8 (go (Array.get a 8)); Array.set a 7 (go (Array.get a 7));
+          Constr.Unsafe.make (Constr.Unsafe.App h a)
+        else if has_derived c then Constr.Unsafe.map go c else c
+    | _ => if has_derived c then Constr.Unsafe.map go c else c
+    end in
+  go c.
+
+(** The derived instances of the goal bound, each of the type the
+    user's form of its copies has, [hidden] from type class search (the
+    pass's searches find the user's instances, written with these names
+    after): their names. *)
+Ltac2 hoist () : ident list :=
+  let tbl := Ref.ref [] in
+  let used := Ref.ref (Fresh.Free.of_goal ()) in
+  let g := Control.goal () in
+  let g' := hoist_in tbl used g in
+  match tbl.(contents) with
+  | [] => []
+  | l =>
+      List.iter (fun (b, ty, id) =>
+        (* bound at that type: [(b : hidden ty)] *)
+        let hty := constr:(hidden $ty) in
+        Std.pose (Some id) (Constr.Unsafe.make (Constr.Unsafe.Cast b Constr.Cast.default hty))) l;
+      Std.change None (fun _ => g') (Names.concl ());
+      List.map (fun (_, _, id) => id) l
+  end.
+
+(** Written back: each bound instance's body in place of its name. *)
+Ltac2 unhoist (ids : ident list) : unit :=
+  let defs := List.flat_map (fun (id, b, _) =>
+    match b with
+    | Some b => if List.exist (fun i => Ident.equal i id) ids then [(id, b)] else []
+    | None => [] end) (Control.hyps ()) in
+  match defs with
+  | [] => ()
+  | _ =>
+      let find id := List.find_opt (fun (i, _) => Ident.equal i id) defs in
+      let ids := List.map (fun (i, _) => i) defs in
+      (* a name in [c] (found natively: abstracting it changes [c]) *)
+      let mentions c := Bool.neg (Constr.equal (Constr.Unsafe.closenl ids 1 c) c) in
+      let rec go c :=
+        if Bool.neg (mentions c) then c else
+        match Constr.Unsafe.kind c with
+        | Constr.Unsafe.Var id => (match find id with Some (_, b) => Names.abbr_apply b (Array.of_list []) | None => c end)
+        | Constr.Unsafe.App h a =>
+            (match Constr.Unsafe.kind h with
+             | Constr.Unsafe.Var id =>
+                 (match find id with
+                  | Some (_, b) => Names.abbr_apply b (Array.map go a)
+                  | None => Constr.Unsafe.map go c end)
+             | _ => Constr.Unsafe.map go c
+             end)
+        | _ => Constr.Unsafe.map go c
+        end in
+      let g := go (Control.goal ()) in
+      Std.change None (fun _ => g) (Names.concl ());
+      Control.plus (fun () => Std.clear (List.map (fun (i, _) => i) defs)) (fun _ => ())
+  end.
+
 Ltac2 names_pass () : unit :=
+  let hs := hoist () in
   let av := occurs pat:(@var_at) constr:(@var_at) in
   let fs := first_sub () in
   let rs := match fs with Some _ => true | None => false end in
@@ -2299,7 +2494,8 @@ Ltac2 names_pass () : unit :=
   Names.names_norm_with (if single then read_sub st else Names.no_reader);
   Names.names_apply ();
   Names.names_post ();
-  (if single then post () else ()).
+  (if single then post () else ());
+  match hs with [] => () | _ => Control.enter (fun () => unhoist hs) end.
 
 (** ** Relation goals
 

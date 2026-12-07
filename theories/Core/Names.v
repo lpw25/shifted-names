@@ -1587,11 +1587,119 @@ Ltac2 node_with (c : constr) (n : constr) (m : constr) (a : constr) (t : constr)
     constant ([sub_body], remembered in [cache]).  A node [csubst L a t]
     ([c]) as the law's [sub] at its [N M a t], which it is by
     conversion; a node [fsubst FL a t] as the family's [tsub] likewise. *)
+(** Abbreviations: terms a syntax library binds once in the goal's
+    context for a pass (local definitions whose body's head
+    [abbr_head] accepts), and written with their names in what [names]
+    builds, so that the kernel checks each once. *)
+Ltac2 mutable abbr_head : constr -> bool := fun _ => false.
+
+(** The goal's abbreviations, [(body, name)]; none when no goal is
+    focussed.  A body may be a function, [fun x₁ … xₘ => h …]: its
+    copies are [name a₁ … aₘ]. *)
+Ltac2 rec strip_lams (m : int) (b : constr) : int * constr :=
+  match Constr.Unsafe.kind b with
+  | Constr.Unsafe.Lambda _ b' => strip_lams (Int.add m 1) b'
+  | Constr.Unsafe.Cast b' _ _ => strip_lams m b'
+  | _ => (m, b)
+  end.
+
+Ltac2 abbrevs () : (constr * constr) list :=
+  match Control.case Control.hyps with
+  | Val (l, _) =>
+      List.flat_map (fun (id, b, _) => match b with
+        | Some b =>
+            (let (_, p) := strip_lams 0 b in
+             let (h, _) := split_app p in if abbr_head h then [(b, Constr.Unsafe.make (Constr.Unsafe.Var id))] else [])
+        | None => [] end) l
+  | Err _ => []
+  end.
+
+(** [name a₁ … aₘ] applied: the body with its arguments. *)
+Ltac2 abbr_apply (b : constr) (args : constr array) : constr :=
+  let (m, p) := strip_lams 0 b in
+  let k := Array.length args in
+  if Int.le m k then
+    let p := Constr.Unsafe.substnl (List.rev (Array.to_list (Array.sub args 0 m))) 0 p in
+    if Int.equal m k then p else
+    let (ph, pa) := split_app p in
+    Constr.Unsafe.make (Constr.Unsafe.App ph (Array.append pa (Array.sub args m (Int.sub k m))))
+  else Constr.Unsafe.make (Constr.Unsafe.App b args).
+
+(** [p] (under [m] binders, its variables the holes) matches [c]. *)
+Ltac2 rec amatch (holes : constr option array) (m : int) (p : constr) (c : constr) : bool :=
+  match Constr.Unsafe.kind p with
+  | Constr.Unsafe.Rel i =>
+      if Int.le i m then
+        match Array.get holes (Int.sub i 1) with
+        | Some x => Constr.equal x c
+        | None => Array.set holes (Int.sub i 1) (Some c); true
+        end
+      else Constr.equal p c
+  | Constr.Unsafe.App f args =>
+      if Constr.Unsafe.is_closed p then Constr.equal p c else
+      (match Constr.Unsafe.kind c with
+       | Constr.Unsafe.App g args' =>
+           if Int.equal (Array.length args) (Array.length args') then
+             if amatch holes m f g then
+               let ok := { contents := true } in
+               Array.iter2 (fun x y => if ok.(contents) then ok.(contents) := amatch holes m x y else ()) args args';
+               ok.(contents)
+             else false
+           else false
+       | _ => false
+       end)
+  | _ => Constr.equal p c
+  end.
+
+(** [c] with each abbreviation's copies written as its name applied. *)
+Ltac2 fold_abbr (ab : (constr * constr) list) (c : constr) : constr :=
+  match ab with
+  | [] => c
+  | _ =>
+      let pats := List.map (fun (b, v) => let (m, p) := strip_lams 0 b in (m, p, v)) ab in
+      let rec go c :=
+        match Constr.Unsafe.kind c with
+        | Constr.Unsafe.App h a =>
+            if abbr_head h then
+              let rec try_ l := match l with
+                | [] => Constr.Unsafe.map go c
+                | (m, p, v) :: l =>
+                    let holes := Array.make m None in
+                    if amatch holes m p c then
+                      (if Int.equal m 0 then v else
+                       match List.find_opt (fun x => match x with None => true | Some _ => false end) (Array.to_list holes) with
+                       | Some _ => try_ l
+                       | None =>
+                           Constr.Unsafe.make (Constr.Unsafe.App v
+                             (Array.of_list (List.rev (List.map (fun x => match x with Some y => y | None => c end) (Array.to_list holes)))))
+                       end)
+                    else try_ l
+                end in
+              try_ pats
+            else Constr.Unsafe.map go c
+        | _ => Constr.Unsafe.map go c
+        end in
+      go c
+  end.
+
+(** A cache of [sub_body]s, its abbreviations ([abbrevs], keyed by their
+    names) in it from the start. *)
+Ltac2 new_sub_cache () : (constr * constr option) list ref :=
+  Ref.ref (List.map (fun (b, v) => (v, Some b)) (abbrevs ())).
+
+Ltac2 cache_abbrevs (cache : (constr * constr option) list) : (constr * constr) list :=
+  List.flat_map (fun (k, b) => match Constr.Unsafe.kind k, b with
+    | Constr.Unsafe.Var _, Some b => [(b, k)]
+    | _, _ => [] end) cache.
+
 Ltac2 sub_at (cache : (constr * constr option) list ref) (fam : constr) (sub : constr) (args : constr list) : constr :=
   let body :=
     match List.find_opt (fun (s, _) => Constr.equal s sub) (cache.(contents)) with
     | Some (_, b) => b
-    | None => let b := sub_body fam sub in cache.(contents) := (sub, b) :: cache.(contents); b
+    | None =>
+        let b := sub_body fam sub in
+        let b := match b with Some b => Some (fold_abbr (cache_abbrevs (cache.(contents))) b) | None => None end in
+        cache.(contents) := (sub, b) :: cache.(contents); b
     end in
   match body with
   | Some b => Constr.Unsafe.substnl (List.rev args) 0 b
@@ -1609,7 +1717,7 @@ Ltac2 node_to_sub (cache : (constr * constr option) list ref) (c : constr) : con
     by [node_to_sub].  [change] does not look inside what it replaces,
     so a node in another's term is changed in a further round. *)
 Ltac2 names_post () : unit :=
-  let cache := { contents := [] } in
+  let cache := new_sub_cache () in
   let rec go node h :=
     match Control.case (fun () => Pattern.matches_subterm node (Control.goal ())) with
     | Err _ => ()
@@ -1748,16 +1856,19 @@ Ltac2 rewrite_many (eqs : (constr * constr * constr) list) : unit := rewrite_man
 Ltac2 Type rb := { mutable rb_eqs : (constr * constr * constr) list; mutable rb_hyps : ident list;
                    mutable rb_as : (constr * (constr * constr)) list;
                    mutable rb_nodes : constr list option;
-                   mutable rb_sb : ((constr * constr) * constr option) list }.
+                   mutable rb_sb : ((constr * constr) * constr option) list;
+                   rb_ab : (constr * constr) list }.
 
-Ltac2 new_rb () : rb := { rb_eqs := []; rb_hyps := []; rb_as := []; rb_nodes := None; rb_sb := [] }.
+Ltac2 new_rb () : rb := { rb_eqs := []; rb_hyps := []; rb_as := []; rb_nodes := None; rb_sb := []; rb_ab := abbrevs () }.
 
 (** [sub_body fam sub], once per pass: the user's form of a
     substitution can take a type class search to find. *)
 Ltac2 rb_sub_body (b : rb) (fam : constr) (sub : constr) : constr option :=
   match List.find_opt (fun ((f, s), _) => if Constr.equal s sub then Constr.equal f fam else false) (b.(rb_sb)) with
   | Some (_, r) => r
-  | None => let r := sub_body fam sub in b.(rb_sb) := ((fam, sub), r) :: b.(rb_sb); r
+  | None =>
+      let r := match sub_body fam sub with Some x => Some (fold_abbr (b.(rb_ab)) x) | None => None end in
+      b.(rb_sb) := ((fam, sub), r) :: b.(rb_sb); r
   end.
 
 Ltac2 rb_push (b : rb) (l : constr) (r : constr) (pf : constr) : unit :=
@@ -2882,7 +2993,7 @@ Ltac2 node_rw (bt : rb) (grp : view list) (b : constr) (h : constr) : unit :=
      assert_by eid '(forall t, @csubst $term $vr $sub $lw $n $m $a t = @csubst $term $vr $sub $lw $n $m $b t)
        (fun () => Std.exact_no_check
           (app '(fun (h0 : $a = $b) t => f_equal (fun x => @csubst $term $vr $sub $lw $n $m x t) h0) [h])));
-  let cache := { contents := [] } in
+  let cache := new_sub_cache () in
   List.iter (fun v =>
     let t := node_tm (v.(v_node)) in
     push_view bt v (node_to_sub cache (node_with node n m b t)) (app (Control.hyp eid) [t])) grp;
@@ -2942,7 +3053,7 @@ Ltac2 names_norm_with (rd : reader) : unit :=
   each run groups;
   each (fun a => let _ := show_adj_with (rb_push bt a) a in ()) adjs;
   (* read with a proof, and normal already: as the node is *)
-  let cache := { contents := [] } in
+  let cache := new_sub_cache () in
   List.iter (fun v =>
     match v.(v_pf) with
     | Some p =>
