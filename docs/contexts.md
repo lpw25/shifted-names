@@ -207,12 +207,15 @@ term `(var v) [σ]`, which `names` computes. The syntax's variables and
 substitution, with their laws, come from the sort's `Subst T tv`
 instance (`Core/NamesLaws.v`), found from the term family `T`: the
 instance `t [a]` (which is `subst a t`) is written with, derived from
-the syntax's laws, which the user declares once:
+the syntax's laws, which the user declares once, and named:
 
     (* Lambda *)
     Instance lam_syn : Syn lamS ksL csL.
+    Instance tm_subst : Subst tm _ := _.
     (* System F *)
     Instance sysF_syn : Syn sysF ksF csF.
+    Instance ty_subst : Subst ty _ := _.
+    Instance tm_subst K : Subst (tm K) _ := _.
 
 The derived instance is the library's substitution of that sort
 (`syn_subst`: the syntax's laws, the sort, the other sorts' scopes)

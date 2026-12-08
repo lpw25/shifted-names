@@ -84,7 +84,15 @@ Notation sub N K K' := (adj (tm N) K K').
     ([SubstOn ty (fun N => tm N K)]: the family with the type scope
     varying).  Each is the form [names] leaves; [cbn] unfolds [subst] to
     the function along [asub], printed the same way.  Parsing gives the
-    family: [(fun K N => tm N K) _], the term scope [K] found from [t]. *)
+    family: [(fun K N => tm N K) _], the term scope [K] found from [t].
+
+    Each is named once, its body found ([:= _]): an instance found anew
+    at each use is a term whose type must be computed to be the user's,
+    at each occurrence, and [names] and [Qed] are slower for it. *)
+
+#[export] Instance ty_subst : Subst ty _ := _.
+#[export] Instance tm_subst K : Subst (tm K) _ := _.
+#[export] Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := _.
 
 Notation "A [ a ]" := (@subst ty _ _ _ _ a A)
   (at level 1, left associativity, only parsing).

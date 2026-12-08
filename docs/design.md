@@ -28,7 +28,8 @@ Kleisli function per family, structural on terms: at a variable
 `at_var`, under a binder `up`, on a subterm of a family inside `on`. The
 laws, the syntax's `Syn`, are one tactic (`kleisli_syntax`), declared
 once as an instance; every substitution's instance is derived from it
-by type class search, with nothing else declared. The λ-calculus (`Examples/Lambda.v`):
+by type class search, and named once (`Instance tm_subst : Subst tm _ :=
+_.`) so that the search runs once. The λ-calculus (`Examples/Lambda.v`):
 
 ```coq
 Definition tm_s : fam 1 := mkfam [0] tm.
@@ -52,7 +53,8 @@ Substitution `t [a]` is a notation for `subst a t`, by the sort's
 adjustment (`syn_subst`); a sort's substitution in another family is
 `subst_on a t`, by a `SubstOn` instance (`syn_subst_on`). Both are
 derived from the `Syn` instance (`#[export] Instance lam_syn : Syn lamS
-ksL csL. Proof. kleisli_syntax. Qed.`), with nothing else declared; their laws (identity, lifting,
+ksL csL. Proof. kleisli_syntax. Qed.`) and named once
+(`#[export] Instance tm_subst : Subst tm _ := _.`); their laws (identity, lifting,
 composition, weakening past other sorts' binders, commuting across
 sorts) and `names` on it are in `docs/sorts.md`. `Examples/Lambda.v` is a
 complete client: the λ-calculus with open, close and instantiation and
