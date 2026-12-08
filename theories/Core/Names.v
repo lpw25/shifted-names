@@ -1483,16 +1483,36 @@ Ltac2 local_body (id : ident) : constr option :=
   | Err _ => None
   end.
 
+(** [c] a pair [@pair A B a b]: its arguments.  The constructor is
+    compared, not instantiated: [Env.instantiate] gives a template
+    polymorphic one fresh universes, merged into the goal's at each
+    call. *)
+Ltac2 is_dpair (c : constr) : constr array option :=
+  match Constr.Unsafe.kind c with
+  | Constr.Unsafe.App h a =>
+      (match Constr.Unsafe.kind h with
+       | Constr.Unsafe.Constructor k _ =>
+           if Int.equal (Array.length a) 4 then
+             (match reference:(Datatypes.pair) with
+              | Std.ConstructRef p => if Constructor.equal k p then Some a else None
+              | _ => None
+              end)
+           else None
+       | _ => None
+       end)
+  | _ => None
+  end.
+
 (** The entries of a tuple [(a, b, c)], [((a, b), c)], after unfolding
     the constant or local definition it is: no entry (a function, a
     constructor) is a pair; a single entry is the tuple itself. *)
 Ltac2 tuple_entries (t : constr) : constr list :=
-  let pr := Env.instantiate reference:(Datatypes.pair) in
-  let is_pr v := let (h, a) := split_app v in if Constr.equal h pr then Int.equal (Array.length a) 4 else false in
+  let is_pr v := match is_dpair v with Some _ => true | None => false end in
   let rec peel v acc :=
-    let (h, a) := split_app v in
-    if (if Constr.equal h pr then Int.equal (Array.length a) 4 else false) then peel (Array.get a 2) (Array.get a 3 :: acc)
-    else v :: acc in
+    match is_dpair v with
+    | Some a => peel (Array.get a 2) (Array.get a 3 :: acc)
+    | None => v :: acc
+    end in
   if is_pr t then peel t [] else
   let u := match Constr.Unsafe.kind t with
     | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] t

@@ -278,19 +278,18 @@ Ltac2 rec uncast (c : constr) : constr :=
     the constant or local definition it is): no entry (a function, a
     constructor) is a pair; a single entry is the tuple itself. *)
 Ltac2 tuple_elems (t : constr) : constr list :=
-  let pr := Env.instantiate reference:(Datatypes.pair) in
   let rec peel c acc :=
-    match is_app pr 4 c with
+    match Names.is_dpair c with
     | Some a => peel (Array.get a 2) (Array.get a 3 :: acc)
     | None => c :: acc
     end in
-  match is_app pr 4 t with
+  match Names.is_dpair t with
   | Some _ => peel t []
   | None =>
       let u := match Constr.Unsafe.kind t with
                | Constr.Unsafe.Var id => (match Names.local_body id with Some b => b | None => t end)
                | _ => unfold_const t end in
-      match is_app pr 4 u with Some _ => peel u [] | None => [t] end
+      match Names.is_dpair u with Some _ => peel u [] | None => [t] end
   end.
 
 Ltac2 tuple_nth (t : constr) (i : int) : constr option := List.nth_opt (tuple_elems t) i.
@@ -432,12 +431,30 @@ Ltac2 local_hyps () : (ident * constr option * constr) list :=
 (** The goal's local definitions that are tuples ([hoist_tuples]): the
     syntax's [ks] and [cs] bound for the pass. *)
 Ltac2 bound_tuples () : (ident * constr) list :=
-  let pr := Env.instantiate reference:(Datatypes.pair) in
   List.flat_map (fun (id, b, _) =>
     match b with
-    | Some b => let b := uncast b in (match is_app pr 4 b with Some _ => [(id, b)] | None => [] end)
+    | Some b => let b := uncast b in (match Names.is_dpair b with Some _ => [(id, b)] | None => [] end)
     | None => []
     end) (local_hyps ()).
+
+(** The number of arguments of a function that is its last one, the
+    instance it is given ([lawful_subst H], [lawful_subst_on H], …;
+    set below): [0] for any other head. *)
+Ltac2 mutable inst_wrapper : constr -> int := fun _ => 0.
+
+(** [b] (a constant's body) at [args], down to the instance a wrapper is
+    given ([inst_wrapper]): only that is substituted, not the
+    wrapper's other arguments (the syntax's tuples, the laws). *)
+Ltac2 body_at (b : constr) (args : constr array) : constr :=
+  let (m, p) := Names.strip_lams 0 b in
+  let k := Array.length args in
+  if Int.le m k then
+    let p := (let (ph, pa) := Names.split_app p in
+              let w := inst_wrapper ph in
+              if (if Int.lt 0 w then Int.equal (Array.length pa) w else false) then Array.get pa (Int.sub w 1) else p) in
+    let p := Constr.Unsafe.substnl (List.rev (Array.to_list (Array.sub args 0 m))) 0 p in
+    if Int.equal m k then p else Names.app p (Array.to_list (Array.sub args m (Int.sub k m)))
+  else Std.eval_cbv RedFlags.beta (Names.app b (Array.to_list args)).
 
 (** The instance [s], unfolded down to [h] at [k] arguments: its
     arguments. *)
@@ -460,8 +477,9 @@ Ltac2 rec inst_args (h : constr) (k : int) (s : constr) : constr array option :=
       let (hd, args) := Names.split_app s in
       match Constr.Unsafe.kind hd with
       | Constr.Unsafe.Constant c _ =>
-          inst_args h k (Std.eval_cbv RedFlags.beta
-                           (Names.app (Std.eval_unfold [(Std.ConstRef c, Std.AllOccurrences)] hd) (Array.to_list args)))
+          let w := inst_wrapper hd in
+          if (if Int.lt 0 w then Int.equal (Array.length args) w else false) then inst_args h k (Array.get args (Int.sub w 1))
+          else inst_args h k (body_at (Std.eval_unfold [(Std.ConstRef c, Std.AllOccurrences)] hd) args)
       | Constr.Unsafe.Var id =>
           (* a derived instance bound for the pass ([hoist]) *)
           (match List.find_opt (fun (i, _, _) => Ident.equal i id) (local_hyps ()) with
@@ -930,7 +948,7 @@ Ltac2 derive_subst_on_from (hh : constr) (hgo : constr option) (a : constr) (t :
       let rec unify_all c :=
         match is_app (c_cons ()) 3 c with
         | Some y =>
-            let (x, z) := match is_app (Env.instantiate reference:(Datatypes.pair)) 4 (Array.get y 1) with
+            let (x, z) := match Names.is_dpair (Array.get y 1) with
                           | Some q => (Array.get q 2, Array.get q 3) | None => fail_d () end in
             (if Constr.equal x z then () else
              match Control.case (fun () => Std.unify x z) with Val _ => () | Err _ => fail_d () end);
@@ -968,6 +986,11 @@ Definition lawful_subst_on_fam {n} {sig : list (fam n)} {ks cs} (H : Lawful sig 
     {G : fam n} {kG : klt sig G} (HG : kl_laws sig ks cs G kG)
     {A : nat -> Type} {tvA : forall K, var K -> A K} {SA : Subst A tvA} {T : nat -> Type}
     {I : SubstOnFamFrom H HG A SA T} : @SubstOn A tvA SA T := I.
+
+Ltac2 Set inst_wrapper := fun h =>
+  if Constr.equal h constr:(@lawful_subst) then 8
+  else if Constr.equal h constr:(@lawful_subst_on) then 10
+  else if Constr.equal h constr:(@lawful_subst_on_fam) then 13 else 0.
 
 Ltac2 subst_from_tac () :=
   match Constr.Unsafe.kind (Control.goal ()) with
@@ -2642,10 +2665,9 @@ Ltac2 hoist_tuples (fs : (constr * constr * syn option) option) : ident list * (
       let s := match y with Some s => Some s | None => syn_find n sig end in
       (match s with
        | Some s =>
-           let pr := Env.instantiate reference:(Datatypes.pair) in
            let used := Ref.ref (Fresh.Free.of_goal ()) in
            let bind base t ty :=
-             match is_app pr 4 t with
+             match Names.is_dpair t with
              | Some _ =>
                  if Constr.Unsafe.is_closed t then
                    let id := Fresh.fresh (used.(contents)) base in
