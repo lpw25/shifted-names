@@ -207,12 +207,18 @@ Ltac2 rec list_of_vec (v : constr) : constr list option :=
 Ltac2 rec nat_of_int (n : int) : constr :=
   if Int.equal n 0 then (c_O ()) else Names.app (c_S ()) [nat_of_int (Int.sub n 1)].
 
-Ltac2 rec int_of_nat (c : constr) : int option :=
-  if Constr.equal c (c_O ()) then Some 0 else
-  match is_app (c_S ()) 1 c with
-  | Some a => match int_of_nat (Array.get a 0) with Some k => Some (Int.add k 1) | None => None end
-  | None => None
-  end.
+Ltac2 int_of_nat (c : constr) : int option :=
+  (* the constants fetched once: each global call costs *)
+  let s := c_S () in
+  let o := c_O () in
+  let rec go c acc :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App f a =>
+        if Constr.equal f s then (if Int.equal (Array.length a) 1 then go (Array.get a 0) (Int.add acc 1) else None) else None
+    | Constr.Unsafe.Constructor _ _ => if Constr.equal c o then Some acc else None
+    | _ => None
+    end in
+  go c 0.
 
 Ltac2 rec build_vec (xs : constr list) : constr :=
   match xs with
@@ -281,12 +287,18 @@ Ltac2 rec uncast (c : constr) : constr :=
 Ltac2 kl_of (ks : constr) (i : int) : constr option := nth_pair (unfold_const ks) i.
 Ltac2 fam_of (sig : constr) (i : int) : constr option := nth_list (unfold_const sig) i.
 
-Ltac2 rec list_of_nats (c : constr) : int list option :=
-  match is_app (c_cons ()) 3 c with
-  | Some a => match int_of_nat (Array.get a 1), list_of_nats (Array.get a 2) with
-              | Some k, Some r => Some (k :: r) | _, _ => None end
-  | None => if Constr.equal c (Names.app (c_nil ()) [c_nat ()]) then Some [] else None
-  end.
+Ltac2 list_of_nats (c : constr) : int list option :=
+  let cons := c_cons () in
+  let rec go c :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App f a =>
+        if (if Constr.equal f cons then Int.equal (Array.length a) 3 else false) then
+          match int_of_nat (Array.get a 1), go (Array.get a 2) with
+          | Some k, Some r => Some (k :: r) | _, _ => None end
+        else if Constr.equal c (Names.app (c_nil ()) [c_nat ()]) then Some [] else None
+    | _ => None
+    end in
+  go c.
 
 (** A family's mask: read from the indices it is made with ([mkfam]),
     else computed. *)
@@ -827,29 +839,139 @@ Ltac2 read_sort_in (syn : (constr * constr * constr * constr * constr) option) (
 
 Ltac2 read_sort (body : constr) := read_sort_in None body.
 
-Ltac2 derive_subst () :=
-  lazy_match! goal with
-  | [ |- @NamesLaws.Subst ?t ?tvg ] =>
-      let (n, sig, ks, cs, hh, gi, mask, args) := read_sort (eta_body t) in
-      let nint := match int_of_nat n with Some k => k | None => fail_d () end in
-      let bol := List.init nint (fun s =>
-                  if Int.equal s gi then (c_O ())
-                  else if nth_bool mask s then List.nth args (cnt_before mask s) else (c_O ())) in
-      let bo := build_vec bol in
-      let tvu := user_tv cs mask gi bol in
-      let gi := nat_of_int gi in
-      Std.unify tvg tvu;
-      Std.exact_no_check (Names.app constr:(@syn_subst_) [n; sig; ks; cs; hh; gi; constr:(stt); bo])
+(** A sort's own family's scopes [Bo] read off its arguments [l] (in
+    the order of the sorts it has, [t]), [0] at the sorts it has not. *)
+Fixpoint bo_of (t : list bool) (n : nat) (l : list nat) : vec n :=
+  match n with
+  | 0 => tt
+  | S n => if hd t then pair (List.hd 0 l) (bo_of (tl t) n (List.tl l)) else pair 0 (bo_of (tl t) n l)
   end.
 
+(** The syntax whose families include [h]: the one declared last when
+    it does (a search for [Syn] alone is cheap), else the one that has. *)
+Ltac2 syn_by_head (h : constr) :=
+  let last := match Control.case (fun () => constr:(_ : Syn _ _ _)) with
+              | Val (s, _) =>
+                  let s := uncast s in
+                  let (_, ta) := Names.split_app (Constr.type s) in
+                  (match head_index (Array.get ta 1) h with
+                   | Some o => Some (Array.get ta 0, Array.get ta 1, Array.get ta 2, Array.get ta 3, s, o)
+                   | None => None end)
+              | Err _ => None end in
+  match last with
+  | Some x => x
+  | None =>
+      let s := match Control.case (fun () => constr:(_ : SynHas $h _ _ _)) with
+               | Val (s, _) => uncast s | Err _ => fail_d () end in
+      let (_, ta) := Names.split_app (Constr.type s) in
+      let sig := Array.get ta 3 in
+      (Array.get ta 2, sig, Array.get ta 4, Array.get ta 5,
+       (match is_app constr:(@syn_has_i) 8 s with Some y => Array.get y 6 | None => s end),
+       (match head_index sig h with Some o => o | None => fail_d () end))
+  end.
+
+(** The arguments [args] of sort [gi]'s family, its scope varying
+    ([Rel 1]): the scopes [Bo] and the user's variable constructor, by
+    one reduction (reading the family's mask in Ltac2 costs more), and
+    the arguments checked: as many as the family's sorts, the varying
+    one at [gi]'s. *)
+Ltac2 sort_info (n : constr) (sig : constr) (cs : constr) (gi : constr) (args : constr array) : constr * constr :=
+  let nat := c_nat () in
+  let pr := c_pair () in
+  let rel i := Constr.Unsafe.make (Constr.Unsafe.Rel i) in
+  let t := Names.app (Env.instantiate reference:(f_mask)) [n; Names.app (Env.instantiate reference:(fnth)) [n; sig; gi]] in
+  let l := Array.fold_right (fun a acc => Names.app (c_cons ()) [nat; lower a; acc]) args (Names.app (c_nil ()) [nat]) in
+  let bo := Names.app (Env.instantiate reference:(bo_of)) [t; n; l] in
+  let tv := Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make (Some @k) nat)
+              (Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make (Some @v) (Names.app constr:(var) [rel 1]))
+                 (Names.app (Env.instantiate reference:(cget))
+                    [n; sig; c_O (); gi; cs;
+                     Names.app (Env.instantiate reference:(restr)) [t; n; Names.app (Env.instantiate reference:(upd)) [n; gi; rel 2; bo]];
+                     rel 1])))) in
+  let cnt := Env.instantiate reference:(cnt) in
+  (* reduced together, an ill-typed tuple: nothing checks its type *)
+  let r := Std.eval_lazy RedFlags.all
+             (Names.app pr [nat; nat; bo; Names.app pr [nat; nat; Names.app cnt [t; gi]; Names.app pr [nat; nat; Names.app cnt [t; n]; tv]]]) in
+  match is_app pr 4 r with
+  | Some y =>
+      (match is_app pr 4 (Array.get y 3) with
+       | Some z =>
+           (match is_app pr 4 (Array.get z 3) with
+            | Some w =>
+                let p := match int_of_nat (Array.get z 2) with Some k => k | None => fail_d () end in
+                let c := match int_of_nat (Array.get w 2) with Some k => k | None => fail_d () end in
+                let ok := if Int.equal c (Array.length args) then
+                            let rec go j := if Int.equal j c then true else
+                              if (if Int.equal j p then Constr.equal (Array.get args j) (rel 1)
+                                  else Constr.Unsafe.noccurn 1 (Array.get args j)) then go (Int.add j 1) else false in
+                            go 0
+                          else false in
+                if ok then
+                  let tv := Array.get w 3 in
+                  (Array.get y 2, match tv_eta tv with Some r => r | None => tv end)
+                else fail_d ()
+            | None => fail_d () end)
+       | None => fail_d () end)
+  | None => fail_d ()
+  end.
+
+Ltac2 derive_subst () :=
+  match Constr.Unsafe.kind (Control.goal ()) with
+  | Constr.Unsafe.App _ ga =>
+      let (h, args) := Names.split_app (eta_body (Array.get ga 0)) in
+      let (n, sig, ks, cs, hh, o) := syn_by_head h in
+      let gi := nat_of_int o in
+      let (bo, tvu) := sort_info n sig cs gi args in
+      Std.unify (Array.get ga 1) tvu;
+      Std.exact_no_check (Names.app constr:(@syn_subst_) [n; sig; ks; cs; hh; gi; constr:(stt); bo])
+  | _ => fail_d ()
+  end.
+
+(** The scopes [G]'s sorts other than [gi] and [A]'s ([ta]) are at,
+    read off its arguments [l] (in the order of [G]'s sorts, [tg]); [0]
+    at the rest. *)
+Fixpoint kg_of (tg ta : list bool) (n gi o : nat) (l : list nat) : vec (cnt tg n) :=
+  match n return vec (cnt tg n) with
+  | 0 => tt
+  | S n =>
+      match hd tg as b return vec (if b then S (cnt (tl tg) n) else cnt (tl tg) n) with
+      | true => pair (if (Nat.eqb gi o || hd ta)%bool then 0 else List.hd 0 l) (kg_of (tl tg) (tl ta) n gi (S o) (List.tl l))
+      | false => kg_of (tl tg) (tl ta) n gi (S o) l
+      end
+  end.
+
+(** The scopes both [A] (at [B]) and [G] (its arguments [l]) have,
+    other than [gi]'s: pairs to be the same. *)
+Fixpoint shared (ta tg : list bool) (n gi o : nat) : vec n -> list nat -> list (nat * nat) :=
+  match n return vec n -> list nat -> list (nat * nat) with
+  | 0 => fun _ _ => nil
+  | S n => fun B l =>
+      let r := shared (tl ta) (tl tg) n gi (S o) (second B) (if hd tg then List.tl l else l) in
+      if (hd ta && hd tg && negb (Nat.eqb gi o))%bool then (first B, List.hd 0 l) :: r else r
+  end.
+
+(** Sort [gi]'s substitution (the syntax's, its payloads at [bo]) on
+    the family [T]: [G], its function [kG] and its laws, then by one
+    reduction the scopes of [A] and of [G] the instance takes, the
+    scopes they share (made the same) and [G]'s arguments checked. *)
 Ltac2 derive_subst_on () :=
-  lazy_match! goal with
-  | [ |- @NamesLaws.SubstOn ?a _ ?sa ?t ] =>
-      (* the syntax: the derived substitution's, else found *)
-      let syn := match is_app constr:(@syn_subst_) 8 sa with
-                 | Some y => Some (Array.get y 0, Array.get y 1, Array.get y 2, Array.get y 3, Array.get y 4)
-                 | None => None end in
-      let (n, sig, ks, cs, hh, gi, ma, aa) := read_sort_in syn (eta_body a) in
+  match Constr.Unsafe.kind (Control.goal ()) with
+  | Constr.Unsafe.App _ ga =>
+      let a := Array.get ga 0 in
+      let sa := Array.get ga 2 in
+      let t := Array.get ga 3 in
+      (* the syntax and [A]'s scopes: from the derived substitution,
+         else found *)
+      let (n, sig, ks, cs, hh, gi, bo) :=
+        match is_app constr:(@syn_subst_) 8 sa with
+        | Some y => (Array.get y 0, Array.get y 1, Array.get y 2, Array.get y 3, Array.get y 4, Array.get y 5, Array.get y 7)
+        | None =>
+            let (h, aargs) := Names.split_app (eta_body a) in
+            let (n, sig, ks, cs, hh, o) := syn_by_head h in
+            let gi := nat_of_int o in
+            let (bo, _) := sort_info n sig cs gi aargs in
+            (n, sig, ks, cs, hh, gi, bo)
+        end in
       let (h, targs) := Names.split_app (eta_body t) in
       (* the family: the syntax's (its laws the syntax's), else one with
          its laws declared *)
@@ -870,21 +992,47 @@ Ltac2 derive_subst_on () :=
              | Err _ => fail_d ()
              end)
         end in
-      let mg := mask_of g in
-      let ag := fam_args mg gi (Array.to_list targs) in
-      let nint := match int_of_nat n with Some k => k | None => fail_d () end in
-      let pick m xs s := List.nth xs (cnt_before m s) in
-      let sorts m := List.filter (fun s => nth_bool m s) (List.init nint (fun s => s)) in
-      let bi := build_vec (List.map (fun s => if Int.equal s gi then (c_O ()) else pick ma aa s) (sorts ma)) in
-      (* a scope both have is [A]'s: the two unified *)
-      let kgv := build_vec (List.map (fun s =>
-                   if Int.equal s gi then (c_O ())
-                   else if nth_bool ma s then
-                     (match Control.case (fun () => Std.unify (pick ma aa s) (pick mg ag s)) with
-                      | Val _ => (c_O ()) | Err _ => fail_d () end)
-                   else pick mg ag s) (sorts mg)) in
-      let gi := nat_of_int gi in
+      let nat := c_nat () in
+      let pr := c_pair () in
+      let rel i := Constr.Unsafe.make (Constr.Unsafe.Rel i) in
+      let fmask := Env.instantiate reference:(f_mask) in
+      let ta := Names.app fmask [n; Names.app (Env.instantiate reference:(fnth)) [n; sig; gi]] in
+      let tg := Names.app fmask [n; g] in
+      let l := Array.fold_right (fun x acc => Names.app (c_cons ()) [nat; lower x; acc]) targs (Names.app (c_nil ()) [nat]) in
+      let cnt := Env.instantiate reference:(cnt) in
+      let r := Std.eval_lazy RedFlags.all
+                 (Names.app pr [nat; nat; Names.app (Env.instantiate reference:(restr)) [ta; n; bo];
+                  Names.app pr [nat; nat; Names.app (Env.instantiate reference:(kg_of)) [tg; ta; n; gi; c_O (); l];
+                   Names.app pr [nat; nat; Names.app (Env.instantiate reference:(shared)) [ta; tg; n; gi; c_O (); bo; l];
+                    Names.app pr [nat; nat; Names.app cnt [tg; gi]; Names.app cnt [tg; n]]]]]) in
+      let get4 c := match is_app pr 4 c with Some y => (Array.get y 2, Array.get y 3) | None => fail_d () end in
+      let (bi, r) := get4 r in
+      let (kgv, r) := get4 r in
+      let (sh, r) := get4 r in
+      let (pc, cc) := get4 r in
+      let p := match int_of_nat pc with Some k => k | None => fail_d () end in
+      let c := match int_of_nat cc with Some k => k | None => fail_d () end in
+      let ok := if Int.equal c (Array.length targs) then
+                  let rec go j := if Int.equal j c then true else
+                    if (if Int.equal j p then Constr.equal (Array.get targs j) (rel 1)
+                        else Constr.Unsafe.noccurn 1 (Array.get targs j)) then go (Int.add j 1) else false in
+                  go 0
+                else false in
+      if ok then () else fail_d ();
+      (* a scope both have is [A]'s *)
+      let rec unify_all c :=
+        match is_app (c_cons ()) 3 c with
+        | Some y =>
+            let (x, z) := match is_app (Env.instantiate reference:(Datatypes.pair)) 4 (Array.get y 1) with
+                          | Some q => (Array.get q 2, Array.get q 3) | None => fail_d () end in
+            (if Constr.equal x z then () else
+             match Control.case (fun () => Std.unify x z) with Val _ => () | Err _ => fail_d () end);
+            unify_all (Array.get y 2)
+        | None => ()
+        end in
+      unify_all sh;
       Std.exact_no_check (Names.app constr:(@syn_subst_on_) [n; sig; ks; cs; hh; gi; constr:(stt); bi; g; kg; hg; kgv])
+  | _ => fail_d ()
   end.
 
 Ltac derive_subst_l := ltac2:(derive_subst ()).

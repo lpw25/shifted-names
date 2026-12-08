@@ -66,27 +66,36 @@ two alternating. It prints the median milliseconds per substitution.
 ## Figures
 
 `run.sh S FAM 5 160`, milliseconds per substitution (median of three
-runs):
+runs), the instances named, and found by search before and after the
+derivation was made leaner:
 
-| | named | searched |
-|---|---|---|
-| `S=1 OWN` | 0.12 | 0.85 |
-| `S=2 OWN` | 0.20 | 1.32 |
-| `S=2 ON` | 0.33 | 2.27 |
-| `S=3 OWN` | 0.15 | 1.65 |
-| `S=3 ON` | 0.42 | 2.80 |
-| `S=3 MIX` | 0.29 | 2.42 |
-| `S=4 OWN` | 0.19 | 2.31 |
-| `S=4 ON` | 0.51 | 3.45 |
+| | named | searched, before | searched |
+|---|---|---|---|
+| `S=1 OWN` | 0.11 | 1.14 | 0.73 |
+| `S=2 OWN` | 0.19 | 1.23 | 0.99 |
+| `S=2 ON` | 0.30 | 2.56 | 1.79 |
+| `S=3 OWN` | 0.16 | 1.82 | 1.18 |
+| `S=3 ON` | 0.44 | 2.88 | 2.21 |
+| `S=3 MIX` | 0.31 | 2.67 | 1.62 |
+| `S=4 OWN` | 0.16 | 2.61 | 1.44 |
+| `S=4 ON` | 0.49 | 3.74 | 2.60 |
 
 The cost is per substitution, the same at `n = 10, 40, 160`: each
-occurrence runs its own search. It grows with the number of sorts, by
-about 0.5 ms a sort. Of a search (`S = 3`, `OWN`, about 1.5 ms alone)
-the kernel's check of the definition is little (0.2 ms of the 1.65); a
-hint that builds the same instance with nothing to compute takes
-0.4 ms. The rest is the derivation's own work in Ltac2: finding the
-syntax with the family's head, reading the sort's mask and the scopes,
-and the user's variable constructor, mostly interpreter and garbage
-collector time spread over many small steps rather than one costly one.
-Ltac2 has no state kept between commands, so nothing can be cached from
-one statement to the next.
+occurrence runs its own search, and type class resolution keeps nothing
+from one search to the next (nor can Ltac2, which has no state between
+commands). It grows with the number of sorts. The kernel's check of
+the definitions is negligible: the time is elaboration.
+
+A search is a hint running Ltac2 (`derive_subst`, `derive_subst_on` in
+`Core/SingleNames.v`). Running a hint costs little: one that returns a
+fixed term takes 0.14 ms a search, a named instance 0.12. What costs is
+the work in it, which the Ltac2 interpreter makes dear: a few
+microseconds for each call, a list or array built, a term node made,
+and more in a statement's elaboration than alone. So the derivation
+does as little in Ltac2 as it can: it finds the syntax (a search for
+`Syn`, the one declared last tried first), the sort by the family's
+head, and leaves the rest (the scopes, the shared ones, the user's
+variable constructor, the checks of the family's arguments) to one
+reduction, which runs natively. In a statement (`S = 3`, `OWN`), the
+search for `Syn` is still about 0.45 ms of the 1.2 and the reduction
+0.5.
