@@ -50,3 +50,43 @@ in a small cache, which took 400 singletons from 10.8 s to 8.95 s.
 `names/run.sh FAMILY N...` times `names` (tactic, then `Qed`) on
 generated goals; `docs/names.md` describes the families and has the
 current figures.
+
+# Timing the instance search
+
+`search/run.sh S FAM R n...` times elaborating statements whose
+substitutions' instances are derived by type class search from the
+syntax's laws, against the same statements with every instance named
+(`Instance … := _.`). The syntax (`search/gen.py`) has `S` sorts in a
+chain, sort `i`'s family having the scopes of sorts `0..i` (System F is
+`S = 2`). Each of `R` definitions applies `n` substitutions to a
+variable: `OWN` the last sort's own (`Subst`), `ON` sort 0's in the last
+sort's family (`SubstOn`, which also finds sort 0's `Subst`), `MIX` the
+two alternating. It prints the median milliseconds per substitution.
+
+## Figures
+
+`run.sh S FAM 5 160`, milliseconds per substitution (median of three
+runs):
+
+| | named | searched |
+|---|---|---|
+| `S=1 OWN` | 0.12 | 0.85 |
+| `S=2 OWN` | 0.20 | 1.32 |
+| `S=2 ON` | 0.33 | 2.27 |
+| `S=3 OWN` | 0.15 | 1.65 |
+| `S=3 ON` | 0.42 | 2.80 |
+| `S=3 MIX` | 0.29 | 2.42 |
+| `S=4 OWN` | 0.19 | 2.31 |
+| `S=4 ON` | 0.51 | 3.45 |
+
+The cost is per substitution, the same at `n = 10, 40, 160`: each
+occurrence runs its own search. It grows with the number of sorts, by
+about 0.5 ms a sort. Of a search (`S = 3`, `OWN`, about 1.5 ms alone)
+the kernel's check of the definition is little (0.2 ms of the 1.65); a
+hint that builds the same instance with nothing to compute takes
+0.4 ms. The rest is the derivation's own work in Ltac2: finding the
+syntax with the family's head, reading the sort's mask and the scopes,
+and the user's variable constructor, mostly interpreter and garbage
+collector time spread over many small steps rather than one costly one.
+Ltac2 has no state kept between commands, so nothing can be cached from
+one statement to the next.

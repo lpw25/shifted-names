@@ -534,20 +534,21 @@ Ltac2 tv_eta (t : constr) : constr option :=
   let r := eta t in
   match Constr.Unsafe.kind r with Constr.Unsafe.Lambda _ _ => None | _ => Some r end.
 
-Ltac2 user_tv (n : constr) (sig : constr) (cs : constr) (gi : int) (bo : constr) : constr :=
-  match nth_pair (unfold_const cs) gi, fam_of sig gi with
-  | Some c, Some f =>
-      (* [fun k v => c (restr (f_mask f) n (upd n gi k bo)) v], built
-         as is (elaborating it costs more than computing it) *)
+Ltac2 user_tv (cs : constr) (mask : bool list) (gi : int) (bo : constr list) : constr :=
+  match nth_pair (unfold_const cs) gi with
+  | Some c =>
+      (* [fun k v => c K v], [K] the family's scopes written out: [k]
+         at sort [gi], [bo]'s elsewhere (reducing [restr] and [upd]
+         instead costs ten times more) *)
       let rel i := Constr.Unsafe.make (Constr.Unsafe.Rel i) in
-      let idx := Names.app constr:(@restr)
-                   [Names.app constr:(@f_mask) [n; f]; n; Names.app constr:(@upd) [n; nat_of_int gi; rel 2; bo]] in
+      let idx := build_vec (List.concat (List.mapi (fun s b =>
+                   if nth_bool mask s then [if Int.equal s gi then rel 2 else b] else []) bo)) in
       let t := Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make (Some @k) (c_nat ()))
                  (Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make (Some @v) (Names.app constr:(var) [rel 1]))
                     (Names.app c [idx; rel 1])))) in
-      let t := Std.eval_cbv RedFlags.all t in
+      let t := Std.eval_lazy RedFlags.all t in
       (match tv_eta t with Some r => r | None => t end)
-  | _, _ => fail_d ()
+  | None => fail_d ()
   end.
 
 Ltac2 derived_arity (h : constr) : int :=
@@ -800,11 +801,25 @@ Ltac2 read_sort_in (syn : (constr * constr * constr * constr * constr) option) (
     match syn with
     | Some x => x
     | None =>
-        let s := match Control.case (fun () => constr:(_ : SynHas $h _ _ _)) with
-                 | Val (s, _) => uncast s | Err _ => fail_d () end in
-        let (_, ta) := Names.split_app (Constr.type s) in
-        (Array.get ta 2, Array.get ta 3, Array.get ta 4, Array.get ta 5,
-         match is_app constr:(@syn_has_i) 8 s with Some y => Array.get y 6 | None => s end)
+        (* the syntax declared last, when its families include [h]
+           (a search for [Syn] alone is cheap), else the one that has *)
+        let last := match Control.case (fun () => constr:(_ : Syn _ _ _)) with
+                    | Val (s, _) =>
+                        let s := uncast s in
+                        let (_, ta) := Names.split_app (Constr.type s) in
+                        (match head_index (Array.get ta 1) h with
+                         | Some _ => Some (Array.get ta 0, Array.get ta 1, Array.get ta 2, Array.get ta 3, s)
+                         | None => None end)
+                    | Err _ => None end in
+        match last with
+        | Some x => x
+        | None =>
+            let s := match Control.case (fun () => constr:(_ : SynHas $h _ _ _)) with
+                     | Val (s, _) => uncast s | Err _ => fail_d () end in
+            let (_, ta) := Names.split_app (Constr.type s) in
+            (Array.get ta 2, Array.get ta 3, Array.get ta 4, Array.get ta 5,
+             match is_app constr:(@syn_has_i) 8 s with Some y => Array.get y 6 | None => s end)
+        end
     end in
   let o := match head_index sig h with Some o => o | None => fail_d () end in
   let mask := mask_of (match fam_of sig o with Some f => f | None => fail_d () end) in
@@ -817,10 +832,11 @@ Ltac2 derive_subst () :=
   | [ |- @NamesLaws.Subst ?t ?tvg ] =>
       let (n, sig, ks, cs, hh, gi, mask, args) := read_sort (eta_body t) in
       let nint := match int_of_nat n with Some k => k | None => fail_d () end in
-      let bo := build_vec (List.init nint (fun s =>
+      let bol := List.init nint (fun s =>
                   if Int.equal s gi then (c_O ())
-                  else if nth_bool mask s then List.nth args (cnt_before mask s) else (c_O ()))) in
-      let tvu := user_tv n sig cs gi bo in
+                  else if nth_bool mask s then List.nth args (cnt_before mask s) else (c_O ())) in
+      let bo := build_vec bol in
+      let tvu := user_tv cs mask gi bol in
       let gi := nat_of_int gi in
       Std.unify tvg tvu;
       Std.exact_no_check (Names.app constr:(@syn_subst_) [n; sig; ks; cs; hh; gi; constr:(stt); bo])
