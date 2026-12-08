@@ -915,17 +915,31 @@ Ltac2 sort_info (n : constr) (sig : constr) (cs : constr) (gi : constr) (args : 
   | None => fail_d ()
   end.
 
-Ltac2 derive_subst () :=
+(** The syntax of the laws [hh] given, else found; the sort with head
+    [h]. *)
+Ltac2 syn_with (known : constr option) (h : constr) :=
+  match known with
+  | Some hh =>
+      let (_, ta) := Names.split_app (Constr.type hh) in
+      let sig := Array.get ta 1 in
+      (Array.get ta 0, sig, Array.get ta 2, Array.get ta 3, hh,
+       match head_index sig h with Some o => o | None => fail_d () end)
+  | None => syn_by_head h
+  end.
+
+Ltac2 derive_subst_with (known : constr option) :=
   match Constr.Unsafe.kind (Control.goal ()) with
   | Constr.Unsafe.App _ ga =>
       let (h, args) := Names.split_app (eta_body (Array.get ga 0)) in
-      let (n, sig, ks, cs, hh, o) := syn_by_head h in
+      let (n, sig, ks, cs, hh, o) := syn_with known h in
       let gi := nat_of_int o in
       let (bo, tvu) := sort_info n sig cs gi args in
       Std.unify (Array.get ga 1) tvu;
       Std.exact_no_check (Names.app constr:(@syn_subst_) [n; sig; ks; cs; hh; gi; constr:(stt); bo])
   | _ => fail_d ()
   end.
+
+Ltac2 derive_subst () := derive_subst_with None.
 
 (** The scopes [G]'s sorts other than [gi] and [A]'s ([ta]) are at,
     read off its arguments [l] (in the order of [G]'s sorts, [tg]); [0]
@@ -954,7 +968,7 @@ Fixpoint shared (ta tg : list bool) (n gi o : nat) : vec n -> list nat -> list (
     the family [T]: [G], its function [kG] and its laws, then by one
     reduction the scopes of [A] and of [G] the instance takes, the
     scopes they share (made the same) and [G]'s arguments checked. *)
-Ltac2 derive_subst_on () :=
+Ltac2 derive_subst_on_with (known : constr option) :=
   match Constr.Unsafe.kind (Control.goal ()) with
   | Constr.Unsafe.App _ ga =>
       let a := Array.get ga 0 in
@@ -967,7 +981,7 @@ Ltac2 derive_subst_on () :=
         | Some y => (Array.get y 0, Array.get y 1, Array.get y 2, Array.get y 3, Array.get y 4, Array.get y 5, Array.get y 7)
         | None =>
             let (h, aargs) := Names.split_app (eta_body a) in
-            let (n, sig, ks, cs, hh, o) := syn_by_head h in
+            let (n, sig, ks, cs, hh, o) := syn_with known h in
             let gi := nat_of_int o in
             let (bo, _) := sort_info n sig cs gi aargs in
             (n, sig, ks, cs, hh, gi, bo)
@@ -1034,6 +1048,96 @@ Ltac2 derive_subst_on () :=
       Std.exact_no_check (Names.app constr:(@syn_subst_on_) [n; sig; ks; cs; hh; gi; constr:(stt); bi; g; kg; hg; kgv])
   | _ => fail_d ()
   end.
+
+Ltac2 derive_subst_on () := derive_subst_on_with None.
+
+(** ** Laws and instances declared
+
+    [laws (f, .., g)] is the statement of the laws of the syntax whose
+    Kleisli functions are [f, .., g], one a sort, in the sorts' order: the
+    syntax ([sig]) read off their types, the variables' constructors off
+    their variable cases ([at_var]).  [from H] is, as the body of an
+    instance of [Subst T _] or [SubstOn A T], that substitution, from
+    the laws [H]:
+
+    [Lemma sysF_laws : laws (kl_ty, kl_tm).  Proof. kleisli_syntax. Qed.]
+    [Instance tm_subst K : Subst (tm K) _ := from sysF_laws.] *)
+
+(** The constructor [fun K v => c v] a sort's function applies at its
+    variables. *)
+Ltac2 ctor_in (kl : constr) : constr :=
+  let va := Env.instantiate reference:(var_at) in
+  let found := Ref.ref None in
+  let rec go c :=
+    match Ref.get found with
+    | Some _ => c
+    | None =>
+        (match is_app va 10 c with
+         | Some y => (if Constr.Unsafe.is_closed (Array.get y 8) then Ref.set found (Some (Array.get y 8)) else ()); c
+         | None => Constr.Unsafe.map go c
+         end)
+    end in
+  let _ := go (unfold_const kl) in
+  match Ref.get found with
+  | Some c => c
+  | None => Control.throw (Tactic_failure (Some (Message.concat (Message.of_string "laws: no variable case (at_var) in ") (Message.of_constr kl))))
+  end.
+
+Ltac2 laws_type (ks : preterm) : constr :=
+  (* the functions, a tuple [(f, g, h)]: [((f, g), h)] *)
+  let k0 := Constr.pretype ks in
+  let tpair := Env.instantiate reference:(Datatypes.pair) in
+  let rec fns c acc :=
+    match is_app tpair 4 c with
+    | Some y => fns (Array.get y 2) (Array.get y 3 :: acc)
+    | None => c :: acc
+    end in
+  let fl := fns k0 [] in
+  let f0 := List.hd fl in
+  (* the syntax: the type of the first function's substitution *)
+  let rec dom t i :=
+    match Constr.Unsafe.kind t with
+    | Constr.Unsafe.Prod b r => if Int.equal i 0 then Constr.Binder.type b else dom r (Int.sub i 1)
+    | _ => fail_d ()
+    end in
+  let (n, sig) := match is_app (Env.instantiate reference:(subm)) 6 (dom (Constr.type f0) 3) with
+                  | Some y => (Array.get y 0, Array.get y 1)
+                  | None => Control.throw (Tactic_failure (Some (Message.of_string "laws: not a syntax's Kleisli functions")))
+                  end in
+  (* typed as the library has them: [klt sig F] *)
+  let rec kst fs o :=
+    match fs with
+    | [] => constr:(tt)
+    | f :: r =>
+        let fam := match fam_of sig o with Some x => x | None => fail_d () end in
+        let r := kst r (Int.add o 1) in
+        constr:(@pair (@klt $n $sig $fam) _ $f $r)
+    end in
+  let ks := kst fl 0 in
+  (* the constructors, in the sorts' order *)
+  let rec ctors c o :=
+    match is_app (c_pair ()) 4 c with
+    | Some y =>
+        let f := match fam_of sig o with Some f => f | None => fail_d () end in
+        let oo := nat_of_int o in
+        let r := ctors (Array.get y 3) (Int.add o 1) in
+        let ct := ctor_in (Array.get y 2) in
+        constr:(@pair (@ctor $n $f $oo) _ $ct $r)
+    | None => constr:(tt)
+    end in
+  let cs := ctors ks 0 in
+  constr:(@Syn $n $sig $ks $cs).
+
+Notation laws ks := ltac2:(Control.refine (fun () => laws_type ks)) (only parsing).
+
+Notation from lw :=
+  ltac2:(let hh := Constr.pretype lw in
+         match Constr.Unsafe.kind (Control.goal ()) with
+         | Constr.Unsafe.App c _ =>
+             if Constr.equal c (Env.instantiate reference:(NamesLaws.Subst)) then derive_subst_with (Some hh)
+             else derive_subst_on_with (Some hh)
+         | _ => fail_d ()
+         end) (only parsing).
 
 Ltac derive_subst_l := ltac2:(derive_subst ()).
 Ltac derive_subst_on_l := ltac2:(derive_subst_on ()).
