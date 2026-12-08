@@ -52,14 +52,14 @@ goal, and its output needs nothing from the steps before it.
    (`Names.reader`; `SingleNames.read_sub`). At a subterm, the reader
    says which node it is, `csubst L a t` with the syntax's law `L`
    (`Names.SubstLaw`, the library's `subst_law`, from the syntax's
-   `Syn` laws read off the user's instances) or `fsubst FL a t` for another family with its law
+   `Lawful` laws read off the user's instances) or `fsubst FL a t` for another family with its law
    `FL` (`Names.FamLaw`: `fl_rel`, `fl_id`, `fl_comp`; the library's
    `gfam_law`), and why it is that node:
    - the user's function along `asub` or `gsub` is its node by
      conversion, at the function's own family; so is a sort's declared
-     substitution `subst a t` (`NamesLaws.Subst`, an instance derived
-     from `Syn` as `syn_subst`) or `subst_on a t` on another family
-     (`NamesLaws.SubstOn`, derived as `syn_subst_on`), read as the function
+     substitution `subst a t` (`NamesLaws.Subst`, an instance from the
+     laws, `lawful_subst`) or `subst_on a t` on another family
+     (`NamesLaws.SubstOn`, `lawful_subst_on`), read as the function
      along `asub` or `gsub` its instance unfolds to;
    - a variable of a passive sort under one is the variable;
    - what `cbn` leaves under binders (the function along `up`s of a
@@ -162,8 +162,8 @@ goal, and its output needs nothing from the steps before it.
    own) at the match's `N M a t`; `change` finds the matches and checks
    the conversion itself. A node `fsubst FL a t` goes back to the
    family's substitution the same way. For the core's laws, the body
-   has the `Syn` tuple's function and the signature's family where the
-   user wrote their own; `user_funs` reads those off (`kl`, `tm_s`), so
+   has the laws' tuple's function and the syntax's family where the
+   user wrote their own; `user_funs` reads those off (`kl`, `tm`), so
    the result is the user's function along `asub` or `gsub`, the form
    the notations print. When the sort has a `Subst` instance for that
    substitution, or the family a `SubstOn` instance, the body is its

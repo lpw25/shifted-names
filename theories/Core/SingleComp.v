@@ -16,7 +16,7 @@ Proof. revert k p; induction m as [|m IH]; intros k [|p]; cbn; try reflexivity; 
 Lemma fnth_lt_gen {n} (l : list (fam n)) p g : nthb p (f_mask (fnth l g)) = true -> g < length l.
 Proof.
   revert g; induction l as [|s l IH]; intros g H.
-  - cbn in H; rewrite nthb_nil in H; discriminate.
+  - cbn [fnth] in H; unfold f_mask, dfam in H; cbn [f_idx] in H; rewrite mask_from_nil in H; discriminate.
   - destruct g as [|g]; cbn; [lia|]. apply IH in H; lia.
 Qed.
 
@@ -68,7 +68,7 @@ Proof. reflexivity. Qed.
 
 (** The family's function on a variable of another sort [o]: the
     substitution's renaming. *)
-Lemma kl_var_o {o g K L} (f : sub sig (fnth sig o) g K L) (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) w :
+Lemma kl_var_o {o g K L} (f : sub sig o g K L) (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) w :
   kget sig sig o ks g K L f (cg sig cs o K w) = @var_at _ _ o _ _ _ f Ho (cg sig cs o) w.
 Proof. exact (Hv o (fnth_lt sig o (Is_true_s_elim Ho)) Ho g K L f w). Qed.
 

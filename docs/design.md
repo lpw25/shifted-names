@@ -25,23 +25,29 @@ git log.
 
 A syntax is its families, each with the sorts of variable it has, and one
 Kleisli function per family, structural on terms: at a variable
-`at_var`, under a binder `up`, on a subterm of a family inside `on`. The
-laws, the syntax's `Syn`, are one tactic (`kleisli_syntax`), declared
-once as an instance; every substitution's instance is derived from it
-by type class search, and named once (`Instance tm_subst : Subst tm _ :=
-_.`) so that the search runs once. The λ-calculus (`Examples/Lambda.v`):
+`at_var`, under a binder `up`, on a subterm of a family inside `on`. All
+of it is ordinary Rocq: the syntax is a list (`syntax n`, each family
+`Fam` with the numbers of its sorts), the laws a lemma (`Lawful`, of the
+functions and the variables' constructors, each a tuple in the sorts'
+order) proved by one tactic (`lawful`), and each substitution's instance
+that lemma given to `lawful_subst`. The λ-calculus
+(`Examples/Lambda.v`):
 
 ```coq
-Definition tm_s : fam 1 := mkfam [0] tm.
-Definition lamS := [tm_s].
+Definition lamS : syntax 1 := [Fam [0] tm].
 
-Fixpoint kl [g K L] (f : sub lamS tm_s g K L) (t : tm @ K) : tm @ L :=
+Fixpoint kl [g K L] (f : sub lamS 0 g K L) (t : tm @ K) : tm @ L :=
   match t with
   | tvar v => at_var 0 f tvar v
   | tconst n => tconst n
   | tapp t1 t2 => tapp (kl f t1) (kl f t2)
   | tlam b => tlam (kl (up 0 f) b)
   end.
+
+Lemma lam_laws : Lawful lamS kl (@tvar).
+Proof. lawful. Qed.
+
+#[export] Instance tm_subst : Subst tm _ := lawful_subst lam_laws.
 ```
 
 Declare the scope as a non-uniform *parameter*
@@ -50,12 +56,12 @@ Constructors then store no scope.
 
 Substitution `t [a]` is a notation for `subst a t`, by the sort's
 `Subst` instance, the library's substitution of the sort by an
-adjustment (`syn_subst`); a sort's substitution in another family is
-`subst_on a t`, by a `SubstOn` instance (`syn_subst_on`). Both are
-derived from the `Syn` instance (`#[export] Instance lam_syn : Syn lamS
-ksL csL. Proof. kleisli_syntax. Qed.`) and named once
-(`#[export] Instance tm_subst : Subst tm _ := _.`); their laws (identity, lifting,
-composition, weakening past other sorts' binders, commuting across
+adjustment (`lawful_subst`); a sort's substitution in another family is
+`subst_on a t`, by a `SubstOn` instance (`lawful_subst_on`, or
+`lawful_subst_on_fam` for a family no sort's own, given its function's
+laws). Each instance is declared once from the laws; the sort and its
+scopes are read off the instance's type as it is declared. Their laws
+(identity, lifting, composition, weakening past other sorts' binders, commuting across
 sorts) and `names` on it are in `docs/sorts.md`. `Examples/Lambda.v` is a
 complete client: the λ-calculus with open, close and instantiation and
 their inverse laws; `SystemF.v`, `Regions.v` and `CBPV.v` have several

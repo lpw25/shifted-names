@@ -28,15 +28,14 @@ Arguments tconst {N} n.
 Arguments tapp {N} t1 t2.
 Arguments tlam {N} b.
 
-(** One sort, its family the terms. *)
-Definition tm_s : fam 1 := mkfam [0] tm.
-Definition lamS := [tm_s].
+(** One sort, its family the terms (with sort [0]'s scope). *)
+Definition lamS : syntax 1 := [Fam [0] tm].
 
 (** ** The user's one function, and its laws
 
     A Kleisli function, structural on terms: the substitution at a
     variable, [up] under [tlam]. *)
-Fixpoint kl [g K L] (f : sub lamS tm_s g K L) (t : tm @ K) : tm (first L) :=
+Fixpoint kl [g K L] (f : sub lamS 0 g K L) (t : tm @ K) : tm (first L) :=
   match t with
   | tvar v => at_var 0 f tvar v
   | tconst n => tconst n
@@ -44,26 +43,21 @@ Fixpoint kl [g K L] (f : sub lamS tm_s g K L) (t : tm @ K) : tm (first L) :=
   | tlam b => tlam (kl (up 0 f) b)
   end.
 
-Definition ksL : klts lamS lamS := pair kl tt.
-Definition csL : ctors lamS 0 := @pair (ctor tm_s 0) unit (fun K v => tvar v) tt.
-
-(** The syntax's laws, declared once ([kleisli_syntax]: the function's,
-    by induction on terms, then the syntax's); the substitution's
-    instance is found from them. *)
-#[export] Instance lam_syn : Syn lamS ksL csL.
-Proof. kleisli_syntax. Qed.
+(** The syntax's laws, with its function and its variable constructor,
+    proved once ([lawful]: the function's, by induction on terms, then
+    the syntax's). *)
+Lemma lam_laws : Lawful lamS kl (@tvar).
+Proof. lawful. Qed.
 
 (** ** Substitution, from the library *)
 
 Notation sub N M := (adj tm N M).
 
 Declare Scope tm_scope.
-(** The sort's substitution is found from the syntax's laws, the
-    instance [lam_syn], and named once ([:= _]: its body found, so that
-    it is not found anew at each use).  [t [a]] is [subst a t], the form
-    [names] leaves; [cbn] unfolds it to [kl] along the library's
-    [asub a], printed the same way. *)
-#[export] Instance tm_subst : Subst tm _ := _.
+(** The sort's substitution, from the syntax's laws.  [t [a]] is
+    [subst a t], the form [names] leaves; [cbn] unfolds it to [kl] along
+    the library's [asub a], printed the same way. *)
+#[export] Instance tm_subst : Subst tm _ := lawful_subst lam_laws.
 Notation "t [ a ]" := (@subst tm _ _ _ _ a t)
   (at level 1, left associativity, format "t  [ a ]") : tm_scope.
 Open Scope tm_scope.
@@ -87,7 +81,7 @@ Notation "v .[ a ]" := (var_at (asub (a : _)) v)
   (at level 1, left associativity, format "v .[ a ]", only printing).
 
 (** The substitution law: [t [a]] is its substitution, by conversion. *)
-Definition tm_law := subst_law lamS 0 stt (pair 0 (tt : vec 0)) csL ksL (syn_all _ _ _ lam_syn) (syn_vars _ _ _ lam_syn).
+Definition tm_law := subst_law lamS 0 stt (pair 0 (tt : vec 0)) (@tvar) kl (lawful_all _ _ _ lam_laws) (lawful_vars _ _ _ lam_laws).
 
 (** A substitution on a variable: what the adjustment sends it to. *)
 Lemma subst_tvar_eval {N M} (a : sub N M) (v : var N) :

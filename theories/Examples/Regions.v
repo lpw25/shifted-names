@@ -51,20 +51,17 @@ Arguments rlam {R N K} b.
 Arguments rapp {R N K} t r.
 
 (** The sorts: regions [0], types [1], terms [2]. *)
-Definition rg_s : fam 3 := mkfam [0] rg.
-Definition ty_s : fam 3 := mkfam [0; 1] ty.
-Definition tm_s : fam 3 := mkfam [0; 1; 2] tm.
-Definition rgS := [rg_s; ty_s; tm_s].
+Definition rgS : syntax 3 := [Fam [0] rg; Fam [0; 1] ty; Fam [0; 1; 2] tm].
 
 (** ** The user's Kleisli functions *)
 
-Definition kl_rg [g K L] (f : sub rgS rg_s g K L) (r : rg @ K) : rg (first L) :=
+Definition kl_rg [g K L] (f : sub rgS 0 g K L) (r : rg @ K) : rg (first L) :=
   match r with
   | rvar v => at_var 0 f rvar v
   | rheap => rheap
   end.
 
-Fixpoint kl_ty [g K L] (f : sub rgS ty_s g K L) (A : ty @ K) : ty (first L) (first (second L)) :=
+Fixpoint kl_ty [g K L] (f : sub rgS 1 g K L) (A : ty @ K) : ty (first L) (first (second L)) :=
   match A with
   | tyvar v => at_var 1 f tyvar v
   | tyarr A A' => tyarr (kl_ty f A) (kl_ty f A')
@@ -73,7 +70,7 @@ Fixpoint kl_ty [g K L] (f : sub rgS ty_s g K L) (A : ty @ K) : ty (first L) (fir
   | tyrall A => tyrall (kl_ty (up 0 f) A)
   end.
 
-Fixpoint kl_tm [g K L] (f : sub rgS tm_s g K L) (t : tm @ K) : tm (first L) (first (second L)) (first (second (second L))) :=
+Fixpoint kl_tm [g K L] (f : sub rgS 2 g K L) (t : tm @ K) : tm (first L) (first (second L)) (first (second (second L))) :=
   match t with
   | tmvar v => at_var 2 f tmvar v
   | lam A u => lam (on f kl_ty A) (kl_tm (up 2 f) u)
@@ -84,14 +81,10 @@ Fixpoint kl_tm [g K L] (f : sub rgS tm_s g K L) (t : tm @ K) : tm (first L) (fir
   | rapp t r => rapp (kl_tm f t) (on f kl_rg r)
   end.
 
-Definition ksR : klts rgS rgS := pair kl_rg (pair kl_ty (pair kl_tm tt)).
-Definition csR : ctors rgS 0 :=
-  @pair (ctor rg_s 0) _ (fun K v => rvar v) (@pair (ctor ty_s 1) _ (fun K v => tyvar v) (@pair (ctor tm_s 2) unit (fun K v => tmvar v) tt)).
-
 (** ** Their laws *)
 
-#[export] Instance rg_syn : Syn rgS ksR csR.
-Proof. kleisli_syntax. Qed.
+Lemma rg_laws : Lawful rgS (kl_rg, kl_ty, kl_tm) (@rvar, @tyvar, @tmvar).
+Proof. lawful. Qed.
 
 (** ** Substitutions *)
 
@@ -100,8 +93,8 @@ Notation tsub R N M := (adj (ty R) N M).
 Notation sub R N K K' := (adj (tm R N) K K').
 
 Declare Scope rg_scope.
-(** The substitutions are found from the syntax's laws, the instance
-    [rg_syn]: a sort's substitution of its own variables, written
+(** The substitutions, from the syntax's laws: a sort's substitution
+    of its own variables, written
     [subst a t] ([Subst rg _], [Subst (ty R) _], [Subst (tm R N) _]), and
     a substitution of another sort's variables in a family, written
     [subst_on a t] ([SubstOn rg (fun R => ty R N)],
@@ -109,16 +102,14 @@ Declare Scope rg_scope.
     Each is the form [names] leaves; [cbn] unfolds [subst] to the
     function along [asub], printed the same way.  Parsing gives the
     family, its other scopes found from the term; printing tells the
-    families apart by it, as parsed or as [names] writes it.  Each is
-    named once, its body found ([:= _]), so that it is not found anew
-    at each use (see [SystemF]). *)
+    families apart by it, as parsed or as [names] writes it. *)
 
-#[export] Instance rg_subst : Subst rg _ := _.
-#[export] Instance ty_subst R : Subst (ty R) _ := _.
-#[export] Instance tm_subst R N : Subst (tm R N) _ := _.
-#[export] Instance ty_rgsubst N : SubstOn rg (fun R => ty R N) := _.
-#[export] Instance tm_rgsubst N K : SubstOn rg (fun R => tm R N K) := _.
-#[export] Instance tm_tysubst R K : SubstOn (ty R) (fun N => tm R N K) := _.
+#[export] Instance rg_subst : Subst rg _ := lawful_subst rg_laws.
+#[export] Instance ty_subst R : Subst (ty R) _ := lawful_subst rg_laws.
+#[export] Instance tm_subst R N : Subst (tm R N) _ := lawful_subst rg_laws.
+#[export] Instance ty_rgsubst N : SubstOn rg (fun R => ty R N) := lawful_subst_on rg_laws.
+#[export] Instance tm_rgsubst N K : SubstOn rg (fun R => tm R N K) := lawful_subst_on rg_laws.
+#[export] Instance tm_tysubst R K : SubstOn (ty R) (fun N => tm R N K) := lawful_subst_on rg_laws.
 
 Notation "A [ a ]" := (@subst (ty _) _ _ _ _ a A)
   (at level 1, left associativity, only parsing) : rg_scope.

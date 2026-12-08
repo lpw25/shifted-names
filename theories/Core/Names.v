@@ -1470,6 +1470,36 @@ Ltac2 rewrite_with (pf : constr) : unit :=
       end
   end.
 
+(** The body of the goal's local definition [id] (its casts at the head
+    stripped); [None] when it has none, or no goal is focussed. *)
+Ltac2 local_body (id : ident) : constr option :=
+  let rec uncast c := match Constr.Unsafe.kind c with Constr.Unsafe.Cast x _ _ => uncast x | _ => c end in
+  match Control.case Control.hyps with
+  | Val (l, _) =>
+      (match List.find_opt (fun (i, _, _) => Ident.equal i id) l with
+       | Some (_, Some b, _) => Some (uncast b)
+       | _ => None
+       end)
+  | Err _ => None
+  end.
+
+(** The entries of a tuple [(a, b, c)], [((a, b), c)], after unfolding
+    the constant or local definition it is: no entry (a function, a
+    constructor) is a pair; a single entry is the tuple itself. *)
+Ltac2 tuple_entries (t : constr) : constr list :=
+  let pr := Env.instantiate reference:(Datatypes.pair) in
+  let is_pr v := let (h, a) := split_app v in if Constr.equal h pr then Int.equal (Array.length a) 4 else false in
+  let rec peel v acc :=
+    let (h, a) := split_app v in
+    if (if Constr.equal h pr then Int.equal (Array.length a) 4 else false) then peel (Array.get a 2) (Array.get a 3 :: acc)
+    else v :: acc in
+  if is_pr t then peel t [] else
+  let u := match Constr.Unsafe.kind t with
+    | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] t
+    | Constr.Unsafe.Var id => (match local_body id with Some b => b | None => t end)
+    | _ => t end in
+  if is_pr u then peel u [] else [t].
+
 (** The user's function and family of a syntax: in [c] (small, its
     variables bound in it), [kget sig l gi ks] read off the tuple [ks]
     and [fnth sig gi] off the list [sig], as [cbn] leaves them.  A
@@ -1493,7 +1523,7 @@ Ltac2 rec user_funs (c : constr) : constr :=
   let got :=
     if (if Constr.equal h constr:(@SingleLaws.kget) then Int.le 5 na else false) then
       match nat_of (Array.get a 3) with
-      | Some i => (match nth constr:(@Single.pair) 2 (unf (Array.get a 4)) i with
+      | Some i => (match List.nth_opt (tuple_entries (Array.get a 4)) i with
                    | Some f => Some (if Int.equal na 5 then f else app f (rest 5))
                    | None => None end)
       | None => None
@@ -2166,32 +2196,14 @@ Ltac2 unfold_head (c : constr) : constr :=
 Ltac2 Type vheads := { vh_full : constr list; vh_bare : constr list }.
 
 (** The sort's variable constructor, for the law's [SingleNamesLaws.tv]
-    (its [i]th constructor, [fun K v => c … v]): [c]. *)
+    (its [i]th constructor [c], the user's). *)
 Ltac2 var_ctor (vr : constr) : constr list :=
   let (f, x) := split_app vr in
   if (if Constr.equal f constr:(@SingleNamesLaws.tv) then Int.equal (Array.length x) 6 else false) then
     match attempt (fun () => Some (int_of_nat (Array.get x 2))) (fun _ => None) with
     | Some gii =>
-        let cs := Array.get x 5 in
-        let cs := match Constr.Unsafe.kind cs with
-                  | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] cs
-                  | _ => cs
-                  end in
-        let rec nth v i :=
-          let (h, a) := split_app v in
-          if (if Constr.equal h constr:(@Single.pair) then Int.equal (Array.length a) 4 else false) then
-            (if Int.equal i 0 then Some (Array.get a 2) else nth (Array.get a 3) (Int.sub i 1))
-          else None in
-        match nth cs gii with
-        | Some c =>
-            match Constr.Unsafe.kind c with
-            | Constr.Unsafe.Lambda _ b1 =>
-                match Constr.Unsafe.kind b1 with
-                | Constr.Unsafe.Lambda _ b2 => let (h, _) := split_app b2 in if Constr.Unsafe.is_closed h then [h] else []
-                | _ => []
-                end
-            | _ => []
-            end
+        match List.nth_opt (tuple_entries (Array.get x 5)) gii with
+        | Some c => let (h, _) := split_app c in if Constr.Unsafe.is_closed h then [h] else []
         | None => []
         end
     | None => []

@@ -1,8 +1,8 @@
-# Statements whose substitutions' instances are found by type class
-# search (run by run.sh).
-#   python3 gen.py syn S              a syntax of S sorts (module SynS)
-#   python3 gen.py stmt S FAM n R M   R definitions, each with n
-#                                     substitutions; M = named | search
+# A syntax and statements using its substitutions (run by run.sh).
+#   python3 gen.py syn S              a syntax of S sorts (module SynS),
+#                                     its instances declared, timed
+#   python3 gen.py stmt S FAM n R     R definitions, each with n
+#                                     substitutions
 # Sort i's family t<i> has the scopes of sorts 0..i: a variable of sort
 # i, a binder of each sort j <= i, a subterm of each sort j < i, and a
 # pair of its own terms.  FAM: OWN (the last sort's own substitution,
@@ -37,43 +37,34 @@ Import ListNotations.
         out.append('Arguments v%d %s v.' % (i, imp))
         for j in range(i + 1): out.append('Arguments b%d_%d %s b.' % (i, j, imp))
         for j in range(i): out.append('Arguments s%d_%d %s u w.' % (i, j, imp))
-        out.append('Arguments a%d %s u w.' % (i, imp))
-        out.append('Definition t%d_s : fam %d := mkfam [%s] t%d.\n' % (i, S, '; '.join(str(k) for k in range(i + 1)), i))
-    out.append('Definition sig := [%s].\n' % '; '.join('t%d_s' % i for i in range(S)))
+        out.append('Arguments a%d %s u w.\n' % (i, imp))
+    out.append('Definition sig : syntax %d := [%s].\n'
+               % (S, '; '.join('Fam [%s] t%d' % ('; '.join(str(k) for k in range(i + 1)), i) for i in range(S))))
     for i in range(S):
         res = ' '.join('(first %s)' % ('(second ' * k + 'L' + ')' * k) for k in range(i + 1))
-        kw = 'Fixpoint'
-        out.append('%s kl%d [g K L] (f : sub sig t%d_s g K L) (t : t%d @ K) : t%d %s :=' % (kw, i, i, i, i, res))
+        out.append('Fixpoint kl%d [g K L] (f : sub sig %d g K L) (t : t%d @ K) : t%d %s :=' % (i, i, i, i, res))
         out.append('  match t with')
         out.append('  | v%d v => at_var %d f v%d v' % (i, i, i))
         for j in range(i + 1): out.append('  | b%d_%d b => b%d_%d (kl%d (up %d f) b)' % (i, j, i, j, i, j))
         for j in range(i): out.append('  | s%d_%d u w => s%d_%d (on f kl%d u) (kl%d f w)' % (i, j, i, j, j, i))
         out.append('  | a%d u w => a%d (kl%d f u) (kl%d f w)' % (i, i, i, i))
         out.append('  end.\n')
-    ks = 'tt'
-    for i in reversed(range(S)): ks = 'pair kl%d %s' % (i, ks) if ks == 'tt' else 'pair kl%d (%s)' % (i, ks)
-    out.append('Definition ks : klts sig sig := %s.' % ks)
-    cs = 'tt'
-    for i in reversed(range(S)):
-        cs = '@pair (ctor t%d_s %d) %s (fun K v => v%d v) %s' % (i, i, 'unit' if cs == 'tt' else '_', i, cs if cs == 'tt' else '(%s)' % cs)
-    out.append('Definition cs : ctors sig 0 := %s.\n' % cs)
-    out.append('#[export] Instance syn : Syn sig ks cs.\nProof. kleisli_syntax. Qed.')
+    out.append('Lemma laws : Lawful sig (%s) (%s).\nProof. lawful. Qed.\n'
+               % (', '.join('kl%d' % i for i in range(S)), ', '.join('@v%d' % i for i in range(S))))
+    for i in range(S):
+        o = ' '.join('N%d' % k for k in range(i))
+        out.append('Time #[export] Instance own%d %s : Subst (t%d %s) _ := lawful_subst laws.' % (i, o, i, o))
+        for j in range(i):
+            others = ['N%d' % k for k in range(i + 1) if k != j]
+            out.append('Time #[export] Instance on%d_%d %s : SubstOn (t%d %s) (fun N%d => t%d %s) := lawful_subst_on laws.'
+                       % (i, j, ' '.join(others), j, ' '.join('N%d' % k for k in range(j)), j, i, ns(i)))
     return '\n'.join(out)
 
-def stmt(S, famk, n, R, mode):
+def stmt(S, famk, n, R):
     top = S - 1
     out = ['''From ShiftedNames.Core Require Import Adjustment Indexed Names Single SingleSubst NamesLaws SingleNames.
 From Bench Require Import Syn%d.
 ''' % S]
-    if mode == 'named':
-        for i in range(S):
-            o = ' '.join('N%d' % k for k in range(i))
-            out.append('#[export] Instance own%d %s : Subst (t%d %s) _ := _.' % (i, o, i, o))
-            for j in range(i):
-                others = ['N%d' % k for k in range(i + 1) if k != j]
-                out.append('#[export] Instance on%d_%d %s : SubstOn (t%d %s) (fun N%d => t%d %s) := _.'
-                           % (i, j, ' '.join(others), j, ' '.join('N%d' % k for k in range(j)), j, i, ns(i)))
-        out.append('')
     lower = ' '.join('N%d' % k for k in range(top))
     ownT = '(t%d %s)' % (top, lower)
     others0 = ' '.join('M%d' % k for k in range(1, top + 1))
@@ -92,4 +83,4 @@ From Bench Require Import Syn%d.
     return '\n'.join(out)
 
 if sys.argv[1] == 'syn': print(syn(int(sys.argv[2])))
-else: print(stmt(int(sys.argv[2]), sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), sys.argv[6]))
+else: print(stmt(int(sys.argv[2]), sys.argv[3], int(sys.argv[4]), int(sys.argv[5])))

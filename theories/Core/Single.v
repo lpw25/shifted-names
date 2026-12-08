@@ -32,6 +32,18 @@ Fixpoint upd (n p k : nat) : vec n -> vec n :=
 
 Fixpoint arity (n : nat) : Type := match n with 0 => Type | S n => nat -> arity n end.
 
+(** A type by [k] scopes as one by [m]: the same when [k = m]. *)
+Fixpoint ar_pad (m : nat) (T : Type) : arity m := match m with 0 => T | S m => fun _ => ar_pad m T end.
+
+Fixpoint ar_zero (k : nat) : arity k -> Type := match k with 0 => fun F => F | S k => fun F => ar_zero k (F 0) end.
+
+Fixpoint arity_conv (k m : nat) {struct k} : arity k -> arity m :=
+  match k as k0, m as m0 return arity k0 -> arity m0 with
+  | 0, m => fun F => ar_pad m F
+  | S k, 0 => fun F => ar_zero k (F 0)
+  | S k, S m => fun F x => arity_conv k m (F x)
+  end.
+
 Fixpoint uncurry (n : nat) : arity n -> vec n -> Type :=
   match n with 0 => fun F _ => F | S n => fun F v => uncurry n (F (first v)) (second v) end.
 
@@ -225,6 +237,12 @@ Fixpoint dsel (n i : nat) : forall {S0 B M K L}, dsc S0 n B M K L ->
 Fixpoint mask_from (k n : nat) (idx : list nat) : list bool :=
   match n with 0 => [] | S n => existsb (Nat.eqb k) idx :: mask_from (S k) n idx end.
 
+Lemma mask_from_len k m idx : Is_true_s (Nat.leb (length (mask_from k m idx)) m).
+Proof.
+  apply Is_true_s_intro, Nat.leb_le; revert k; induction m as [|m IH]; intros k; [reflexivity|].
+  cbn [mask_from length]; specialize (IH (S k)); lia.
+Qed.
+
 (** The number of the [i]th sort a mask keeps. *)
 Fixpoint glob (s : list bool) (i : nat) : nat :=
   match s with
@@ -269,20 +287,40 @@ Proof.
 Qed.
 
 (** ** The syntax: each sort's family, by the sorts it has *)
+(** A family of a syntax of [n] sorts: the sorts it has, by their
+    numbers in increasing order ([Fam [0; 1] tm]: [tm]'s scopes are sort
+    [0]'s then sort [1]'s), and its type at their scopes.  Its type is by
+    the numbers alone, so that it is checked without [n]. *)
+Record fam (n : nat) : Type := Fam { f_idx : list nat; f_ar : arity (length f_idx) }.
+Arguments Fam {n} f_idx f_ar.
+Arguments f_idx {n} _.
+Arguments f_ar {n} _.
+
 Section Syn.
 Context {n : nat}.
+Local Notation fam := (fam n).
 
-(** A family: the sorts it has (its mask, no longer than the sorts),
-    and its type at their scopes. *)
-Record fam : Type := mkfamM { f_mask : list bool; f_fam : arity (cnt f_mask n); f_len : Is_true_s (Nat.leb (length f_mask) n) }.
+
+(** Its mask: which of the sorts it has, no more than the sorts.  [F]
+    is taken apart first, so that the mask is computed from the indices
+    written out (with [f_idx F], [cbn] would reduce [F] again at each
+    sort). *)
+Definition f_mask (F : fam) : list bool := match F with Fam idx _ => mask_from 0 n idx end.
+
+(** Its type at the scopes of the sorts of its mask. *)
+Definition f_fam (F : fam) : arity (cnt (f_mask F) n) :=
+  match F as F0 return arity (cnt (f_mask F0) n) with Fam idx ar => arity_conv _ _ ar end.
+
+Lemma f_len (F : fam) : Is_true_s (Nat.leb (length (f_mask F)) n).
+Proof. destruct F as [idx ar]; exact (mask_from_len 0 n idx). Qed.
 
 (** A family's step: the step of all the sorts, restricted to its own. *)
 Definition kdesc (t : list bool) (S0 : list mode) (B M : vec n) (K L : vec (cnt t n)) : Type :=
   dsc (restrM t n S0) (cnt t n) (restr t n B) (restr t n M) K L.
 
-Fixpoint const_ar (m : nat) : arity m := match m with 0 => unit | S m => fun _ => const_ar m end.
+Definition const_ar (m : nat) : arity m := arity_conv 0 m unit.
 
-Definition dfam : fam := mkfamM [] (const_ar _) stt.
+Definition dfam : fam := Fam [] unit.
 
 (** Sort [g]'s family. *)
 Fixpoint fnth (sig : list fam) (g : nat) : fam :=
@@ -313,7 +351,8 @@ Arguments sp {sig t g K L} _.
 Arguments sx {sig t g K L} _.
 Arguments sok {sig t g K L} _.
 
-Local Notation sub sig F := (subm sig (f_mask F)).
+Local Notation subf sig F := (subm sig (f_mask F)).
+Local Notation sub sig i := (subm sig (f_mask (fnth sig i))).
 
 (** The scopes under a binder of sort [i]: a constant, so that [K] is
     written once (nested [up]s would otherwise write it [2^k] times). *)
@@ -333,7 +372,7 @@ Qed.
 (** A variable of sort [o], in [o]'s own family: the part's image if [o]
     is the active sort, else the variable renamed, by the constructor
     [c]. *)
-Definition var_at {sig} (o : nat) {g K L} (f : sub sig (fnth sig o) g K L)
+Definition var_at {sig} (o : nat) {g K L} (f : sub sig o g K L)
     (Ho : Is_true_s (nthb o (f_mask (fnth sig o))))
     (c : forall K', var (get _ (cnt (f_mask (fnth sig o)) o) K') -> f_fam (fnth sig o) @ K')
     (v : var (get _ (cnt (f_mask (fnth sig o)) o) K)) : f_fam (fnth sig o) @ L :=
@@ -347,11 +386,11 @@ Definition var_at {sig} (o : nat) {g K L} (f : sub sig (fnth sig o) g K L)
 (** A family inside: its function along the step narrowed to its sorts,
     or the subterm unchanged when all of them are passive. *)
 Definition narrow {sig} {t : list bool} {F' : fam} {g K L} (f : subm sig t g K L) (H : Is_true_s (subset (f_mask F') t n))
-    : sub sig F' g (rrestr t (f_mask F') n K) (rrestr t (f_mask F') n L) :=
+    : subf sig F' g (rrestr t (f_mask F') n K) (rrestr t (f_mask F') n L) :=
   mksub (sS f) (sB f) (sM f) (sp f) (nar n t (f_mask F') (sS f) (sB f) (sM f) K L H (sx f)) (sok f).
 
 Definition on_gen {sig} {t : list bool} {F' : fam} {g K L} (f : subm sig t g K L)
-    (kl : forall g' K' L', sub sig F' g' K' L' -> f_fam F' @ K' -> f_fam F' @ L')
+    (kl : forall g' K' L', subf sig F' g' K' L' -> f_fam F' @ K' -> f_fam F' @ L')
     (A : f_fam F' @ rrestr t (f_mask F') n K) (H : Is_true_s (subset (f_mask F') t n))
     : f_fam F' @ rrestr t (f_mask F') n L :=
   match cut _ (nar n t (f_mask F') (sS f) (sB f) (sM f) K L H (sx f)) with
@@ -361,21 +400,13 @@ Definition on_gen {sig} {t : list bool} {F' : fam} {g K L} (f : subm sig t g K L
 
 End Syn.
 
-Arguments fam : clear implicits.
-Arguments mkfamM {n} & f_mask f_fam f_len.
 Arguments f_mask {n} _.
 Arguments f_fam {n} _.
+Arguments f_len {n} _.
 
-Lemma mask_from_len k m idx : Is_true_s (Nat.leb (length (mask_from k m idx)) m).
-Proof.
-  apply Is_true_s_intro, Nat.leb_le; revert k; induction m as [|m IH]; intros k; [reflexivity|].
-  cbn [mask_from length]; specialize (IH (S k)); lia.
-Qed.
-
-(** A family by the indices of its sorts. *)
-Definition mkfam {n} (idx : list nat) (f : arity (cnt (mask_from 0 n idx) n)) : fam n :=
-  mkfamM (mask_from 0 n idx) f (mask_from_len 0 n idx).
-Arguments mkfam {n} & idx f.
+(** A syntax over [n] sorts: its families, each sort's own first, in
+    the sorts' order. *)
+Definition syntax (n : nat) : Type := list (fam n).
 Arguments dfam {n}.
 Arguments subm {n} sig t g K L.
 Arguments mksub {n sig t g K L} sS sB sM sp sx sok.
@@ -386,8 +417,10 @@ Arguments sp {n sig t g K L} _.
 Arguments sx {n sig t g K L} _.
 Arguments sok {n sig t g K L} _.
 
-(** [F]'s substitutions: those of its mask. *)
-Notation sub sig F := (subm sig (f_mask F)).
+(** The substitutions of [sig]'s [i]th family's terms (those of its
+    mask), and of the family [F]'s. *)
+Notation sub sig i := (subm sig (f_mask (fnth sig i))).
+Notation subf sig F := (subm sig (f_mask F)).
 
 Arguments var_at {n sig o g K L} f {Ho c} v.
 Arguments narrow {n sig t F'} & {g K L} f {H}.

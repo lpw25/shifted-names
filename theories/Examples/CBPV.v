@@ -44,21 +44,20 @@ Arguments csplit {N} v c.
 Scheme val_mut := Induction for val Sort Prop with comp_mut := Induction for comp Sort Prop.
 Combined Scheme val_comp_mut from val_mut, comp_mut.
 
-(** One sort, values; computations a family over it. *)
-Definition val_s : fam 1 := mkfam [0] val.
-Definition comp_s : fam 1 := mkfam [0] comp.
-Definition cbS := [val_s].
+(** One sort, values; computations a family over it, no sort's own. *)
+Definition cbS : syntax 1 := [Fam [0] val].
+Definition comp_s : fam 1 := Fam [0] comp.
 
 (** ** The user's two Kleisli functions, mutually recursive *)
 
-Fixpoint kl_val [g K L] (f : sub cbS val_s g K L) (v : val @ K) : val (first L) :=
+Fixpoint kl_val [g K L] (f : sub cbS 0 g K L) (v : val @ K) : val (first L) :=
   match v with
   | vvar v => at_var 0 f vvar v
   | vunit => vunit
   | vpair a b => vpair (kl_val f a) (kl_val f b)
   | vthunk c => vthunk (kl_comp f c)
   end
-with kl_comp [g K L] (f : sub cbS comp_s g K L) (c : comp @ K) : comp (first L) :=
+with kl_comp [g K L] (f : subf cbS comp_s g K L) (c : comp @ K) : comp (first L) :=
   match c with
   | cret v => cret (kl_val f v)
   | cbind c k => cbind (kl_comp f c) (kl_comp (up 0 f) k)
@@ -68,23 +67,21 @@ with kl_comp [g K L] (f : sub cbS comp_s g K L) (c : comp @ K) : comp (first L) 
   | csplit v c => csplit (kl_val f v) (kl_comp (up 0 (up 0 f)) c)
   end.
 
-Definition ksC : klts cbS cbS := pair kl_val tt.
-Definition csC : ctors cbS 0 := @pair (ctor val_s 0) unit (fun K v => vvar v) tt.
 
 (** ** Their laws, together *)
 
 Lemma vc_id N :
-  (forall (v : val N) g (r : raw cbS g) (x : kdesc (f_mask val_s) (rS r) (rB r) (rM r) (pair N tt) (pair N tt)),
-     allpas (n := 1) (f_mask val_s) (rS r) -> @kl_val g _ _ (rsub r x) v = v)
+  (forall (v : val N) g (r : raw cbS g) (x : kdesc (f_mask (fnth cbS 0)) (rS r) (rB r) (rM r) (pair N tt) (pair N tt)),
+     allpas (n := 1) (f_mask (fnth cbS 0)) (rS r) -> @kl_val g _ _ (rsub r x) v = v)
   /\ (forall (c : comp N) g (r : raw cbS g) (x : kdesc (f_mask comp_s) (rS r) (rB r) (rM r) (pair N tt) (pair N tt)),
      allpas (n := 1) (f_mask comp_s) (rS r) -> @kl_comp g _ _ (rsub r x) c = c).
 Proof. revert N; apply val_comp_mut; intros; cbn; kl_congr; kl_close. Qed.
 
 Lemma vc_sq {i j i' j'} (rf : raw cbS i) (rg : raw cbS j) (rf' : raw cbS i') (rg' : raw cbS j')
-    (Hr : sq_rel cbS ksC csC (f_mask val_s) rf rg rf' rg') N :
-  (forall (v : val N) Lm Lm' L (xf : kdesc (f_mask val_s) (rS rf) (rB rf) (rM rf) (pair N tt) Lm)
-     (xg : kdesc (f_mask val_s) (rS rg) (rB rg) (rM rg) Lm L) (xf' : kdesc (f_mask val_s) (rS rf') (rB rf') (rM rf') (pair N tt) Lm')
-     (xg' : kdesc (f_mask val_s) (rS rg') (rB rg') (rM rg') Lm' L),
+    (Hr : sq_rel cbS kl_val (@vvar) (f_mask (fnth cbS 0)) rf rg rf' rg') N :
+  (forall (v : val N) Lm Lm' L (xf : kdesc (f_mask (fnth cbS 0)) (rS rf) (rB rf) (rM rf) (pair N tt) Lm)
+     (xg : kdesc (f_mask (fnth cbS 0)) (rS rg) (rB rg) (rM rg) Lm L) (xf' : kdesc (f_mask (fnth cbS 0)) (rS rf') (rB rf') (rM rf') (pair N tt) Lm')
+     (xg' : kdesc (f_mask (fnth cbS 0)) (rS rg') (rB rg') (rM rg') Lm' L),
      @kl_val j _ _ (rsub rg xg) (@kl_val i _ _ (rsub rf xf) v) = @kl_val j' _ _ (rsub rg' xg') (@kl_val i' _ _ (rsub rf' xf') v))
   /\ (forall (c : comp N) Lm Lm' L (xf : kdesc (f_mask comp_s) (rS rf) (rB rf) (rM rf) (pair N tt) Lm)
      (xg : kdesc (f_mask comp_s) (rS rg) (rB rg) (rM rg) Lm L) (xf' : kdesc (f_mask comp_s) (rS rf') (rB rf') (rM rf') (pair N tt) Lm')
@@ -92,7 +89,7 @@ Lemma vc_sq {i j i' j'} (rf : raw cbS i) (rg : raw cbS j) (rf' : raw cbS i') (rg
      @kl_comp j _ _ (rsub rg xg) (@kl_comp i _ _ (rsub rf xf) c) = @kl_comp j' _ _ (rsub rg' xg') (@kl_comp i' _ _ (rsub rf' xf') c)).
 Proof. revert N; apply val_comp_mut; intros; cbn; kl_congr; kl_close. Qed.
 
-Lemma val_laws : kl_laws cbS ksC csC val_s kl_val.
+Lemma val_laws : kl_laws cbS kl_val (@vvar) (fnth cbS 0) kl_val.
 Proof.
   constructor.
   - intros g r K x Hp t; kl_scopes K; exact (proj1 (vc_id _) t g r x Hp).
@@ -100,9 +97,9 @@ Proof.
     exact (proj1 (vc_sq rf rg rf' rg' Hr _) t Lm Lm' L xf xg xf' xg').
 Qed.
 
-(** Computations are no sort's own family: their function's laws are
-    declared as an instance, for the substitution of values in them. *)
-#[export] Instance comp_laws : kl_laws cbS ksC csC comp_s kl_comp.
+(** Computations are no sort's own family: their function's laws, for
+    the substitution of values in them. *)
+Lemma comp_laws : kl_laws cbS kl_val (@vvar) comp_s kl_comp.
 Proof.
   constructor.
   - intros g r K x Hp t; kl_scopes K; exact (proj2 (vc_id _) t g r x Hp).
@@ -110,24 +107,23 @@ Proof.
     exact (proj2 (vc_sq rf rg rf' rg' Hr _) t Lm Lm' L xf xg xf' xg').
 Qed.
 
-#[export] Instance cbpv_syn : Syn cbS ksC csC.
-Proof. pose proof val_laws; pose proof comp_laws; kleisli_syntax. Qed.
+Lemma cbpv_laws : Lawful cbS kl_val (@vvar).
+Proof. pose proof val_laws; pose proof comp_laws; lawful. Qed.
 
 (** ** Substitutions *)
 
 Notation vsub N M := (adj val N M).
 
 Declare Scope cbpv_scope.
-(** The substitutions are found from the syntax's laws, the instance
-    [cbpv_syn]: values' own, written [subst a v] ([Subst val _]), and
-    values substituted in computations, written [subst_on a c]
-    ([SubstOn val comp]).  Each is the form [names] leaves; [cbn] unfolds
-    [subst] to the function along [asub], printed the same way.  Each is
-    named once, its body found ([:= _]), so that it is not found anew
-    at each use (see [SystemF]). *)
+(** The substitutions, from the syntax's laws: values' own, written
+    [subst a v] ([Subst val _]), and values substituted in computations,
+    written [subst_on a c] ([SubstOn val comp]; computations no sort's
+    own family, their function's laws given).  Each is the form [names]
+    leaves; [cbn] unfolds [subst] to the function along [asub], printed
+    the same way. *)
 
-#[export] Instance val_subst : Subst val _ := _.
-#[export] Instance comp_subst : SubstOn val comp := _.
+#[export] Instance val_subst : Subst val _ := lawful_subst cbpv_laws.
+#[export] Instance comp_subst : SubstOn val comp := lawful_subst_on_fam cbpv_laws comp_laws.
 
 Notation "v [ a ]" := (@subst val _ _ _ _ a v)
   (at level 1, left associativity, only parsing) : cbpv_scope.

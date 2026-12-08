@@ -16,8 +16,8 @@ the same pass). The files, in order:
 - `Core/SingleNamesLaws.v`: the laws `names` takes (`SubstLaw`,
   `FamLaw`);
 - `Core/SingleNames.v`: `names` (its passes for the core around `Names.v`'s
-  steps), the syntax's laws `Syn`, and the substitution instances
-  derived from them by type class search (`syn_subst`, `syn_subst_on`).
+  steps), the syntax's laws `Lawful`, and the substitution instances
+  built from them (`lawful_subst`, `lawful_subst_on`).
 
 The examples are `Lambda.v`, `STLC.v`, `SystemF.v` (with its typing in
 `SystemFTyping.v`), `Regions.v` (three
@@ -28,15 +28,15 @@ directly.
 
 ## What the user writes
 
-Their own curried families with plain constructors, the families' sorts,
-and one Kleisli function per family. System F:
+Ordinary Rocq: their own curried families with plain constructors, the
+syntax (its families with their sorts' numbers, sort `i`'s own family
+`i`th), and one Kleisli function per family. System F:
 
 ```coq
-Definition ty_s : fam 2 := mkfam [0] ty.        (* types: sort 0 *)
-Definition tm_s : fam 2 := mkfam [0; 1] tm.     (* terms: sorts 0 and 1 *)
-Definition sysF := [ty_s; tm_s].                (* sort i's own family *)
+Definition sysF : syntax 2 := [Fam [0] ty; Fam [0; 1] tm].
+  (* types: sort 0's scope; terms: sort 0's then sort 1's *)
 
-Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm @ L :=
+Fixpoint kl_tm [g K L] (f : sub sysF 1 g K L) (t : tm @ K) : tm @ L :=
   match t with
   | tmvar v => at_var 1 f tmvar v
   | lam A u => lam (on f kl_ty A) (kl_tm (up 1 f) u)
@@ -46,6 +46,8 @@ Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm @ L :=
   end.
 ```
 
+- `sub sysF i`: the substitutions of the syntax's `i`th family's terms
+  (`subf sysF F` for a family `F` not in the list);
 - `at_var i f c v`: the variable case, `i` the variable's sort among the
   family's, `c` its constructor. The sort's number among all the sorts
   is computed as the function is elaborated, so the function holds a
@@ -59,56 +61,42 @@ Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm @ L :=
   families (CBPV's values and computations) pass `f` to each other's
   function as it is, since substitutions are keyed on the sorts (below).
 
-Then the functions and constructors as tuples, and the syntax's laws,
-declared once as an instance:
+Then the syntax's laws, a lemma: of its functions and its variables'
+constructors, each an ordinary tuple in the sorts' order (one sort: the
+function and the constructor alone):
 
 ```coq
-Definition ksF : klts sysF sysF := pair kl_ty (pair kl_tm tt).
-Definition csF : ctors sysF 0 := … (fun K v => tyvar v) … (fun K v => tmvar v) ….
-
-#[export] Instance sysF_syn : Syn sysF ksF csF.
-Proof. kleisli_syntax. Qed.
+Lemma sysF_laws : Lawful sysF (kl_ty, kl_tm) (@tyvar, @tmvar).
+Proof. lawful. Qed.
 ```
 
-`kleisli_syntax` proves each family's laws in turn (`kleisli_laws`, by
+`lawful` proves each family's laws in turn (`kleisli_laws`, by
 induction on the term), each in the context of the later families'
 proofs, then the syntax's. Mutually recursive functions prove their
 laws together by the combined induction scheme (`CBPV.v`, `vc_id` and
-`vc_sq`, one line each) and give them to `kleisli_syntax` in the
-context.
+`vc_sq`, one line each) and give them to `lawful` in the context.
 
-Every substitution's instance is found from `Syn` by type class search
-(`Core/SingleNames.v`, *Instances derived from the syntax's laws*). For `Subst T _`, `T` a sort's own family at
-the other sorts' scopes (`ty`, `tm N`), the search finds the syntax
-whose families include `T`'s head, reads the sort and the scopes off
-`T`, and builds the library's substitution of that sort (`syn_subst`),
-with the user's variable constructor (`@tmvar N`). For `SubstOn A T`,
-`A` a sort's family and `T` a family with `A`'s sort's scope varying
-(`fun N => tm N K`), it builds the sort's substitution acting on that
-family (`syn_subst_on`), with the family's function's laws from `Syn`.
-A family that is no sort's own (CBPV's computations) has its
-function's laws declared as an instance instead
-(`#[export] Instance comp_laws : kl_laws cbS ksC csC comp_s kl_comp`),
-found by the family's head the same way.
-
-Each substitution is then named once, its body left to the search:
+Each substitution's instance is then that lemma given to a function:
 
 ```coq
-#[export] Instance ty_subst : Subst ty _ := _.
-#[export] Instance tm_subst K : Subst (tm K) _ := _.
-#[export] Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := _.
+#[export] Instance ty_subst : Subst ty _ := lawful_subst sysF_laws.
+#[export] Instance tm_subst K : Subst (tm K) _ := lawful_subst sysF_laws.
+#[export] Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := lawful_subst_on sysF_laws.
 ```
 
-Nothing needs naming for the substitutions to work, but naming them
-is what keeps them fast. A found instance is a term, not a constant: its
-type is the library's (`Subst (pterm sysF 1 …) (tv …)`), which every
-occurrence of it in a statement, a goal or a proof must be computed
-to be the user's (`Subst (tm K) (@tmvar K)`), in the elaborator and
-again in the kernel; and each use runs the search, a few milliseconds
-where a named instance takes a tenth of that. Named, an instance's
-type is the user's as declared. Without the names, `names` was up to
-20% slower on System F and `Qed` up to 80% slower; with them, both are
-as fast as before the derivation.
+`lawful_subst H` is a sort's substitution on its own family at the
+other sorts' scopes (`ty`, `tm N`); `lawful_subst_on H`, a sort's
+substitution on a family of the syntax with that sort's scope varying
+(`fun N => tm N K`); `lawful_subst_on_fam H HG`, the same on a family
+no sort's own (CBPV's computations), given its function's laws `HG`
+(`Lemma comp_laws : kl_laws cbS kl_val (@vvar) comp_s kl_comp`). Which
+sort, and at which scopes, is read off the instance's type when it is
+declared (`Core/SingleNames.v`, *Instances from the syntax's laws*: a
+hint for the class of the function's last, implicit, argument), and the
+instance is the library's substitution of that sort (`lawful_subst_`,
+`lawful_subst_on_`) with the user's variable constructor (`@tmvar N`).
+That reading runs once, at the declaration; a use of the instance is a
+use of a constant, its type the user's as declared.
 
 The notations are short: `A [a]` is `subst a A`, `t {{ a }}` is
 `subst_on a t`, and `a <&> {{ b }}` maps `b` over `a`'s payloads (`a`,
@@ -138,8 +126,11 @@ come before or after another's.
 
 The scopes of `n` sorts are a vector `vec n` (nested pairs); a family is
 its *mask* (which sorts it has) and its type, curried over its own sorts
-(`F @ K`, `K : vec (cnt mask n)`). `mkfam [0; 1] tm` computes the mask
-from the indices.
+(`F @ K`, `K : vec (cnt mask n)`). The user writes a family as
+`Fam [0; 1] tm`, its sorts' indices and its type; the mask is computed
+from the indices (`f_mask`), and the type, declared over as many scopes
+as indices (`arity (length idx)`, so that `Fam` needs no `n` to
+elaborate), is read at the mask's (`f_fam`).
 
 A substitution `sub sig F g K L` takes `F` at `K` to `F` at `L`, active on
 sort `g`. It is the record `subm sig (f_mask F) g K L`, keyed on `F`'s
@@ -201,7 +192,7 @@ shifted out to where it is used (`nsub`, all at once).
 `gsub sig gi Ht Bi cs kl a G KG` is the same on a family `G` other than
 `gi`'s own: `Bi` the payloads' scopes of `gi`'s family's sorts, `KG` the
 scopes of `G`'s other sorts (`rgen` the descent between them). The laws
-are stated over `lsub` (the sort's function along `asub`, from the `Syn`
+are stated over `lsub` (the sort's function along `asub`, from the laws'
 tuple) and `gfsub` (a family's along `gsub`); a notation's form is
 theirs by unfolding them, and `names` reads it as a node with `asub` on
 the sort's own family (with `gsub` there, the kernel had to compute both
@@ -241,7 +232,7 @@ its substitution then a shift (`lroot`).
 `names` is defined in `SingleNames.v`: its own passes for the core around
 `Names.v`'s steps, which use the core's laws directly (a node is written
 back as the body of `lsub` or `gfsub`, with the user's functions and
-family for the `Syn` tuple's and the signature's, `user_funs`: the form
+family for the laws' tuple's and the syntax's, `user_funs`: the form
 the notations print). When the goal holds none of the core's
 substitutions (`asub`, `gsub`, `var_at`, `amorph`, `up`, `narrow`), these
 passes are skipped: a few probes with the matcher, each ending at its
@@ -264,6 +255,15 @@ one proof for the top (`f_equal` for what changed under a level,
 written out, the steps would repeat the stacks, which contain one
 another); the normaliser is given the stack as it reads it, level by
 level (`v_next`), so nothing is read twice.
+
+The syntax's functions and constructors are tuples written in the
+laws' statement (`Lawful sysF (kl_ty, kl_tm) (@tyvar, @tmvar)`), and the
+proof has many copies of them: the kernel would type each again (its
+entries' types, then the tuple's against `klts sig sig`), about a
+millisecond a copy. For the pass they are bound once in the goal's
+context at those types (`hoist_tuples`), the goal's copies and those
+read off the instances (`inst_args`) written as the names, and the
+names written back after.
 
 1. **Emptying.** What `cbn` leaves under binders, the user's function
    along `up`s of a substitution (or along `narrow f`, which `on` leaves
@@ -297,8 +297,8 @@ level (`v_next`), so nothing is read twice.
    first substitution's syntax has two families with the same sorts (a
    sort's function calls a family's no sort's own, or two sorts' own
    families alike), once per call.
-   The laws are the syntax's `Syn` instance, found by its signature
-   once per syntax in a pass (else read off a sort's `Subst` instance);
+   The laws are read off a sort's `Subst` instance, once per syntax
+   in a pass;
    a family's no sort's own off its `SubstOn` instance.
    A node's terms are typed at the user's family (`tm`, `tm N`), not
    at the law's `pterm`, so that the kernel does not unfold `pterm` at
@@ -306,8 +306,7 @@ level (`v_next`), so nothing is read twice.
 4. After `names`, the nodes are written back as the user's
    substitutions: `subst a t` along the sort's `Subst` instance,
    `subst_on a t` along the family's `SubstOn` instance (the same
-   syntax, functions and scopes; with `Syn` declared, built directly as
-   the derivation builds them, without a search); a node with no
+   syntax, functions and scopes, found by a search); a node with no
    instance as the user's function along `asub` or `gsub`. The law's variables (`tv`) are
    written with the user's constructor.
 

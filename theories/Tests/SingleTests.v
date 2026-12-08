@@ -11,18 +11,16 @@ Inductive tm (N K : nat) : Type :=
 Arguments tyvar {N} v. Arguments tyarr {N} A B. Arguments tyall {N} B.
 Arguments tmvar {N K} v. Arguments lam {N K} A b. Arguments app {N K} t u. Arguments tlam {N K} b. Arguments tapp {N K} t A.
 
-Definition ty_s : fam 2 := mkfam [0] ty.
-Definition tm_s : fam 2 := mkfam [0; 1] tm.
-Definition sysF := [ty_s; tm_s].
+Definition sysF : syntax 2 := [Fam [0] ty; Fam [0; 1] tm].
 
-Fixpoint kl_ty [g K L] (f : sub sysF ty_s g K L) (A : ty @ K) : ty @ L :=
+Fixpoint kl_ty [g K L] (f : sub sysF 0 g K L) (A : ty @ K) : ty @ L :=
   match A with
   | tyvar v => at_var 0 f tyvar v
   | tyarr A B => tyarr (kl_ty f A) (kl_ty f B)
   | tyall A => tyall (kl_ty (up 0 f) A)
   end.
 
-Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm @ L :=
+Fixpoint kl_tm [g K L] (f : sub sysF 1 g K L) (t : tm @ K) : tm @ L :=
   match t with
   | tmvar v => at_var 1 f tmvar v
   | lam A u => lam (on f kl_ty A) (kl_tm (up 1 f) u)
@@ -35,8 +33,8 @@ Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm @ L :=
     [Z → Z]; terms pass. *)
 Definition zz {N} : ty N := tyarr (tyvar (fvar "Z" 0)) (tyvar (fvar "Z" 0)).
 Definition Bz : vec 2 := pair 0 (pair 0 tt).
-Definition fz : sub sysF tm_s 0 (pair 0 (pair 0 tt)) (pair 0 (pair 0 tt)) :=
-  @mksub 2 sysF (f_mask tm_s) 0 _ _ [Act; Pas] Bz Bz (fun K L x v => zz) (pair (act ext_here) (pair (pas ext_here) tt)) stt.
+Definition fz : sub sysF 1 0 (pair 0 (pair 0 tt)) (pair 0 (pair 0 tt)) :=
+  @mksub 2 sysF (f_mask (fnth sysF 1)) 0 _ _ [Act; Pas] Bz Bz (fun K L x v => zz) (pair (act ext_here) (pair (pas ext_here) tt)) stt.
 
 Goal kl_tm fz (tlam (lam (tyvar (fvar "X" 0)) (tapp (tmvar bvar0) (tyvar bvar0))))
      = tlam (lam zz (tapp (tmvar bvar0) zz)).
@@ -45,8 +43,8 @@ Proof. reflexivity. Qed.
 (** Terms substituted, types shifted by one: the type annotation is
     entered only for the shift. *)
 Definition B1 : vec 2 := pair 1 (pair 0 tt).
-Definition fs : sub sysF tm_s 1 (pair 1 (pair 0 tt)) (pair 2 (pair 0 tt)) :=
-  @mksub 2 sysF (f_mask tm_s) 1 (pair 1 (pair 0 tt)) (pair 2 (pair 0 tt)) [Shf; Act] B1 (pair 2 (pair 0 tt)) (fun K L x v => tmvar (fvar "y" 0))
+Definition fs : sub sysF 1 1 (pair 1 (pair 0 tt)) (pair 2 (pair 0 tt)) :=
+  @mksub 2 sysF (f_mask (fnth sysF 1)) 1 (pair 1 (pair 0 tt)) (pair 2 (pair 0 tt)) [Shf; Act] B1 (pair 2 (pair 0 tt)) (fun K L x v => tmvar (fvar "y" 0))
     (pair (@shf 1 2 1 2 ext_here stt) (pair (act ext_here) tt)) stt.
 
 Goal kl_tm fs (tlam (lam (tyall (tyarr (tyvar bvar0) (tyvar (@bvar 3 2 stt)))) (tmvar (fvar "x" 0))))
@@ -54,20 +52,21 @@ Goal kl_tm fs (tlam (lam (tyall (tyarr (tyvar bvar0) (tyvar (@bvar 3 2 stt)))) (
 Proof. reflexivity. Qed.
 
 (** Terms substituted, types passive: types are not traversed. *)
-Definition fp : sub sysF tm_s 1 (pair 0 (pair 0 tt)) (pair 0 (pair 0 tt)) :=
-  @mksub 2 sysF (f_mask tm_s) 1 _ _ [Pas; Act] Bz Bz (fun K L x v => tmvar (fvar "y" 0)) (pair (pas ext_here) (pair (act ext_here) tt)) stt.
+Definition fp : sub sysF 1 1 (pair 0 (pair 0 tt)) (pair 0 (pair 0 tt)) :=
+  @mksub 2 sysF (f_mask (fnth sysF 1)) 1 _ _ [Pas; Act] Bz Bz (fun K L x v => tmvar (fvar "y" 0)) (pair (pas ext_here) (pair (act ext_here) tt)) stt.
 
 Goal forall A : ty 0, kl_tm fp (lam A (tmvar (fvar "x" 0))) = lam A (tmvar (fvar "y" 0)).
 Proof. intros; reflexivity. Qed.
 
 (** ** Laws *)
-Definition ksF : klts sysF sysF := pair kl_ty (pair kl_tm tt).
-Definition csF : ctors sysF 0 := @pair (ctor ty_s 0) _ (fun K v => tyvar v) (@pair (ctor tm_s 1) unit (fun K v => tmvar v) tt).
+(** The tuples named: read through their names. *)
+Definition ksF : klts sysF sysF := (kl_ty, kl_tm).
+Definition csF : ctors sysF 0 := (@tyvar, @tmvar).
 
-Lemma ty_laws : kl_laws sysF ksF csF ty_s kl_ty.
+Lemma ty_laws : kl_laws sysF ksF csF (fnth sysF 0) kl_ty.
 Proof. kleisli_laws. Qed.
 
-Lemma tm_laws : kl_laws sysF ksF csF tm_s kl_tm.
+Lemma tm_laws : kl_laws sysF ksF csF (fnth sysF 1) kl_tm.
 Proof. pose proof ty_laws. kleisli_laws. Qed.
 
 Lemma sysF_vars : kl_vars sysF ksF csF.

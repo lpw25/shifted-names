@@ -34,7 +34,7 @@ Section AtVar.
 Context {n : nat} (sig : list (fam n)).
 
 (** The active sort's variable: the part. *)
-Lemma at_var_act {g K L} (f : sub sig (fnth sig g) g K L) Ho c v :
+Lemma at_var_act {g K L} (f : sub sig g g K L) Ho c v :
   nthm g (sS f) = Act -> @var_at _ _ g _ _ _ f Ho c v = sp f K L (sx f) v.
 Proof.
   intros Ha. pose proof (Is_true_s_elim Ho) as Hb; pose proof (f_mask_lt _ _ Hb) as Hlt.
@@ -48,7 +48,7 @@ Proof.
 Qed.
 
 (** Any other sort's variable: renamed. *)
-Lemma at_var_ren {o g K L} (f : sub sig (fnth sig o) g K L) Ho c v :
+Lemma at_var_ren {o g K L} (f : sub sig o g K L) Ho c v :
   isact (nthm o (sS f)) = false ->
   exists w, @var_at _ _ o _ _ _ f Ho c v = c L w
   /\ var_raw w = match nthm o (sS f) with

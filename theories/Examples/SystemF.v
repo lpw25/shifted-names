@@ -39,20 +39,18 @@ Arguments tlam {N K} b.
 Arguments tapp {N K} t A.
 
 (** The sorts: types [0], terms [1]; each family with the sorts it has. *)
-Definition ty_s : fam 2 := mkfam [0] ty.
-Definition tm_s : fam 2 := mkfam [0; 1] tm.
-Definition sysF := [ty_s; tm_s].
+Definition sysF : syntax 2 := [Fam [0] ty; Fam [0; 1] tm].
 
 (** ** The user's Kleisli functions *)
 
-Fixpoint kl_ty [g K L] (f : sub sysF ty_s g K L) (A : ty @ K) : ty (first L) :=
+Fixpoint kl_ty [g K L] (f : sub sysF 0 g K L) (A : ty @ K) : ty (first L) :=
   match A with
   | tyvar v => at_var 0 f tyvar v
   | tyarr A B => tyarr (kl_ty f A) (kl_ty f B)
   | tyall A => tyall (kl_ty (up 0 f) A)
   end.
 
-Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm (first L) (first (second L)) :=
+Fixpoint kl_tm [g K L] (f : sub sysF 1 g K L) (t : tm @ K) : tm (first L) (first (second L)) :=
   match t with
   | tmvar v => at_var 1 f tmvar v
   | lam A u => lam (on f kl_ty A) (kl_tm (up 1 f) u)
@@ -61,38 +59,32 @@ Fixpoint kl_tm [g K L] (f : sub sysF tm_s g K L) (t : tm @ K) : tm (first L) (fi
   | tapp t A => tapp (kl_tm f t) (on f kl_ty A)
   end.
 
-Definition ksF : klts sysF sysF := pair kl_ty (pair kl_tm tt).
-Definition csF : ctors sysF 0 := @pair (ctor ty_s 0) _ (fun K v => tyvar v) (@pair (ctor tm_s 1) unit (fun K v => tmvar v) tt).
-
 (** ** Their laws
 
-    The syntax's laws, declared once: each function's, by induction on
-    its terms, then the syntax's. *)
+    The syntax's laws, with its functions and its variables'
+    constructors, each in the sorts' order, proved once: each
+    function's, by induction on its terms, then the syntax's. *)
 
-#[export] Instance sysF_syn : Syn sysF ksF csF.
-Proof. kleisli_syntax. Qed.
+Lemma sysF_laws : Lawful sysF (kl_ty, kl_tm) (@tyvar, @tmvar).
+Proof. lawful. Qed.
 
 (** ** Substitutions *)
 
 Notation tsub N M := (adj ty N M).
 Notation sub N K K' := (adj (tm N) K K').
 
-(** The substitutions are found from the syntax's laws, the instance
-    [sysF_syn]: a sort's substitution of its own variables, written
+(** The substitutions, from the syntax's laws: a sort's substitution
+    of its own variables, written
     [subst a t] ([Subst ty _], [Subst (tm N) _]), and a substitution of
     another sort's variables in a family, written [subst_on a t]
     ([SubstOn ty (fun N => tm N K)]: the family with the type scope
     varying).  Each is the form [names] leaves; [cbn] unfolds [subst] to
     the function along [asub], printed the same way.  Parsing gives the
-    family: [(fun K N => tm N K) _], the term scope [K] found from [t].
+    family: [(fun K N => tm N K) _], the term scope [K] found from [t]. *)
 
-    Each is named once, its body found ([:= _]): an instance found anew
-    at each use is a term whose type must be computed to be the user's,
-    at each occurrence, and [names] and [Qed] are slower for it. *)
-
-#[export] Instance ty_subst : Subst ty _ := _.
-#[export] Instance tm_subst K : Subst (tm K) _ := _.
-#[export] Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := _.
+#[export] Instance ty_subst : Subst ty _ := lawful_subst sysF_laws.
+#[export] Instance tm_subst K : Subst (tm K) _ := lawful_subst sysF_laws.
+#[export] Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := lawful_subst_on sysF_laws.
 
 Notation "A [ a ]" := (@subst ty _ _ _ _ a A)
   (at level 1, left associativity, only parsing).

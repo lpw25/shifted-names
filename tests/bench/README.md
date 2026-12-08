@@ -51,51 +51,37 @@ in a small cache, which took 400 singletons from 10.8 s to 8.95 s.
 generated goals; `docs/names.md` describes the families and has the
 current figures.
 
-# Timing the instance search
+# Timing the instances
 
-`search/run.sh S FAM R n...` times elaborating statements whose
-substitutions' instances are derived by type class search from the
-syntax's laws, against the same statements with every instance named
-(`Instance … := _.`). The syntax (`search/gen.py`) has `S` sorts in a
-chain, sort `i`'s family having the scopes of sorts `0..i` (System F is
-`S = 2`). Each of `R` definitions applies `n` substitutions to a
-variable: `OWN` the last sort's own (`Subst`), `ON` sort 0's in the last
-sort's family (`SubstOn`, which also finds sort 0's `Subst`), `MIX` the
-two alternating. It prints the median milliseconds per substitution.
+`instances/run.sh S FAM R n...` times declaring a syntax's instances
+from its laws (`Instance … := lawful_subst laws.`, `lawful_subst_on`),
+then elaborating statements that use them. The syntax
+(`instances/gen.py`) has `S` sorts in a chain, sort `i`'s family having
+the scopes of sorts `0..i` (System F is `S = 2`). Each of `R`
+definitions applies `n` substitutions to a variable: `OWN` the last
+sort's own (`Subst`), `ON` sort 0's in the last sort's family
+(`SubstOn`), `MIX` the two alternating. It prints the median
+milliseconds per instance declared, then per substitution.
 
 ## Figures
 
-`run.sh S FAM 5 160`, milliseconds per substitution (median of three
-runs), the instances named, and found by search before and after the
-derivation was made leaner:
+`run.sh S FAM 5 40` (the timer counts whole milliseconds, so the
+declarations' figures are coarse):
 
-| | named | searched, before | searched |
-|---|---|---|---|
-| `S=1 OWN` | 0.11 | 1.14 | 0.73 |
-| `S=2 OWN` | 0.19 | 1.23 | 0.99 |
-| `S=2 ON` | 0.30 | 2.56 | 1.79 |
-| `S=3 OWN` | 0.16 | 1.82 | 1.18 |
-| `S=3 ON` | 0.44 | 2.88 | 2.21 |
-| `S=3 MIX` | 0.31 | 2.67 | 1.62 |
-| `S=4 OWN` | 0.16 | 2.61 | 1.44 |
-| `S=4 ON` | 0.49 | 3.74 | 2.60 |
+| | ms per instance declared | ms per substitution |
+|---|---|---|
+| `S=1 OWN` | 2 | 0.20 |
+| `S=2 OWN` | 3 | 0.23 |
+| `S=2 ON` | 3 | 0.28 |
+| `S=3 OWN` | 6 | 0.25 |
+| `S=3 ON` | 6 | 0.63 |
+| `S=3 MIX` | 6 | 0.25 |
+| `S=4 OWN` | 14 | 0.25 |
+| `S=4 ON` | 14 | 0.75 |
 
-The cost is per substitution, the same at `n = 10, 40, 160`: each
-occurrence runs its own search, and type class resolution keeps nothing
-from one search to the next (nor can Ltac2, which has no state between
-commands). It grows with the number of sorts. The kernel's check of
-the definitions is negligible: the time is elaboration.
-
-A search is a hint running Ltac2 (`derive_subst`, `derive_subst_on` in
-`Core/SingleNames.v`). Running a hint costs little: one that returns a
-fixed term takes 0.14 ms a search, a named instance 0.12. What costs is
-the work in it, which the Ltac2 interpreter makes dear: a few
-microseconds for each call, a list or array built, a term node made,
-and more in a statement's elaboration than alone. So the derivation
-does as little in Ltac2 as it can: it finds the syntax (a search for
-`Syn`, the one declared last tried first), the sort by the family's
-head, and leaves the rest (the scopes, the shared ones, the user's
-variable constructor, the checks of the family's arguments) to one
-reduction, which runs natively. In a statement (`S = 3`, `OWN`), the
-search for `Syn` is still about 0.45 ms of the 1.2 and the reduction
-0.5.
+An instance is derived once, when it is declared: a hint (`Hint Extern`
+on `SubstFrom`, `SubstOnFrom`, `SubstOnFamFrom` in `Core/SingleNames.v`)
+runs the Ltac2 derivation with the laws known, reading the syntax, the
+sort and the scopes off the laws' and the instance's types. A statement
+then finds the declared instance by an ordinary type class search, as
+it would one written by hand.

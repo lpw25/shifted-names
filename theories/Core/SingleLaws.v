@@ -228,35 +228,142 @@ Proof.
   destruct g; [apply Hn|apply IH].
 Qed.
 
+(** ** Tuples, as Rocq writes them
+
+    One entry [E o F] for each family [F] of a list, [o] counting from
+    the first's: [(a, b, c)], that is [((a, b), c)]; a single entry
+    alone.  [tacc X o l] is [X] then [l]'s entries. *)
+Section Tup.
+Context {n : nat} (E : nat -> fam n -> Type) (dv : forall o, E o dfam).
+
+Fixpoint tacc (X : Type) (o : nat) (l : list (fam n)) : Type :=
+  match l with [] => X | F :: l => tacc (prod X (E o F)) (S o) l end.
+
+Definition tup (o : nat) (l : list (fam n)) : Type :=
+  match l with [] => unit | F :: l => tacc (E o F) (S o) l end.
+
+Fixpoint tfst (X : Type) (o : nat) (l : list (fam n)) : tacc X o l -> X :=
+  match l as l0 return tacc X o l0 -> X with
+  | [] => fun p => p
+  | F :: l => fun p => fst (tfst (prod X (E o F)) (S o) l p)
+  end.
+
+Fixpoint tacc_get (X : Type) (o : nat) (l : list (fam n)) (i : nat) : tacc X o l -> E (plus_r o i) (fnth l i) :=
+  match l as l0 return tacc X o l0 -> E (plus_r o i) (fnth l0 i) with
+  | [] => fun _ => dv _
+  | F :: l =>
+      match i as i0 return tacc (prod X (E o F)) (S o) l -> E (plus_r o i0) (fnth (F :: l) i0) with
+      | 0 => fun p => snd (tfst (prod X (E o F)) (S o) l p)
+      | S i => fun p => tacc_get (prod X (E o F)) (S o) l i p
+      end
+  end.
+
+(** Entry [i]: the default beyond the list. *)
+Definition tget (o : nat) (l : list (fam n)) (i : nat) : tup o l -> E (plus_r o i) (fnth l i) :=
+  match l as l0 return tup o l0 -> E (plus_r o i) (fnth l0 i) with
+  | [] => fun _ => dv _
+  | F :: l =>
+      match i as i0 return tacc (E o F) (S o) l -> E (plus_r o i0) (fnth (F :: l) i0) with
+      | 0 => fun p => tfst (E o F) (S o) l p
+      | S i => fun p => tacc_get (E o F) (S o) l i p
+      end
+  end.
+
+(** Beyond the list, a property of the default holds of the entry. *)
+Lemma tacc_get_beyond (P : forall o F, E o F -> Prop) (Hd : forall o, P o dfam (dv o)) :
+  forall l X o i p, length l <= i -> P (plus_r o i) (fnth l i) (tacc_get X o l i p).
+Proof.
+  induction l as [|F l IH]; intros X o i p Hl; [apply Hd|].
+  destruct i as [|i]; [cbn in Hl; lia|]. exact (IH _ (S o) i p ltac:(cbn in Hl; lia)).
+Qed.
+
+Lemma tget_beyond (P : forall o F, E o F -> Prop) (Hd : forall o, P o dfam (dv o)) :
+  forall l o i p, length l <= i -> P (plus_r o i) (fnth l i) (tget o l i p).
+Proof.
+  intros [|F l] o i p Hl; [apply Hd|].
+  destruct i as [|i]; [cbn in Hl; lia|]. exact (tacc_get_beyond P Hd l _ (S o) i p ltac:(cbn in Hl; lia)).
+Qed.
+
+End Tup.
+
+(** ** Constructors, as the user's: their scopes one at a time
+
+    [cty m j a F]: over [m] scopes, the variable's the [j]th (when
+    [Some j]; [a] once taken), of type [F] at them:
+    [cty 2 (Some 1) 0 tm] is [forall N K, var K -> tm N K]. *)
+Definition jnext (j : option nat) : option nat := match j with Some (S j) => Some j | _ => None end.
+Definition jtake (j : option nat) (k a : nat) : nat := match j with Some 0 => k | _ => a end.
+
+Fixpoint cty (m : nat) : option nat -> nat -> arity m -> Type :=
+  match m with
+  | 0 => fun _ a F => var a -> F
+  | S m => fun j a F => forall k : nat, cty m (jnext j) (jtake j k a) (F k)
+  end.
+
+(** The variable's scope among [K]. *)
+Fixpoint sel (m : nat) : option nat -> nat -> vec m -> nat :=
+  match m with
+  | 0 => fun _ a _ => a
+  | S m => fun j a K => sel m (jnext j) (jtake j (first K) a) (second K)
+  end.
+
+Fixpoint capp (m : nat) : forall j a (F : arity m), cty m j a F -> forall K, var (sel m j a K) -> uncurry m F K :=
+  match m with
+  | 0 => fun _ _ _ c _ => c
+  | S m => fun j a F c K => capp m (jnext j) (jtake j (first K) a) (F (first K)) (c (first K)) (second K)
+  end.
+
+Fixpoint cmk (m : nat) : forall j a (F : arity m), (forall K, var (sel m j a K) -> uncurry m F K) -> cty m j a F :=
+  match m with
+  | 0 => fun _ _ _ f => f tt
+  | S m => fun j a F f k => cmk m (jnext j) (jtake j k a) (F k) (fun v => f (pair k v))
+  end.
+
+(** [sel] is [get]: by [eq_refl] at numerals. *)
+Fixpoint sel_none (m : nat) (a : nat) : forall K, sel m None a K = a :=
+  match m with 0 => fun _ => eq_refl | S m => fun K => sel_none m a (second K) end.
+
+Fixpoint sel_get (m j : nat) : forall K, get m j K = sel m (Some j) 0 K :=
+  match m with
+  | 0 => fun _ => eq_refl
+  | S m => fun K => match j with 0 => eq_sym (sel_none m (first K) (second K)) | S j => sel_get m j (second K) end
+  end.
+
 (** ** The laws *)
 Section KLaws.
 Context {n : nat} (sig : list (fam n)).
 
-Definition klt (F : fam n) : Type := forall g K L, sub sig F g K L -> f_fam F @ K -> f_fam F @ L.
+Definition klt (F : fam n) : Type := forall g K L, subf sig F g K L -> f_fam F @ K -> f_fam F @ L.
 
-Fixpoint klts (l : list (fam n)) : Type := match l with [] => unit | F :: l => both (klt F) (klts l) end.
+Definition kdflt (o : nat) : klt dfam := fun _ _ L _ _ => const_val _ L.
 
-Fixpoint kget (l : list (fam n)) (i : nat) : klts l -> klt (fnth l i) :=
-  match l with
-  | [] => fun _ _ K L _ _ => const_val _ L
-  | s :: l => fun ks => match i with 0 => first ks | S i => kget l i (second ks) end
-  end.
+(** The families' functions, a tuple: [(kl_ty, kl_tm)]. *)
+Definition klts (l : list (fam n)) : Type := tup (fun _ F => klt F) 0 l.
 
-(** A sort's variable constructor, in its family. *)
-Definition ctor (s : fam n) (g : nat) : Type := forall K, var (get _ (cnt (f_mask s) g) K) -> f_fam s @ K.
+Definition kget (l : list (fam n)) (i : nat) : klts l -> klt (fnth l i) := tget (fun _ F => klt F) kdflt 0 l i.
 
-Fixpoint ctors (l : list (fam n)) (o : nat) : Type :=
-  match l with [] => unit | s :: l => both (ctor s o) (ctors l (S o)) end.
+(** A sort's variable constructor, as the user's, its scopes one at a
+    time ([@tmvar : forall N K, var K -> tm N K]); and as a function of
+    the family's scopes. *)
+Definition ctor (s : fam n) (g : nat) : Type := cty (cnt (f_mask s) n) (Some (cnt (f_mask s) g)) 0 (f_fam s).
 
-Fixpoint cget (l : list (fam n)) (o i : nat) : ctors l o -> ctor (fnth l i) (plus_r o i) :=
-  match l with
-  | [] => fun _ K _ => const_val _ K
-  | s :: l => fun cs => match i with 0 => first cs | S i => cget l (S o) i (second cs) end
-  end.
+Definition vctor (s : fam n) (g : nat) : Type := forall K, var (get _ (cnt (f_mask s) g) K) -> f_fam s @ K.
+
+Definition cdflt (o : nat) : ctor dfam o := cmk _ _ _ _ (fun K _ => const_val _ K).
+
+(** The sorts' constructors, a tuple: [(@tyvar, @tmvar)]. *)
+Definition ctors (l : list (fam n)) (o : nat) : Type := tup (fun o F => ctor F o) o l.
+
+Definition cget (l : list (fam n)) (o i : nat) : ctors l o -> ctor (fnth l i) (plus_r o i) :=
+  tget (fun o F => ctor F o) cdflt o l i.
+
+(** A constructor as a function of the family's scopes. *)
+Definition cvec {s : fam n} {g : nat} (c : ctor s g) : vctor s g :=
+  fun K v => capp _ _ _ _ c K (match sel_get _ _ K in _ = x return var x with eq_refl => v end).
 
 (** The constructor of sort [i]. *)
-Definition cg (cs : ctors sig 0) (i : nat) : ctor (fnth sig i) i :=
-  match pr_eq 0 i in _ = k return ctor (fnth sig i) k with eq_refl => cget sig 0 i cs end.
+Definition cg (cs : ctors sig 0) (i : nat) : vctor (fnth sig i) i :=
+  match pr_eq 0 i in _ = k return vctor (fnth sig i) k with eq_refl => cvec (cget sig 0 i cs) end.
 
 (** The part of a passive substitution: the variable, renamed. *)
 Definition idpart (cs : ctors sig 0) (g : nat) : part sig g [] (zeros n) (zeros n) :=
@@ -313,7 +420,7 @@ Record kl_laws (F : fam n) (k : klt F) : Prop := {
 
 (** A family's function on its variable constructor: the variable case. *)
 Definition kl_var_at (i : nat) : Prop :=
-  forall (Ho : Is_true_s (nthb i (f_mask (fnth sig i)))) g K L (f : sub sig (fnth sig i) g K L) v,
+  forall (Ho : Is_true_s (nthb i (f_mask (fnth sig i)))) g K L (f : sub sig i g K L) v,
   kget sig i ks g K L f (cg cs i K v) = @var_at _ _ i _ _ _ f Ho (cg cs i) v.
 
 Definition kl_vars : Prop := forall i, i < length sig -> kl_var_at i.
@@ -351,7 +458,7 @@ Proof.
 Qed.
 
 (** ** The variable case, all passive *)
-Lemma at_var_pas (o : nat) (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) {g K} (f : sub sig (fnth sig o) g K K)
+Lemma at_var_pas (o : nat) (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) {g K} (f : sub sig o g K K)
     (H : allpas (f_mask (fnth sig o)) (sS f)) c v :
   @var_at _ _ o _ _ _ f Ho c v = c K v.
 Proof.
@@ -423,11 +530,10 @@ Proof. induction m as [|m IH]; intros K t; [destruct t; reflexivity|exact (IH (s
 
 Lemma kl_beyond (l : list (fam n)) : forall o (kl : klts l), length l <= o -> kl_laws (fnth l o) (kget l o kl).
 Proof.
-  induction l as [|s l IH]; intros o kl Hl.
-  - constructor.
-    + intros g r K x _ u; symmetry; apply const_val_eq.
-    + intros; reflexivity.
-  - destruct o as [|o]; [cbn in Hl; lia|]. apply (IH o (second kl)); cbn in Hl; lia.
+  intros o kl Hl. apply (tget_beyond (fun _ F => klt F) kdflt (fun _ F k => kl_laws F k)); [|exact Hl].
+  intros o0; constructor.
+  - intros g r K x _ u; symmetry; apply const_val_eq.
+  - intros; reflexivity.
 Qed.
 
 Lemma kl_all_get (H : kl_all) o : kl_laws (fnth sig o) (kget sig o ks).
