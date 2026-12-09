@@ -2098,18 +2098,27 @@ Ltac2 rec at_fam (f : constr) (s : constr) : constr option :=
   else None.
 
 (** A sort's function calls a function of a family no sort's own: one
-    defined with it (a mutual fixpoint), or one whose type says so. *)
+    defined with it (a mutual fixpoint), or one whose type says so.  Only
+    the bodies' terms are read (not the binders' types or the matches'
+    return types), and each constant once. *)
 Ltac2 other_funs (sig : constr) (ks : constr) : bool :=
   let rec owns o := match kl_of ks o with Some k => k :: owns (Int.add o 1) | None => [] end in
   let own := owns 0 in
+  let seen := { contents := own } in
   let found := { contents := false } in
   let rec scan c :=
     if found.(contents) then () else
     match Constr.Unsafe.kind c with
-    | Constr.Unsafe.Fix _ _ bs _ => if Int.gt (Array.length bs) 1 then (found.(contents) := true) else Constr.Unsafe.iter scan c
+    | Constr.Unsafe.Fix _ _ _ bs => if Int.gt (Array.length bs) 1 then (found.(contents) := true) else Array.iter scan bs
     | Constr.Unsafe.Constant _ _ =>
-        if List.exist (Constr.equal c) own then () else
-        (match fun_fam_ty sig c with Some _ => (found.(contents) := true) | None => () end)
+        if List.exist (Constr.equal c) (seen.(contents)) then () else
+        (seen.(contents) := c :: seen.(contents);
+         match fun_fam_ty sig c with Some _ => (found.(contents) := true) | None => () end)
+    | Constr.Unsafe.Lambda _ b => scan b
+    | Constr.Unsafe.LetIn _ v b => scan v; scan b
+    | Constr.Unsafe.Prod _ _ => ()
+    | Constr.Unsafe.Cast t _ _ => scan t
+    | Constr.Unsafe.Case _ _ _ x bl => scan x; Array.iter scan bl
     | _ => Constr.Unsafe.iter scan c
     end in
   List.iter (fun k => scan (unfold_const k)) own;

@@ -131,13 +131,11 @@ The scopes of `n` sorts are a vector `vec n` (nested pairs); a family is
 its *mask* (which sorts it has) and its type, curried over its own sorts
 (`F @ K`, `K : vec (cnt mask n)`). The user writes a family as
 `Fam [0; 1] tm`, its sorts' indices and its type; the mask is computed
-from the indices (`f_mask`), and the type is declared at the mask's
-scopes (`f_fam`, `arity (cnt (f_mask F) n)`), with no conversion
-between the two for the kernel or `cbn` to reduce. That type depends on
-`n`, which `Fam` takes from the type its context expects; `cons` is
-given the same hint (`Arguments cons {A} & _ _`, global wherever the
-library is loaded), so the elements of `[Fam [0] ty; Fam [0; 1] tm] :
-syntax 2` are checked at `n = 2`.
+from the indices (`f_mask`), and the type, declared over as many scopes
+as indices (`arity (length idx)`, so that `Fam` needs no `n` to
+elaborate), is read at the mask's (`f_fam`): cast along `length idx =
+cnt (f_mask F) n`, computed (`nat_eqo`), which is `eq_refl` when the
+indices are of the sorts and in order.
 
 A substitution `sub sig F g K L` takes `F` at `K` to `F` at `L`, active on
 sort `g`. It is the record `subm sig (f_mask F) g K L`, keyed on `F`'s

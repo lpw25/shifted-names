@@ -275,14 +275,25 @@ Proof.
 Qed.
 
 (** ** The syntax: each sort's family, by the sorts it has *)
+(** A type as one by [m] scopes, the same at each. *)
+Fixpoint ar_pad (m : nat) (T : Type) : arity m := match m with 0 => T | S m => fun _ => ar_pad m T end.
+
+Definition const_ar (m : nat) : arity m := ar_pad m unit.
+
+(** [k = m], by [eq_refl] when they are numerals. *)
+Fixpoint nat_eqo (k m : nat) : option (k = m) :=
+  match k, m with
+  | 0, 0 => Some eq_refl
+  | S k, S m => match nat_eqo k m with Some e => Some (f_equal S e) | None => None end
+  | _, _ => None
+  end.
+
 (** A family of a syntax of [n] sorts: the sorts it has, by their
     numbers in increasing order ([Fam [0; 1] tm]: [tm]'s scopes are sort
-    [0]'s then sort [1]'s), and its type at their scopes.  Its type
-    depends on [n]: [Fam] and [cons] take theirs from the expected type
-    (below), so that [[Fam [0] ty; Fam [0; 1] tm] : syntax 2] is
-    checked at [n = 2]. *)
-Record fam (n : nat) : Type := Fam { f_idx : list nat; f_ar : arity (cnt (mask_from 0 n f_idx) n) }.
-Arguments Fam {n} & f_idx f_ar.
+    [0]'s then sort [1]'s), and its type at their scopes.  Its type is by
+    the numbers alone, so that it is checked without [n]. *)
+Record fam (n : nat) : Type := Fam { f_idx : list nat; f_ar : arity (length f_idx) }.
+Arguments Fam {n} f_idx f_ar.
 Arguments f_idx {n} _.
 Arguments f_ar {n} _.
 
@@ -297,9 +308,22 @@ Local Notation fam := (fam n).
     sort). *)
 Definition f_mask (F : fam) : list bool := match F with Fam idx _ => mask_from 0 n idx end.
 
-(** Its type at the scopes of the sorts of its mask. *)
+(** Its type at the scopes of the sorts of its mask: its own, when
+    its numbers are of [n]'s sorts, in order (the count of its mask is
+    then their number, and the cast is by [eq_refl]); with no sorts, the
+    same at any. *)
 Definition f_fam (F : fam) : arity (cnt (f_mask F) n) :=
-  match F as F0 return arity (cnt (f_mask F0) n) with Fam idx ar => ar end.
+  match F as F0 return arity (cnt (f_mask F0) n) with
+  | Fam idx ar =>
+      match idx as idx0 return arity (length idx0) -> arity (cnt (mask_from 0 n idx0) n) with
+      | [] => fun ar => ar_pad _ ar
+      | i :: idx' => fun ar =>
+          match nat_eqo (S (length idx')) (cnt (mask_from 0 n (i :: idx')) n) with
+          | Some e => match e in _ = m return arity m with eq_refl => ar end
+          | None => const_ar _
+          end
+      end ar
+  end.
 
 Lemma f_len (F : fam) : Is_true_s (Nat.leb (length (f_mask F)) n).
 Proof. destruct F as [idx ar]; exact (mask_from_len 0 n idx). Qed.
@@ -308,9 +332,7 @@ Proof. destruct F as [idx ar]; exact (mask_from_len 0 n idx). Qed.
 Definition kdesc (t : list bool) (S0 : list mode) (B M : vec n) (K L : vec (cnt t n)) : Type :=
   dsc (restrM t n S0) (cnt t n) (restr t n B) (restr t n M) K L.
 
-Fixpoint const_ar (m : nat) : arity m := match m with 0 => unit | S m => fun _ => const_ar m end.
-
-Definition dfam : fam := Fam [] (const_ar _).
+Definition dfam : fam := Fam [] unit.
 
 (** Sort [g]'s family. *)
 Fixpoint fnth (sig : list fam) (g : nat) : fam :=
@@ -398,10 +420,6 @@ Arguments f_len {n} _.
     the sorts' order. *)
 Definition syntax (n : nat) : Type := list (fam n).
 
-(** A list's elements are checked at the type its context expects (the
-    syntax's families at its [n]); otherwise [Fam] would be checked
-    before [n] is known.  This applies wherever the library is loaded. *)
-#[global] Arguments cons {A} & _ _.
 Arguments dfam {n}.
 Arguments subm {n} sig t g K L.
 Arguments mksub {n sig t g K L} sS sB sM sp sx sok.
