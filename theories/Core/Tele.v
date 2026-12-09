@@ -346,81 +346,6 @@ Proof.
   apply tget_old; intros; apply (tele_ok Γ).
 Qed.
 
-(** *** Transport: [σ ▹ Γ]
-
-    Each entry moves to its variable's image under [σ], or leaves when
-    [σ] substitutes it by a term, and [σ] is composed onto its payload: no
-    value is touched.  The entries' counts restart from [uniform0], so the
-    payloads are stored in the scope of the whole transported telescope.
-    The laws need [σ] injective on the entries. *)
-
-Definition tmapf (σ : adj T 0 0) : label -> nat -> option (label * nat) := ren_at σ.
-
-Definition tmove (σ : adj T 0 0) (c : counts) (o : option tentry) : option tentry :=
-  match o with
-  | Some e => let p := pmapc σ (tlook c e) in Some (TEntry (pK p) (pu p) (pρ p) uniform0)
-  | None => None
-  end.
-
-Lemma ttrans_ok σ (Γ : tele) :
-  Is_true_s (tokb (vrename (tmapf σ) (vmapf (tmove σ (tnow Γ)) (tents Γ))) uniform0).
-Proof.
-  apply Is_true_s_intro, tokb_spec; split; [reflexivity|].
-  apply (vrename_forall (fun o => tentb uniform0 o = true)); [reflexivity|].
-  intros x i; rewrite vget_vmapf by reflexivity.
-  destruct (vget (tents Γ) x i); reflexivity.
-Qed.
-
-Definition ttrans (σ : adj T 0 0) (Γ : tele) : tele :=
-  mk_tele (vrename (tmapf σ) (vmapf (tmove σ (tnow Γ)) (tents Γ))) uniform0 (ttrans_ok σ Γ).
-
-(** [σ] sends no two entries of [Γ] to the same variable. *)
-Definition tinj (σ : adj T 0 0) (Γ : tele) : Prop :=
-  forall x1 i1 x2 i2 w, tget Γ x1 i1 <> None -> tget Γ x2 i2 <> None ->
-    apply_var σ (fvar x1 i1) = Rename w -> apply_var σ (fvar x2 i2) = Rename w -> x1 = x2 /\ i1 = i2.
-
-Lemma tget_none Γ x i : tget Γ x i <> None <-> vget (tents Γ) x i <> None.
-Proof. unfold tget; destruct (vget _ x i); split; congruence. Qed.
-
-Lemma tmapf_some σ x i y j : tmapf σ x i = Some (y, j) <-> apply_var σ (fvar x i) = Rename (fvar y j).
-Proof. apply ren_at_some. Qed.
-
-Lemma tmapf_vinj σ Γ : tinj σ Γ -> vinj (tmapf σ) (vmapf (tmove σ (tnow Γ)) (tents Γ)).
-Proof.
-  intros H x1 i1 x2 i2 [y j] H1 H2 E1 E2; rewrite vget_vmapf in H1, H2 by reflexivity.
-  apply tmapf_some in E1, E2; apply (H x1 i1 x2 i2 (fvar y j)); try assumption; apply tget_none.
-  - destruct (vget (tents Γ) x1 i1); [discriminate|contradiction].
-  - destruct (vget (tents Γ) x2 i2); [discriminate|contradiction].
-Qed.
-
-(** An entry moves to its variable's image, with [σ] after its payload. *)
-Theorem tget_ttrans σ Γ x i y j p : tinj σ Γ ->
-  apply_var σ (fvar x i) = Rename (fvar y j) -> tget Γ x i = Some p ->
-  tget (ttrans σ Γ) y j = Some (pmapc σ p).
-Proof.
-  intros Hi Ev Ep; unfold tget in *; cbn [ttrans tents tnow].
-  destruct (vget (tents Γ) x i) as [e|] eqn:Ee; [|discriminate]; injection Ep as <-.
-  rewrite (vget_vrename_hit _ _ (tmapf_vinj σ Γ Hi) x i y j).
-  - rewrite vget_vmapf, Ee by reflexivity; cbn [tmove]; f_equal.
-    unfold tlook at 1; cbn [eu eρ esnap]; rewrite shiftc_zero;
-      [|apply cshiftok_cdiff; [apply keyedb_spec; reflexivity|apply keyedb_spec; reflexivity|reflexivity]
-       |intros k; rewrite dval_cdiff; reflexivity].
-    rewrite compose_identity_l; reflexivity.
-  - rewrite vget_vmapf, Ee by reflexivity; discriminate.
-  - apply tmapf_some, Ev.
-Qed.
-
-(** Nothing else is in [σ ▹ Γ]. *)
-Theorem tget_ttrans_none σ Γ y j : tinj σ Γ ->
-  (forall x i, tget Γ x i <> None -> apply_var σ (fvar x i) <> Rename (fvar y j)) ->
-  tget (ttrans σ Γ) y j = None.
-Proof.
-  intros Hi Hn; unfold tget; cbn [ttrans tents tnow].
-  rewrite (vget_vrename_miss _ _ (tmapf_vinj σ Γ Hi)); [reflexivity|].
-  intros x i Hx Ef; rewrite vget_vmapf in Hx by reflexivity; apply tmapf_some in Ef.
-  apply (Hn x i); [apply tget_none; destruct (vget (tents Γ) x i); [discriminate|contradiction]|exact Ef].
-Qed.
-
 End Tele.
 
 (** ** Values
@@ -463,23 +388,5 @@ Proof. unfold tval; rewrite tget_there; apply tval_shift. Qed.
 Theorem tval_other (Γ : tele (T := T)) x A y i : x <> y ->
   tval (tcons Γ x A) y i = option_map (subst ⟦ \ x as _ ⟧) (tval Γ y i).
 Proof. intros Hne; unfold tval; rewrite tget_other by exact Hne; apply tval_shift. Qed.
-
-(** Transport: an entry moves to its variable's image, substituted. *)
-Theorem tval_ttrans σ (Γ : tele (T := T)) x i y j A : tinj σ Γ ->
-  apply_var σ (fvar x i) = Rename (fvar y j) -> tval Γ x i = Some A ->
-  tval (ttrans σ Γ) y j = Some (subst σ A).
-Proof.
-  intros Hi Ev; unfold tval; destruct (tget Γ x i) as [p|] eqn:Ep; [|discriminate].
-  intros E; injection E as <-; rewrite (tget_ttrans σ Γ x i y j p Hi Ev Ep); cbn [pmapc pK pu pρ].
-  f_equal; symmetry; apply (sl_comp _ _ _ L).
-Qed.
-
-Theorem tval_ttrans_none σ (Γ : tele (T := T)) y j : tinj σ Γ ->
-  (forall x i, tval Γ x i <> None -> apply_var σ (fvar x i) <> Rename (fvar y j)) ->
-  tval (ttrans σ Γ) y j = None.
-Proof.
-  intros Hi Hn; unfold tval; rewrite tget_ttrans_none; [reflexivity|exact Hi|].
-  intros x i Hx; apply Hn; unfold tval; destruct (tget Γ x i); [discriminate|contradiction].
-Qed.
 
 End Values.

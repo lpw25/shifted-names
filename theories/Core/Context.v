@@ -233,51 +233,6 @@ Proof.
   fold (apply σ (vshift_free x v)); rewrite to_target_apply_var; reflexivity.
 Qed.
 
-(** *** Transport along a renaming: [σ ▹ Γ]
-
-    Each entry moves to its variable's image under [σ], or leaves when
-    [σ] substitutes it by a term.  The laws need [σ] injective on the
-    entries. *)
-
-Definition ctrans σ Γ : ctx V := vrename (ren_at σ) Γ.
-
-Definition cinj σ Γ : Prop :=
-  forall v1 v2 A1 A2 (w : var 0), has Γ v1 A1 -> has Γ v2 A2 ->
-    apply_var σ v1 = Rename w -> apply_var σ v2 = Rename w -> v1 = v2.
-
-Lemma var0_named (v : var 0) : exists x i, v = fvar x i.
-Proof.
-  destruct v as [[[x|] i] H]; [exists x, i; apply var_eq; reflexivity|].
-  exfalso; pose proof (Is_true_s_elim H) as E; cbn in E; destruct i; discriminate E.
-Qed.
-
-Lemma has_fvar Γ x i A : has Γ (fvar (M:=0) x i) A <-> vget Γ x i = Some A.
-Proof. reflexivity. Qed.
-
-Lemma cinj_vinj σ Γ : cinj σ Γ -> vinj (ren_at σ) Γ.
-Proof.
-  intros H x1 i1 x2 i2 [y j] H1 H2 E1 E2; apply ren_at_some in E1, E2.
-  destruct (vget Γ x1 i1) as [A1|] eqn:G1; [|contradiction].
-  destruct (vget Γ x2 i2) as [A2|] eqn:G2; [|contradiction].
-  pose proof (H (fvar x1 i1) (fvar x2 i2) A1 A2 (fvar y j) G1 G2 E1 E2) as E.
-  injection (f_equal var_raw E); auto.
-Qed.
-
-Theorem has_ctrans σ Γ (w : var 0) A : cinj σ Γ ->
-  has (ctrans σ Γ) w A <-> exists v, has Γ v A /\ apply_var σ v = Rename w.
-Proof.
-  intros Hi; destruct (var0_named w) as [y [j ->]]; rewrite has_fvar; unfold ctrans; split.
-  - intros G; rewrite (vget_vrename _ _ (cinj_vinj σ Γ Hi)) in G.
-    destruct (find _ _) as [[[x i] a]|] eqn:Ef; [|discriminate].
-    apply find_some in Ef as [Hin Hf]; apply In_vsupport in Hin as [Ea _].
-    destruct (ren_at σ x i) as [[y' j']|] eqn:Er; [|discriminate].
-    apply andb_true_iff in Hf as [Hy Hj]; apply String.eqb_eq in Hy; apply Nat.eqb_eq in Hj; subst y' j'.
-    exists (fvar x i); split; [rewrite has_fvar, Ea; exact G|apply ren_at_some, Er].
-  - intros [v [Hv Ev]]; destruct (var0_named v) as [x [i ->]]; rewrite has_fvar in Hv.
-    rewrite (vget_vrename_hit _ _ (cinj_vinj σ Γ Hi) x i y j); [exact Hv|rewrite Hv; discriminate|].
-    apply ren_at_some, Ev.
-Qed.
-
 End Adjust.
 
 (** ** Relations along adjustments
@@ -404,27 +359,10 @@ Qed.
 Theorem crel_empty P σ Δ : crel (Sb := Sb) P σ ctx_empty Δ.
 Proof. apply All_empty. Qed.
 
-(** *** Transport and the renaming relation say the same, for a [σ] that
-    renames every entry injectively (and a syntax whose variables are
-    distinct terms). *)
-Theorem incl_ctrans σ Γ Δ :
-  (forall w w' : var 0, tv 0 w = tv 0 w' -> w = w') ->
-  cinj σ Γ -> All Γ (fun v _ => exists w, apply_var σ v = Rename w) ->
-  incl (ctrans σ Γ) Δ <-> crel (Sb := Sb) ren σ Γ Δ.
-Proof.
-  intros Htv Hi Hr; split.
-  - intros H v A Hv; destruct (Hr v A Hv) as [w E]; exists w; split; [apply sub_tv_rename, E|].
-    apply H, has_ctrans; [exact Hi|exists v; split; assumption].
-  - intros H w A Hw; apply has_ctrans in Hw as [v [Hv Ev]]; [|exact Hi].
-    destruct (H v A Hv) as [w' [E Hw']]; rewrite (sub_tv_rename _ _ _ Ev) in E.
-    apply Htv in E as ->; exact Hw'.
-Qed.
-
 End Relations.
 
 Notation "σ ∷ Γ ⇒[ P ] Δ" := (crel P σ Γ Δ)
   (at level 70, Γ at next level, P at level 200, Δ at next level, format "σ  ∷  Γ  ⇒[ P ]  Δ").
-Notation "σ ▹ Γ" := (ctrans σ Γ) (at level 45, right associativity) : ctx_scope.
 
 (** ** Substituting the values
 
