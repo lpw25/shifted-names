@@ -45,19 +45,19 @@ Scheme val_mut := Induction for val Sort Prop with comp_mut := Induction for com
 Combined Scheme val_comp_mut from val_mut, comp_mut.
 
 (** One sort, values; computations a family over it, no sort's own. *)
-Definition cbS : syntax 1 := [Fam [0] val].
+Definition cb_sig : syntax 1 := [Fam [0] val].
 Definition comp_s : fam 1 := Fam [0] comp.
 
 (** ** The user's two Kleisli functions, mutually recursive *)
 
-Fixpoint kl_val [g K L] (f : sub cbS 0 g K L) (v : val @ K) : val (first L) :=
+Fixpoint kl_val [g K L] (f : sub cb_sig 0 g K L) (v : val @ K) : val (first L) :=
   match v with
   | vvar v => at_var 0 f vvar v
   | vunit => vunit
   | vpair a b => vpair (kl_val f a) (kl_val f b)
   | vthunk c => vthunk (kl_comp f c)
   end
-with kl_comp [g K L] (f : subf cbS comp_s g K L) (c : comp @ K) : comp (first L) :=
+with kl_comp [g K L] (f : subf cb_sig comp_s g K L) (c : comp @ K) : comp (first L) :=
   match c with
   | cret v => cret (kl_val f v)
   | cbind c k => cbind (kl_comp f c) (kl_comp (up 0 f) k)
@@ -71,17 +71,17 @@ with kl_comp [g K L] (f : subf cbS comp_s g K L) (c : comp @ K) : comp (first L)
 (** ** Their laws, together *)
 
 Lemma vc_id N :
-  (forall (v : val N) g (r : raw cbS g) (x : kdesc (f_mask (fnth cbS 0)) (rS r) (rB r) (rM r) (pair N tt) (pair N tt)),
-     allpas (n := 1) (f_mask (fnth cbS 0)) (rS r) -> @kl_val g _ _ (rsub r x) v = v)
-  /\ (forall (c : comp N) g (r : raw cbS g) (x : kdesc (f_mask comp_s) (rS r) (rB r) (rM r) (pair N tt) (pair N tt)),
+  (forall (v : val N) g (r : raw cb_sig g) (x : kdesc (f_mask (fnth cb_sig 0)) (rS r) (rB r) (rM r) (pair N tt) (pair N tt)),
+     allpas (n := 1) (f_mask (fnth cb_sig 0)) (rS r) -> @kl_val g _ _ (rsub r x) v = v)
+  /\ (forall (c : comp N) g (r : raw cb_sig g) (x : kdesc (f_mask comp_s) (rS r) (rB r) (rM r) (pair N tt) (pair N tt)),
      allpas (n := 1) (f_mask comp_s) (rS r) -> @kl_comp g _ _ (rsub r x) c = c).
 Proof. revert N; apply val_comp_mut; intros; cbn; kl_congr; kl_close. Qed.
 
-Lemma vc_sq {i j i' j'} (rf : raw cbS i) (rg : raw cbS j) (rf' : raw cbS i') (rg' : raw cbS j')
-    (Hr : sq_rel cbS kl_val (@vvar) (f_mask (fnth cbS 0)) rf rg rf' rg') N :
-  (forall (v : val N) Lm Lm' L (xf : kdesc (f_mask (fnth cbS 0)) (rS rf) (rB rf) (rM rf) (pair N tt) Lm)
-     (xg : kdesc (f_mask (fnth cbS 0)) (rS rg) (rB rg) (rM rg) Lm L) (xf' : kdesc (f_mask (fnth cbS 0)) (rS rf') (rB rf') (rM rf') (pair N tt) Lm')
-     (xg' : kdesc (f_mask (fnth cbS 0)) (rS rg') (rB rg') (rM rg') Lm' L),
+Lemma vc_sq {i j i' j'} (rf : raw cb_sig i) (rg : raw cb_sig j) (rf' : raw cb_sig i') (rg' : raw cb_sig j')
+    (Hr : sq_rel cb_sig kl_val (@vvar) (f_mask (fnth cb_sig 0)) rf rg rf' rg') N :
+  (forall (v : val N) Lm Lm' L (xf : kdesc (f_mask (fnth cb_sig 0)) (rS rf) (rB rf) (rM rf) (pair N tt) Lm)
+     (xg : kdesc (f_mask (fnth cb_sig 0)) (rS rg) (rB rg) (rM rg) Lm L) (xf' : kdesc (f_mask (fnth cb_sig 0)) (rS rf') (rB rf') (rM rf') (pair N tt) Lm')
+     (xg' : kdesc (f_mask (fnth cb_sig 0)) (rS rg') (rB rg') (rM rg') Lm' L),
      @kl_val j _ _ (rsub rg xg) (@kl_val i _ _ (rsub rf xf) v) = @kl_val j' _ _ (rsub rg' xg') (@kl_val i' _ _ (rsub rf' xf') v))
   /\ (forall (c : comp N) Lm Lm' L (xf : kdesc (f_mask comp_s) (rS rf) (rB rf) (rM rf) (pair N tt) Lm)
      (xg : kdesc (f_mask comp_s) (rS rg) (rB rg) (rM rg) Lm L) (xf' : kdesc (f_mask comp_s) (rS rf') (rB rf') (rM rf') (pair N tt) Lm')
@@ -89,7 +89,7 @@ Lemma vc_sq {i j i' j'} (rf : raw cbS i) (rg : raw cbS j) (rf' : raw cbS i') (rg
      @kl_comp j _ _ (rsub rg xg) (@kl_comp i _ _ (rsub rf xf) c) = @kl_comp j' _ _ (rsub rg' xg') (@kl_comp i' _ _ (rsub rf' xf') c)).
 Proof. revert N; apply val_comp_mut; intros; cbn; kl_congr; kl_close. Qed.
 
-Lemma val_laws : kl_laws cbS kl_val (@vvar) (fnth cbS 0) kl_val.
+Lemma val_laws : kl_laws cb_sig kl_val (@vvar) (fnth cb_sig 0) kl_val.
 Proof.
   constructor.
   - intros g r K x Hp t; kl_scopes K; exact (proj1 (vc_id _) t g r x Hp).
@@ -99,7 +99,7 @@ Qed.
 
 (** Computations are no sort's own family: their function's laws, for
     the substitution of values in them. *)
-Lemma comp_laws : kl_laws cbS kl_val (@vvar) comp_s kl_comp.
+Lemma comp_laws : kl_laws cb_sig kl_val (@vvar) comp_s kl_comp.
 Proof.
   constructor.
   - intros g r K x Hp t; kl_scopes K; exact (proj2 (vc_id _) t g r x Hp).
@@ -107,7 +107,9 @@ Proof.
     exact (proj2 (vc_sq rf rg rf' rg' Hr _) t Lm Lm' L xf xg xf' xg').
 Qed.
 
-Lemma cbpv_laws : Lawful cbS kl_val (@vvar).
+Definition cbS := Syn cb_sig kl_val (@vvar).
+
+Lemma cbpv_laws : Lawful cbS.
 Proof. pose proof val_laws; pose proof comp_laws; lawful. Qed.
 
 (** ** Substitutions *)

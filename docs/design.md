@@ -27,16 +27,16 @@ A syntax is its families, each with the sorts of variable it has, and one
 Kleisli function per family, structural on terms: at a variable
 `at_var`, under a binder `up`, on a subterm of a family inside `on`. All
 of it is ordinary Rocq: the syntax is a list (`syntax n`, each family
-`Fam` with the numbers of its sorts), the laws a lemma (`Lawful`, of the
-functions and the variables' constructors, each a tuple in the sorts'
-order) proved by one tactic (`lawful`), and each substitution's instance
-that lemma given to `lawful_subst`. The λ-calculus
+`Fam` with the numbers of its sorts) bundled with the functions and the
+variables' constructors (`Syn`, each a tuple in the sorts' order), the
+laws a lemma (`Lawful`) proved by one tactic (`lawful`), and each
+substitution's instance that lemma given to `lawful_subst`. The λ-calculus
 (`Examples/Lambda.v`):
 
 ```coq
-Definition lamS : syntax 1 := [Fam [0] tm].
+Definition lam_sig : syntax 1 := [Fam [0] tm].
 
-Fixpoint kl [g K L] (f : sub lamS 0 g K L) (t : tm @ K) : tm @ L :=
+Fixpoint kl [g K L] (f : sub lam_sig 0 g K L) (t : tm @ K) : tm @ L :=
   match t with
   | tvar v => at_var 0 f tvar v
   | tconst n => tconst n
@@ -44,7 +44,9 @@ Fixpoint kl [g K L] (f : sub lamS 0 g K L) (t : tm @ K) : tm @ L :=
   | tlam b => tlam (kl (up 0 f) b)
   end.
 
-Lemma lam_laws : Lawful lamS kl (@tvar).
+Definition lamS := Syn lam_sig kl (@tvar).
+
+Lemma lam_laws : Lawful lamS.
 Proof. lawful. Qed.
 
 #[export] Instance tm_subst : Subst tm _ := lawful_subst lam_laws.

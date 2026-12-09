@@ -51,17 +51,17 @@ Arguments rlam {R N K} b.
 Arguments rapp {R N K} t r.
 
 (** The sorts: regions [0], types [1], terms [2]. *)
-Definition rgS : syntax 3 := [Fam [0] rg; Fam [0; 1] ty; Fam [0; 1; 2] tm].
+Definition rg_sig : syntax 3 := [Fam [0] rg; Fam [0; 1] ty; Fam [0; 1; 2] tm].
 
 (** ** The user's Kleisli functions *)
 
-Definition kl_rg [g K L] (f : sub rgS 0 g K L) (r : rg @ K) : rg (first L) :=
+Definition kl_rg [g K L] (f : sub rg_sig 0 g K L) (r : rg @ K) : rg (first L) :=
   match r with
   | rvar v => at_var 0 f rvar v
   | rheap => rheap
   end.
 
-Fixpoint kl_ty [g K L] (f : sub rgS 1 g K L) (A : ty @ K) : ty (first L) (first (second L)) :=
+Fixpoint kl_ty [g K L] (f : sub rg_sig 1 g K L) (A : ty @ K) : ty (first L) (first (second L)) :=
   match A with
   | tyvar v => at_var 1 f tyvar v
   | tyarr A A' => tyarr (kl_ty f A) (kl_ty f A')
@@ -70,7 +70,7 @@ Fixpoint kl_ty [g K L] (f : sub rgS 1 g K L) (A : ty @ K) : ty (first L) (first 
   | tyrall A => tyrall (kl_ty (up 0 f) A)
   end.
 
-Fixpoint kl_tm [g K L] (f : sub rgS 2 g K L) (t : tm @ K) : tm (first L) (first (second L)) (first (second (second L))) :=
+Fixpoint kl_tm [g K L] (f : sub rg_sig 2 g K L) (t : tm @ K) : tm (first L) (first (second L)) (first (second (second L))) :=
   match t with
   | tmvar v => at_var 2 f tmvar v
   | lam A u => lam (on f kl_ty A) (kl_tm (up 2 f) u)
@@ -83,7 +83,9 @@ Fixpoint kl_tm [g K L] (f : sub rgS 2 g K L) (t : tm @ K) : tm (first L) (first 
 
 (** ** Their laws *)
 
-Lemma rg_laws : Lawful rgS (kl_rg, kl_ty, kl_tm) (@rvar, @tyvar, @tmvar).
+Definition rgS := Syn rg_sig (kl_rg, kl_ty, kl_tm) (@rvar, @tyvar, @tmvar).
+
+Lemma rg_laws : Lawful rgS.
 Proof. lawful. Qed.
 
 (** ** Substitutions *)

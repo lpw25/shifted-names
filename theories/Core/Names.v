@@ -1511,10 +1511,16 @@ Ltac2 const_body (k : constant) (c : constr) : constr :=
   Std.eval_lazy { Std.rStrength := Std.Head; Std.rBeta := false; Std.rMatch := false; Std.rFix := false;
                   Std.rCofix := false; Std.rZeta := false; Std.rDelta := false; Std.rConst := [Std.ConstRef k] } c.
 
+(** A tuple named through a record the user defined (a syntax's
+    functions, [sy_ks sysF]): the tuple written there; set by the
+    syntax's library. *)
+Ltac2 mutable tuple_src : constr -> constr := fun t => t.
+
 (** The entries of a tuple [(a, b, c)], [((a, b), c)], after unfolding
     the constant or local definition it is: no entry (a function, a
     constructor) is a pair; a single entry is the tuple itself. *)
 Ltac2 tuple_entries (t : constr) : constr list :=
+  let t := tuple_src t in
   let is_pr v := match is_dpair v with Some _ => true | None => false end in
   let rec peel v acc :=
     match is_dpair v with

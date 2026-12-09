@@ -39,18 +39,18 @@ Arguments tlam {N K} b.
 Arguments tapp {N K} t A.
 
 (** The sorts: types [0], terms [1]; each family with the sorts it has. *)
-Definition sysF : syntax 2 := [Fam [0] ty; Fam [0; 1] tm].
+Definition sysF_sig : syntax 2 := [Fam [0] ty; Fam [0; 1] tm].
 
 (** ** The user's Kleisli functions *)
 
-Fixpoint kl_ty [g K L] (f : sub sysF 0 g K L) (A : ty @ K) : ty (first L) :=
+Fixpoint kl_ty [g K L] (f : sub sysF_sig 0 g K L) (A : ty @ K) : ty (first L) :=
   match A with
   | tyvar v => at_var 0 f tyvar v
   | tyarr A B => tyarr (kl_ty f A) (kl_ty f B)
   | tyall A => tyall (kl_ty (up 0 f) A)
   end.
 
-Fixpoint kl_tm [g K L] (f : sub sysF 1 g K L) (t : tm @ K) : tm (first L) (first (second L)) :=
+Fixpoint kl_tm [g K L] (f : sub sysF_sig 1 g K L) (t : tm @ K) : tm (first L) (first (second L)) :=
   match t with
   | tmvar v => at_var 1 f tmvar v
   | lam A u => lam (on f kl_ty A) (kl_tm (up 1 f) u)
@@ -59,13 +59,15 @@ Fixpoint kl_tm [g K L] (f : sub sysF 1 g K L) (t : tm @ K) : tm (first L) (first
   | tapp t A => tapp (kl_tm f t) (on f kl_ty A)
   end.
 
-(** ** Their laws
+(** ** The syntax and its laws
 
-    The syntax's laws, with its functions and its variables'
-    constructors, each in the sorts' order, proved once: each
+    The syntax: its families with its functions and its variables'
+    constructors, each in the sorts' order.  Its laws, proved once: each
     function's, by induction on its terms, then the syntax's. *)
 
-Lemma sysF_laws : Lawful sysF (kl_ty, kl_tm) (@tyvar, @tmvar).
+Definition sysF := Syn sysF_sig (kl_ty, kl_tm) (@tyvar, @tmvar).
+
+Lemma sysF_laws : Lawful sysF.
 Proof. lawful. Qed.
 
 (** ** Substitutions *)

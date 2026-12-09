@@ -29,14 +29,14 @@ directly.
 ## What the user writes
 
 Ordinary Rocq: their own curried families with plain constructors, the
-syntax (its families with their sorts' numbers, sort `i`'s own family
-`i`th), and one Kleisli function per family. System F:
+syntax's signature (its families with their sorts' numbers, sort `i`'s
+own family `i`th), and one Kleisli function per family. System F:
 
 ```coq
-Definition sysF : syntax 2 := [Fam [0] ty; Fam [0; 1] tm].
+Definition sysF_sig : syntax 2 := [Fam [0] ty; Fam [0; 1] tm].
   (* types: sort 0's scope; terms: sort 0's then sort 1's *)
 
-Fixpoint kl_tm [g K L] (f : sub sysF 1 g K L) (t : tm @ K) : tm @ L :=
+Fixpoint kl_tm [g K L] (f : sub sysF_sig 1 g K L) (t : tm @ K) : tm @ L :=
   match t with
   | tmvar v => at_var 1 f tmvar v
   | lam A u => lam (on f kl_ty A) (kl_tm (up 1 f) u)
@@ -46,8 +46,8 @@ Fixpoint kl_tm [g K L] (f : sub sysF 1 g K L) (t : tm @ K) : tm @ L :=
   end.
 ```
 
-- `sub sysF i`: the substitutions of the syntax's `i`th family's terms
-  (`subf sysF F` for a family `F` not in the list);
+- `sub sysF_sig i`: the substitutions of the syntax's `i`th family's terms
+  (`subf sysF_sig F` for a family `F` not in the list);
 - `at_var i f c v`: the variable case, `i` the variable's sort among the
   family's, `c` its constructor. The sort's number among all the sorts
   is computed as the function is elaborated, so the function holds a
@@ -61,12 +61,15 @@ Fixpoint kl_tm [g K L] (f : sub sysF 1 g K L) (t : tm @ K) : tm @ L :=
   families (CBPV's values and computations) pass `f` to each other's
   function as it is, since substitutions are keyed on the sorts (below).
 
-Then the syntax's laws, a lemma: of its functions and its variables'
-constructors, each an ordinary tuple in the sorts' order (one sort: the
-function and the constructor alone):
+Then the syntax, one definition: the signature with its functions and
+its variables' constructors, each an ordinary tuple in the sorts' order
+(one sort: the function and the constructor alone); and its laws, a
+lemma:
 
 ```coq
-Lemma sysF_laws : Lawful sysF (kl_ty, kl_tm) (@tyvar, @tmvar).
+Definition sysF := Syn sysF_sig (kl_ty, kl_tm) (@tyvar, @tmvar).
+
+Lemma sysF_laws : Lawful sysF.
 Proof. lawful. Qed.
 ```
 
@@ -89,7 +92,7 @@ other sorts' scopes (`ty`, `tm N`); `lawful_subst_on H`, a sort's
 substitution on a family of the syntax with that sort's scope varying
 (`fun N => tm N K`); `lawful_subst_on_fam H HG`, the same on a family
 no sort's own (CBPV's computations), given its function's laws `HG`
-(`Lemma comp_laws : kl_laws cbS kl_val (@vvar) comp_s kl_comp`). Which
+(`Lemma comp_laws : kl_laws cb_sig kl_val (@vvar) comp_s kl_comp`). Which
 sort, and at which scopes, is read off the instance's type when it is
 declared (`Core/SingleNames.v`, *Instances from the syntax's laws*: a
 hint for the class of the function's last, implicit, argument), and the
@@ -260,14 +263,14 @@ written out, the steps would repeat the stacks, which contain one
 another); the normaliser is given the stack as it reads it, level by
 level (`v_next`), so nothing is read twice.
 
-The syntax's functions and constructors are tuples written in the
-laws' statement (`Lawful sysF (kl_ty, kl_tm) (@tyvar, @tmvar)`), and the
-proof has many copies of them: the kernel would type each again (its
-entries' types, then the tuple's against `klts sig sig`), about a
-millisecond a copy. For the pass they are bound once in the goal's
-context at those types (`hoist_tuples`), the goal's copies and those
-read off the instances (`inst_args`) written as the names, and the
-names written back after.
+The syntax's functions and constructors are tuples, and a proof
+with copies of them written out would have the kernel type each again
+(its entries' types, then the tuple's against `klts sig sig`), about a
+millisecond a copy. They are written once, in the syntax's definition
+(`sysF`), and everything else names them through it (`sy_ks sysF`,
+`sy_cs sysF`): `sy_cs` is `simpl never`, so `cbn` leaves the name, and
+`names` reads the tuple's entries through the definition
+(`Names.tuple_src`).
 
 1. **Emptying.** What `cbn` leaves under binders, the user's function
    along `up`s of a substitution (or along `narrow f`, which `on` leaves

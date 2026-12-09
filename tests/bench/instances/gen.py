@@ -49,7 +49,7 @@ Import ListNotations.
         for j in range(i): out.append('  | s%d_%d u w => s%d_%d (on f kl%d u) (kl%d f w)' % (i, j, i, j, j, i))
         out.append('  | a%d u w => a%d (kl%d f u) (kl%d f w)' % (i, i, i, i))
         out.append('  end.\n')
-    out.append('Lemma laws : Lawful sig (%s) (%s).\nProof. lawful. Qed.\n'
+    out.append('Definition syn := Syn sig (%s) (%s).\nLemma laws : Lawful syn.\nProof. lawful. Qed.\n'
                % (', '.join('kl%d' % i for i in range(S)), ', '.join('@v%d' % i for i in range(S))))
     for i in range(S):
         o = ' '.join('N%d' % k for k in range(i))

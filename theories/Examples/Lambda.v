@@ -29,13 +29,13 @@ Arguments tapp {N} t1 t2.
 Arguments tlam {N} b.
 
 (** One sort, its family the terms (with sort [0]'s scope). *)
-Definition lamS : syntax 1 := [Fam [0] tm].
+Definition lam_sig : syntax 1 := [Fam [0] tm].
 
 (** ** The user's one function, and its laws
 
     A Kleisli function, structural on terms: the substitution at a
     variable, [up] under [tlam]. *)
-Fixpoint kl [g K L] (f : sub lamS 0 g K L) (t : tm @ K) : tm (first L) :=
+Fixpoint kl [g K L] (f : sub lam_sig 0 g K L) (t : tm @ K) : tm (first L) :=
   match t with
   | tvar v => at_var 0 f tvar v
   | tconst n => tconst n
@@ -43,10 +43,12 @@ Fixpoint kl [g K L] (f : sub lamS 0 g K L) (t : tm @ K) : tm (first L) :=
   | tlam b => tlam (kl (up 0 f) b)
   end.
 
-(** The syntax's laws, with its function and its variable constructor,
-    proved once ([lawful]: the function's, by induction on terms, then
-    the syntax's). *)
-Lemma lam_laws : Lawful lamS kl (@tvar).
+(** The syntax: its signature with its function and its variable
+    constructor; its laws proved once ([lawful]: the function's, by
+    induction on terms, then the syntax's). *)
+Definition lamS := Syn lam_sig kl (@tvar).
+
+Lemma lam_laws : Lawful lamS.
 Proof. lawful. Qed.
 
 (** ** Substitution, from the library *)
@@ -81,7 +83,7 @@ Notation "v .[ a ]" := (var_at (asub (a : _)) v)
   (at level 1, left associativity, format "v .[ a ]", only printing).
 
 (** The substitution law: [t [a]] is its substitution, by conversion. *)
-Definition tm_law := subst_law lamS 0 stt (pair 0 (tt : vec 0)) (@tvar) kl (lawful_all _ _ _ lam_laws) (lawful_vars _ _ _ lam_laws).
+Definition tm_law := subst_law lam_sig 0 stt (pair 0 (tt : vec 0)) (@tvar) kl (lawful_all _ _ _ lam_laws) (lawful_vars _ _ _ lam_laws).
 
 (** A substitution on a variable: what the adjustment sends it to. *)
 Lemma subst_tvar_eval {N M} (a : sub N M) (v : var N) :

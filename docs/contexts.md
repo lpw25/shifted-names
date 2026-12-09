@@ -210,10 +210,12 @@ instance `t [a]` (which is `subst a t`) is written with, from the
 syntax's laws, which the user proves once:
 
     (* Lambda *)
-    Lemma lam_laws : Lawful lamS kl (@tvar).
+    Definition lamS := Syn lam_sig kl (@tvar).
+    Lemma lam_laws : Lawful lamS.
     Instance tm_subst : Subst tm _ := lawful_subst lam_laws.
     (* System F *)
-    Lemma sysF_laws : Lawful sysF (kl_ty, kl_tm) (@tyvar, @tmvar).
+    Definition sysF := Syn sysF_sig (kl_ty, kl_tm) (@tyvar, @tmvar).
+    Lemma sysF_laws : Lawful sysF.
     Instance ty_subst : Subst ty _ := lawful_subst sysF_laws.
     Instance tm_subst K : Subst (tm K) _ := lawful_subst sysF_laws.
 
