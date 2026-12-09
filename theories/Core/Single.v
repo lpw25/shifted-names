@@ -296,14 +296,6 @@ Arguments Fam {n} f_idx f_ar.
 Arguments f_idx {n} _.
 Arguments f_ar {n} _.
 
-(** A family of a syntax, as a term mentions it: sort [i]'s own, [Own i],
-    or another, [Ext F].  A sort's family is never written out in a
-    term: what [cbn] leaves is [Own i], not the family it reduces to
-    (whose literal the kernel would type at each copy). *)
-Inductive fref (n : nat) : Type := Own (i : nat) | Ext (F : fam n).
-Arguments Own {n} i.
-Arguments Ext {n} F.
-
 Section Syn.
 Context {n : nat}.
 Local Notation fam := (fam n).
@@ -334,9 +326,6 @@ Definition dfam : fam := Fam [] unit.
 Fixpoint fnth (sig : list fam) (g : nat) : fam :=
   match sig with [] => dfam | s :: sig => match g with 0 => s | S g => fnth sig g end end.
 
-(** The family a reference is to. *)
-Definition rfam (sig : list fam) (r : fref n) : fam := match r with Own i => fnth sig i | Ext F => F end.
-
 (** What sort [g]'s variables become: terms of its family, at every
     descent. *)
 Definition part (sig : list fam) (g : nat) (S0 : list mode) (B M : vec n) : Type :=
@@ -348,7 +337,7 @@ Definition part (sig : list fam) (g : nat) (S0 : list mode) (B M : vec n) : Type
     acting on sort [g]: the modes, the sort [g]'s part, and the binders
     gone under.  Keyed on the mask, not the family: families with the
     same sorts (mutually inductive ones) share their substitutions.
-    [sub sig i] is sort [i]'s family's. *)
+    [sub sig F] is [F]'s. *)
 Set Primitive Projections.
 Record subm (sig : list fam) (t : list bool) (g : nat) (K L : vec (cnt t n)) : Type := mksub {
   sS : list mode; sB : vec n; sM : vec n; sp : part sig g sS sB sM;
@@ -362,8 +351,8 @@ Arguments sp {sig t g K L} _.
 Arguments sx {sig t g K L} _.
 Arguments sok {sig t g K L} _.
 
-Local Notation subr sig r := (subm sig (f_mask (rfam sig r))).
-Local Notation sub sig i := (subm sig (f_mask (rfam sig (Own i)))).
+Local Notation subf sig F := (subm sig (f_mask F)).
+Local Notation sub sig i := (subm sig (f_mask (fnth sig i))).
 
 (** The scopes under a binder of sort [i]: a constant, so that [K] is
     written once (nested [up]s would otherwise write it [2^k] times). *)
@@ -384,10 +373,10 @@ Qed.
     is the active sort, else the variable renamed, by the constructor
     [c]. *)
 Definition var_at {sig} (o : nat) {g K L} (f : sub sig o g K L)
-    (Ho : Is_true_s (nthb o (f_mask (rfam sig (Own o)))))
-    (c : forall K', var (get _ (cnt (f_mask (rfam sig (Own o))) o) K') -> f_fam (rfam sig (Own o)) @ K')
-    (v : var (get _ (cnt (f_mask (rfam sig (Own o))) o) K)) : f_fam (rfam sig (Own o)) @ L :=
-  match dsel _ (cnt (f_mask (rfam sig (Own o))) o) (sx f) with
+    (Ho : Is_true_s (nthb o (f_mask (fnth sig o))))
+    (c : forall K', var (get _ (cnt (f_mask (fnth sig o)) o) K') -> f_fam (fnth sig o) @ K')
+    (v : var (get _ (cnt (f_mask (fnth sig o)) o) K)) : f_fam (fnth sig o) @ L :=
+  match dsel _ (cnt (f_mask (fnth sig o)) o) (sx f) with
   | is_ren r => c L (r v)
   | is_act H =>
       (match eqb_eq g o (act_eqb (sok f) Ho H) in _ = o' return part sig o' (sS f) (sB f) (sM f) with eq_refl => sp f end)
@@ -396,16 +385,16 @@ Definition var_at {sig} (o : nat) {g K L} (f : sub sig o g K L)
 
 (** A family inside: its function along the step narrowed to its sorts,
     or the subterm unchanged when all of them are passive. *)
-Definition narrow {sig} {t : list bool} {F' : fref n} {g K L} (f : subm sig t g K L) (H : Is_true_s (subset (f_mask (rfam sig F')) t n))
-    : subr sig F' g (rrestr t (f_mask (rfam sig F')) n K) (rrestr t (f_mask (rfam sig F')) n L) :=
-  mksub (sS f) (sB f) (sM f) (sp f) (nar n t (f_mask (rfam sig F')) (sS f) (sB f) (sM f) K L H (sx f)) (sok f).
+Definition narrow {sig} {t : list bool} {F' : fam} {g K L} (f : subm sig t g K L) (H : Is_true_s (subset (f_mask F') t n))
+    : subf sig F' g (rrestr t (f_mask F') n K) (rrestr t (f_mask F') n L) :=
+  mksub (sS f) (sB f) (sM f) (sp f) (nar n t (f_mask F') (sS f) (sB f) (sM f) K L H (sx f)) (sok f).
 
-Definition on_gen {sig} {t : list bool} {F' : fref n} {g K L} (f : subm sig t g K L)
-    (kl : forall g' K' L', subr sig F' g' K' L' -> f_fam (rfam sig F') @ K' -> f_fam (rfam sig F') @ L')
-    (A : f_fam (rfam sig F') @ rrestr t (f_mask (rfam sig F')) n K) (H : Is_true_s (subset (f_mask (rfam sig F')) t n))
-    : f_fam (rfam sig F') @ rrestr t (f_mask (rfam sig F')) n L :=
-  match cut _ (nar n t (f_mask (rfam sig F')) (sS f) (sB f) (sM f) K L H (sx f)) with
-  | Some c => c (f_fam (rfam sig F')) A
+Definition on_gen {sig} {t : list bool} {F' : fam} {g K L} (f : subm sig t g K L)
+    (kl : forall g' K' L', subf sig F' g' K' L' -> f_fam F' @ K' -> f_fam F' @ L')
+    (A : f_fam F' @ rrestr t (f_mask F') n K) (H : Is_true_s (subset (f_mask F') t n))
+    : f_fam F' @ rrestr t (f_mask F') n L :=
+  match cut _ (nar n t (f_mask F') (sS f) (sB f) (sM f) K L H (sx f)) with
+  | Some c => c (f_fam F') A
   | None => kl g _ _ (narrow f H) A
   end.
 
@@ -414,7 +403,6 @@ End Syn.
 Arguments f_mask {n} _.
 Arguments f_fam {n} _.
 Arguments f_len {n} _.
-Arguments rfam {n} sig r.
 
 (** A syntax over [n] sorts: its families, each sort's own first, in
     the sorts' order. *)
@@ -430,13 +418,9 @@ Arguments sx {n sig t g K L} _.
 Arguments sok {n sig t g K L} _.
 
 (** The substitutions of [sig]'s [i]th family's terms (those of its
-    mask), of a family [F] no sort's own, and of the family a reference
-    [r] is to.  [F]'s too are by reference, so that [on f kl A] reads
-    the reference off [kl]'s type: from [f_mask F] alone, it could
-    not. *)
-Notation sub sig i := (subm sig (f_mask (rfam sig (Own i)))).
-Notation subf sig F := (subm sig (f_mask (rfam sig (Ext F)))).
-Notation subr sig r := (subm sig (f_mask (rfam sig r))).
+    mask), and of the family [F]'s. *)
+Notation sub sig i := (subm sig (f_mask (fnth sig i))).
+Notation subf sig F := (subm sig (f_mask F)).
 
 Arguments var_at {n sig o g K L} f {Ho c} v.
 Arguments narrow {n sig t F'} & {g K L} f {H}.

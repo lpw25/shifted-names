@@ -51,7 +51,7 @@ Qed.
 (** ** An adjustment's morphism, then a shift of the other sorts *)
 Section Shift.
 Context {n : nat} (sig : list (fam n)) (g : nat).
-Local Notation Fg := (rfam sig (Own g)).
+Local Notation Fg := (fnth sig g).
 Local Notation t := (f_mask Fg).
 Context (Ht : Is_true_s (nthb g t)) (Bo : vec n) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
   (Hv : kl_vars sig ks cs).
@@ -70,9 +70,9 @@ Context {gS : nat} (S : raw sig gS)
 (** Its shift of sort [o]. *)
 Definition cS (o : nat) : nat := match nthm o (rS S) with Shf => get n o (rM S) - get n o (rB S) | _ => 0 end.
 
-Lemma S_var {o K L} (xs : kdesc (f_mask (rfam sig (Own o))) (rS S) (rB S) (rM S) K L) Ho cc w :
+Lemma S_var {o K L} (xs : kdesc (f_mask (fnth sig o)) (rS S) (rB S) (rM S) K L) Ho cc w :
   nthb o t = true ->
-  exists w', @var_at _ _ o _ _ _ (rsub S xs) Ho cc w = cc L w' /\ var_raw w' = shc (cS o) (dsc_depth _ (cnt (f_mask (rfam sig (Own o))) o) xs) (var_raw w).
+  exists w', @var_at _ _ o _ _ _ (rsub S xs) Ho cc w = cc L w' /\ var_raw w' = shc (cS o) (dsc_depth _ (cnt (f_mask (fnth sig o)) o) xs) (var_raw w).
 Proof.
   intros Hto; destruct (at_var_ren sig (rsub S xs) Ho cc w (HS o Hto)) as (w' & E & R).
   exists w'; split; [exact E|]; rewrite R; cbn [rsub sS sB sM sx]; unfold cS.
@@ -204,7 +204,7 @@ Defined.
 
 Section BRaw.
 Context {n : nat} (sig : list (fam n)) (gj : nat).
-Local Notation Fj := (rfam sig (Own gj)).
+Local Notation Fj := (fnth sig gj).
 Local Notation tj := (f_mask Fj).
 Context (Htj : Is_true_s (nthb gj tj)) (Bo : vec n) (cs : ctors sig 0) (kl : klt sig Fj).
 Context {N M : nat} (b : adj (pterm sig gj Bo) N M).
@@ -292,7 +292,7 @@ Fixpoint liftn {T : nat -> Type} (d : nat) {N M} (a : adj T N M) : adj T (d + N)
 
 Section LiftN.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (rfam sig (Own gi)).
+Local Notation Fi := (fnth sig gi).
 Local Notation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs) (Hv : kl_vars sig ks cs).
 Local Notation kl := (kget sig sig gi ks).
@@ -335,9 +335,9 @@ End LiftN.
 (** ** Substituting [a] for [gi], then [b] for [gj] *)
 Section Comm.
 Context {n : nat} (sig : list (fam n)) (gi gj : nat).
-Local Notation Fi := (rfam sig (Own gi)).
+Local Notation Fi := (fnth sig gi).
 Local Notation ti := (f_mask Fi).
-Local Notation Fj := (rfam sig (Own gj)).
+Local Notation Fj := (fnth sig gj).
 Local Notation tj := (f_mask Fj).
 Context (Hti : Is_true_s (nthb gi ti)) (Htj : Is_true_s (nthb gj tj)) (Hij : gi <> gj) (Hfr : nthb gi tj = false).
 Context (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs) (Hv : kl_vars sig ks cs).
@@ -554,7 +554,7 @@ Proof.
     + destruct (asub_var_o sig gi Hti Ba cs ks a y1 Hb (cg sig cs gj) v (fun E => Hij (eq_sym E))) as (w & Ew & Rw).
       rewrite Ew, (kl_var_o sig cs ks Hv _ Htj), (asub_var_gi sig gj Htj Bb cs ks b y2).
       rewrite (asub_var_gi sig gj Htj Bb cs ks b y3).
-      assert (Hpas : allpas (n := n) (f_mask (rfam sig (Own gj))) (actat gi)).
+      assert (Hpas : allpas (n := n) (f_mask (fnth sig gj)) (actat gi)).
       { intros j _ Hj'; rewrite nthm_actat; destruct (Nat.eqb_spec j gi) as [->|]; [rewrite Hfr in Hj'; discriminate|reflexivity]. }
       pose proof (allpas_eq y1 Hpas) as E1; pose proof (allpas_eq y4 Hpas) as E4; subst Lm1 Lm2.
       rewrite (kl_id _ _ _ _ _ (kl_all_get sig ks cs HA gj) gi (araw sig gi Hti Ba' cs kli (pmap bmap a)) L1 y4 Hpas).
@@ -664,7 +664,7 @@ Proof.
     cbn [top_step de vd]; apply (kd_depth_eq _ y1 y4 gi Hbo Hon); reflexivity.
   - destruct (Nat.eq_dec o gj) as [->|Hoj].
     + (* [a] passive on [gj]'s family *)
-      assert (Hpas : allpas (n := n) (f_mask (rfam sig (Own gj))) (actat gi)).
+      assert (Hpas : allpas (n := n) (f_mask (fnth sig gj)) (actat gi)).
       { intros j _ Hj'; rewrite nthm_actat; destruct (Nat.eqb_spec j gi) as [->|]; [rewrite Hfr in Hj'; discriminate|reflexivity]. }
       destruct (asub_var_o sig gi Hti Ba cs ks a y1 Hb (cg sig cs gj) v (fun E => Hij (eq_sym E))) as (w & Ew & Rw).
       rewrite Ew, (kl_var_o sig cs ks Hv _ Htj), (asub_var_gi sig gj Htj Bb cs ks b y2).

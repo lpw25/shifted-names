@@ -139,23 +139,7 @@ families with the same sorts (mutually inductive ones) then have the
 same substitutions, with no conversion between them in the user's
 functions or in what `cbn` leaves. The library's operations on
 substitutions (`up`, `narrow`, `on`, `rsub`) take the mask, which is
-inferred from `f`'s type where the family would not be.
-
-A family is passed by reference (`fref n`): `Own i`, sort `i`'s, or
-`Ext F`, a family no sort's own (`rfam sig r` the family). `sub sig i`
-is `subm sig (f_mask (rfam sig (Own i)))`, `subf sig F` the same at
-`Ext F`, and the operations that name a family (`narrow`, `on`,
-`asub`, `gsub`) take a reference. A term then carries `Own 1` where it
-would carry the family: `cbn` reduces `fnth sysF 1` to the literal
-`Fam [0; 1] tm` wherever it is an argument, and the kernel types each
-copy again (the template-polymorphic list of indices and the arity: about
-40 µs a copy, against 2 µs for a constant), while a constructor
-application stays as it is. The mask (`f_mask (rfam sysF (Own 1))`) is
-still computed by `cbn`; only the arguments keep the reference. `on`
-reads the reference off its function's type, which is why `subf sig F`
-is by reference too: from `f_mask F` alone it could not.
-
-The record:
+inferred from `f`'s type where the family would not be. It is a record:
 
 - `sS`: a mode for each sort, `Act` (only `g`), `Pas` or `Shf`;
 - `sB`, `sM`: the bases, the scopes of all the sorts where it starts;
@@ -199,14 +183,14 @@ From the square: two substitutions agreeing on variables agree on terms
 ## Substitution by an adjustment
 
 `asub sig gi Ht Bo cs kl a F` is substitution of sort `gi` by the
-adjustment `a`, on any family `F` (a reference): its part is the adjustment's morphism
+adjustment `a`, on any family `F`: its part is the adjustment's morphism
 (`amorph`, the generic `gtop` of `GApply.v`), its other sorts passive.
 Its payloads are terms of `gi`'s family at scopes `Bo` (`pterm`): each
 payload is substituted by its own adjustment there, the other sorts
 shifted out to where it is used (`nsub`, all at once).
 
-`gsub sig gi Ht Bi cs kl a G KG` is the same on a family `G` (a
-reference) other than `gi`'s own: `Bi` the payloads' scopes of `gi`'s family's sorts, `KG` the
+`gsub sig gi Ht Bi cs kl a G KG` is the same on a family `G` other than
+`gi`'s own: `Bi` the payloads' scopes of `gi`'s family's sorts, `KG` the
 scopes of `G`'s other sorts (`rgen` the descent between them). The laws
 are stated over `lsub` (the sort's function along `asub`, from the laws'
 tuple) and `gfsub` (a family's along `gsub`); a notation's form is

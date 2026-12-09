@@ -25,7 +25,7 @@ Proof. apply fnth_lt_gen. Qed.
 
 Section SComp.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (rfam sig (Own gi)).
+Local Notation Fi := (fnth sig gi).
 Local Notation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
   (Hv : kl_vars sig ks cs).
@@ -68,7 +68,7 @@ Proof. reflexivity. Qed.
 
 (** The family's function on a variable of another sort [o]: the
     substitution's renaming. *)
-Lemma kl_var_o {o g K L} (f : sub sig o g K L) (Ho : Is_true_s (nthb o (f_mask (rfam sig (Own o))))) w :
+Lemma kl_var_o {o g K L} (f : sub sig o g K L) (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) w :
   kget sig sig o ks g K L f (cg sig cs o K w) = @var_at _ _ o _ _ _ f Ho (cg sig cs o) w.
 Proof. exact (Hv o (fnth_lt sig o (Is_true_s_elim Ho)) Ho g K L f w). Qed.
 
