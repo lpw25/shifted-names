@@ -1503,6 +1503,14 @@ Ltac2 is_dpair (c : constr) : constr array option :=
   | _ => None
   end.
 
+(** A constant's body: [c], the constant [k] alone, one delta step at
+    its head.  Not [eval_unfold], which normalises the whole body
+    (beta, iota) after unfolding: an instance's body holds the syntax's
+    tuples, whose types are large. *)
+Ltac2 const_body (k : constant) (c : constr) : constr :=
+  Std.eval_lazy { Std.rStrength := Std.Head; Std.rBeta := false; Std.rMatch := false; Std.rFix := false;
+                  Std.rCofix := false; Std.rZeta := false; Std.rDelta := false; Std.rConst := [Std.ConstRef k] } c.
+
 (** The entries of a tuple [(a, b, c)], [((a, b), c)], after unfolding
     the constant or local definition it is: no entry (a function, a
     constructor) is a pair; a single entry is the tuple itself. *)
@@ -1515,7 +1523,7 @@ Ltac2 tuple_entries (t : constr) : constr list :=
     end in
   if is_pr t then peel t [] else
   let u := match Constr.Unsafe.kind t with
-    | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] t
+    | Constr.Unsafe.Constant k _ => const_body k t
     | Constr.Unsafe.Var id => (match local_body id with Some b => b | None => t end)
     | _ => t end in
   if is_pr u then peel u [] else [t].
@@ -1527,7 +1535,7 @@ Ltac2 tuple_entries (t : constr) : constr list :=
     and what the user's notation prints, [kl gi K L (asub … kl … a F) t]. *)
 Ltac2 rec user_funs (c : constr) : constr :=
   let unf x := match Constr.Unsafe.kind x with
-    | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] x
+    | Constr.Unsafe.Constant k _ => const_body k x
     | _ => x end in
   let nat_of x := attempt (fun () => Some (int_of_nat x)) (fun _ => None) in
   (* the [i]th element of a chain of [hd] (its element at [k], its

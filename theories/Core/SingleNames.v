@@ -474,7 +474,7 @@ Ltac2 rec inst_args (h : constr) (k : int) (s : constr) : constr array option :=
       | Constr.Unsafe.Constant c _ =>
           let w := inst_wrapper hd in
           if (if Int.lt 0 w then Int.equal (Array.length args) w else false) then inst_args h k (Array.get args (Int.sub w 1))
-          else inst_args h k (body_at (Std.eval_unfold [(Std.ConstRef c, Std.AllOccurrences)] hd) args)
+          else inst_args h k (body_at (Names.const_body c hd) args)
       | _ => None
       end
   end.
@@ -2104,7 +2104,7 @@ Ltac2 fam_maps (fs : (constr * constr) option) (ks : unit -> constr) : bool :=
   | None => true
   | Some (_, sig) =>
       let unf x := match Constr.Unsafe.kind x with
-        | Constr.Unsafe.Constant k _ => Std.eval_unfold [(Std.ConstRef k, Std.AllOccurrences)] x
+        | Constr.Unsafe.Constant k _ => Names.const_body k x
         | _ => x end in
       let rec fams l := match is_app (c_cons ()) 3 (unf l) with
         | Some x => Array.get x 1 :: fams (Array.get x 2)
