@@ -40,6 +40,7 @@ theories/Core/Names.v
 theories/Core/VMap.v
 theories/Core/Tele.v
 theories/Core/Context.v
+theories/Core/Usage.v
 theories/Core/Syntax.v
 theories/Core/GApply.v
 theories/Core/GPMap.v
@@ -61,6 +62,7 @@ theories/Examples/Regions.v
 theories/Examples/CBPV.v
 theories/Examples/SystemFTyping.v
 theories/Examples/LambdaPi.v
+theories/Examples/Linear.v
 theories/Extraction/Extraction.v
 theories/Tests/CoreTests.v
 theories/Tests/SameForm.v

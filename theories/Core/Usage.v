@@ -1,0 +1,504 @@
+(** * Usage vectors
+
+    Wood and Atkey's linear-algebraic account of linear and graded
+    systems ("A Linear Algebra Approach to Linear Metatheory", 2021; "A
+    Framework for Substructural Type Systems", 2022): usages in a
+    partially ordered semiring, usage vectors over the labelled variables
+    ([vmap], default [0]), relational linear maps between vectors, and
+    environments (an adjustment with a linear map, [env]) with the lemmas
+    a substitution lemma needs, for any judgement with a kit.  A typing
+    context and a usage vector are separate: rules share the context and
+    split the usages.  See [docs/contexts.md]. *)
+From Stdlib Require Import List String Bool StrictProp Arith Lia.
+From ShiftedNames.Core Require Import Strict Label Var Adjustment Indexed VMap NamesLaws Context.
+
+(** ** Partially ordered semirings *)
+
+Class PoSemiring (R : Type) : Type := {
+  rzero : R; rone : R;
+  radd : R -> R -> R; rmul : R -> R -> R;
+  rle : R -> R -> Prop;
+  req_dec : forall a b : R, {a = b} + {a <> b};
+  rle_dec : forall a b : R, {rle a b} + {~ rle a b} }.
+
+Declare Scope semiring_scope.
+Delimit Scope semiring_scope with R.
+Notation "0" := rzero : semiring_scope.
+Notation "1" := rone : semiring_scope.
+Infix "+" := radd : semiring_scope.
+Infix "*" := rmul : semiring_scope.
+Infix "≤" := rle (at level 70) : semiring_scope.
+
+Class PoSemiringLaws (R : Type) `{PoSemiring R} : Prop := {
+  rle_refl : forall a, rle a a;
+  rle_trans : forall a b c, rle a b -> rle b c -> rle a c;
+  radd_comm : forall a b, radd a b = radd b a;
+  radd_assoc : forall a b c, radd a (radd b c) = radd (radd a b) c;
+  radd_zero_l : forall a, radd rzero a = a;
+  rmul_assoc : forall a b c, rmul a (rmul b c) = rmul (rmul a b) c;
+  rmul_one_l : forall a, rmul rone a = a;
+  rmul_one_r : forall a, rmul a rone = a;
+  rmul_zero_l : forall a, rmul rzero a = rzero;
+  rmul_zero_r : forall a, rmul a rzero = rzero;
+  rmul_add_l : forall a b c, rmul (radd a b) c = radd (rmul a c) (rmul b c);
+  rmul_add_r : forall a b c, rmul a (radd b c) = radd (rmul a b) (rmul a c);
+  radd_mono : forall a a' b b', rle a a' -> rle b b' -> rle (radd a b) (radd a' b');
+  rmul_mono : forall a a' b b', rle a a' -> rle b b' -> rle (rmul a b) (rmul a' b') }.
+
+(** *** [{0, 1, ω}]: linear and unrestricted, [ω ≤ 0], [ω ≤ 1]. *)
+Inductive lin3 := L0 | L1 | Lw.
+
+Definition lin3_add a b := match a, b with L0, x | x, L0 => x | _, _ => Lw end.
+Definition lin3_mul a b := match a, b with L0, _ | _, L0 => L0 | L1, x | x, L1 => x | Lw, Lw => Lw end.
+Definition lin3_leb a b := match a, b with Lw, _ => true | x, y => match x, y with L0, L0 | L1, L1 => true | _, _ => false end end.
+
+Definition lin3_eq_dec (a b : lin3) : {a = b} + {a <> b}.
+Proof. decide equality. Defined.
+
+#[export] Instance lin3_semiring : PoSemiring lin3 := {
+  rzero := L0; rone := L1; radd := lin3_add; rmul := lin3_mul;
+  rle a b := lin3_leb a b = true;
+  req_dec := lin3_eq_dec;
+  rle_dec a b := Bool.bool_dec (lin3_leb a b) true }.
+
+#[export] Instance lin3_laws : PoSemiringLaws lin3.
+Proof. constructor; intros; repeat match goal with x : lin3 |- _ => destruct x end; cbn in *; congruence. Qed.
+
+(** *** [nat] ordered by [=]: exact counting. *)
+#[export] Instance nat_semiring : PoSemiring nat := {
+  rzero := 0; rone := 1; radd := Nat.add; rmul := Nat.mul; rle := eq;
+  req_dec := Nat.eq_dec; rle_dec := Nat.eq_dec }.
+
+#[export] Instance nat_laws : PoSemiringLaws nat.
+Proof. constructor; cbn; intros; subst; lia. Qed.
+
+(** *** The one-element semiring: every constraint holds (STLC). *)
+#[export] Instance unit_semiring : PoSemiring unit := {
+  rzero := tt; rone := tt; radd _ _ := tt; rmul _ _ := tt; rle _ _ := True;
+  req_dec a b := left (match a, b with tt, tt => eq_refl end);
+  rle_dec a b := left I }.
+
+#[export] Instance unit_laws : PoSemiringLaws unit.
+Proof. constructor; cbn; repeat intros []; reflexivity || exact I. Qed.
+
+(** ** Vectors *)
+
+Section Vectors.
+
+Context {R : Type} {RS : PoSemiring R} {RL : PoSemiringLaws R}.
+
+#[export] Instance r_vdefault : VDefault R :=
+  {| vdef := rzero; vdefb a := if req_dec a rzero then true else false |}.
+
+#[export] Instance r_vdefault_ok : VDefaultOk R.
+Proof. constructor; intros a; cbn; destruct (req_dec a rzero); split; congruence. Qed.
+
+Definition use : Type := vmap R.
+
+Definition uzero : use := vempty.
+Definition uadd (u w : use) : use := vzip radd u w.
+Definition uscale (r : R) (u : use) : use := vmapf (rmul r) u.
+Definition udelta (v : var 0) : use :=
+  match var_raw v with mk_rvar (Some x) i => vupd vempty x i rone | mk_rvar None _ => vempty end.
+Definition ucons (u : use) (x : label) (q : R) : use := vcons u x q.
+Definition uhead (x : label) (u : use) : R := vget u x 0.
+Definition utail (x : label) (u : use) : use := vput u x (tl (ventries u x)).
+
+Definition ule (u w : use) : Prop := forall x i, rle (vget u x i) (vget w x i).
+
+Lemma vget_uzero x i : vget uzero x i = rzero.
+Proof. unfold uzero; rewrite vget_empty; reflexivity. Qed.
+
+Lemma vget_uadd u w x i : vget (uadd u w) x i = radd (vget u x i) (vget w x i).
+Proof. apply vget_vzip; cbn; apply radd_zero_l. Qed.
+
+Lemma vget_uscale r u x i : vget (uscale r u) x i = rmul r (vget u x i).
+Proof. apply vget_vmapf; cbn; apply rmul_zero_r. Qed.
+
+Lemma vget_udelta y j x i :
+  vget (udelta (fvar y j)) x i = if String.eqb y x && Nat.eqb i j then rone else rzero.
+Proof. unfold udelta; cbn [var_raw fvar]; rewrite vget_vupd, vget_empty; reflexivity. Qed.
+
+Lemma vget_ucons u y q x i :
+  vget (ucons u y q) x i = if String.eqb y x then match i with 0 => q | S i => vget u y i end else vget u x i.
+Proof. apply vget_vcons. Qed.
+
+Lemma vget_utail y u x i : vget (utail y u) x i = if String.eqb y x then vget u y (S i) else vget u x i.
+Proof.
+  unfold utail; rewrite vget_vput; destruct (String.eqb_spec y x) as [<-|]; [|reflexivity].
+  rewrite vget_spec; destruct (ventries u y); destruct i; reflexivity.
+Qed.
+
+Lemma vget_ucons_utail y u x i :
+  vget (ucons (utail y u) y (uhead y u)) x i = vget u x i.
+Proof.
+  rewrite vget_ucons; destruct (String.eqb_spec y x) as [<-|Hne].
+  - destruct i; [reflexivity|rewrite vget_utail, String.eqb_refl; reflexivity].
+  - rewrite vget_utail, (proj2 (String.eqb_neq y x) Hne); reflexivity.
+Qed.
+
+Lemma ucons_utail y u : ucons (utail y u) y (uhead y u) = u.
+Proof. apply vmap_ext; intros; apply vget_ucons_utail. Qed.
+
+Lemma utail_ucons y u q : utail y (ucons u y q) = u.
+Proof.
+  apply vmap_ext; intros x i; rewrite vget_utail; destruct (String.eqb_spec y x) as [<-|Hne].
+  - rewrite vget_ucons, String.eqb_refl; reflexivity.
+  - rewrite vget_ucons, (proj2 (String.eqb_neq y x) Hne); reflexivity.
+Qed.
+
+Lemma uhead_ucons y u q : uhead y (ucons u y q) = q.
+Proof. unfold uhead; rewrite vget_ucons, String.eqb_refl; reflexivity. Qed.
+
+(** *** The order *)
+
+Lemma ule_refl u : ule u u.
+Proof. intros x i; apply rle_refl. Qed.
+
+Lemma ule_trans u v w : ule u v -> ule v w -> ule u w.
+Proof. intros H1 H2 x i; eapply rle_trans; [apply H1|apply H2]. Qed.
+
+Lemma ule_add u u' w w' : ule u u' -> ule w w' -> ule (uadd u w) (uadd u' w').
+Proof. intros H1 H2 x i; rewrite !vget_uadd; apply radd_mono; [apply H1|apply H2]. Qed.
+
+Lemma ule_scale r r' u u' : rle r r' -> ule u u' -> ule (uscale r u) (uscale r' u').
+Proof. intros H1 H2 x i; rewrite !vget_uscale; apply rmul_mono; [exact H1|apply H2]. Qed.
+
+Lemma ule_ucons u u' y q q' : ule u u' -> rle q q' -> ule (ucons u y q) (ucons u' y q').
+Proof.
+  intros H1 H2 x i; rewrite !vget_ucons; destruct (String.eqb y x); [destruct i; [exact H2|apply H1]|apply H1].
+Qed.
+
+Lemma ule_utail y u u' : ule u u' -> ule (utail y u) (utail y u').
+Proof. intros Hu x i; rewrite !vget_utail; destruct (String.eqb y x); apply Hu. Qed.
+
+Lemma ule_uhead y u u' : ule u u' -> rle (uhead y u) (uhead y u').
+Proof. intros Hu; apply Hu. Qed.
+
+(** Taking a vector over [Γ & y] apart. *)
+Lemma ule_ucons_iff u w y : ule u w <-> ule (utail y u) (utail y w) /\ rle (uhead y u) (uhead y w).
+Proof.
+  split; [intros Hu; split; [apply ule_utail, Hu|apply Hu]|].
+  intros [Ht Hh]; rewrite <- (ucons_utail y u), <- (ucons_utail y w); apply ule_ucons; assumption.
+Qed.
+
+Lemma utail_uadd y u w : utail y (uadd u w) = uadd (utail y u) (utail y w).
+Proof. apply vmap_ext; intros x i; rewrite vget_utail, !vget_uadd, !vget_utail; destruct (String.eqb y x); reflexivity. Qed.
+
+Lemma uhead_uadd y u w : uhead y (uadd u w) = radd (uhead y u) (uhead y w).
+Proof. apply vget_uadd. Qed.
+
+Lemma utail_uscale y r u : utail y (uscale r u) = uscale r (utail y u).
+Proof. apply vmap_ext; intros x i; rewrite vget_utail, !vget_uscale, vget_utail; destruct (String.eqb y x); reflexivity. Qed.
+
+Lemma uhead_uscale y r u : uhead y (uscale r u) = rmul r (uhead y u).
+Proof. apply vget_uscale. Qed.
+
+Lemma utail_uzero y : utail y uzero = uzero.
+Proof. apply vmap_ext; intros x i; rewrite vget_utail, !vget_uzero; destruct (String.eqb y x); reflexivity. Qed.
+
+Lemma uhead_uzero y : uhead y uzero = rzero.
+Proof. apply vget_uzero. Qed.
+
+(** [δ] at the new entry, and at an older one. *)
+Lemma utail_udelta_here x : utail x (udelta (fvar x 0)) = uzero.
+Proof.
+  apply vmap_ext; intros y i; rewrite vget_utail, !vget_udelta, vget_uzero.
+  destruct (String.eqb_spec x y) as [<-|]; [rewrite String.eqb_refl; reflexivity|].
+  destruct (String.eqb_spec x y); [congruence|reflexivity].
+Qed.
+
+Lemma uhead_udelta_here x : uhead x (udelta (fvar x 0)) = rone.
+Proof. unfold uhead; rewrite vget_udelta, String.eqb_refl; reflexivity. Qed.
+
+Lemma utail_udelta_shift x (v : var 0) : utail x (udelta (vshift_free x v)) = udelta v.
+Proof.
+  destruct v as [[[y|] j] Hv]; [|exfalso; apply Is_true_s_elim in Hv; destruct j; discriminate].
+  apply vmap_ext; intros z i; rewrite vget_utail.
+  unfold udelta, vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb].
+  destruct (String.eqb_spec x y) as [<-|Hne]; cbn [andb Nat.leb].
+  - destruct (String.eqb_spec x z) as [<-|Hxz]; rewrite !vget_vupd, ?vget_empty, ?String.eqb_refl; cbn [andb].
+    + destruct (Nat.eqb_spec i j), (Nat.eqb_spec (S i) (S j)); try lia; reflexivity.
+    + rewrite (proj2 (String.eqb_neq x z) Hxz); reflexivity.
+  - destruct (String.eqb_spec x z) as [<-|Hxz]; rewrite !vget_vupd, ?vget_empty.
+    + rewrite (proj2 (String.eqb_neq y x)) by congruence; reflexivity.
+    + reflexivity.
+Qed.
+
+Lemma uhead_udelta_shift x (v : var 0) : uhead x (udelta (vshift_free x v)) = rzero.
+Proof.
+  destruct v as [[[y|] j] Hv]; [|exfalso; apply Is_true_s_elim in Hv; destruct j; discriminate].
+  unfold uhead, udelta, vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb].
+  destruct (String.eqb_spec x y) as [<-|Hne]; cbn [andb Nat.leb]; rewrite vget_vupd, ?vget_empty.
+  - rewrite String.eqb_refl; reflexivity.
+  - rewrite (proj2 (String.eqb_neq y x)) by congruence; reflexivity.
+Qed.
+
+(** *** Vector identities, pointwise *)
+
+Lemma udelta_here x : udelta (fvar x 0) = ucons uzero x rone.
+Proof. rewrite <- (ucons_utail x (udelta _)), utail_udelta_here, uhead_udelta_here; reflexivity. Qed.
+
+Lemma udelta_shift x (v : var 0) : udelta (vshift_free x v) = ucons (udelta v) x rzero.
+Proof. rewrite <- (ucons_utail x (udelta _)), utail_udelta_shift, uhead_udelta_shift; reflexivity. Qed.
+
+Lemma ucons_uzero x : ucons uzero x rzero = uzero.
+Proof. apply vmap_ext; intros y i; rewrite vget_ucons, !vget_uzero; destruct (String.eqb x y); [destruct i|]; reflexivity. Qed.
+
+Lemma uadd_ucons u w x p q : uadd (ucons u x p) (ucons w x q) = ucons (uadd u w) x (radd p q).
+Proof.
+  apply vmap_ext; intros y i; rewrite vget_uadd, !vget_ucons; destruct (String.eqb x y); [destruct i|]; rewrite ?vget_uadd; reflexivity.
+Qed.
+
+Lemma uscale_ucons r u x q : uscale r (ucons u x q) = ucons (uscale r u) x (rmul r q).
+Proof.
+  apply vmap_ext; intros y i; rewrite vget_uscale, !vget_ucons; destruct (String.eqb x y); [destruct i|]; rewrite ?vget_uscale; reflexivity.
+Qed.
+
+Lemma uadd_zero_l u : uadd uzero u = u.
+Proof. apply vmap_ext; intros; rewrite vget_uadd, vget_uzero; apply radd_zero_l. Qed.
+
+Lemma uscale_zero u : uscale rzero u = uzero.
+Proof. apply vmap_ext; intros; rewrite vget_uscale, vget_uzero; apply rmul_zero_l. Qed.
+
+Lemma uscale_one u : uscale rone u = u.
+Proof. apply vmap_ext; intros; rewrite vget_uscale; apply rmul_one_l. Qed.
+
+Lemma uscale_uscale r r' u : uscale r (uscale r' u) = uscale (rmul r r') u.
+Proof. apply vmap_ext; intros; rewrite !vget_uscale; apply rmul_assoc. Qed.
+
+Lemma uscale_uadd r u w : uscale r (uadd u w) = uadd (uscale r u) (uscale r w).
+Proof. apply vmap_ext; intros; rewrite vget_uscale, !vget_uadd, !vget_uscale; apply rmul_add_r. Qed.
+
+Lemma uadd_scale_l r r' u : uscale (radd r r') u = uadd (uscale r u) (uscale r' u).
+Proof. apply vmap_ext; intros; rewrite vget_uscale, !vget_uadd, !vget_uscale; apply rmul_add_l. Qed.
+
+Lemma uadd_comm u w : uadd u w = uadd w u.
+Proof. apply vmap_ext; intros; rewrite !vget_uadd; apply radd_comm. Qed.
+
+Lemma uadd_assoc u v w : uadd u (uadd v w) = uadd (uadd u v) w.
+Proof. apply vmap_ext; intros; rewrite !vget_uadd; apply radd_assoc. Qed.
+
+(** [(a + b) + (c + d) = (a + c) + (b + d)] *)
+Lemma uadd_swap a b c d : uadd (uadd a b) (uadd c d) = uadd (uadd a c) (uadd b d).
+Proof. rewrite <- !uadd_assoc; f_equal; rewrite !uadd_assoc; f_equal; apply uadd_comm. Qed.
+
+End Vectors.
+
+(** ** Linear maps
+
+    Relational, as in Wood and Atkey's 2022 paper: [lrel Ψ u w] reads
+    "[w ≤ u Ψ]", [u] the usages of a term's context, [w] those of the
+    result's. *)
+
+Section Linear.
+
+Context {R : Type} {RS : PoSemiring R} {RL : PoSemiringLaws R}.
+
+Record lin : Type := Lin {
+  lrel : use -> use -> Prop;
+  lin_mono : forall u u' w w', ule u u' -> ule w' w -> lrel u w -> lrel u' w';
+  lin_zero : forall u w, ule u uzero -> lrel u w -> ule w uzero;
+  lin_add : forall u u0 u1 w, ule u (uadd u0 u1) -> lrel u w ->
+    exists w0 w1, lrel u0 w0 /\ lrel u1 w1 /\ ule w (uadd w0 w1);
+  lin_scale : forall u r u' w, ule u (uscale r u') -> lrel u w ->
+    exists w', lrel u' w' /\ ule w (uscale r w') }.
+
+(** The identity. *)
+Definition lid : lin.
+Proof.
+  refine (Lin (fun u w => ule w u) _ _ _ _).
+  - intros u u' w w' Hu Hw H; eapply ule_trans; [exact Hw|eapply ule_trans; [exact H|exact Hu]].
+  - intros u w Hu H; eapply ule_trans; eassumption.
+  - intros u u0 u1 w Hu H; exists u0, u1; split; [apply ule_refl|split; [apply ule_refl|eapply ule_trans; eassumption]].
+  - intros u r u' w Hu H; exists u'; split; [apply ule_refl|eapply ule_trans; eassumption].
+Defined.
+
+(** Under a binder, [x] in the source and [y] in the target: [Ψ] on the
+    rest, the new entry's usage passed on. *)
+Definition lunder (x y : label) (Ψ : lin) : lin.
+Proof.
+  refine (Lin (fun u w => lrel Ψ (utail x u) (utail y w) /\ rle (uhead y w) (uhead x u)) _ _ _ _).
+  - intros u u' w w' Hu Hw [H1 H2]; split.
+    + eapply lin_mono; [apply ule_utail, Hu|apply ule_utail, Hw|exact H1].
+    + eapply rle_trans; [apply Hw|eapply rle_trans; [exact H2|apply Hu]].
+  - intros u w Hu [H1 H2]; apply (ule_ucons_iff _ _ y); rewrite utail_uzero, uhead_uzero; split.
+    + eapply lin_zero; [|exact H1]; rewrite <- (utail_uzero x); apply ule_utail, Hu.
+    + eapply rle_trans; [exact H2|apply Hu].
+  - intros u u0 u1 w Hu [H1 H2].
+    destruct (lin_add Ψ (utail x u) (utail x u0) (utail x u1) (utail y w)) as [w0 [w1 [H0 [H1' H3]]]];
+      [rewrite <- utail_uadd; apply ule_utail, Hu|exact H1|].
+    exists (ucons w0 y (uhead x u0)), (ucons w1 y (uhead x u1)); rewrite !utail_ucons, !uhead_ucons.
+    split; [split; [exact H0|apply rle_refl]|split; [split; [exact H1'|apply rle_refl]|]].
+    apply (ule_ucons_iff _ _ y); rewrite uadd_ucons, utail_ucons, uhead_ucons; split; [exact H3|].
+    eapply rle_trans; [exact H2|rewrite <- uhead_uadd; apply Hu].
+  - intros u r u' w Hu [H1 H2].
+    destruct (lin_scale Ψ (utail x u) r (utail x u') (utail y w)) as [w' [H0 H3]];
+      [rewrite <- utail_uscale; apply ule_utail, Hu|exact H1|].
+    exists (ucons w' y (uhead x u')); rewrite utail_ucons, uhead_ucons; split; [split; [exact H0|apply rle_refl]|].
+    apply (ule_ucons_iff _ _ y); rewrite uscale_ucons, utail_ucons, uhead_ucons; split; [exact H3|].
+    eapply rle_trans; [exact H2|rewrite <- uhead_uscale; apply Hu].
+Defined.
+
+(** A singleton substitution for [x], by a term used [p]: [x]'s usage
+    times [p], added to the rest. *)
+Definition lsingle (x : label) (p : use) : lin.
+Proof.
+  refine (Lin (fun u w => ule w (uadd (utail x u) (uscale (uhead x u) p))) _ _ _ _).
+  - intros u u' w w' Hu Hw H; eapply ule_trans; [exact Hw|eapply ule_trans; [exact H|]].
+    apply ule_add; [apply ule_utail, Hu|apply ule_scale; [apply Hu|apply ule_refl]].
+  - intros u w Hu H; eapply ule_trans; [exact H|].
+    apply (ule_trans _ (uadd uzero (uscale rzero p))); [|rewrite uscale_zero, uadd_zero_l; apply ule_refl].
+    apply ule_add; [rewrite <- (utail_uzero x); apply ule_utail, Hu|].
+    apply ule_scale; [rewrite <- (uhead_uzero x); apply Hu|apply ule_refl].
+  - intros u u0 u1 w Hu H.
+    exists (uadd (utail x u0) (uscale (uhead x u0) p)), (uadd (utail x u1) (uscale (uhead x u1) p)).
+    split; [apply ule_refl|split; [apply ule_refl|]].
+    eapply ule_trans; [exact H|]; rewrite uadd_swap, <- uadd_scale_l, <- uhead_uadd, <- utail_uadd.
+    apply ule_add; [apply ule_utail, Hu|apply ule_scale; [apply Hu|apply ule_refl]].
+  - intros u r u' w Hu H; exists (uadd (utail x u') (uscale (uhead x u') p)); split; [apply ule_refl|].
+    eapply ule_trans; [exact H|]; rewrite uscale_uadd, uscale_uscale, <- uhead_uscale, <- utail_uscale.
+    apply ule_add; [apply ule_utail, Hu|apply ule_scale; [apply Hu|apply ule_refl]].
+Defined.
+
+(** Weakening by a [y] used [0]. *)
+Definition lwk (y : label) : lin.
+Proof.
+  refine (Lin (fun u w => ule w (ucons u y rzero)) _ _ _ _).
+  - intros u u' w w' Hu Hw H; eapply ule_trans; [exact Hw|eapply ule_trans; [exact H|apply ule_ucons; [exact Hu|apply rle_refl]]].
+  - intros u w Hu H; eapply ule_trans; [exact H|]; rewrite <- (ucons_uzero y); apply ule_ucons; [exact Hu|apply rle_refl].
+  - intros u u0 u1 w Hu H; exists (ucons u0 y rzero), (ucons u1 y rzero).
+    split; [apply ule_refl|split; [apply ule_refl|]].
+    rewrite uadd_ucons, radd_zero_l; eapply ule_trans; [exact H|apply ule_ucons; [exact Hu|apply rle_refl]].
+  - intros u r u' w Hu H; exists (ucons u' y rzero); split; [apply ule_refl|].
+    rewrite uscale_ucons, rmul_zero_r; eapply ule_trans; [exact H|apply ule_ucons; [exact Hu|apply rle_refl]].
+Defined.
+
+
+(** Composition: [Ψ] then [Φ]. *)
+Definition lcomp (Ψ Φ : lin) : lin.
+Proof.
+  refine (Lin (fun u w => exists v, lrel Ψ u v /\ lrel Φ v w) _ _ _ _).
+  - intros u u' w w' Hu Hw [v [H1 H2]]; exists v; split;
+      [eapply lin_mono; [exact Hu|apply ule_refl|exact H1]|eapply lin_mono; [apply ule_refl|exact Hw|exact H2]].
+  - intros u w Hu [v [H1 H2]]; eapply lin_zero; [eapply lin_zero; [exact Hu|exact H1]|exact H2].
+  - intros u u0 u1 w Hu [v [H1 H2]].
+    destruct (lin_add Ψ u u0 u1 v Hu H1) as [v0 [v1 [H0 [H1' H3]]]].
+    destruct (lin_add Φ v v0 v1 w H3 H2) as [w0 [w1 [G0 [G1 G2]]]].
+    exists w0, w1; split; [exists v0; split; assumption|split; [exists v1; split; assumption|exact G2]].
+  - intros u r u' w Hu [v [H1 H2]].
+    destruct (lin_scale Ψ u r u' v Hu H1) as [v' [H0 H3]].
+    destruct (lin_scale Φ v r v' w H3 H2) as [w' [G0 G1]].
+    exists w'; split; [exists v'; split; assumption|exact G1].
+Defined.
+
+End Linear.
+
+(** ** Environments
+
+    [env P σ Ψ Γ Δ], Wood and Atkey's environment: for each [v ~ A] of
+    [Γ], the term [σ] puts for [v] is a [P] at [A] in [Δ], used [w], for
+    every pair [u], [w] that [Ψ] relates with [u] at most [v]'s basis
+    vector.  The look-up is over every such pair, so one environment
+    serves every subterm (their "relocation"). *)
+
+(** The renaming judgement: a variable of [Δ] with the value, used at
+    most once.  (The syntax's [Subst] is an argument, so that its
+    variables [tv] are found from [T].) *)
+Definition uren {R : Type} {RS : PoSemiring R} {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}
+    (Δ : ctx V) (r : use) (t : T 0) (A : V) : Prop :=
+  exists y, t = tv 0 y /\ has Δ y A /\ ule r (udelta y).
+
+Section Env.
+
+Context {R : Type} {RS : PoSemiring R} {RL : PoSemiringLaws R}.
+Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}.
+
+Local Notation L := (@subst_law T tv Sb).
+
+Definition env (P : ctx V -> use -> T 0 -> V -> Prop) (σ : adj T 0 0) (Ψ : lin) (Γ Δ : ctx V) : Prop :=
+  All Γ (fun v A => forall u w, lrel Ψ u w -> ule u (udelta v) -> P Δ w (subst σ (tv 0 v)) A).
+
+(** What a judgement must provide (their kits): to be used less ([psh]),
+    a variable used once ([vr]), and weakening by an entry used [0]
+    ([wk]). *)
+Record kit (P : ctx V -> use -> T 0 -> V -> Prop) : Prop := {
+  k_psh : forall Δ w w' t A, ule w w' -> P Δ w' t A -> P Δ w t A;
+  k_vr : forall Δ v A, has Δ v A -> P Δ (udelta v) (tv 0 v) A;
+  k_wk : forall Δ w t A y B, P Δ w t A -> P (ctx_cons Δ y B) (ucons w y rzero) (subst ⟦ \ y as _ ⟧ t) A }.
+
+Lemma uren_kit : kit uren.
+Proof.
+  constructor.
+  - intros Δ w w' t A Hw [y [-> [Hy Hr]]]; exists y; split; [reflexivity|split; [exact Hy|eapply ule_trans; eassumption]].
+  - intros Δ v A Hv; exists v; split; [reflexivity|split; [exact Hv|apply ule_refl]].
+  - intros Δ w t A y B [z [-> [Hz Hr]]]; exists (vshift_free y z); split; [apply sub_tv_rename, apply_var_weaken|].
+    split; [apply has_shift, Hz|rewrite udelta_shift; apply ule_ucons; [exact Hr|apply rle_refl]].
+Qed.
+
+Lemma env_lin P σ (Ψ Ψ' : lin) Γ Δ :
+  (forall u w, lrel Ψ' u w -> lrel Ψ u w) -> env P σ Ψ Γ Δ -> env P σ Ψ' Γ Δ.
+Proof. intros HΨ H v A Hv u w Hw; apply H, HΨ, Hw; exact Hv. Qed.
+
+#[local] Transparent identity out_free in_free cform cform_id.
+
+Theorem env_id P Γ : kit P -> env P identity lid Γ Γ.
+Proof.
+  intros K v A Hv u w Hw Hu; rewrite (sl_id _ _ _ L).
+  apply (k_psh _ K _ w (udelta v)); [exact (ule_trans _ _ _ Hw Hu)|apply (k_vr _ K), Hv].
+Qed.
+
+(** Weakening the target by a [y] used [0]. *)
+Theorem env_weaken P σ Ψ Γ Δ y B :
+  kit P -> env P σ Ψ Γ Δ -> env P ⟦ | Γ \ y as _ | Γ[σ] ⟧ (lcomp Ψ (lwk y)) Γ (ctx_cons Δ y B).
+Proof.
+  intros K H v A Hv u w [m [H1 H2]] Hu; change ⟦ | Γ \ y as _ | Γ[σ] ⟧ with (out_free y σ).
+  rewrite out_free_compose, <- (sl_comp _ _ _ L).
+  apply (k_psh _ K _ w (ucons m y rzero)); [exact H2|apply (k_wk _ K), (H v A Hv u m H1 Hu)].
+Qed.
+
+(** Going under a binder, [x] in the source and [y] in the target. *)
+Theorem env_under P σ Ψ Γ Δ x y A :
+  kit P -> env P σ Ψ Γ Δ -> env P ⟦ x | Γ \ y | Γ[σ] ⟧ (lunder x y Ψ) (ctx_cons Γ x A) (ctx_cons Δ y A).
+Proof.
+  intros K H; change ⟦ x | Γ \ y | Γ[σ] ⟧ with (in_free x (Rename (fvar y 0)) (out_free y σ)).
+  apply All_cons; split.
+  - intros u w [H1 H2] Hu.
+    rewrite (sub_tv_rename _ _ (fvar y 0)) by apply apply_var_in_free_here.
+    apply (k_psh _ K _ w (udelta (fvar y 0))); [|apply (k_vr _ K), has_here].
+    rewrite udelta_here; apply (ule_ucons_iff _ _ y); rewrite utail_ucons, uhead_ucons; split.
+    + eapply lin_zero; [|exact H1]; rewrite <- (utail_udelta_here x); apply ule_utail, Hu.
+    + eapply rle_trans; [exact H2|]; rewrite <- (uhead_udelta_here x); apply Hu.
+  - intros v B Hv u w [H1 H2] Hu.
+    rewrite (sub_tv_same _ (out_free y σ) _ v) by apply apply_var_in_free_shift.
+    rewrite out_free_compose, <- (sl_comp _ _ _ L).
+    apply (k_psh _ K _ w (ucons (utail y w) y rzero)).
+    + apply (ule_ucons_iff _ _ y); rewrite utail_ucons, uhead_ucons; split; [apply ule_refl|].
+      eapply rle_trans; [exact H2|]; rewrite <- (uhead_udelta_shift x v); apply Hu.
+    + apply (k_wk _ K), (H v B Hv (utail x u)); [exact H1|].
+      rewrite <- (utail_udelta_shift x v); apply ule_utail, Hu.
+Qed.
+
+(** A singleton substitution, by a term used [p]. *)
+Theorem env_single P Γ x A p (t : T 0) :
+  kit P -> P Γ p t A -> env P ⟦ x := t ⟧ (lsingle x p) (ctx_cons Γ x A) Γ.
+Proof.
+  intros K Ht; change (⟦ x := t ⟧ : adj T 0 0) with (in_free x (Bind t identity) (@identity T 0)).
+  apply All_cons; split.
+  - intros u w Hw Hu.
+    rewrite (sub_tv_bind _ _ t identity) by apply apply_var_in_free_here; rewrite (sl_id _ _ _ L).
+    apply (k_psh _ K _ w p); [|exact Ht].
+    eapply ule_trans; [exact Hw|].
+    apply (ule_trans _ (uadd uzero (uscale rone p))); [|rewrite uadd_zero_l, uscale_one; apply ule_refl].
+    apply ule_add; [rewrite <- (utail_udelta_here x); apply ule_utail, Hu|].
+    apply ule_scale; [rewrite <- (uhead_udelta_here x); apply Hu|apply ule_refl].
+  - intros v B Hv u w Hw Hu.
+    rewrite (sub_tv_rename _ _ v); [|rewrite apply_var_in_free_shift; apply apply_var_identity].
+    apply (k_psh _ K _ w (udelta v)); [|apply (k_vr _ K), Hv].
+    eapply ule_trans; [exact Hw|].
+    apply (ule_trans _ (uadd (udelta v) (uscale rzero p))); [|rewrite uscale_zero, uadd_comm, uadd_zero_l; apply ule_refl].
+    apply ule_add; [rewrite <- (utail_udelta_shift x v); apply ule_utail, Hu|].
+    apply ule_scale; [rewrite <- (uhead_udelta_shift x v); apply Hu|apply ule_refl].
+Qed.
+
+End Env.

@@ -7,7 +7,9 @@ goals, STLC on the new contexts); step 3 for the values' substitution
 `σ ▹ Γ` normal form is not done: no example needs it); and step 4: System F
 (`Γ {{ ρ }}`, `Examples/SystemFTyping.v`, types and terms) and a
 dependent calculus on telescopes (`Core/TeleRel.v`,
-`Examples/LambdaPi.v`); the rest is a proposal. Contexts bind
+`Examples/LambdaPi.v`); and step 5 but for `names` on vector
+expressions (`Core/Usage.v`, `Examples/Linear.v`; see
+[what is done](#what-is-done)). What is not done is still a proposal. Contexts bind
 labelled variables only, and there are two structures: unordered
 contexts (no weakening) and telescopes (entries with delayed
 weakenings). Usage vectors follow Wood and Atkey.
@@ -625,6 +627,40 @@ a tactic that picks `u₁, u₂` from per-semiring inverse tables (all
 `p + q` above `r`, and so on) with backtracking; for `{0, 1, ω}` only
 variables used `1` split two ways. Until then users give the splits.
 
+### What is done
+
+`Core/Usage.v` has the class and its laws (`PoSemiring`,
+`PoSemiringLaws`), the instances `{0, 1, ω}` (`lin3`), `nat` with `=` and
+the one-element semiring; vectors (`use`, `uzero`, `uadd`, `uscale`,
+`udelta`, `ucons`, taken apart by `uhead` and `utail`) with their
+pointwise order and identities; relational linear maps (`lin`) with
+`lid`, `lunder`, `lsingle`, `lwk y` (weakening by `y` used `0`) and
+composition `lcomp`; environments (`env`) and kits (`kit`), the renaming
+kit (`uren`), and `env_id`, `env_under`, `env_weaken` (with
+`lcomp Ψ (lwk y)`) and `env_single`.
+
+Differences from the proposal above:
+
+- **No transport of vectors** (`σ ▹ u`) and no `lren σ`: a renaming's
+  environment carries any linear map, and the ones the lemmas build
+  (`lid`, `lunder`, `lcomp … (lwk y)`) are enough for weakening and
+  renaming under binders. Contraction would need `lren`.
+- **The fifth law** (a greatest related vector) is left out: no lemma
+  uses it.
+- **`names` does not read vector expressions** yet; the example's usage
+  goals are closed by the vector lemmas (`utail_ucons`, `ule_ucons`, …).
+  The linear-map goals left after `env_under` and `env_single` are one
+  rewrite each.
+
+`Examples/Linear.v` is the linear λ-calculus over any `R` (`LFn r A B`,
+the argument used `r`, `APP` with `u ≤ u₁ + r · u₂`). Its traversal is
+proved once for any judgement with a kit (`traverse`), and gives
+renaming (`uren`) and the substitution lemma (`types`, its kit from
+subusaging, the variable rule and weakening); then instantiation
+(`u + r · p`) and the β-rule. Over the one-element semiring it is STLC:
+`linear_iff_stlc` relates its typing to `Examples/STLC.v`'s through the
+types' erasure.
+
 **Dependent types.** Out of scope for the first version. Quantitative
 type theory (Atkey 2018) checks types at usage `0`, which in this design
 would be a second judgement on the values of a telescope, with `0 · u`;
@@ -654,7 +690,8 @@ nothing above prevents it.
    linear-map goals; a linear λ-calculus (the
    prototypical system above, over `{0, 1, ω}`) with its substitution
    lemma, and the same proof over the trivial semiring as the check that
-   nothing is lost for STLC.
+   nothing is lost for STLC. *Done* but for `names` on vectors
+   ([what is done](#what-is-done)); the example is over any `R`.
 
 ## Decisions
 
@@ -680,4 +717,11 @@ nothing above prevents it.
 
 ## Questions
 
-None open. Next: the plan above, from step 1.
+- Transport `σ ▹ Γ` in `names`'s normal forms (step 3's rest): its laws
+  need injectivity side conditions; should `names` discharge them, or
+  leave them as goals?
+- `names` on usage vectors: the reflective normal form above, or the
+  vector lemmas left to users?
+
+Next: the POPLmark challenge (System F<: with records and patterns) as a
+larger test of contexts and `names`.
