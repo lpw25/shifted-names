@@ -32,18 +32,6 @@ Fixpoint upd (n p k : nat) : vec n -> vec n :=
 
 Fixpoint arity (n : nat) : Type := match n with 0 => Type | S n => nat -> arity n end.
 
-(** A type by [k] scopes as one by [m]: the same when [k = m]. *)
-Fixpoint ar_pad (m : nat) (T : Type) : arity m := match m with 0 => T | S m => fun _ => ar_pad m T end.
-
-Fixpoint ar_zero (k : nat) : arity k -> Type := match k with 0 => fun F => F | S k => fun F => ar_zero k (F 0) end.
-
-Fixpoint arity_conv (k m : nat) {struct k} : arity k -> arity m :=
-  match k as k0, m as m0 return arity k0 -> arity m0 with
-  | 0, m => fun F => ar_pad m F
-  | S k, 0 => fun F => ar_zero k (F 0)
-  | S k, S m => fun F x => arity_conv k m (F x)
-  end.
-
 Fixpoint uncurry (n : nat) : arity n -> vec n -> Type :=
   match n with 0 => fun F _ => F | S n => fun F v => uncurry n (F (first v)) (second v) end.
 
@@ -289,10 +277,12 @@ Qed.
 (** ** The syntax: each sort's family, by the sorts it has *)
 (** A family of a syntax of [n] sorts: the sorts it has, by their
     numbers in increasing order ([Fam [0; 1] tm]: [tm]'s scopes are sort
-    [0]'s then sort [1]'s), and its type at their scopes.  Its type is by
-    the numbers alone, so that it is checked without [n]. *)
-Record fam (n : nat) : Type := Fam { f_idx : list nat; f_ar : arity (length f_idx) }.
-Arguments Fam {n} f_idx f_ar.
+    [0]'s then sort [1]'s), and its type at their scopes.  Its type
+    depends on [n]: [Fam] and [cons] take theirs from the expected type
+    (below), so that [[Fam [0] ty; Fam [0; 1] tm] : syntax 2] is
+    checked at [n = 2]. *)
+Record fam (n : nat) : Type := Fam { f_idx : list nat; f_ar : arity (cnt (mask_from 0 n f_idx) n) }.
+Arguments Fam {n} & f_idx f_ar.
 Arguments f_idx {n} _.
 Arguments f_ar {n} _.
 
@@ -309,7 +299,7 @@ Definition f_mask (F : fam) : list bool := match F with Fam idx _ => mask_from 0
 
 (** Its type at the scopes of the sorts of its mask. *)
 Definition f_fam (F : fam) : arity (cnt (f_mask F) n) :=
-  match F as F0 return arity (cnt (f_mask F0) n) with Fam idx ar => arity_conv _ _ ar end.
+  match F as F0 return arity (cnt (f_mask F0) n) with Fam idx ar => ar end.
 
 Lemma f_len (F : fam) : Is_true_s (Nat.leb (length (f_mask F)) n).
 Proof. destruct F as [idx ar]; exact (mask_from_len 0 n idx). Qed.
@@ -318,9 +308,9 @@ Proof. destruct F as [idx ar]; exact (mask_from_len 0 n idx). Qed.
 Definition kdesc (t : list bool) (S0 : list mode) (B M : vec n) (K L : vec (cnt t n)) : Type :=
   dsc (restrM t n S0) (cnt t n) (restr t n B) (restr t n M) K L.
 
-Definition const_ar (m : nat) : arity m := arity_conv 0 m unit.
+Fixpoint const_ar (m : nat) : arity m := match m with 0 => unit | S m => fun _ => const_ar m end.
 
-Definition dfam : fam := Fam [] unit.
+Definition dfam : fam := Fam [] (const_ar _).
 
 (** Sort [g]'s family. *)
 Fixpoint fnth (sig : list fam) (g : nat) : fam :=
@@ -407,6 +397,11 @@ Arguments f_len {n} _.
 (** A syntax over [n] sorts: its families, each sort's own first, in
     the sorts' order. *)
 Definition syntax (n : nat) : Type := list (fam n).
+
+(** A list's elements are checked at the type its context expects (the
+    syntax's families at its [n]); otherwise [Fam] would be checked
+    before [n] is known.  This applies wherever the library is loaded. *)
+#[global] Arguments cons {A} & _ _.
 Arguments dfam {n}.
 Arguments subm {n} sig t g K L.
 Arguments mksub {n sig t g K L} sS sB sM sp sx sok.
