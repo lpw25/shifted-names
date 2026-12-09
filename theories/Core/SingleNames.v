@@ -370,20 +370,29 @@ Ltac2 mask_of (f : constr) : bool list :=
 (** The payloads' family [pterm sig gi Bo], as the user's ([tm],
     [tm N]): by computation, then eta. *)
 Ltac2 user_fam (pt : constr) : constr :=
-  let r := Std.eval_cbn RedFlags.all pt in
-  match Constr.Unsafe.kind r with
-  | Constr.Unsafe.Lambda _ b =>
-      (match Constr.Unsafe.kind b with
-       | Constr.Unsafe.App h args =>
-           let k := Array.length args in
-           if Int.equal k 0 then pt else
-           if Constr.equal (Array.get args (Int.sub k 1)) (Constr.Unsafe.make (Constr.Unsafe.Rel 1)) then
-             let f := Names.app h (Array.to_list (Array.sub args 0 (Int.sub k 1))) in
-             if Constr.Unsafe.is_closed f then f else pt
-           else pt
-       | _ => pt
-       end)
-  | _ => pt
+  let read r :=
+    match Constr.Unsafe.kind r with
+    | Constr.Unsafe.Lambda _ b =>
+        (match Constr.Unsafe.kind b with
+         | Constr.Unsafe.App h args =>
+             let k := Array.length args in
+             if Int.equal k 0 then None else
+             if Constr.equal (Array.get args (Int.sub k 1)) (Constr.Unsafe.make (Constr.Unsafe.Rel 1)) then
+               let f := Names.app h (Array.to_list (Array.sub args 0 (Int.sub k 1))) in
+               if Constr.Unsafe.is_closed f then Some f else None
+             else None
+         | _ => None
+         end)
+    | _ => None
+    end in
+  match read (Std.eval_cbn RedFlags.all pt) with
+  | Some f => f
+  | None =>
+      (* not a function once computed: applied to a scope first *)
+      match read (Std.eval_cbn RedFlags.all (Names.lam_in (Names.fresh @k) (c_nat ()) (fun k => Names.app pt [k]))) with
+      | Some f => f
+      | None => pt
+      end
   end.
 
 Ltac2 pterm_u (n : constr) (sig : constr) (gi : constr) (bo : constr) : constr :=
@@ -2189,11 +2198,11 @@ Ltac2 root_view (st : rstate) (occ : constr) (c : constr) (pf : constr option) :
   match app_of c with
   | Some (f, g, t) =>
       (match passive_var g t with
-       | Some t' => Some { Names.v_occ := occ; Names.v_as := (match pf with Some _ => occ | None => t' end); Names.v_node := t'; Names.v_pf := pf; Names.v_ty := Constr.type t'; Names.v_repl := true; Names.v_next := None }
+       | Some t' => Some { Names.v_occ := occ; Names.v_as := (match pf with Some _ => occ | None => t' end); Names.v_node := t'; Names.v_pf := pf; Names.v_ty := Constr.type t'; Names.v_repl := true; Names.v_next := None; Names.v_copy := false }
        | None =>
            let nd := node_of (st.(rs_sc)) f g t in
            Some { Names.v_occ := occ; Names.v_as := (match pf with Some _ => occ | None => nd end); Names.v_node := nd; Names.v_pf := pf;
-                  Names.v_ty := constr:(True); Names.v_repl := false; Names.v_next := None }
+                  Names.v_ty := constr:(True); Names.v_repl := false; Names.v_next := None; Names.v_copy := false }
        end)
   | None => None
   end.
@@ -2441,14 +2450,21 @@ Ltac2 share_stack (pf : constr) : constr :=
   close (put pf).
 
 (** The stack [r] (sorted, at the root) as views, top first. *)
-Ltac2 rec stack_views (st : rstate) (occ : constr) (r : constr) (pf : constr option) : Names.view option :=
+Ltac2 rec stack_views (st : rstate) (copy : bool) (occ : constr) (r : constr) (pf : constr option) : Names.view option :=
   match root_view st occ r pf with
   | Some v =>
       if v.(Names.v_repl) then Some v else
       let t := last_arg r in
-      let nx := if sub_head t then stack_views st t t None else None in
+      (* read by conversion: the term under it is the goal's own; else
+         built here *)
+      let (ot, oc) := match pf with
+                | None => let t0 := last_arg occ in if sub_head t0 then (t0, copy) else (t, true)
+                | Some _ => (t, true)
+                end in
+      let nx := if sub_head t then stack_views st oc ot t None else None in
       Some { Names.v_occ := v.(Names.v_occ); Names.v_as := v.(Names.v_as); Names.v_node := v.(Names.v_node);
-             Names.v_pf := v.(Names.v_pf); Names.v_ty := v.(Names.v_ty); Names.v_repl := false; Names.v_next := nx }
+             Names.v_pf := v.(Names.v_pf); Names.v_ty := v.(Names.v_ty); Names.v_repl := false; Names.v_next := nx;
+             Names.v_copy := copy }
   | None => None
   end.
 
@@ -2459,7 +2475,7 @@ Ltac2 read_sub (st : rstate) (c : constr) : Names.view option :=
   match Control.case (fun () =>
     if st.(rs_multi) then
       (match sort_at st c with
-       | Some (r, pf) => stack_views st c r (match pf with Some p => Some (share_stack p) | None => None end)
+       | Some (r, pf) => stack_views st false c r (match pf with Some p => Some (share_stack p) | None => None end)
        | None => None
        end)
     else
@@ -2476,6 +2492,93 @@ Ltac2 new_rstate (multi : bool) (fs : (constr * constr * syn option) option) : r
     | None => (None, [])
     end in
   { rs_sc := Ref.ref sc; rs_fm := None; rs_multi := multi; rs_fs := fs; rs_si := Ref.ref [] }.
+
+(** ** Mapped substitutions
+
+    An opaque substitution's payloads substituted twice,
+    [a <&> {{ b }} <&> {{ c }}], are substituted once by the composite
+    ([pmap_fuse]), before the pass (as the user wrote it) and after it
+    (as it pushed a substitution in), and the composite normalised; only
+    with several sorts, as a substitution on another family needs. *)
+
+(** [h k u], a substitution on another family of [u]: its arguments. *)
+Ltac2 on_args (h : constr) : constr array option :=
+  match Constr.Unsafe.kind h with
+  | Constr.Unsafe.Lambda _ b1 =>
+      match Constr.Unsafe.kind b1 with
+      | Constr.Unsafe.Lambda bu b2 =>
+          let (f, a) := Names.split_app b2 in
+          if (if Constr.equal f constr:(@NamesLaws.subst_on) then Int.equal (Array.length a) 9 else false) then
+            (match Constr.Unsafe.kind (Array.get a 8) with
+             | Constr.Unsafe.Rel 1 => Some (Array.append a [| Constr.Binder.type bu |])
+             | _ => None
+             end)
+          else None
+      | _ => None
+      end
+  | _ => None
+  end.
+
+(** [pmap h (pmap g a)], [h] and [g] substitutions of the same family:
+    the proof that it is [a] mapped by the composite ([pmap_fuse]). *)
+Ltac2 fuse_pf (tT : constr) (tV : constr) (tU : constr) (h : constr) (g : constr) (n : constr) (m : constr) (a : constr) : constr option :=
+  match on_args h, on_args g with
+  | Some x, Some y =>
+      (* [x]: [A tvA SA F I M P c u (T k)], [y]: [A tvA SA F I N M b u (T k)] *)
+      if Bool.neg (List.for_all (fun i => Constr.equal (Array.get x i) (Array.get y i)) [0; 1; 2; 3; 4]) then None else
+      if Bool.neg (Constr.equal (Array.get x 5) (Array.get y 6)) then None else
+      let (c, b) := (Array.get x 7, Array.get y 7) in
+      if Bool.neg (if Constr.Unsafe.is_closed c then Constr.Unsafe.is_closed b else false) then None else
+      let (ca, tva, sa, fa, ia) := (Array.get x 0, Array.get x 1, Array.get x 2, Array.get x 3, Array.get x 4) in
+      let (nn, mm, pp) := (Array.get y 5, Array.get x 5, Array.get x 6) in
+      let cb := Names.app constr:(@compose) [ca; nn; mm; pp; c; b] in
+      let lam2 body :=
+        Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make (Some @k) constr:(nat))
+          (Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make (Some @u) (Array.get y 9)) body))) in
+      let u := Constr.Unsafe.make (Constr.Unsafe.Rel 1) in
+      let f := lam2 (Names.app constr:(@NamesLaws.subst_on) [ca; tva; sa; fa; ia; nn; pp; cb; u]) in
+      let e := lam2 (Names.app constr:(@NamesLaws.subst_on_comp) [ca; tva; sa; fa; ia; nn; mm; pp; c; b; u]) in
+      Some (Names.app constr:(@NamesLaws.pmap_fuse) [tT; tV; tU; h; g; f; e; n; m; a])
+  | _, _ => None
+  end.
+
+Ltac2 rec pmap_fuse () : bool :=
+  let r := { contents := None } in
+  let _ := Control.case (fun () =>
+    match! goal with
+    | [ |- context [ @pmap ?tV ?tU ?h ?n ?m (@pmap ?tT _ ?g _ _ ?a) ] ] =>
+        match fuse_pf tT tV tU h g n m a with
+        | Some pf => r.(contents) := Some pf
+        | None => Control.zero Not_found
+        end
+    end) in
+  match r.(contents) with
+  | Some pf => rewrite $pf; let _ := pmap_fuse () in true
+  | None => false
+  end.
+
+(** The adjustments the maps of the goal substitute by, normalised: an
+    adjustment inside a substitution's is not read by the pass. *)
+Ltac2 pmap_norm () : unit :=
+  let acc := { contents := [] } in
+  let rec scan c :=
+    (match Constr.Unsafe.kind c with
+     | Constr.Unsafe.App f a =>
+         if (if Constr.equal f constr:(@pmap) then Int.equal (Array.length a) 6 else false) then
+           (match on_args (Array.get a 2) with
+            | Some x =>
+                let b := Array.get x 7 in
+                if Constr.Unsafe.is_closed b then
+                  (if List.exist (Constr.equal b) (acc.(contents)) then () else acc.(contents) := b :: acc.(contents))
+                else ()
+            | None => ()
+            end)
+         else ()
+     | _ => ()
+     end);
+    Constr.Unsafe.iter scan c in
+  scan (Control.goal ());
+  List.iter (fun b => let _ := Names.show_adj b in ()) (List.rev (acc.(contents))).
 
 (** ** The tactic
 
@@ -2494,11 +2597,15 @@ Ltac2 names_pass () : unit :=
   let single := if av then true else if rs then true else rm in
   (* several sorts: substitutions of two may commute *)
   let multi := if single then (match fs with Some (n, _, _) => (match int_of_nat n with Some k => Int.lt 1 k | None => false end) | None => false end) else false in
+  (* maps of substitutions on another family: only with several sorts *)
+  let pm := if multi then occurs pat:(@pmap) constr:(@pmap) else false in
+  (if pm then let _ := pmap_fuse () in pmap_norm () else ());
   let st := new_rstate multi fs in
   Names.names_norm_with (if single then read_sub st else Names.no_reader);
   Names.names_apply ();
   Names.names_post ();
-  (if single then post () else ()).
+  (if single then post () else ());
+  (if pm then (if pmap_fuse () then pmap_norm () else ()) else ()).
 
 (** ** Relation goals
 
@@ -2521,11 +2628,68 @@ Ltac2 names_rel_post () : unit :=
   | [ |- _ ] => ()
   end.
 
+(** ** Context expressions
+
+    A context's values substituted, [Γ {{ ρ }}], is pushed through its
+    entries ([ctx_subst_cons], [ctx_subst_empty]) and fused
+    ([ctx_subst_comp]) before the pass, so that one substitution is left
+    at each context atom, its adjustment normalised by the pass; after
+    it, an identity there goes ([ctx_subst_id]).  An equation between
+    contexts built from [∅], [&] and [{{ }}] over the same atoms is then
+    one between the same forms. *)
+Ltac2 rec ctx_pre () : unit :=
+  first [ rewrite Context.ctx_subst_cons; ctx_pre ()
+        | rewrite Context.ctx_subst_empty; ctx_pre ()
+        | rewrite Context.ctx_subst_comp; ctx_pre ()
+        | () ].
+
+Ltac2 rec ctx_post () : unit :=
+  first [ rewrite Context.ctx_subst_id; ctx_post () | () ].
+
+(** Whether the goal has a context's values substituted, looked for where
+    contexts are, not inside terms (which would mean a traversal of every
+    term): an argument of a proposition, along its [&]s, and in the
+    propositions under connectives, quantifiers and implications. *)
+Ltac2 has_ctx () : bool :=
+  let (cs, cc) := (constr:(@Context.ctx_subst), constr:(@Context.ctx_cons)) in
+  let rec chain c :=
+    let (h, a) := Names.split_app c in
+    if Constr.equal h cs then true
+    else if (if Constr.equal h cc then Int.equal (Array.length a) 4 else false) then chain (Array.get a 1)
+    else false in
+  let rec prop c :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.Prod bd b => if prop (Constr.Binder.type bd) then true else prop b
+    | Constr.Unsafe.Lambda _ b => prop b
+    | Constr.Unsafe.App _ a => Array.exist (fun x => if chain x then true else prop_arg x) a
+    | _ => false
+    end
+  with prop_arg x :=
+    match Constr.Unsafe.kind x with
+    | Constr.Unsafe.Prod _ _ => prop x
+    | Constr.Unsafe.Lambda _ _ => prop x
+    | Constr.Unsafe.App h _ =>
+        (match Constr.Unsafe.kind h with
+         | Constr.Unsafe.Ind _ _ => prop x
+         | Constr.Unsafe.Constant _ _ =>
+             (* a defined proposition ([crel …]): by its type, when closed *)
+             if Constr.Unsafe.is_closed x then (if Constr.equal (Constr.type x) constr:(Prop) then prop x else false) else false
+         | _ => false
+         end)
+    | _ => false
+    end in
+  prop (Control.goal ()).
+
 (** [names] commits to what it does: a failure after it does not backtrack
     into it. *)
 Ltac2 names_tac () : unit :=
   Control.enter (fun () => Control.once (fun () =>
-    names_rel (); Control.enter (fun () => names_pass (); names_rel_post ()))).
+    names_rel (); Control.enter (fun () =>
+      let c := has_ctx () in
+      (if c then ctx_pre () else ());
+      names_pass ();
+      (if c then ctx_post () else ());
+      names_rel_post ()))).
 
 Ltac2 Notation "names" := names_tac ().
 

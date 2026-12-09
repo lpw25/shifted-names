@@ -1808,26 +1808,38 @@ Ltac2 rewrite_round (asf : constr -> (constr * constr) option) (eqs : (constr * 
       (true, rest)
   end.
 
-Ltac2 rewrite_many_as (asf : constr -> (constr * constr) option) (eqs : (constr * constr * constr) list) : unit :=
-  let rec rounds eqs :=
+Ltac2 rewrite_many_as (asf : constr -> (constr * constr) option) (copies : constr list) (eqs : (constr * constr * constr) list) : unit :=
+  let rec rounds eqs cps :=
     match eqs with
     | [] => ()
     | _ =>
         let (progress, rest) := rewrite_round asf eqs in
-        if progress then rounds rest else ()
+        if progress then
+          (* an equation used whose left side the reader also built inside
+             another's result (a substitution pushed into a term): once more *)
+          match cps with
+          | [] => rounds rest []
+          | _ =>
+              let pending l := List.exist (fun (l', _, _) => Constr.equal l l') rest in
+              let again := List.filter (fun (l, _, _) => if pending l then false else List.exist (Constr.equal l) cps) eqs in
+              let cps := List.filter (fun c => Bool.neg (List.exist (fun (l, _, _) => Constr.equal l c) again)) cps in
+              rounds (List.append rest again) cps
+          end
+        else ()
     end in
-  rounds eqs.
+  rounds eqs copies.
 
-Ltac2 rewrite_many (eqs : (constr * constr * constr) list) : unit := rewrite_many_as (fun _ => None) eqs.
+Ltac2 rewrite_many (eqs : (constr * constr * constr) list) : unit := rewrite_many_as (fun _ => None) [] eqs.
 
 (** Rewrites collected, to be made together ([rewrite_many]); the
     hypotheses their proofs use, to be cleared after. *)
 Ltac2 Type rb := { mutable rb_eqs : (constr * constr * constr) list; mutable rb_hyps : ident list;
                    mutable rb_as : (constr * (constr * constr)) list;
                    mutable rb_nodes : constr list option;
-                   mutable rb_sb : ((constr * constr) * constr option) list }.
+                   mutable rb_sb : ((constr * constr) * constr option) list;
+                   mutable rb_copies : constr list }.
 
-Ltac2 new_rb () : rb := { rb_eqs := []; rb_hyps := []; rb_as := []; rb_nodes := None; rb_sb := [] }.
+Ltac2 new_rb () : rb := { rb_eqs := []; rb_hyps := []; rb_as := []; rb_nodes := None; rb_sb := []; rb_copies := [] }.
 
 (** [sub_body fam sub], once per pass: the user's form of a
     substitution can take a type class search to find. *)
@@ -1850,7 +1862,7 @@ Ltac2 rb_push_as (b : rb) (l : constr) (s : constr) (ty : constr) (r : constr) (
 
 Ltac2 rb_flush (b : rb) : unit :=
   let asl := b.(rb_as) in
-  rewrite_many_as (fun x => match List.find_opt (fun (l, _) => Constr.equal l x) asl with Some (_, s) => Some s | None => None end)
+  rewrite_many_as (fun x => match List.find_opt (fun (l, _) => Constr.equal l x) asl with Some (_, s) => Some s | None => None end) (b.(rb_copies))
     (List.rev (b.(rb_eqs)));
   Std.clear (b.(rb_hyps));
   b.(rb_eqs) := []; b.(rb_hyps) := []; b.(rb_as) := [].
@@ -2178,9 +2190,10 @@ Ltac2 var_term (heads : vheads) (u : constr) : (constr * constr) option :=
     node in the goal is read as itself; a syntax's substitution is read
     by the reader [names] is given ([SingleNames]), which knows its
     sorts.  [v_repl]: the substitution is [v_node] itself, not a node (a
-    variable the substitution leaves as it is). *)
+    variable the substitution leaves as it is).  [v_copy]: [v_occ] is not
+    in the goal but built by the reader, inside another's result. *)
 Ltac2 Type rec view := { v_occ : constr; v_as : constr; v_node : constr; v_pf : constr option; v_ty : constr; v_repl : bool;
-                         v_next : view option }.
+                         v_next : view option; v_copy : bool }.
 
 Ltac2 Type reader := constr -> view option.
 
@@ -2799,7 +2812,7 @@ Ltac2 each (f : 'a -> unit) (cs : 'a list) : unit :=
 Ltac2 node_adj (c : constr) : constr := let (_, na) := split_app c in Array.get na (Int.add (node_off c) 2).
 
 (** A node of the goal, read as itself. *)
-Ltac2 self_view (c : constr) : view := { v_occ := c; v_as := c; v_node := c; v_pf := None; v_ty := constr:(True); v_repl := false; v_next := None }.
+Ltac2 self_view (c : constr) : view := { v_occ := c; v_as := c; v_node := c; v_pf := None; v_ty := constr:(True); v_repl := false; v_next := None; v_copy := false }.
 
 (** [c] read: a node, or what the reader makes of it (the reader tests
     heads first and closedness after, so that a traversal stays linear). *)
@@ -2885,10 +2898,10 @@ Ltac2 fuse_views (vs : view list) : view :=
                 | None => (fz, xs)
                 | Some e => (app constr:(@eq_trans) [ty; top.(v_occ); xs; fused; e; fz], top.(v_occ))
                 end in
-      { v_occ := top.(v_occ); v_as := st; v_node := fused; v_pf := Some pf; v_ty := ty; v_repl := false; v_next := None }
+      { v_occ := top.(v_occ); v_as := st; v_node := fused; v_pf := Some pf; v_ty := ty; v_repl := false; v_next := None; v_copy := top.(v_copy) }
   end.
 
-Ltac2 Type item := [ INode (view) | IAdj (constr) ].
+Ltac2 Type item := [ INode (view) | IAdj (constr) | ICopy (constr) ].
 
 (** The substitutions and adjustments of [c] not inside an adjustment,
     each substitution read once (a chain as one): inside one, only its
@@ -2906,6 +2919,7 @@ Ltac2 rec outer_v (li : inductive list) (cs : constr * constr) (hs : heads) (rd 
         r.(contents)
   end
 with outer_from (li : inductive list) (cs : constr * constr) (hs : heads) (rd : reader) (v : view) (acc : item list) : item list :=
+  let acc := if v.(v_copy) then ICopy (v.(v_occ)) :: acc else acc in
   let seen := List.exist (fun it => match it with INode w => Constr.equal (w.(v_occ)) (v.(v_occ)) | _ => false end) acc in
   if seen then acc else
   if v.(v_repl) then INode v :: acc else
@@ -2972,14 +2986,16 @@ Ltac2 node_key (c : constr) : constr :=
 Ltac2 names_norm_with (rd : reader) : unit :=
   let cs := node_heads () in
   let items := List.rev (outer_v (lit_inds ()) cs (adj_heads ()) rd (Control.goal ()) []) in
-  let views := List.flat_map (fun it => match it with INode v => [v] | IAdj _ => [] end) items in
-  let adjs := List.flat_map (fun it => match it with IAdj a => [a] | INode _ => [] end) items in
+  let views := List.flat_map (fun it => match it with INode v => [v] | _ => [] end) items in
+  let adjs := List.flat_map (fun it => match it with IAdj a => [a] | _ => [] end) items in
+  let copies := List.flat_map (fun it => match it with ICopy c => [c] | _ => [] end) items in
   let (repls, views) := List.partition (fun v => v.(v_repl)) views in
   (* the universe constraints the lemmas on each family need, once *)
   let fams := List.fold_left (fun acc v => let t := Array.get (snd (split_app (v.(v_node)))) 0 in
                                 if List.exist (Constr.equal t) acc then acc else t :: acc) [] views in
   List.iter univs_node fams;
   let bt := new_rb () in
+  bt.(rb_copies) := copies;
   List.iter (fun v =>
     rb_push_as bt (v.(v_occ)) (v.(v_as)) (v.(v_ty)) (v.(v_node))
       (match v.(v_pf) with Some p => p | None => app constr:(@eq_refl) [v.(v_ty); v.(v_node)] end)) repls;

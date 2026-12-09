@@ -139,6 +139,18 @@ Class SubstOn (A : nat -> Type) {tvA : forall K, var K -> A K} {SA : Subst A tvA
 
 Arguments subst_on {A tvA SA T _ N M} a t.
 
+(** Two substitutions of [T] are one, by the composite. *)
+Lemma subst_on_comp {A tvA SA T} (I : @SubstOn A tvA SA T) {N M P} (c : adj A M P) (b : adj A N M) (t : T N) :
+  @subst_on A tvA SA T I M P c (@subst_on A tvA SA T I N M b t) = @subst_on A tvA SA T I N P (compose c b) t.
+Proof. exact (fl_comp _ _ _ (@subst_on_law A tvA SA T I) N M P c b t). Qed.
+
+(** An adjustment's payloads mapped twice, by maps whose composite is
+    [f]: mapped by [f]. *)
+Lemma pmap_fuse {T V U : nat -> Type} (h : forall K, V K -> U K) (g : forall K, T K -> V K)
+    (f : forall K, T K -> U K) (E : forall K u, h K (g K u) = f K u) {N M} (a : adj T N M) :
+  pmap h (pmap g a) = pmap f a.
+Proof. rewrite pmap_pmap; exact (pmap_ext _ _ E a). Qed.
+
 Definition fsubst {term tv sub} {L : SubstLaw term tv sub} {T tsub} (FL : FamLaw L T tsub) {N M}
     (a : adj term N M) (t : T N) : T M :=
   tsub N M a t.

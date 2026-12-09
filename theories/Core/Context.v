@@ -374,6 +374,22 @@ Proof.
     rewrite apply_var_in_free_shift; apply apply_var_identity.
 Qed.
 
+(** *** Along a map of the values
+
+    A relation carried across a map [g] of the contexts' values (System
+    F's [Γ {{ ρ }}] under a type binder), with a map [f] of the terms
+    ([t {{ ρ }}]) taking [P]'s judgements to [Q]'s, and an adjustment
+    [σ'] whose variables are [σ]'s under [f] (the payloads mapped):
+    the last premise is an equation [names] shows. *)
+Theorem crel_cmap {W} P (Q : ctx W -> T 0 -> W -> Prop) (g : V -> W) (f : T 0 -> T 0) σ σ' Γ Δ :
+  (forall t A, P Δ t A -> Q (cmap g Δ) (f t) (g A)) ->
+  (forall v : var 0, f (subst σ (tv 0 v)) = subst σ' (tv 0 v)) ->
+  crel (Sb := Sb) P σ Γ Δ -> crel (Sb := Sb) Q σ' (cmap g Γ) (cmap g Δ).
+Proof.
+  intros Hf Hv H; unfold crel; apply All_cmap; intros v A Hin.
+  rewrite <- Hv; apply Hf, H, Hin.
+Qed.
+
 (** *** Splitting over entries, for [names] *)
 
 Theorem crel_cons_intro P σ Γ Δ x A :

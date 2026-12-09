@@ -6,12 +6,16 @@
     variables, so a type substitution [ρ] maps them too: [Γ {{ ρ }}].
     Going under a type binder [x] weakens them past it: [Γ {{ ⟦ \ x as _ ⟧ }}].
 
-    The metatheory here is about types: well-formedness under renaming and
-    substitution, and the type substitution lemma for typing, with its
+    The metatheory: well-formedness of types under renaming and
+    substitution; the type substitution lemma for typing, with its
     corollaries (weakening by a type variable, instantiation, one name
-    suffices for a type binder, and the type β-rule preserving types).
-    [names] shows every equation between terms, types and adjustments;
-    contexts are compared value by value ([cmap_cmap], [cmap_ext]). *)
+    suffices for a type binder, and the type β-rule preserving types);
+    then renaming and substitution of terms, with weakening by a term
+    variable, instantiation and the β-rule.  Under a type binder, a
+    relation on term contexts is carried across the type weakening
+    ([crel_tsub]): the substitution's payloads are weakened too,
+    [σ <&> {{ ⟦ \ x as _ ⟧ }}].  [names] shows every equation between
+    terms, types, adjustments and contexts. *)
 
 From Stdlib Require Import String StrictProp.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names NamesLaws Context
@@ -85,12 +89,12 @@ Proof.
   - refine (conv _ _ _ (VAR _ _ v _ (has_ctx_subst ρ _ _ _ Hv)) eq_refl _ eq_refl); names; same_form.
   - refine (conv _ _ _ (LAM _ _ (A [ρ]) (b {{ ρ }}) (B [ρ]) (wf_subst HA _ _ Hρ) _) eq_refl _ _);
       [|cbn; names; same_form..].
-    intros x; refine (conv _ _ _ (IH x ρ Δ' Hρ) _ _ eq_refl); [apply ctx_subst_cons|names; same_form].
+    intros x; refine (conv _ _ _ (IH x ρ Δ' Hρ) _ _ eq_refl); names; same_form.
   - refine (conv _ _ _ (APP _ _ _ _ (A [ρ]) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
   - refine (conv _ _ _ (TLAM _ _ (b {{ lift ρ }}) (B [lift ρ]) _) eq_refl _ _); [|cbn; names; same_form..].
     intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _ _ _).
     + apply crel_under; [apply WVAR, has_here|apply wfk_wk|exact Hρ].
-    + rewrite !ctx_subst_comp; f_equal; names; same_form.
+    + names; same_form.
     + names; same_form.
     + names; same_form.
   - refine (conv _ _ _ (TAPP _ _ _ _ (A [ρ]) (IH _ _ Hρ) (wf_subst HA _ _ Hρ)) eq_refl _ _);
@@ -105,7 +109,7 @@ Corollary tweakening {Δ Γ t A} y :
 Proof.
   intros H; refine (conv _ _ _ (tsubstitution H ⟦ | R \ y as _ | R[⟦⟧] ⟧ (Δ & y ~ tt)%ctx _) _ _ _).
   - apply crel_weaken; [apply wfk_wk|apply crel_id; intros v k Hv; apply wfk_var, Hv].
-  - f_equal; names; same_form.
+  - names; same_form.
   - names; same_form.
   - names; same_form.
 Qed.
@@ -116,7 +120,7 @@ Corollary tinstantiate {Δ Γ t B} x A :
 Proof.
   intros H HA; refine (conv _ _ _ (tsubstitution H ⟦ x := A ⟧ Δ _) _ eq_refl eq_refl).
   - names; [exact HA|intros v k Hv; apply wfk_var, Hv].
-  - rewrite ctx_subst_comp; rewrite <- (ctx_subst_id Γ) at 2; f_equal; names; same_form.
+  - names; same_form.
 Qed.
 
 (** A type binder can be typed by opening with one chosen name. *)
@@ -126,7 +130,7 @@ Proof.
   intros H; apply TLAM; intros y.
   refine (conv _ _ _ (tsubstitution H ⟦ x | R \ y | R[⟦⟧] ⟧ (Δ & y ~ tt)%ctx _) _ _ _).
   - apply (crel_impl ren); [apply ren_under, ren_id|intros C [] [w [-> Hw] ]; apply WVAR, Hw].
-  - rewrite !ctx_subst_comp; f_equal; names; same_form.
+  - names; same_form.
   - names; same_form.
   - names; same_form.
 Qed.
@@ -137,4 +141,79 @@ Proof.
   intros H; inversion H as [| | | |t B A' Hb HA]; subst.
   inversion Hb as [| | |b' B' Hb'|]; subst.
   refine (conv _ _ _ (tinstantiate "x" A (Hb' "x") HA) eq_refl _ _); names; same_form.
+Qed.
+
+(** ** Renaming and substituting terms *)
+
+(** The term judgement at fixed type variables, for [⇒[ ]]. *)
+Definition typesk Δ (Γ : ctx (ty 0)) (t : tm 0 0) (A : ty 0) : Prop := Δ ;; Γ ⊢ t ~ A.
+
+(** A relation on term contexts carried under a type substitution [w]:
+    the contexts' types and the payloads' types substituted. *)
+Lemma crel_tsub (P Q : ctx (ty 0) -> tm 0 0 -> ty 0 -> Prop) (σ : sub 0 0 0) Γ Γ' (w : tsub 0 0) :
+  (forall t A, P Γ' t A -> Q (Γ' {{ w }})%ctx (t {{ w }}) (A [w])) ->
+  σ ∷ Γ ⇒[P] Γ' -> (σ <&> {{ w }}) ∷ (Γ {{ w }})%ctx ⇒[Q] (Γ' {{ w }})%ctx.
+Proof.
+  intros Hf Hσ; refine (crel_cmap (T := tm 0) P Q (subst w) (fun t => t {{ w }}) σ (σ <&> {{ w }}) Γ Γ' Hf _ Hσ).
+  intros v; names; same_form.
+Qed.
+
+Theorem trenaming {Δ Γ t A} :
+  Δ ;; Γ ⊢ t ~ A -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[ren] Γ' -> Δ ;; Γ' ⊢ t [[σ]] ~ A.
+Proof.
+  induction 1 as [Δ Γ v A Hv|Δ Γ A b B HA _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ b B _ IH|Δ Γ t B A _ IH HA];
+    intros σ Γ' Hσ.
+  - destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; constructor; exact Hw.
+  - cbn; constructor; [exact HA|intros x].
+    refine (conv _ _ _ (IH x _ _ (ren_under σ Γ Γ' x x A Hσ)) eq_refl _ eq_refl); names; same_form.
+  - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
+  - cbn; constructor; intros x.
+    refine (conv _ _ _ (IH x _ _ (crel_tsub ren ren σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl);
+      [intros t A [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu]|names; same_form].
+  - cbn; constructor; [apply IH, Hσ|exact HA].
+Qed.
+
+(** Weakening by a term variable [y]. *)
+Corollary weakening {Δ Γ t A} y B : Δ ;; Γ ⊢ t ~ A -> Δ ;; Γ & y ~ B ⊢ t [[⟦ \ y as _ ⟧]] ~ A.
+Proof.
+  intros H; refine (conv _ _ _ (trenaming H _ _ (ren_weaken _ _ _ y B (ren_id Γ))) eq_refl _ eq_refl).
+  names; same_form.
+Qed.
+
+Lemma typesk_wk Δ : wk_stable (typesk Δ).
+Proof. intros Γ t A y B H; exact (weakening y B H). Qed.
+
+(** ** The substitution lemma *)
+
+Theorem substitution {Δ Γ t A} :
+  Δ ;; Γ ⊢ t ~ A -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[typesk Δ] Γ' -> Δ ;; Γ' ⊢ t [[σ]] ~ A.
+Proof.
+  induction 1 as [Δ Γ v A Hv|Δ Γ A b B HA _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ b B _ IH|Δ Γ t B A _ IH HA];
+    intros σ Γ' Hσ.
+  - exact (Hσ v A Hv).
+  - cbn; constructor; [exact HA|intros x].
+    refine (conv _ _ _ (IH x _ _ (crel_under (T := tm 0) (typesk Δ) σ Γ Γ' x x A _ (typesk_wk Δ) Hσ)) eq_refl _ eq_refl).
+    + apply VAR, has_here.
+    + names; same_form.
+  - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
+  - cbn; constructor; intros x.
+    refine (conv _ _ _ (IH x _ _ (crel_tsub (typesk Δ) (typesk (Δ & x ~ tt)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl).
+    + intros t A H; exact (tweakening x H).
+    + names; same_form.
+  - cbn; constructor; [apply IH, Hσ|exact HA].
+Qed.
+
+(** Instantiating a term variable [x]. *)
+Corollary instantiate {Δ Γ t B} x u A :
+  Δ ;; Γ & x ~ A ⊢ t ~ B -> Δ ;; Γ ⊢ u ~ A -> Δ ;; Γ ⊢ t [[⟦ x := u ⟧]] ~ B.
+Proof.
+  intros H Hu; apply (substitution H); names; [exact Hu|intros v C Hv; apply VAR, Hv].
+Qed.
+
+(** The β-rule preserves types. *)
+Theorem beta_preserve {Δ Γ A b u C} : Δ ;; Γ ⊢ app (lam A b) u ~ C -> Δ ;; Γ ⊢ b [[ ⟦ · := u ⟧ ]] ~ C.
+Proof.
+  intros H; inversion H as [| |t u' A' C' Hl Hu| |]; subst.
+  inversion Hl as [|? ? ? _ Hb| | |]; subst.
+  refine (conv _ _ _ (instantiate "x" u A' (Hb "x") Hu) eq_refl _ eq_refl); names; same_form.
 Qed.

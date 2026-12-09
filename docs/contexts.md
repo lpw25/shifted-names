@@ -2,8 +2,11 @@
 
 Status: steps 1 and 2 of the [plan](#plan) are implemented
 (`Core/VMap.v`, `Core/Tele.v`, `Core/Context.v`, `names` on relation
-goals, STLC on the new contexts), and the System F half of step 4
-(`Γ {{ ρ }}`, `Examples/SystemFTyping.v`); the rest is a proposal. Contexts bind
+goals, STLC on the new contexts); step 3 for the values' substitution
+`Γ {{ ρ }}` and for maps of a substitution's payloads (the transport
+`σ ▹ Γ` normal form is not done: no example needs it); and the System F
+half of step 4 (`Γ {{ ρ }}`, `Examples/SystemFTyping.v`, types and
+terms); the rest is a proposal. Contexts bind
 labelled variables only, and there are two structures: unordered
 contexts (no weakening) and telescopes (entries with delayed
 weakenings). Usage vectors follow Wood and Atkey.
@@ -271,6 +274,28 @@ the identity, becomes the variable case (`crel_id`). So
 The lemmas above stay lemmas (`crel_under` in the LAM cases); `names`
 does not apply them, since they leave the user's side conditions.
 
+**Context expressions.** Before its pass, `names` pushes a values'
+substitution through the entries (`ctx_subst_cons`, `ctx_subst_empty`)
+and fuses two at an atom (`ctx_subst_comp`), so that one is left at each
+context atom with its adjustment normalised by the pass; after it, an
+identity there goes (`ctx_subst_id`). An equation between contexts built
+from `∅`, `&` and `{{ }}` over the same atoms is then one between the same
+forms (`same_form`). It looks for `{{ }}` where contexts are (an
+argument of a proposition, along its `&`s, under connectives and
+quantifiers), not inside terms, which would mean traversing every term.
+
+**Maps of a substitution's payloads.** A relation goal under a type
+binder maps a term substitution's payloads by a type substitution,
+`σ <&> {{ w }}` (`pmap`, `Core/GPMap.v`). `names` fuses two such maps,
+`σ <&> {{ a }} <&> {{ b }}` to `σ <&> {{ b ⨾ a }}` (`pmap_fuse`, with
+`subst_on_comp`; the proof built from the two functions, not found by
+unification), before its pass (as the user wrote it) and after it (as
+it pushed a type substitution into a term substitution), and normalises
+the composite. Its pass reads a type substitution inside a term
+substitution through the term's own substitution, so `(t [σ]) {{ w }}`
+is `(t {{ w }}) [σ <&> {{ w }}]` (`SingleNames`). This needs a syntax
+with several sorts, and `names` only looks for maps there.
+
 ### System F: term contexts
 
 A term context's values are types, which mention the type variables, so
@@ -298,23 +323,27 @@ contexts, `wfk Δ A _ := wf Δ A` as the judgement:
 
     ρ ∷ Δ ⇒[wfk] Δ' → Δ ;; Γ ⊢ t ~ A → Δ' ;; Γ {{ ρ }} ⊢ t {{ ρ }} ~ A [ρ]
 
-The proof is the STLC one: `crel_under` under the type binder, `names`
-for every equation between terms, types and adjustments, and the
-contexts compared through `ctx_subst_comp` (two composites of
-adjustments, which `names` shows equal). Its corollaries are weakening
+The proof is the STLC one: `crel_under` under the type binder, and
+`names` for every equation between terms, types, adjustments and
+contexts. Its corollaries are weakening
 by a type variable, instantiation (`Δ & x ~ tt ;; Γ {{ ⟦ \ x as _ ⟧ }} ⊢ t ~ B`
 and `wf Δ A` give `Δ ;; Γ ⊢ t {{ ⟦ x := A ⟧ }} ~ B [⟦ x := A ⟧]`, with
 `names` splitting the relation goal), one name sufficing for `TLAM`,
 and preservation of types by the type β-rule. `wf` has the same two
-steps as STLC's typing (renaming, then substitution). Contexts are
-compared value by value: `names` does not normalise context expressions
-yet (step 3), so an equation such as `Γ {{ ⟦ \ x as _ ⟧ }} {{ ⟦ x := A ⟧ }} = Γ`
-is `ctx_subst_comp`, then `ctx_subst_id` and `names` on the adjustment.
+steps as STLC's typing (renaming, then substitution).
 
-Term substitution in System F (a term adjustment's payloads mapped by
-`⟦ \ x as _ ⟧` under a type binder, against `Γ {{ ⟦ \ x as _ ⟧ }}`) needs
-the relation transported along a map of the values and of the payloads;
-it is not done yet.
+Term renaming and substitution follow, for the judgement at fixed type
+variables (`typesk Δ`). Under a type binder the relation is carried
+across the type weakening, the contexts' values and the substitution's
+payloads alike (`crel_tsub`, from `crel_cmap`):
+
+    (∀ t A, P Γ' t A → Q (Γ' {{ w }}) (t {{ w }}) (A [w])) →
+    σ ∷ Γ ⇒[P] Γ' → σ <&> {{ w }} ∷ Γ {{ w }} ⇒[Q] Γ' {{ w }}
+
+its equation (`σ`'s variables mapped are `σ <&> {{ w }}`'s) shown by
+`names`. Then weakening by a term variable, the substitution lemma
+(type weakening, `tweakening`, as `crel_tsub`'s premise), instantiation
+and the β-rule, each case `names; same_form` as in STLC.
 
 ### How general the relation is
 
@@ -587,7 +616,9 @@ nothing above prevents it.
    their lemmas from it (`Core/Context.v`, rewritten); `names` on
    relation goals; STLC on the new contexts. *Done.*
 3. `names`: normal forms of context expressions (the display
-   `⟪ … | σ ▹ Γ ⟫`, look-ups in them).
+   `⟪ … | σ ▹ Γ ⟫`, look-ups in them). *Done for `{{ }}` and maps of
+   payloads* ([above](#the-relation)); transport `σ ▹ Γ` is not (its
+   laws carry injectivity side conditions, and no example uses it).
 4. System F typing (`{{ ρ }}` on term contexts), and a small dependent
    calculus on telescopes. *System F done* (`Examples/SystemFTyping.v`,
    [below](#system-f-term-contexts)); the dependent calculus is not.
