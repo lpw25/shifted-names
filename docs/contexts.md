@@ -608,18 +608,41 @@ description language (`Premises`, with `∗`, `×̇`, `r ·`, `I∗`) would let
 the library derive the traversal, but needs a generic syntax the library
 does not have, so it is left out.
 
-**`names`** normalises vector expressions to
+**`names`** (with `Core/UsageNorm.v` loaded) normalises vector
+expressions to sums of monomials and entries,
 
-    q₁ · σ₁ ▹ a₁ + … + qₙ · σₙ ▹ aₙ + ⟪ x ~ p; y ~ p' ⟫
+    c₁ · ↑κ₁ (τ₁ a₁) + … + cₙ · ↑κₙ (τₙ aₙ) + c · δ x^i + …
 
-atoms (vector variables) under transports in the order of the goal's
-atom table, coefficients and entries computed in `R`: one reflective
-lemma from the semiring laws, no setoids. It takes the library's linear
-maps apart (`lunder x y Ψ (u & x ~ q) (w & y ~ q')` to `Ψ u w ∧ q' ≤ q`,
-`lsingle` and `lren` to their inequalities) and decides `≤` between
-normal forms, soundly and incompletely: coefficient by coefficient and
-entry by entry, by `R`'s decidable `≤`, then the hypotheses by
-transitivity.
+where each `aⱼ` is an atom (a vector variable, or `δ v` at a variable
+atom), `τ` is a run of tails `utail`, `↑κ` a run of `ucons … 0` (shifts),
+and each coefficient is a polynomial over the scalar atoms and heads
+`uhead y (τ a)` (non-commutative products, commutative sums). One
+reflective lemma from the semiring laws, no setoids. It takes the
+library's linear maps apart (`lunder x y Ψ` to `Ψ` on the tails and `≤` on
+the heads, `lsingle` and `lwk` to their inequalities, `lid` to `≤`),
+closes `≤` and `=` between vectors when they hold for all values of the
+atoms, and elsewhere shows each vector argument in normal form when that
+is smaller.
+
+**Completeness.** Put both sides in canonical form (each atom split into
+its head and tail at every label the other monomials tail it by, so the
+atoms are independent; labels decided by the goal's facts, as for
+adjustments). Then `u ≤ w` holds for all values of the atoms if and only
+if these coefficient conditions hold, and likewise for `=`
+(`vconds_complete`):
+
+- each entry `x^i`, compared position by position;
+- for each atom `a`, label `y` and count `n`, the sum of the coefficients
+  of `a`'s monomials whose shifts `κ` put `y` `n` times;
+- for each atom, the sum of all its coefficients.
+
+The necessity direction instantiates the atoms: all at `0` for the
+entries, `a` at `δ (y, j)` with `j` large for the per-label sums, `a` at
+`δ` of a label fresh for the goal for the totals. `names` closes the goal
+only when every condition is trivial (both sides of the same
+polynomial), and never leaves the conditions as goals: under hypotheses
+about the atoms (`u ≤ w ⊢ utail x u ≤ utail x w`) the goal can hold
+where the conditions do not.
 
 **Building derivations.** For concrete terms the split premises are
 existentials. The 2022 paper's elaborator becomes, later and optional,
@@ -647,10 +670,11 @@ Differences from the proposal above:
   renaming under binders. Contraction would need `lren`.
 - **The fifth law** (a greatest related vector) is left out: no lemma
   uses it.
-- **`names` does not read vector expressions** yet; the example's usage
-  goals are closed by the vector lemmas (`utail_ucons`, `ule_ucons`, …).
-  The linear-map goals left after `env_under` and `env_single` are one
-  rewrite each.
+- **`names` on vectors is in `Core/UsageNorm.v`**, which installs itself
+  in `names` (`SingleNames.names_hook`) when loaded, so developments
+  without usage vectors do not pay for it. The example's linear-map goals
+  after `env_under` and `env_single` are `names` (`Tests/UsageTests.v`
+  has more).
 
 `Examples/Linear.v` is the linear λ-calculus over any `R` (`LFn r A B`,
 the argument used `r`, `APP` with `u ≤ u₁ + r · u₂`). Its traversal is
@@ -690,8 +714,8 @@ nothing above prevents it.
    linear-map goals; a linear λ-calculus (the
    prototypical system above, over `{0, 1, ω}`) with its substitution
    lemma, and the same proof over the trivial semiring as the check that
-   nothing is lost for STLC. *Done* but for `names` on vectors
-   ([what is done](#what-is-done)); the example is over any `R`.
+   nothing is lost for STLC. *Done* ([what is done](#what-is-done)); the
+   example is over any `R`.
 
 ## Decisions
 

@@ -54,6 +54,7 @@ theories/Core/SingleCommute.v
 theories/Core/SingleNamesLaws.v
 theories/Core/SingleEmpty.v
 theories/Core/SingleNames.v
+theories/Core/UsageNorm.v
 theories/Core/TeleRel.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
@@ -71,3 +72,4 @@ theories/Tests/SingleTests.v
 theories/Tests/SingleSubstTests.v
 theories/Tests/VMapTests.v
 theories/Tests/TeleTests.v
+theories/Tests/UsageTests.v

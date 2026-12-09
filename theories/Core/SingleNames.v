@@ -2680,6 +2680,11 @@ Ltac2 has_ctx () : bool :=
     end in
   prop (Control.goal ()).
 
+(** A pass run last on each goal [names] leaves, set by libraries that extend
+    [names] (e.g. [UsageNorm], for usage vectors), so that only developments
+    which load them pay for them. *)
+Ltac2 mutable names_hook : unit -> unit := fun () => ().
+
 (** [names] commits to what it does: a failure after it does not backtrack
     into it. *)
 Ltac2 names_tac () : unit :=
@@ -2689,7 +2694,8 @@ Ltac2 names_tac () : unit :=
       (if c then ctx_pre () else ());
       names_pass ();
       (if c then ctx_post () else ());
-      names_rel_post ()))).
+      names_rel_post ();
+      names_hook ()))).
 
 Ltac2 Notation "names" := names_tac ().
 

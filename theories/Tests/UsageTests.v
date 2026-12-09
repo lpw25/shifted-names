@@ -1,0 +1,58 @@
+(** * [names] on usage vectors
+
+    Loading [UsageNorm] makes [names] decide inequations and equations of
+    usage vectors, unfold [lrel] at the linear maps the library builds, and
+    show vector expressions elsewhere in normal form. *)
+From Stdlib Require Import String.
+From ShiftedNames.Core Require Import Label Var Indexed VMap Usage Names SingleNames.
+From ShiftedNames.Core Require UsageNorm.
+Open Scope string_scope.
+
+Section T.
+Context {R : Type} {RS : PoSemiring R} {RL : PoSemiringLaws R}.
+
+(** A relation moving under a binder: the binder's entries are peeled. *)
+Goal forall (Ψ : lin) u w x r, lrel Ψ u w -> lrel (lunder x x Ψ) (ucons u x r) (ucons w x r).
+Proof. intros Ψ u w x r H. names. lazymatch goal with |- lrel Ψ u w => exact H end. Qed.
+
+(** Substituting [p] for [x]. *)
+Goal forall u p x r, lrel (lsingle x p) (ucons u x r) (uadd u (uscale r p)).
+Proof. intros. names. Qed.
+
+Goal forall (u : use) x r, ule (utail x (ucons u x r)) u.
+Proof. intros. names. Qed.
+
+(** Exchange, at label variables ordered by the context. *)
+Goal forall (u : use) x y r s, label_lt x y -> ucons (ucons u x r) y s = ucons (ucons u y s) x r.
+Proof. intros. names. Qed.
+
+(** And at concrete labels. *)
+Goal forall (u : use) r s, ucons (ucons u "b" r) "a" s = ucons (ucons u "a" s) "b" r.
+Proof. intros. names. Qed.
+
+Goal forall (u : use) x r, uhead x (ucons u x r) = r.
+Proof. intros. names. Qed.
+
+Goal forall (u : use) r s, uadd (uscale r u) (uscale s u) = uscale (radd r s) u.
+Proof. intros. names. Qed.
+
+(** Elsewhere, vector arguments are shown in normal form when smaller. *)
+Goal forall (P : use -> Prop) (u : use) x r, P u -> P (utail x (ucons u x r)).
+Proof. intros P u x r H. names. lazymatch goal with |- P u => exact H end. Qed.
+
+(** Goals that do not hold for all vectors are left alone: this one holds
+    by the hypothesis, but not for all [u] and [w]. *)
+Goal forall (u w : use) x, ule u w -> ule (utail x u) (utail x w).
+Proof.
+  intros u w x H. names.
+  lazymatch goal with |- ule (utail x u) (utail x w) => idtac end.
+Abort.
+
+(** Unordered label variables are not exchanged. *)
+Goal forall (u : use) x y r s, ucons (ucons u x r) y s = ucons (ucons u y s) x r.
+Proof.
+  intros. names.
+  lazymatch goal with |- ucons (ucons u x r) y s = ucons (ucons u y s) x r => idtac end.
+Abort.
+
+End T.

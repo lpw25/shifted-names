@@ -8,6 +8,7 @@
 
 From Stdlib Require Import String StrictProp.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names VMap Context Usage Single SingleSubst SingleNames.
+From ShiftedNames.Core Require UsageNorm.
 From ShiftedNames.Tests Require Import SameForm.
 From ShiftedNames.Examples Require Import Lambda.
 From ShiftedNames.Examples Require STLC.
@@ -63,7 +64,7 @@ Proof.
   - apply CONST, (lin_zero Ψ u w Hu Hw).
   - cbn; constructor; intros x.
     refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (lunder x x Ψ) (Δ & x ~ A) (ucons w x r) (env_under P σ Ψ Γ Δ x x A K Hσ) _) _).
-    + cbn; rewrite !utail_ucons, !uhead_ucons; split; [exact Hw|apply rle_refl].
+    + names; exact Hw.
     + names; same_form.
   - destruct (lin_add Ψ u u1 (uscale r u2) w Hu Hw) as [w1 [w2' [H1 [H2 H3]]]].
     destruct (lin_scale Ψ (uscale r u2) r u2 w2' (ule_refl _) H2) as [w2 [H4 H5]].
@@ -108,8 +109,7 @@ Proof. apply traverse; [apply types_kit|intros; assumption]. Qed.
 Corollary instantiate {Γ u p b e A B} x r :
   Γ & x ~ A ; ucons u x r ⊢ b ~ B -> Γ ; p ⊢ e ~ A -> Γ ; uadd u (uscale r p) ⊢ b [⟦ x := e ⟧] ~ B.
 Proof.
-  intros Hb He; apply (substitution Hb _ (lsingle x p) Γ); [exact (env_single types Γ x A p e types_kit He)|].
-  cbn; rewrite utail_ucons, uhead_ucons; apply ule_refl.
+  intros Hb He; apply (substitution Hb _ (lsingle x p) Γ); [exact (env_single types Γ x A p e types_kit He)|names].
 Qed.
 
 (** ** Reduction preserves typing *)
