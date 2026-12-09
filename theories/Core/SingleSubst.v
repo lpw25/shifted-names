@@ -319,7 +319,7 @@ Qed.
 (** ** Substitution by an adjustment *)
 Section ASub.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
+Local Notation Fi := (rfam sig (Own gi)).
 Local Notation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n) (cs : ctors sig 0) (kl : klt sig Fi).
 
@@ -404,7 +404,7 @@ End Pay.
 (** The payload's substitution: by its morphism [m], the others shifted. *)
 Definition nsub {L} (k : nat) (Hg : Is_true_s (geb gi t n 0 Bo L))
     (m : forall K' L', dstep k (get _ (cnt t gi) L) K' L' -> var (get _ (cnt t gi) K') -> f_fam Fi @ L')
-    : subf sig Fi gi (restr t n (upd n gi k Bo)) L :=
+    : subm sig t gi (restr t n (upd n gi k Bo)) L :=
   mksub (amodes gi 0 n) (upd n gi k Bo) (ext_vec t n L (upd n gi k Bo))
     (fun K' L' x v => m K' L' (pay_step Hg x) v)
     (rpay gi t n 0 (upd n gi k Bo) L (Is_true_s_intro (geb_upd _ _ _ _ _ _ (Is_true_s_elim Hg))))
@@ -432,9 +432,9 @@ Definition araw {N M} (a : adj pterm N M) : raw sig gi :=
   mkraw (actat gi) (upd n gi N Bo) (upd n gi M Bo) (fun K' L' x v => amorph a K' L' (top_step x) v) (only_actat gi n).
 
 (** Substitution by [a], on any family. *)
-Definition asub {N M} (a : adj pterm N M) (F : fam n) :
-    subf sig F gi (restr (f_mask F) n (upd n gi N Bo)) (restr (f_mask F) n (upd n gi M Bo)) :=
-  rsub (araw a) (rhere1 (f_mask F) n gi N M Bo).
+Definition asub {N M} (a : adj pterm N M) (F : fref n) :
+    subr sig F gi (restr (f_mask (rfam sig F)) n (upd n gi N Bo)) (restr (f_mask (rfam sig F)) n (upd n gi M Bo)) :=
+  rsub (araw a) (rhere1 (f_mask (rfam sig F)) n gi N M Bo).
 
 End ASub.
 
@@ -444,13 +444,13 @@ Arguments dge {n sig gi Bo Kx L0 K L} _.
 
 (** Substitution by [a] on a family [G] at scopes [KG], the payloads at
     [Bi]'s (the other sorts of [G] from scope [0]). *)
-Definition gsub {n} (sig : list (fam n)) (gi : nat) (Ht : Is_true_s (nthb gi (f_mask (fnth sig gi))))
-    (Bi : vec (cnt (f_mask (fnth sig gi)) n)) (cs : ctors sig 0) (kl : klt sig (fnth sig gi)) {N M}
-    (a : adj (pterm sig gi (ext_vec (f_mask (fnth sig gi)) n Bi (zeros n))) N M) (G : fam n) (KG : vec (cnt (f_mask G) n)) :
-    subf sig G gi
-      (restr (f_mask G) n (upd n gi N (ext_vec (f_mask (fnth sig gi)) n Bi (ext_vec (f_mask G) n KG (zeros n)))))
-      (restr (f_mask G) n (upd n gi M (ext_vec (f_mask (fnth sig gi)) n Bi (ext_vec (f_mask G) n KG (zeros n))))) :=
-  rsub (araw sig gi Ht (ext_vec (f_mask (fnth sig gi)) n Bi (zeros n)) cs kl a) (rgen (f_mask (fnth sig gi)) (f_mask G) n gi N M Bi KG).
+Definition gsub {n} (sig : list (fam n)) (gi : nat) (Ht : Is_true_s (nthb gi (f_mask (rfam sig (Own gi)))))
+    (Bi : vec (cnt (f_mask (rfam sig (Own gi))) n)) (cs : ctors sig 0) (kl : klt sig (rfam sig (Own gi))) {N M}
+    (a : adj (pterm sig gi (ext_vec (f_mask (rfam sig (Own gi))) n Bi (zeros n))) N M) (G : fref n) (KG : vec (cnt (f_mask (rfam sig G)) n)) :
+    subr sig G gi
+      (restr (f_mask (rfam sig G)) n (upd n gi N (ext_vec (f_mask (rfam sig (Own gi))) n Bi (ext_vec (f_mask (rfam sig G)) n KG (zeros n)))))
+      (restr (f_mask (rfam sig G)) n (upd n gi M (ext_vec (f_mask (rfam sig (Own gi))) n Bi (ext_vec (f_mask (rfam sig G)) n KG (zeros n))))) :=
+  rsub (araw sig gi Ht (ext_vec (f_mask (rfam sig (Own gi))) n Bi (zeros n)) cs kl a) (rgen (f_mask (rfam sig (Own gi))) (f_mask (rfam sig G)) n gi N M Bi KG).
 
 (** Only the adjustment is explicit: what [cbn] leaves of a
     substitution reads [kl (asub a) t], [kl (gsub a) t]. *)

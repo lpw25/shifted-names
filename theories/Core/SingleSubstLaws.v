@@ -39,8 +39,8 @@ Lemma at_var_act {g K L} (f : sub sig g g K L) Ho c v :
 Proof.
   intros Ha. pose proof (Is_true_s_elim Ho) as Hb; pose proof (f_mask_lt _ _ Hb) as Hlt.
   unfold var_at.
-  pose proof (dsel_spec _ (cnt (f_mask (fnth sig g)) g) _ _ _ _ _ (sx f) (cnt_lt _ _ _ Hlt Hb)) as D.
-  pose proof (nthm_restrM (f_mask (fnth sig g)) n g (sS f) Hlt Hb) as E. rewrite Ha in E.
+  pose proof (dsel_spec _ (cnt (f_mask (rfam sig (Own g))) g) _ _ _ _ _ (sx f) (cnt_lt _ _ _ Hlt Hb)) as D.
+  pose proof (nthm_restrM (f_mask (rfam sig (Own g))) n g (sS f) Hlt Hb) as E. rewrite Ha in E.
   destruct (dsel _ _ (sx f)) as [H|r].
   - generalize (eqb_eq g g (act_eqb (sok f) Ho H)); intros e.
     rewrite (UIP_dec Nat.eq_dec e eq_refl); reflexivity.
@@ -52,13 +52,13 @@ Lemma at_var_ren {o g K L} (f : sub sig o g K L) Ho c v :
   isact (nthm o (sS f)) = false ->
   exists w, @var_at _ _ o _ _ _ f Ho c v = c L w
   /\ var_raw w = match nthm o (sS f) with
-                 | Shf => shc (get n o (sM f) - get n o (sB f)) (dsc_depth _ (cnt (f_mask (fnth sig o)) o) (sx f)) (var_raw v)
+                 | Shf => shc (get n o (sM f) - get n o (sB f)) (dsc_depth _ (cnt (f_mask (rfam sig (Own o))) o) (sx f)) (var_raw v)
                  | _ => var_raw v end.
 Proof.
   intros Ha. pose proof (Is_true_s_elim Ho) as Hb; pose proof (f_mask_lt _ _ Hb) as Hlt.
   unfold var_at.
-  pose proof (dsel_ren _ (cnt (f_mask (fnth sig o)) o) _ _ _ _ _ (sx f) (cnt_lt _ _ _ Hlt Hb)) as D.
-  pose proof (nthm_restrM (f_mask (fnth sig o)) n o (sS f) Hlt Hb) as E.
+  pose proof (dsel_ren _ (cnt (f_mask (rfam sig (Own o))) o) _ _ _ _ _ (sx f) (cnt_lt _ _ _ Hlt Hb)) as D.
+  pose proof (nthm_restrM (f_mask (rfam sig (Own o))) n o (sS f) Hlt Hb) as E.
   rewrite !get_restr in D by exact Hb.
   destruct (dsel _ _ (sx f)) as [H|r].
   - rewrite E in D; rewrite D in Ha; discriminate.
@@ -70,7 +70,7 @@ End AtVar.
 (** ** Substitution by an adjustment *)
 Section ASubLaws.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
+Local Notation Fi := (rfam sig (Own gi)).
 Local Notation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs).
 Local Notation kl := (kget sig sig gi ks).
@@ -114,7 +114,7 @@ Lemma asub_var_gi {N M K L} (a : adj pterm N M) (x : kdesc t (actat gi) (upd n g
 Proof. apply at_var_act; cbn [rsub sS araw rS]; rewrite nthm_actat, Nat.eqb_refl; reflexivity. Qed.
 
 (** Another sort's variable, under [a]: unchanged. *)
-Lemma asub_var_o {o N M K L} (a : adj pterm N M) (x : kdesc (f_mask (fnth sig o)) (actat gi) (upd n gi N Bo) (upd n gi M Bo) K L)
+Lemma asub_var_o {o N M K L} (a : adj pterm N M) (x : kdesc (f_mask (rfam sig (Own o))) (actat gi) (upd n gi N Bo) (upd n gi M Bo) K L)
     Ho c v : o <> gi -> exists w, @var_at _ _ o _ _ _ (rsub (araw a) x) Ho c v = c L w /\ var_raw w = var_raw v.
 Proof.
   intros Hne; assert (Hm : nthm o (actat gi) = Pas) by (rewrite nthm_actat; apply Nat.eqb_neq in Hne; rewrite Hne; reflexivity).
@@ -141,9 +141,9 @@ Proof.
     rewrite Ew; f_equal; apply var_eq; exact Rw.
 Qed.
 
-Theorem asub_id {N} (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) tm :
+Theorem asub_id {N} (F : fref n) (k : klt sig (rfam sig F)) (HF : kl_laws sig ks cs (rfam sig F) k) tm :
   k gi _ _ (asub (@identity pterm N) F) tm = tm.
-Proof. exact (asub_id_x F k HF _ tm). Qed.
+Proof. exact (asub_id_x (rfam sig F) k HF _ tm). Qed.
 
 (** Under a binder of the sort: the lifted adjustment. *)
 Theorem asub_lift {N M} (a : adj pterm N M) (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {K L}
@@ -172,7 +172,7 @@ End ASubLaws.
 (** ** A payload's substitution on variables *)
 Section NSubVar.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
+Local Notation Fi := (rfam sig (Own gi)).
 Local Notation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n).
 
@@ -187,10 +187,10 @@ Qed.
 
 (** Another sort of the family: shifted from [Bo] out to [L]. *)
 Lemma nsub_var_o {o L k} (Hg : Is_true_s (geb gi t n 0 Bo L)) m {K' L'}
-    (x : kdesc (f_mask (fnth sig o)) (amodes gi 0 n) (upd n gi k Bo) (ext_vec t n L (upd n gi k Bo)) K' L') Ho c v :
+    (x : kdesc (f_mask (rfam sig (Own o))) (amodes gi 0 n) (upd n gi k Bo) (ext_vec t n L (upd n gi k Bo)) K' L') Ho c v :
   o <> gi -> nthb o t = true ->
   exists w, @var_at _ _ o _ _ _ (rsub (sraw (nsub sig gi Ht Bo k Hg m)) x) Ho c v = c L' w
-  /\ var_raw w = shc (get _ (cnt t o) L - get n o Bo) (dsc_depth _ (cnt (f_mask (fnth sig o)) o) x) (var_raw v).
+  /\ var_raw w = shc (get _ (cnt t o) L - get n o Bo) (dsc_depth _ (cnt (f_mask (rfam sig (Own o))) o) x) (var_raw v).
 Proof.
   intros Hne Hto. pose proof (f_mask_lt _ _ (Is_true_s_elim Ho)) as Hon.
   assert (Hm : nthm o (amodes gi 0 n) = Shf)

@@ -15,7 +15,7 @@ Import ListNotations.
 
 Section Empty.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
+Local Notation Fi := (rfam sig (Own gi)).
 Local Notation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs) (Hv : kl_vars sig ks cs).
 Local Notation kl := (kget sig sig gi ks).
@@ -116,7 +116,7 @@ Proof.
 Qed.
 
 (** Past one binder of sort [j]: [j]'s substitution by [⟦ \ · as _ ⟧]. *)
-Lemma wkp_shift1 {Bo : vec n} (j : nat) (Hj : Is_true_s (nthb j (f_mask (fnth sig j)))) (Hjgi : j <> gi) (Bj : vec n)
+Lemma wkp_shift1 {Bo : vec n} (j : nat) (Hj : Is_true_s (nthb j (f_mask (rfam sig (Own j))))) (Hjgi : j <> gi) (Bj : vec n)
     (Hle : Is_true_s (lebo gi Bo (upd n j (S (get n j Bo)) Bo))) k (u : pterm sig gi Bo k)
     (xj : kdesc t (actat j) (upd n j (get n j Bo) Bj) (upd n j (S (get n j Bo)) Bj)
             (restr t n (upd n gi k Bo)) (restr t n (upd n gi k (upd n j (S (get n j Bo)) Bo)))) :
@@ -135,10 +135,10 @@ Proof.
   - rewrite (asub_var_gi sig j Hj Bj cs ks).
     apply Nat.eqb_neq in Hjgi as Hjgi'; apply Nat.ltb_lt in Hon as Hon'; rewrite Hjgi', Nat.eqb_refl, Hon' in R1.
     replace (S (get n j Bo) - get n j Bo) with 1 in R1 by lia.
-    assert (Ed : dsc_depth _ (cnt (f_mask (fnth sig j)) j) y1 = vd (SingleSubst.dext sig j Bj _ _ _ _ (top_step sig j Hj Bj y2))).
+    assert (Ed : dsc_depth _ (cnt (f_mask (rfam sig (Own j))) j) y1 = vd (SingleSubst.dext sig j Bj _ _ _ _ (top_step sig j Hj Bj y2))).
     { cbn [SingleSubst.dext de top_step vd]; cbn [wraw rB] in y1.
       apply (kd_depth_eq _ y1 y2 j Hbo Hon); cbn [SingleSubst.araw rB]; rewrite !get_upd, Hjgi', Nat.eqb_refl, Hon'; reflexivity. }
-    match type of R1 with context [shc 1 ?dd _] => change dd with (dsc_depth _ (cnt (f_mask (fnth sig j)) j) y1) in R1 end.
+    match type of R1 with context [shc 1 ?dd _] => change dd with (dsc_depth _ (cnt (f_mask (rfam sig (Own j))) j) y1) in R1 end.
     rewrite Ed in R1.
     destruct (outer_dec (vd (SingleSubst.dext sig j Bj _ _ _ _ (top_step sig j Hj Bj y2))) (var_raw v)) as [Hout|Hin].
     + set (dd := vd (SingleSubst.dext sig j Bj _ _ _ _ (top_step sig j Hj Bj y2))) in *.
@@ -149,7 +149,7 @@ Proof.
       { rewrite <- lower_rapply.
         change (adj_raw (⟦ \ · as _ ⟧ : adj (pterm sig j Bj) (get n j Bo) (S (get n j Bo)))) with (rpush_outer None (@ridentity (sigT (pterm sig j Bj)))).
         rewrite rapply_push_outer, rapply_identity; reflexivity. }
-      assert (Hw : Is_true_s (wf_var (get _ (cnt (f_mask (fnth sig j)) j) Lm) (rup dd (shift_rvar (mk_rvar None 0) (rdown dd (var_raw v)))))).
+      assert (Hw : Is_true_s (wf_var (get _ (cnt (f_mask (rfam sig (Own j))) j) Lm) (rup dd (shift_rvar (mk_rvar None 0) (rdown dd (var_raw v)))))).
       { assert (Er : rup dd (shift_rvar (mk_rvar None 0) (rdown dd (var_raw v))) = var_raw w1).
         { rewrite R1; destruct v as [[[y|] i] Hv0]; unfold rup, rdown, shc, shift_rvar, outer in *; cbn [v_label v_index var_raw label_eqb] in *;
             [reflexivity|]. specialize (Hout eq_refl). destruct (Nat.ltb_spec i dd); [lia|]. cbn. f_equal; lia. }

@@ -59,7 +59,7 @@ Defined.
 
 Section Weak.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
+Local Notation Fi := (rfam sig (Own gi)).
 Local Notation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
   (Hv : kl_vars sig ks cs).

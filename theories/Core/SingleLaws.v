@@ -333,7 +333,7 @@ Fixpoint sel_get (m j : nat) : forall K, get m j K = sel m (Some j) 0 K :=
 Section KLaws.
 Context {n : nat} (sig : list (fam n)).
 
-Definition klt (F : fam n) : Type := forall g K L, subf sig F g K L -> f_fam F @ K -> f_fam F @ L.
+Definition klt (F : fam n) : Type := forall g K L, subm sig (f_mask F) g K L -> f_fam F @ K -> f_fam F @ L.
 
 Definition kdflt (o : nat) : klt dfam := fun _ _ L _ _ => const_val _ L.
 
@@ -395,9 +395,9 @@ Context (ks : klts sig) (cs : ctors sig 0).
 (** The square on the variables of the sorts [u]: [f] then [g] is [f']
     then [g'], at every descent. *)
 Definition sq_rel (u : list bool) {i j i' j'} (rf : raw i) (rg : raw j) (rf' : raw i') (rg' : raw j') : Prop :=
-  forall o, nthb o u = true -> forall (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) K Lm Lm' L
-    (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm) (xg : kdesc (f_mask (fnth sig o)) (rS rg) (rB rg) (rM rg) Lm L)
-    (xf' : kdesc (f_mask (fnth sig o)) (rS rf') (rB rf') (rM rf') K Lm') (xg' : kdesc (f_mask (fnth sig o)) (rS rg') (rB rg') (rM rg') Lm' L) v,
+  forall o, nthb o u = true -> forall (Ho : Is_true_s (nthb o (f_mask (rfam sig (Own o))))) K Lm Lm' L
+    (xf : kdesc (f_mask (rfam sig (Own o))) (rS rf) (rB rf) (rM rf) K Lm) (xg : kdesc (f_mask (rfam sig (Own o))) (rS rg) (rB rg) (rM rg) Lm L)
+    (xf' : kdesc (f_mask (rfam sig (Own o))) (rS rf') (rB rf') (rM rf') K Lm') (xg' : kdesc (f_mask (rfam sig (Own o))) (rS rg') (rB rg') (rM rg') Lm' L) v,
   kget sig o ks j Lm L (rsub rg xg) (@var_at _ _ o _ _ _ (rsub rf xf) Ho (cg cs o) v)
   = kget sig o ks j' Lm' L (rsub rg' xg') (@var_at _ _ o _ _ _ (rsub rf' xf') Ho (cg cs o) v).
 
@@ -458,14 +458,14 @@ Proof.
 Qed.
 
 (** ** The variable case, all passive *)
-Lemma at_var_pas (o : nat) (Ho : Is_true_s (nthb o (f_mask (fnth sig o)))) {g K} (f : sub sig o g K K)
-    (H : allpas (f_mask (fnth sig o)) (sS f)) c v :
+Lemma at_var_pas (o : nat) (Ho : Is_true_s (nthb o (f_mask (rfam sig (Own o))))) {g K} (f : sub sig o g K K)
+    (H : allpas (f_mask (rfam sig (Own o))) (sS f)) c v :
   @var_at _ _ o _ _ _ f Ho c v = c K v.
 Proof.
   pose proof (Is_true_s_elim Ho) as Hb. pose proof (f_mask_lt _ _ Hb) as Hlt.
   unfold var_at.
-  pose proof (dsel_spec _ (cnt (f_mask (fnth sig o)) o) _ _ _ _ _ (sx f) (cnt_lt _ _ _ Hlt Hb)) as D.
-  pose proof (nthm_restrM (f_mask (fnth sig o)) n o (sS f) Hlt Hb) as E. rewrite (H o Hlt Hb) in E.
+  pose proof (dsel_spec _ (cnt (f_mask (rfam sig (Own o))) o) _ _ _ _ _ (sx f) (cnt_lt _ _ _ Hlt Hb)) as D.
+  pose proof (nthm_restrM (f_mask (rfam sig (Own o))) n o (sS f) Hlt Hb) as E. rewrite (H o Hlt Hb) in E.
   destruct (dsel _ _ (sx f)) as [Ha|r].
   - rewrite E in D; discriminate.
   - f_equal; apply var_eq; exact (proj2 D E v).
@@ -473,7 +473,9 @@ Qed.
 
 (** ** A family inside *)
 Section On.
-Context {tF : list bool} {F' : fam n} (kl : klt F') (HL : kl_laws F' kl).
+Context {tF : list bool} {R : fref n}.
+Local Notation F' := (rfam sig R).
+Context (kl : klt F') (HL : kl_laws F' kl).
 
 (** The unit law, between different scopes: along the coercion. *)
 Lemma unit_het {g} (r : raw g) {K L} (x : kdesc (f_mask F') (rS r) (rB r) (rM r) K L) c :
@@ -536,20 +538,20 @@ Proof.
   - intros; reflexivity.
 Qed.
 
-Lemma kl_all_get (H : kl_all) o : kl_laws (fnth sig o) (kget sig o ks).
+Lemma kl_all_get (H : kl_all) o : kl_laws (rfam sig (Own o)) (kget sig o ks).
 Proof. destruct (Nat.lt_ge_cases o (length sig)) as [Ho|Ho]; [exact (H o Ho)|exact (kl_beyond sig o ks Ho)]. Qed.
 
 (** [f] then a passive step is [f'] then a passive step, when [f] and
     [f'] agree on every variable. *)
 Lemma sq_pas (HA : kl_all) (u : list bool) {i j i' j'} (rf : raw i) (rg : raw j) (rf' : raw i') (rg' : raw j')
     (Hg : allpas (allT n) (rS rg)) (Hg' : allpas (allT n) (rS rg'))
-    (H : forall o, nthb o u = true -> forall Ho K Lm (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
-           (xf' : kdesc (f_mask (fnth sig o)) (rS rf') (rB rf') (rM rf') K Lm) v,
+    (H : forall o, nthb o u = true -> forall Ho K Lm (xf : kdesc (f_mask (rfam sig (Own o))) (rS rf) (rB rf) (rM rf) K Lm)
+           (xf' : kdesc (f_mask (rfam sig (Own o))) (rS rf') (rB rf') (rM rf') K Lm) v,
          @var_at _ _ o _ _ _ (rsub rf xf) Ho (cg cs o) v = @var_at _ _ o _ _ _ (rsub rf' xf') Ho (cg cs o) v) :
   sq_rel u rf rg rf' rg'.
 Proof.
   intros o Hu Ho K Lm Lm' L xf xg xf' xg' v.
-  assert (Hp : forall S0, allpas (allT n) S0 -> allpas (f_mask (fnth sig o)) S0)
+  assert (Hp : forall S0, allpas (allT n) S0 -> allpas (f_mask (rfam sig (Own o))) S0)
     by (intros S0 HS q Hq _; apply HS; [exact Hq|apply nthb_allT; exact Hq]).
 
   pose proof (allpas_eq xg (Hp _ Hg)) as E1; pose proof (allpas_eq xg' (Hp _ Hg')) as E2. subst Lm Lm'.
@@ -560,13 +562,13 @@ Qed.
 (** [f] then [g] is [h] then a passive step. *)
 Lemma sq_comp (HA : kl_all) (u : list bool) {i j i' j'} (rf : raw i) (rg : raw j) (rh : raw i') (rp : raw j')
     (Hp' : allpas (allT n) (rS rp))
-    (H : forall o, nthb o u = true -> forall Ho K Lm L (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
-           (xg : kdesc (f_mask (fnth sig o)) (rS rg) (rB rg) (rM rg) Lm L) (xh : kdesc (f_mask (fnth sig o)) (rS rh) (rB rh) (rM rh) K L) v,
+    (H : forall o, nthb o u = true -> forall Ho K Lm L (xf : kdesc (f_mask (rfam sig (Own o))) (rS rf) (rB rf) (rM rf) K Lm)
+           (xg : kdesc (f_mask (rfam sig (Own o))) (rS rg) (rB rg) (rM rg) Lm L) (xh : kdesc (f_mask (rfam sig (Own o))) (rS rh) (rB rh) (rM rh) K L) v,
          kget sig o ks j Lm L (rsub rg xg) (@var_at _ _ o _ _ _ (rsub rf xf) Ho (cg cs o) v) = @var_at _ _ o _ _ _ (rsub rh xh) Ho (cg cs o) v) :
   sq_rel u rf rg rh rp.
 Proof.
   intros o Hu Ho K Lm Lm' L xf xg xf' xg' v.
-  assert (Hp : allpas (f_mask (fnth sig o)) (rS rp)) by (intros j0 Hj _; apply Hp'; [exact Hj|apply nthb_allT; exact Hj]).
+  assert (Hp : allpas (f_mask (rfam sig (Own o))) (rS rp)) by (intros j0 Hj _; apply Hp'; [exact Hj|apply nthb_allT; exact Hj]).
   pose proof (allpas_eq xg' Hp) as E2. subst Lm'.
   rewrite (kl_id _ _ (kl_all_get HA o) j' rp L xg' Hp).
   exact (H o Hu Ho K Lm L xf xg xf' v).
@@ -580,8 +582,8 @@ Context (HA : kl_all) {F : fam n} {k : klt F} (HF : kl_laws F k).
 
 Lemma kl_eq {i i'} (rf : raw i) (rf' : raw i') {K L} (xf : kdesc (f_mask F) (rS rf) (rB rf) (rM rf) K L)
     (xf' : kdesc (f_mask F) (rS rf') (rB rf') (rM rf') K L)
-    (H : forall o, nthb o (f_mask F) = true -> forall Ho K Lm (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
-           (xf' : kdesc (f_mask (fnth sig o)) (rS rf') (rB rf') (rM rf') K Lm) v,
+    (H : forall o, nthb o (f_mask F) = true -> forall Ho K Lm (xf : kdesc (f_mask (rfam sig (Own o))) (rS rf) (rB rf) (rM rf) K Lm)
+           (xf' : kdesc (f_mask (rfam sig (Own o))) (rS rf') (rB rf') (rM rf') K Lm) v,
          @var_at _ _ o _ _ _ (rsub rf xf) Ho (cg cs o) v = @var_at _ _ o _ _ _ (rsub rf' xf') Ho (cg cs o) v) t :
   k i K L (rsub rf xf) t = k i' K L (rsub rf' xf') t.
 Proof.
@@ -593,8 +595,8 @@ Qed.
 
 Lemma kl_comp {i j i'} (rf : raw i) (rg : raw j) (rh : raw i') {K Lm L} (xf : kdesc (f_mask F) (rS rf) (rB rf) (rM rf) K Lm)
     (xg : kdesc (f_mask F) (rS rg) (rB rg) (rM rg) Lm L) (xh : kdesc (f_mask F) (rS rh) (rB rh) (rM rh) K L)
-    (H : forall o, nthb o (f_mask F) = true -> forall Ho K Lm L (xf : kdesc (f_mask (fnth sig o)) (rS rf) (rB rf) (rM rf) K Lm)
-           (xg : kdesc (f_mask (fnth sig o)) (rS rg) (rB rg) (rM rg) Lm L) (xh : kdesc (f_mask (fnth sig o)) (rS rh) (rB rh) (rM rh) K L) v,
+    (H : forall o, nthb o (f_mask F) = true -> forall Ho K Lm L (xf : kdesc (f_mask (rfam sig (Own o))) (rS rf) (rB rf) (rM rf) K Lm)
+           (xg : kdesc (f_mask (rfam sig (Own o))) (rS rg) (rB rg) (rM rg) Lm L) (xh : kdesc (f_mask (rfam sig (Own o))) (rS rh) (rB rh) (rM rh) K L) v,
          kget sig o ks j Lm L (rsub rg xg) (@var_at _ _ o _ _ _ (rsub rf xf) Ho (cg cs o) v) = @var_at _ _ o _ _ _ (rsub rh xh) Ho (cg cs o) v) t :
   k j Lm L (rsub rg xg) (k i K Lm (rsub rf xf) t) = k i' K L (rsub rh xh) t.
 Proof.

@@ -48,7 +48,7 @@ Defined.
 
 Section NLaws.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
+Local Notation Fi := (rfam sig (Own gi)).
 Local Notation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
   (Hv : kl_vars sig ks cs).
@@ -75,7 +75,7 @@ Proof. rewrite get_root; exact (var_ok v). Qed.
 Definition tv (K : nat) (v : var K) : term K := cg sig cs gi _ (mk_var (var_raw v) (tv_ok v)).
 
 (** Substitution by an adjustment, on the sort's family. *)
-Definition lsub (N M : nat) (a : adj term N M) (tm : term N) : term M := kl gi _ _ (asub a Fi) tm.
+Definition lsub (N M : nat) (a : adj term N M) (tm : term N) : term M := kl gi _ _ (asub a (Own gi)) tm.
 
 Lemma dstep_eq {Kx L0 K L} (d1 d2 : dstep Kx L0 K L) : vd (de d1) = vd (de d2) -> d1 = d2.
 Proof. destruct d1 as [[v1 a1 b1] g1], d2 as [[v2 a2 b2] g2]; cbn; intros ->; reflexivity. Qed.
@@ -98,7 +98,7 @@ Qed.
 Lemma lroot {K M d L} (c : adj term K M) (Hg : Is_true_s (geb gi t n 0 Bo L))
     (HL : Is_true_s (Nat.eqb (get _ (cnt t gi) L) (d + M))) Hx (u : term K) :
   kl gi _ L (nsub K Hg (ag (radj_n (adj_raw c)) K M d (get _ (cnt t gi) L) HL Hx)) u
-  = kl gi _ L (rsub (shraw M L) (rshfL t n (upd n gi M Bo) L (lev_ok HL Hg))) (kl gi _ _ (asub c Fi) u).
+  = kl gi _ L (rsub (shraw M L) (rshfL t n (upd n gi M Bo) L (lev_ok HL Hg))) (kl gi _ _ (asub c (Own gi)) u).
 Proof.
   pose proof (Is_true_s_elim Ht) as Hgm; pose proof gi_n as Hgn; apply Nat.ltb_lt in Hgn as Hgn'.
   pose proof (proj1 (geb_spec _ _ _ _ _ _) (Is_true_s_elim Hg)) as G; pose proof (Is_true_s_elim HL) as HL0; apply Nat.eqb_eq in HL0.
@@ -229,10 +229,10 @@ Proof.
     rewrite E1, E2; f_equal; apply var_eq; rewrite R1, R2; reflexivity.
 Qed.
 
-Theorem asub_rv (F : fam n) (k : klt sig F) (HF : kl_laws sig ks cs F k) {N M} (a a' : adj term N M) :
+Theorem asub_rv (F : fref n) (k : klt sig (rfam sig F)) (HF : kl_laws sig ks cs (rfam sig F) k) {N M} (a a' : adj term N M) :
   (forall v : var N, rv_le M (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
   forall tm, k gi _ _ (asub a F) tm = k gi _ _ (asub a' F) tm.
-Proof. intros H tm; exact (asub_rv_x F k HF a a' H _ tm). Qed.
+Proof. intros H tm; exact (asub_rv_x (rfam sig F) k HF a a' H _ tm). Qed.
 
 (** ** Substitution at the root *)
 
@@ -311,7 +311,7 @@ Lemma root_sub_comp {K M P'} (a : adj term M P') (b : adj term K M) (u : term K)
 Proof. exact (asub_comp sig gi Ht Bo cs ks HA Hv a b Fi kl (kl_all_get sig ks cs HA gi) _ _ _ u). Qed.
 
 Lemma root_sub_id {K} (u : term K) : lsub K K identity u = u.
-Proof. exact (asub_id sig gi Ht Bo cs ks HA Fi kl (kl_all_get sig ks cs HA gi) u). Qed.
+Proof. exact (asub_id sig gi Ht Bo cs ks HA (Own gi) kl (kl_all_get sig ks cs HA gi) u). Qed.
 
 Lemma matbase_rv M r r' : matbase lsub r r' -> rv_le M r r'.
 Proof.
@@ -423,7 +423,7 @@ Qed.
 Theorem sub_rel {N M} (a a' : adj term N M) :
   (forall v : var N, drel lawbase (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
   forall tm, lsub N M a tm = lsub N M a' tm.
-Proof. intros H; apply (asub_rv Fi kl (kl_all_get sig ks cs HA gi)); intros v; apply drel_rv, H. Qed.
+Proof. intros H; apply (asub_rv (Own gi) kl (kl_all_get sig ks cs HA gi)); intros v; apply drel_rv, H. Qed.
 
 Theorem sub_res {N N' M} (a : adj term N M) (v : var N) (a' : adj term N' M) (v' : var N') :
   drel lawbase (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v')) ->
@@ -451,18 +451,20 @@ Definition subst_law : SubstLaw term tv lsub :=
 
 (** Another family [G] having the sort. *)
 Section Fam.
-Context (G : fam n) (kG : klt sig G) (HG : kl_laws sig ks cs G kG).
+Context (R : fref n).
+Local Notation G := (rfam sig R).
+Context (kG : klt sig G) (HG : kl_laws sig ks cs G kG).
 
 Definition fsub (N M : nat) (a : adj term N M) (tm : f_fam G @ restr (f_mask G) n (upd n gi N Bo))
-  : f_fam G @ restr (f_mask G) n (upd n gi M Bo) := kG gi _ _ (asub a G) tm.
+  : f_fam G @ restr (f_mask G) n (upd n gi M Bo) := kG gi _ _ (asub a R) tm.
 
 Lemma fam_rel {N M} (a a' : adj term N M) :
   (forall v : var N, drel lawbase (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
   forall tm, fsub N M a tm = fsub N M a' tm.
-Proof. intros H; apply (asub_rv G kG HG); intros v; apply drel_rv, H. Qed.
+Proof. intros H; apply (asub_rv R kG HG); intros v; apply drel_rv, H. Qed.
 
 Lemma fam_id {N} tm : fsub N N identity tm = tm.
-Proof. exact (asub_id sig gi Ht Bo cs ks HA G kG HG tm). Qed.
+Proof. exact (asub_id sig gi Ht Bo cs ks HA R kG HG tm). Qed.
 
 Lemma fam_comp {N M P'} (a : adj term M P') (b : adj term N M) tm : fsub M P' a (fsub N M b tm) = fsub N P' (compose a b) tm.
 Proof. exact (asub_comp sig gi Ht Bo cs ks HA Hv a b G kG HG _ _ _ tm). Qed.
@@ -480,18 +482,20 @@ End NLaws.
     other sorts at [KG]'s. *)
 Section GFam.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
+Local Notation Fi := (rfam sig (Own gi)).
 Local Notation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bi : vec (cnt t n)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
   (Hv : kl_vars sig ks cs).
 Local Notation kl := (kget sig sig gi ks).
 Local Notation Bo := (ext_vec t n Bi (zeros n)).
 Local Notation term := (pterm sig gi Bo).
-Context (G : fam n) (kG : klt sig G) (HG : kl_laws sig ks cs G kG) (KG : vec (cnt (f_mask G) n)).
+Context (R : fref n).
+Local Notation G := (rfam sig R).
+Context (kG : klt sig G) (HG : kl_laws sig ks cs G kG) (KG : vec (cnt (f_mask G) n)).
 Local Notation V := (ext_vec t n Bi (ext_vec (f_mask G) n KG (zeros n))).
 
 Definition gfsub (N M : nat) (a : adj term N M) (tm : f_fam G @ restr (f_mask G) n (upd n gi N V)) : f_fam G @ restr (f_mask G) n (upd n gi M V) :=
-  kG gi _ _ (@gsub _ sig gi Ht Bi cs kl _ _ a G KG) tm.
+  kG gi _ _ (@gsub _ sig gi Ht Bi cs kl _ _ a R KG) tm.
 
 Lemma gfam_rel {N M} (a a' : adj term N M) :
   (forall v : var N, drel (lawbase (tv sig gi Ht Bo cs) (lsub sig gi Ht Bo cs ks)) (rapply (adj_raw a) (var_raw v)) (rapply (adj_raw a') (var_raw v))) ->
@@ -515,5 +519,5 @@ End GFam.
 (** [cbn] unfolds [gfsub … a t] (what [subst_on a t] computes to) to the
     family's function along [gsub], as the user writes it, even when the
     function is stuck on [t]. *)
-Arguments gfsub n sig gi Ht Bi cs ks G kG KG N M a tm /.
+Arguments gfsub n sig gi Ht Bi cs ks R kG KG N M a tm /.
 
