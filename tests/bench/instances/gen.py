@@ -38,8 +38,9 @@ Import ListNotations.
         for j in range(i + 1): out.append('Arguments b%d_%d %s b.' % (i, j, imp))
         for j in range(i): out.append('Arguments s%d_%d %s u w.' % (i, j, imp))
         out.append('Arguments a%d %s u w.\n' % (i, imp))
-    out.append('Definition sig : syntax %d := [%s].\n'
-               % (S, '; '.join('Fam [%s] t%d' % ('; '.join(str(k) for k in range(i + 1)), i) for i in range(S))))
+    for i in range(S):
+        out.append('Definition f%d : fam %d := Fam [%s] t%d.' % (i, S, '; '.join(str(k) for k in range(i + 1)), i))
+    out.append('Definition sig : syntax %d := [%s].\n' % (S, '; '.join('f%d' % i for i in range(S))))
     for i in range(S):
         res = ' '.join('(first %s)' % ('(second ' * k + 'L' + ')' * k) for k in range(i + 1))
         out.append('Fixpoint kl%d [g K L] (f : sub sig %d g K L) (t : t%d @ K) : t%d %s :=' % (i, i, i, i, res))

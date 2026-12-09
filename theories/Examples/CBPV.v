@@ -45,7 +45,8 @@ Scheme val_mut := Induction for val Sort Prop with comp_mut := Induction for com
 Combined Scheme val_comp_mut from val_mut, comp_mut.
 
 (** One sort, values; computations a family over it, no sort's own. *)
-Definition cb_sig : syntax 1 := [Fam [0] val].
+Definition val_s : fam 1 := Fam [0] val.
+Definition cb_sig : syntax 1 := [val_s].
 Definition comp_s : fam 1 := Fam [0] comp.
 
 (** ** The user's two Kleisli functions, mutually recursive *)

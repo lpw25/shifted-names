@@ -28,13 +28,15 @@ directly.
 
 ## What the user writes
 
-Ordinary Rocq: their own curried families with plain constructors, the
-syntax's signature (its families with their sorts' numbers, sort `i`'s
-own family `i`th), and one Kleisli function per family. System F:
+Ordinary Rocq: their own curried families with plain constructors, each
+named with its sorts' numbers, the syntax's signature (the families,
+sort `i`'s own `i`th), and one Kleisli function per family. System F:
 
 ```coq
-Definition sysF_sig : syntax 2 := [Fam [0] ty; Fam [0; 1] tm].
+Definition ty_s : fam 2 := Fam [0] ty.
+Definition tm_s : fam 2 := Fam [0; 1] tm.
   (* types: sort 0's scope; terms: sort 0's then sort 1's *)
+Definition sysF_sig : syntax 2 := [ty_s; tm_s].
 
 Fixpoint kl_tm [g K L] (f : sub sysF_sig 1 g K L) (t : tm @ K) : tm @ L :=
   match t with
@@ -46,6 +48,9 @@ Fixpoint kl_tm [g K L] (f : sub sysF_sig 1 g K L) (t : tm @ K) : tm @ L :=
   end.
 ```
 
+- each family a definition: `cbn` leaves a constant as it is until
+  it is taken apart, so goals and proofs name the family (`tm_s`)
+  rather than copy it (`Fam [0; 1] tm`);
 - `sub sysF_sig i`: the substitutions of the syntax's `i`th family's terms
   (`subf sysF_sig F` for a family `F` not in the list);
 - `at_var i f c v`: the variable case, `i` the variable's sort among the

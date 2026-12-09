@@ -34,7 +34,8 @@ substitution's instance that lemma given to `lawful_subst`. The λ-calculus
 (`Examples/Lambda.v`):
 
 ```coq
-Definition lam_sig : syntax 1 := [Fam [0] tm].
+Definition tm_s : fam 1 := Fam [0] tm.
+Definition lam_sig : syntax 1 := [tm_s].
 
 Fixpoint kl [g K L] (f : sub lam_sig 0 g K L) (t : tm @ K) : tm @ L :=
   match t with

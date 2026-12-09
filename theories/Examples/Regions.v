@@ -51,7 +51,10 @@ Arguments rlam {R N K} b.
 Arguments rapp {R N K} t r.
 
 (** The sorts: regions [0], types [1], terms [2]. *)
-Definition rg_sig : syntax 3 := [Fam [0] rg; Fam [0; 1] ty; Fam [0; 1; 2] tm].
+Definition rg_s : fam 3 := Fam [0] rg.
+Definition ty_s : fam 3 := Fam [0; 1] ty.
+Definition tm_s : fam 3 := Fam [0; 1; 2] tm.
+Definition rg_sig : syntax 3 := [rg_s; ty_s; tm_s].
 
 (** ** The user's Kleisli functions *)
 

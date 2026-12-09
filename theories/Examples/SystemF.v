@@ -38,8 +38,12 @@ Arguments app {N K} t u.
 Arguments tlam {N K} b.
 Arguments tapp {N K} t A.
 
-(** The sorts: types [0], terms [1]; each family with the sorts it has. *)
-Definition sysF_sig : syntax 2 := [Fam [0] ty; Fam [0; 1] tm].
+(** The sorts: types [0], terms [1]; each family with the sorts it has,
+    named, so that [cbn] leaves the name until the family is taken
+    apart. *)
+Definition ty_s : fam 2 := Fam [0] ty.
+Definition tm_s : fam 2 := Fam [0; 1] tm.
+Definition sysF_sig : syntax 2 := [ty_s; tm_s].
 
 (** ** The user's Kleisli functions *)
 

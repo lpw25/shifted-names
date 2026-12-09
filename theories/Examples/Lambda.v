@@ -29,7 +29,8 @@ Arguments tapp {N} t1 t2.
 Arguments tlam {N} b.
 
 (** One sort, its family the terms (with sort [0]'s scope). *)
-Definition lam_sig : syntax 1 := [Fam [0] tm].
+Definition tm_s : fam 1 := Fam [0] tm.
+Definition lam_sig : syntax 1 := [tm_s].
 
 (** ** The user's one function, and its laws
 
