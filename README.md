@@ -57,13 +57,18 @@ condition.
     functions and their laws (`SingleLaws.v`), substitution by an
     adjustment and its laws, and `names` on it (`SingleNames.v`).  See
     `docs/sorts.md`.
+  - `VMap.v`, `Tele.v`, `Context.v`, `TeleRel.v`: contexts, unordered
+    (finite maps keyed by labels) and telescopes (entries with delayed
+    weakenings), and the relation an adjustment makes between two of
+    them, with its lemmas.  See `docs/contexts.md`.
 - `theories/Examples/Lambda.v`: the λ-calculus as a client of the library;
   `STLC.v`: its simply typed version, weakening and the substitution
   lemma; `SystemF.v`: System F's types and terms, with type substitution
   in both (`t {{ a }}` in terms) and term substitution in terms, under
   type binders too, and commuting; `SystemFTyping.v`: its typing, with
-  type and term contexts (`Γ {{ ρ }}`), and the type substitution
-  lemma; `Regions.v`: System F with regions
+  type and term contexts (`Γ {{ ρ }}`), and the type and term
+  substitution lemmas; `LambdaPi.v`: a dependent calculus on telescopes;
+  `Regions.v`: System F with regions
   (three sorts); `CBPV.v`: call-by-push-value (mutually inductive
   families).
 - `theories/Extraction/Extraction.v`: extraction settings (Zarith numbers,

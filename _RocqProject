@@ -53,12 +53,14 @@ theories/Core/SingleCommute.v
 theories/Core/SingleNamesLaws.v
 theories/Core/SingleEmpty.v
 theories/Core/SingleNames.v
+theories/Core/TeleRel.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
 theories/Examples/SystemF.v
 theories/Examples/Regions.v
 theories/Examples/CBPV.v
 theories/Examples/SystemFTyping.v
+theories/Examples/LambdaPi.v
 theories/Extraction/Extraction.v
 theories/Tests/CoreTests.v
 theories/Tests/SameForm.v

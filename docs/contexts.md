@@ -4,9 +4,10 @@ Status: steps 1 and 2 of the [plan](#plan) are implemented
 (`Core/VMap.v`, `Core/Tele.v`, `Core/Context.v`, `names` on relation
 goals, STLC on the new contexts); step 3 for the values' substitution
 `Γ {{ ρ }}` and for maps of a substitution's payloads (the transport
-`σ ▹ Γ` normal form is not done: no example needs it); and the System F
-half of step 4 (`Γ {{ ρ }}`, `Examples/SystemFTyping.v`, types and
-terms); the rest is a proposal. Contexts bind
+`σ ▹ Γ` normal form is not done: no example needs it); and step 4: System F
+(`Γ {{ ρ }}`, `Examples/SystemFTyping.v`, types and terms) and a
+dependent calculus on telescopes (`Core/TeleRel.v`,
+`Examples/LambdaPi.v`); the rest is a proposal. Contexts bind
 labelled variables only, and there are two structures: unordered
 contexts (no weakening) and telescopes (entries with delayed
 weakenings). Usage vectors follow Wood and Atkey.
@@ -345,6 +346,30 @@ its equation (`σ`'s variables mapped are `σ <&> {{ w }}`'s) shown by
 (type weakening, `tweakening`, as `crel_tsub`'s premise), instantiation
 and the β-rule, each case `names; same_form` as in STLC.
 
+### A dependent calculus: telescopes
+
+`Core/TeleRel.v` states the relation for telescopes, where a value is
+moved too:
+
+    trel P σ Γ Δ   :=   ∀ v A, thas Γ v A → P Δ ((var v) [σ]) (A [σ])
+
+with `thas Γ v A` the look-up (`tval`: the entry's payload, its delayed
+weakening applied, as a term of the whole telescope), and the same
+lemmas as for unordered contexts: `trel_id`, `trel_weaken`, `trel_under`
+(the binder's value substituted, `Γ & x ~ A` to `Δ & y ~ A [σ]`),
+`trel_single`, and the renaming instances (`tren`). Their proofs take an
+entry apart (`thas_cons_cases`: the new entry, its value weakened past
+itself, or an older one weakened past it) and need one adjustment
+equation each, which `names` shows.
+
+`Examples/LambdaPi.v` is a λΠ-calculus with `star : star`, its rules
+opening binders as STLC does (`tcons Γ x A ⊢ B [⟦ · \ x ⟧] ~ star`), and
+`APP` substituting the argument into the codomain. Renaming, weakening,
+the substitution lemma, instantiation and the β-rule are the STLC proofs
+with `trel`, every equation `names; same_form`. Context well-formedness
+(`⊢ Γ`), which would need the ordered fold `AllT`, is not stated: the
+lemmas do not need it.
+
 ### How general the relation is
 
 `⇒[P]` is one instance of a more basic form, the conjunction over a
@@ -620,8 +645,9 @@ nothing above prevents it.
    payloads* ([above](#the-relation)); transport `σ ▹ Γ` is not (its
    laws carry injectivity side conditions, and no example uses it).
 4. System F typing (`{{ ρ }}` on term contexts), and a small dependent
-   calculus on telescopes. *System F done* (`Examples/SystemFTyping.v`,
-   [below](#system-f-term-contexts)); the dependent calculus is not.
+   calculus on telescopes. *Done* (`Examples/SystemFTyping.v`,
+   [System F](#system-f-term-contexts); `Core/TeleRel.v`,
+   `Examples/LambdaPi.v`, [telescopes](#a-dependent-calculus-telescopes)).
 5. Usage vectors (`Core/Usage.v`): the posemiring class and instances,
    vectors, relational linear maps and the library's maps, environments
    and kits with their lemmas, `names` on vector expressions and
