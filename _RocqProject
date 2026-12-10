@@ -69,6 +69,8 @@ theories/Examples/CBPV.v
 theories/Examples/SystemFTyping.v
 theories/Examples/LambdaPi.v
 theories/Examples/Linear.v
+theories/Examples/FSub.v
+theories/Examples/FSubSub.v
 theories/Extraction/Extraction.v
 theories/Tests/CoreTests.v
 theories/Tests/SameForm.v
