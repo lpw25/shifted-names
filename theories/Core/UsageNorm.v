@@ -489,12 +489,16 @@ Definition npos (N : nf) : list (lexp * nat) := map (fun e => (ex e, ei e)) (snd
 Definition natoms (N : nf) : list batom := map ma (fst N).
 Definition nmaxk (N : nf) : nat := fold_right (fun m acc => Nat.max (List.length (mk m)) acc) 0 (fst N).
 
+(** The numbers of shifts along [y] that the monomials of [a] have: for
+    any other number, both coefficients are empty. *)
+Definition cnts (N1 N2 : nf) (a : batom) (y : lexp) : list nat :=
+  dedup Nat.eqb (map (fun m => lcount y (mk m)) (filter (fun m => batom_eqb (ma m) a) (fst N1 ++ fst N2))).
+
 Definition all_conds (N1 N2 : nf) : list (poly * poly) :=
   let M := dedup lexp_eqb (nlabels N1 ++ nlabels N2) in
   let A := dedup batom_eqb (natoms N1 ++ natoms N2) in
-  let ns := seq 0 (S (Nat.max (nmaxk N1) (nmaxk N2))) in
   map (fun '(x, i) => (coef_ent N1 x i, coef_ent N2 x i)) (npos N1 ++ npos N2)
-  ++ flat_map (fun a => flat_map (fun y => map (fun n => (coef_C N1 a y n, coef_C N2 a y n)) ns) M) A
+  ++ flat_map (fun a => flat_map (fun y => map (fun n => (coef_C N1 a y n, coef_C N2 a y n)) (cnts N1 N2 a y)) M) A
   ++ map (fun a => (coef_T N1 a, coef_T N2 a)) A.
 
 Definition pair_eqb (c d : poly * poly) : bool := poly_eqb (fst c) (fst d) && poly_eqb (snd c) (snd d).
@@ -1227,6 +1231,25 @@ Proof.
   unfold conds; apply dedup_in; [apply pair_eqb_iff|apply filter_In; split; [exact Hin|rewrite E; reflexivity]].
 Qed.
 
+Lemma cnts_none a y n : ~ In n (cnts N1 N2 a y) -> coef_C N1 a y n = [] /\ coef_C N2 a y n = [].
+Proof.
+  intros Hn; unfold coef_C.
+  assert (E : forall N : nf, (forall m, In m (fst N) -> In m (fst N1 ++ fst N2)) ->
+              filter (fun m => batom_eqb (ma m) a && Nat.eqb (lcount y (mk m)) n) (fst N) = []).
+  { intros N HN; apply filter_none; intros m Hm.
+    destruct (batom_eqb (ma m) a) eqn:E1, (Nat.eqb (lcount y (mk m)) n) eqn:E2; try reflexivity.
+    apply Nat.eqb_eq in E2; exfalso; apply Hn; unfold cnts; apply dedup_in; [intros u v; apply Nat.eqb_eq|].
+    apply in_map_iff; exists m; split; [exact E2|apply filter_In; split; [apply HN, Hm|exact E1]]. }
+  rewrite (E N1), (E N2) by (intros m Hm; apply in_or_app; auto); split; reflexivity.
+Qed.
+
+Lemma cnts_bound a y n : In n (cnts N1 N2 a y) -> n < S (Nat.max (nmaxk N1) (nmaxk N2)).
+Proof.
+  unfold cnts; intros Hn; apply dedup_in in Hn; [|intros u v; apply Nat.eqb_eq].
+  apply in_map_iff in Hn as [m [<- Hm]]; apply filter_In in Hm as [Hm _]; pose proof (lcount_le y (mk m)).
+  apply in_app_or in Hm as [Hm|Hm]; pose proof (nmaxk_le _ m Hm); lia.
+Qed.
+
 Lemma npos_labels N x i : In (x, i) (npos N) -> In x (nlabels N).
 Proof. unfold npos; intros H; apply in_map_iff in H as [e [Eq He]]; injection Eq as <- _; apply nlabels_ex, He. Qed.
 
@@ -1238,7 +1261,10 @@ Proof.
     rewrite (mpart_lab N1 side1_labels side1_atoms side1_k ρ y i Hy), (mpart_lab N2 side2_labels side2_atoms side2_k ρ y i Hy).
     rewrite (epart_lab N1 side1_labels y i Hy), (epart_lab N2 side2_labels y i Hy).
     apply rr_add.
-    + apply rr_rsum; intros a Ha; apply rr_rsum; intros n Hn; apply rr_mulr, all_conds_holds; [exact H|].
+    + apply rr_rsum; intros a Ha; apply rr_rsum; intros n _; apply rr_mulr.
+      destruct (in_dec Nat.eq_dec n (cnts N1 N2 a y)) as [Hn|Hn];
+        [|destruct (cnts_none a y n Hn) as [-> ->]; apply rr_refl].
+      apply all_conds_holds; [exact H|].
       unfold all_conds; apply in_or_app; right; apply in_or_app; left.
       apply in_flat_map; exists a; split; [exact Ha|]; apply in_flat_map; exists y; split; [apply in_M, Hy|].
       apply in_map_iff; exists n; split; [reflexivity|exact Hn].
@@ -1285,7 +1311,7 @@ Proof.
     assert (Hj : forall (N : nf), nmaxi N <= Nat.max (nmaxi N1) (nmaxi N2) -> coef_ent N y (j + n) = []).
     { intros N HN; apply epart_none; intros e He Eq; injection Eq as _ Ei; pose proof (nmaxi_le N e He); lia. }
     rewrite (Hj N1), (Hj N2) in H by lia; cbn [pden] in H; rewrite !radd_zero_r' in H.
-    apply in_seq in Hn.
+    apply cnts_bound in Hn; assert (Hn' : 0 <= n < 0 + S (Nat.max (nmaxk N1) (nmaxk N2))) by lia; clear Hn; rename Hn' into Hn.
     assert (Pick : forall N, rsum (fun b => rsum (fun n' => rmul (pden (coef_C N b y n')) (Xv ρ (lab y) (j + n) b n')) ns) A
                              = pden (coef_C N a y n)).
     { intros N; rewrite (rsum_ext _ (fun b => if batom_eqb a b then pden (coef_C N b y n) else rzero)).

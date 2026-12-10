@@ -861,15 +861,16 @@ time + `Qed`, `OCAMLRUNPARAM='s=64M'`.
 
 | family | goal | n = 10 | 30 | 60 / 100 |
 |---|---|---|---|---|
-| CX | an unordered context of n entries in descending label order, sorted | 0.02 + 0.01 s | 0.07 + 0.03 s | 100: 0.33 + 0.05 s |
-| CL | a look-up past n entries of an unordered context | 0.03 + 0.00 s | 0.09 + 0.01 s | 100: 0.37 + 0.03 s |
-| TL | a look-up past n entries of a telescope | 0.08 + 0.04 s | 0.29 + 0.06 s | 100: 0.48 + 0.19 s |
-| RW | a relation goal, `σ` weakened past n entries | 0.09 + 0.02 s | 0.26 + 0.04 s | 100: 0.50 + 0.36 s |
-| UX | usage vectors of n entries, descending = ascending | 0.03 + 0.01 s | 0.14 + 0.09 s | 100: 2.4 + 2.0 s |
-| RB | a relation goal, `σ` under n binders | 0.63 + 0.08 s | 3.9 + 0.66 s | 60: 15.6 + 2.9 s |
-| RN | a term renamed along a composition of n renamings | 0.49 + 0.04 s | 3.8 + 0.25 s | 60: 12.8 + 1.0 s |
+| CX | an unordered context of n entries in descending label order, sorted | 0.03 + 0.01 s | 0.16 + 0.01 s | 100: 0.18 + 0.05 s |
+| CL | a look-up past n entries of an unordered context | 0.03 + 0.00 s | 0.09 + 0.02 s | 100: 0.19 + 0.02 s |
+| TL | a look-up past n entries of a telescope | 0.08 + 0.03 s | 0.21 + 0.05 s | 100: 0.32 + 0.22 s |
+| RW | a relation goal, `σ` weakened past n entries | 0.09 + 0.02 s | 0.19 + 0.06 s | 100: 0.76 + 0.52 s |
+| UX | usage vectors of n entries, descending = ascending | 0.03 + 0.01 s | 0.17 + 0.03 s | 100: 0.40 + 0.27 s |
+| RN | a term renamed along a composition of n renamings | 0.23 + 0.03 s | 0.44 + 0.13 s | 100: 1.6 + 0.51 s |
+| RB | a relation goal, `σ` under n binders | 0.87 + 0.11 s | 4.8 + 0.73 s | 60: 16.3 + 3.2 s |
 
-Two of these were found wrong by the families and fixed:
+(Times under about 0.2 s are mostly start-up and noise.)  Three of these
+were found wrong by the families and fixed:
 
 - TL was exponential at `Qed` (0.16, 0.58, 3.5, 21 s for n = 4 to 7):
   the look-up's proof was cast to `tval Γ x i = …`, against which the
@@ -880,15 +881,34 @@ Two of these were found wrong by the families and fixed:
 - UX was about cubic in the tactic (10.3 s at n = 60): the normaliser
   closed goals by `refine`, whose type check unifies the denotation of
   the normal form with the goal's vectors. It now closes them with no
-  check, as the adjustment normaliser does, and the kernel checks the
-  conversion at `Qed` (0.63 + 0.55 s at n = 60).
+  check, as the adjustment normaliser does. That left the computation
+  itself cubic (7.4 + 7.1 s at n = 160): the coefficient conditions
+  were taken for every atom, label and number of shifts up to the
+  largest, each counting the label in each monomial. Only the numbers
+  some monomial has are taken now (for the others both coefficients are
+  empty, `cnts_none`): 0.74 + 0.65 s at n = 160. What is left is
+  quadratic with a small constant (2.5 + 2.2 s at n = 320): the sorts
+  are insertion sorts, and duplicates and multiset differences are
+  found by search in lists. Sorted merges would make it n log n, with
+  new proofs of the conditions' exactness.
+- RN was quadratic, 12.8 + 1.0 s at n = 60: each equation of a renaming
+  was a rewrite of the whole goal. Now each closed application is
+  normalised from the outside in, in one walk (`rn_norm`), and the
+  results rewritten together. Each step's proof names the terms it
+  relates, which hold the levels below, so the nodes the steps name are
+  shared by `let`s (`rn_hc`, `rn_close`) and the proof stays linear;
+  the type of a node is its head's type at its arguments, as
+  `Constr.type` would check the arguments again at every level. RN is
+  now linear (0.85 + 0.23 s at n = 60, 3.7 + 1.6 s at n = 240).
 
-RB and RN are quadratic, with a large constant: each binder of RB is a
-separate step of the relation's reduction, and RN rewrites one equation
-of a renaming at a time, each rewrite abstracting and checking the whole
-goal. Goals in the examples have one or two binders and compositions,
-where both take tens of milliseconds. RN could be made linear by
-computing a renaming's adjustment and its proof in one recursive pass.
+RB is quadratic, with a large constant: the relation is split one entry
+at a time, each split leaving a goal for the rest whose adjustment,
+`⟦ \ x as _ ⟧ ⨾ σ`, is normalised afresh, and each entry's goal computes
+the substituted variable through the whole of `σ`. Goals in the examples
+have one or two binders, where it takes tens of milliseconds. Taking a
+lifted `σ` against an extended context in one step, as the substitution
+extension of a category with families does, would make it linear; that
+is part of the proposed redesign of relations.
 
 ## Plan
 
