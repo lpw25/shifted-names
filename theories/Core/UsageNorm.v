@@ -1740,6 +1740,20 @@ Ltac2 rec pairs_of (l : constr) : (constr * constr) list :=
 
 Ltac2 laws (r : constr) (rs : constr) : constr := constr:(_ : @PoSemiringLaws $r $rs).
 
+(** The goal closed by [mk ev], [ev] a new goal [g] (or no new goal), with
+    no type check: [refine] would check the denotations against the
+    goal's vectors by unification, superlinear in their size; the kernel
+    checks them by conversion. *)
+Ltac2 close_nc (g : constr option) (mk : constr -> constr) : unit :=
+  match g with
+  | None => Std.exact_no_check (mk constr:(I))
+  | Some g =>
+      let ev := Names.nocast '(_ : $g) in
+      let evid := match Constr.Unsafe.kind ev with Constr.Unsafe.Evar e _ => e | _ => Control.zero Not_found end in
+      Std.exact_no_check (mk ev);
+      Control.new_goal evid
+  end.
+
 Ltac2 is_vop (h : uh) (c : constr) : (constr * constr) option :=
   let (f, a) := Names.split_app c in
   if List.exist (fun o => Constr.equal f o) [h.(u_add); h.(u_scale); h.(u_cons); h.(u_tail); h.(u_delta)]
@@ -1776,7 +1790,7 @@ Ltac2 in_place_arg (h : uh) (i : int) (r : constr) (rs : constr) : unit :=
                   (Array.mapi (fun j y => if Int.equal j i then Constr.Unsafe.make (Constr.Unsafe.Rel 1) else Constr.Unsafe.liftn 1 1 y) a)) in
     let mot := Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.unsafe_make None Constr.Binder.Relevant ty) body) in
     let g' := Names.app f (Array.to_list (Array.mapi (fun j y => if Int.equal j i then x' else y) a)) in
-    Control.refine (fun () => '(@eq_ind_r $ty $x' $mot (_ : $g') $x $eqp))
+    close_nc (Some g') (fun ev => Names.app constr:(@eq_ind_r) [ty; x'; mot; ev; x; eqp])
   else ().
 
 (** Each vector argument of the goal's proposition shown in normal form,
@@ -1804,8 +1818,8 @@ Ltac2 vec_rel (h : uh) (eqn : bool) (r : constr) (rs : constr) (x : constr) (y :
     let rl := laws r rs in
     let (le, ve, xe, se) := (e.(e_le), e.(e_ve), e.(e_xe), e.(e_se)) in
     let nl := constr:(@nil (poly * poly)) in
-    if eqn then Control.refine (fun () => '(@ueq_reduce $r $rs $rl $le $ve $xe $se $l $e1 $e2 $nl $hl $pf I))
-    else Control.refine (fun () => '(@ule_reduce $r $rs $rl $le $ve $xe $se $l $e1 $e2 $nl $hl $pf I))
+    if eqn then close_nc None (fun _ => '(@ueq_reduce $r $rs $rl $le $ve $xe $se $l $e1 $e2 $nl $hl $pf I))
+    else close_nc None (fun _ => '(@ule_reduce $r $rs $rl $le $ve $xe $se $l $e1 $e2 $nl $hl $pf I))
   else in_place h.
 
 (** [rle s t] or [s = t] at scalars. *)
@@ -1826,14 +1840,15 @@ Ltac2 sc_rel (h : uh) (eqn : bool) (r : constr) (rs : constr) (x : constr) (y : 
       let x' := rb_s u e ps in
       let y' := rb_s u e qs in
       if Constr.equal p q then
-        (if eqn then Control.refine (fun () => '(@req_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf eq_refl))
-         else Control.refine (fun () => '(@rle_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf (@rle_refl $r $rs $rl _))))
+        (if eqn then close_nc None (fun _ => '(@req_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf eq_refl))
+         else close_nc None (fun _ => '(@rle_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf (@rle_refl $r $rs $rl _))))
       else if Bool.and (Constr.equal x x') (Constr.equal y y') then ()
       else
         let rel := if eqn then Names.app constr:(@eq) [r] else Names.app (h.(h_rle)) [r; rs] in
         let g := Names.app rel [x'; y'] in
-        (if eqn then Control.refine (fun () => '(@req_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf (_ : $g)))
-         else Control.refine (fun () => '(@rle_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf (_ : $g))))
+        let rd := if eqn then '(@req_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf)
+                  else '(@rle_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf) in
+        close_nc (Some g) (fun ev => Names.app rd [ev])
   | None => ()
   end.
 

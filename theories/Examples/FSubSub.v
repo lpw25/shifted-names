@@ -36,7 +36,7 @@ From ShiftedNames.Tests Require Import SameForm.
 From ShiftedNames.Examples Require Import FSub.
 Import ListNotations.
 
-Notation tctx := (tele (T := ty)).
+Abbreviation tctx := (tele (T := ty)).
 
 (** ** Subtyping *)
 

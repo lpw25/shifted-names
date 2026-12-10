@@ -367,7 +367,17 @@ Ltac2 tnorm_one (e : CtxNorm.tenv) (k : tcand) : (tback * constr) option :=
   let te := Names.list_of '(@tele $tT) (CtxNorm.items_of (k.(t_tt))) in
   let xe := Names.list_of '(var 0) (CtxNorm.items_of (k.(t_xt))) in
   let p := Names.app constr:(@tele_look_tac) [tT; tv; sb; le; ae; te; xe; l; hl; t; v; r; pf] in
-  Some (b, CtxNorm.cast p (CtxNorm.eq_ty '(option ($tT 0)) (k.(t_orig)) (b.(b_val)))).
+  (* The cast is to a look-up by [tvat], the lemma's own form: against
+     [tval Γ x i] the kernel unfolds the telescope first, and each [tcons]
+     mentions the one inside it more than once, exponentially. *)
+  let oT := '(option ($tT 0)) in
+  let (g, w, orig, bv) := (k.(t_gam), k.(t_var), k.(t_orig), b.(b_val)) in
+  let at_v := Names.app constr:(@tvat) [tT; tv; sb; g; w] in
+  let p := CtxNorm.cast p (CtxNorm.eq_ty oT at_v bv) in
+  if Constr.equal orig at_v then Some (b, p) else
+  let (_, va) := Names.split_app w in
+  let e := Names.app constr:(@tvat_fvar) [tT; tv; sb; g; Array.get va 1; Array.get va 2] in
+  Some (b, Names.app constr:(@eq_trans) [oT; orig; at_v; bv; Names.app constr:(@eq_sym) [oT; at_v; orig; e]; p]).
 
 Ltac2 tele_pass () : unit :=
   let cs := CtxNorm.collect_with tcand_of (fun k => k.(t_orig)) (Control.goal ()) in

@@ -13,6 +13,32 @@ From ShiftedNames.Examples Require Import Lambda.
 Open Scope string_scope.
 Section S.
 '''
+hdrC = '''From Stdlib Require Import String StrictProp NArith.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names VMap Context Single SingleSubst SingleNames.
+From ShiftedNames.Core Require CtxNorm.
+From ShiftedNames.Examples Require Import Lambda.
+Open Scope string_scope.
+Section S.
+'''
+hdrT = '''From Stdlib Require Import String StrictProp NArith.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Tele TeleRel Single SingleSubst SingleNames.
+From ShiftedNames.Core Require TeleNorm.
+From ShiftedNames.Examples Require Import Lambda.
+Open Scope string_scope.
+Section S.
+'''
+hdrU = '''From Stdlib Require Import String StrictProp NArith.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names VMap Usage SingleNames.
+From ShiftedNames.Core Require UsageNorm.
+Open Scope string_scope.
+Section S.
+'''
+hdrR = '''From Stdlib Require Import String StrictProp NArith.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames Renaming.
+From ShiftedNames.Examples Require Import Lambda.
+Open Scope string_scope.
+Section S.
+'''
 hdrF = '''From Stdlib Require Import String StrictProp NArith.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames.
 From ShiftedNames.Examples Require Import SystemF.
@@ -74,3 +100,38 @@ elif fam == 'MB':   # n opaque subterms under n binders, one 3-entry substitutio
     for i in range(n, 0, -1): t = '(tlam (tapp (g _ %d%%N) %s))' % (i, t)
     a = lnest(['⟦ %s := (tconst %d) ⟧' % (x(i), i) for i in range(1, 4)])
     print(hdrL + f'Lemma L (g : forall N, BinNums.N -> tm N) (P : tm 0 -> Prop) : P (({t} : tm 0) [{a}]) -> True.\nProof.\n' + tail('Time cbn. '))
+
+# Contexts, telescopes, relation goals, usage vectors, renamings.
+def cchain(base, ents):
+    s = base
+    for e in ents: s = '%s & %s' % (s, e)
+    return s
+if fam == 'CX':     # exchange: n entries in descending label order, sorted
+    c = cchain('G', ['%s ~ (f %d%%N)' % (x(i), i) for i in range(n, 0, -1)])
+    print(hdrC + f'Lemma L (G : ctx (tm 0)) (f : BinNums.N -> tm 0) (P : ctx (tm 0) -> Prop) : P ({c})%ctx -> True.\nProof.\n' + tail())
+elif fam == 'CL':   # look-up of the innermost-but-n entry, closed
+    c = cchain('G', ['%s ~ (f %d%%N)' % (x(i), i) for i in range(1, n+1)])
+    print(hdrC + f'Lemma L (G : ctx (tm 0)) (f : BinNums.N -> tm 0) : has (N := 0) ({c})%ctx (fvar {x(1)} 0) (f 1%N).\nProof.\nTime names.\nTime Qed.\nEnd S.\n')
+elif fam == 'TL':   # telescope look-up of the first of n entries
+    c = 'G'
+    for i in range(1, n+1): c = 'tcons %s %s (f %d%%N)' % (('(%s)' % c) if i > 1 else c, x(i), i)
+    print(hdrT + f'Lemma L (G : tele (T := tm)) (f : BinNums.N -> tm 0) (P : option (tm 0) -> Prop) : P (tval ({c}) {x(1)} 0) -> True.\nProof.\n' + tail())
+elif fam == 'RW':   # relation goal: σ weakened past n entries
+    a = lnest(['σ'] + ['⟦ \\ %s as _ ⟧' % x(i) for i in range(1, n+1)])
+    c = cchain('Δ', ['%s ~ (f %d%%N)' % (x(i), i) for i in range(1, n+1)])
+    print(hdrC + f'Context (P : ctx (tm 0) -> tm 0 -> tm 0 -> Prop) {{KP : Kit P}}.\nLemma L Γ Δ (σ : sub 0 0) (f : BinNums.N -> tm 0) : σ ∷ Γ ⇒[P] Δ -> {a} ∷ Γ ⇒[P] ({c})%ctx.\nProof.\nintros.\nTime names.\nTime Qed.\nEnd S.\n')
+elif fam == 'RB':   # relation goal: σ under n binders
+    a = 'σ'
+    for i in range(1, n+1): a = '⟦ %s | R \\ %s | R[%s] ⟧' % (x(i), x(i), a)
+    c1 = cchain('Γ', ['%s ~ (f %d%%N)' % (x(i), i) for i in range(1, n+1)])
+    c2 = cchain('Δ', ['%s ~ (f %d%%N)' % (x(i), i) for i in range(1, n+1)])
+    print(hdrC + f'Context (P : ctx (tm 0) -> tm 0 -> tm 0 -> Prop) {{KP : Kit P}}.\nLemma L Γ Δ (σ : sub 0 0) (f : BinNums.N -> tm 0) : σ ∷ Γ ⇒[P] Δ -> {a} ∷ {c1} ⇒[P] ({c2})%ctx.\nProof.\nintros.\nTime names.\nTime Qed.\nEnd S.\n')
+elif fam == 'UX':   # usage vectors: n entries in descending against ascending label order
+    u1 = 'u'; u2 = 'u'
+    for i in range(n, 0, -1): u1 = '(ucons %s %s r)' % (u1, x(i))
+    for i in range(1, n+1): u2 = '(ucons %s %s r)' % (u2, x(i))
+    print(hdrU + f'Context {{R : Type}} {{RS : PoSemiring R}} {{RL : PoSemiringLaws R}}.\nLemma L (u : use) (r : R) : {u1} = {u2}.\nProof.\nTime names.\nTime Qed.\nEnd S.\n')
+elif fam == 'RN':   # a term renamed through n renamings x_i to x_(i+1)
+    r = 'rn_id'
+    for i in range(1, n+1): r = '(rn_compose %s (rn_rename %s %s))' % (r, x(i), x(i+1))
+    print(hdrR + f'Lemma L (M : tm 0) (P : tm 0 -> Prop) : P (rename {r} M) -> True.\nProof.\n' + tail())
