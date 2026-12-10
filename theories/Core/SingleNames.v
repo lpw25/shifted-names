@@ -30,7 +30,7 @@
 From Stdlib Require Import PArith NArith Arith Lia List StrictProp.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax Names GPMap Trie Counts Based Skew ATrie Repr Point Deep Normalise HShow Braun HShowB Laws
   Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak SingleCommute SingleNamesLaws SingleEmpty.
-From ShiftedNames.Core Require Context.
+From ShiftedNames.Core Require Context CtxNorm.
 From Ltac2 Require Import Ltac2 RedFlags.
 Set Default Proof Mode "Classic".
 Import ListNotations.
@@ -2630,55 +2630,14 @@ Ltac2 names_rel_post () : unit :=
 
 (** ** Context expressions
 
-    A context's values substituted, [Γ {{ ρ }}], is pushed through its
-    entries ([ctx_subst_cons], [ctx_subst_empty]) and fused
-    ([ctx_subst_comp]) before the pass, so that one substitution is left
-    at each context atom, its adjustment normalised by the pass; after
-    it, an identity there goes ([ctx_subst_id]).  An equation between
-    contexts built from [∅], [&] and [{{ }}] over the same atoms is then
-    one between the same forms. *)
-Ltac2 rec ctx_pre () : unit :=
-  first [ rewrite Context.ctx_subst_cons; ctx_pre ()
-        | rewrite Context.ctx_subst_empty; ctx_pre ()
-        | rewrite Context.ctx_subst_comp; ctx_pre ()
-        | () ].
-
+    Before the pass, maps of contexts are pushed into the entries, each
+    context put in normal form and each look-up made ([CtxNorm.ctx_pass]),
+    and a look-up [has Γ v A] that is the goal made ([CtxNorm.has_goal]);
+    the values these leave are then normalised by the pass.  After it, a
+    substitution of a context's values left as the identity goes
+    ([ctx_subst_id]). *)
 Ltac2 rec ctx_post () : unit :=
   first [ rewrite Context.ctx_subst_id; ctx_post () | () ].
-
-(** Whether the goal has a context's values substituted, looked for where
-    contexts are, not inside terms (which would mean a traversal of every
-    term): an argument of a proposition, along its [&]s, and in the
-    propositions under connectives, quantifiers and implications. *)
-Ltac2 has_ctx () : bool :=
-  let (cs, cc) := (constr:(@Context.ctx_subst), constr:(@Context.ctx_cons)) in
-  let rec chain c :=
-    let (h, a) := Names.split_app c in
-    if Constr.equal h cs then true
-    else if (if Constr.equal h cc then Int.equal (Array.length a) 4 else false) then chain (Array.get a 1)
-    else false in
-  let rec prop c :=
-    match Constr.Unsafe.kind c with
-    | Constr.Unsafe.Prod bd b => if prop (Constr.Binder.type bd) then true else prop b
-    | Constr.Unsafe.Lambda _ b => prop b
-    | Constr.Unsafe.App _ a => Array.exist (fun x => if chain x then true else prop_arg x) a
-    | _ => false
-    end
-  with prop_arg x :=
-    match Constr.Unsafe.kind x with
-    | Constr.Unsafe.Prod _ _ => prop x
-    | Constr.Unsafe.Lambda _ _ => prop x
-    | Constr.Unsafe.App h _ =>
-        (match Constr.Unsafe.kind h with
-         | Constr.Unsafe.Ind _ _ => prop x
-         | Constr.Unsafe.Constant _ _ =>
-             (* a defined proposition ([crel …]): by its type, when closed *)
-             if Constr.Unsafe.is_closed x then (if Constr.equal (Constr.type x) constr:(Prop) then prop x else false) else false
-         | _ => false
-         end)
-    | _ => false
-    end in
-  prop (Control.goal ()).
 
 (** A pass run last on each goal [names] leaves, set by libraries that extend
     [names] (e.g. [UsageNorm], for usage vectors), so that only developments
@@ -2690,14 +2649,36 @@ Ltac2 mutable names_hook : unit -> unit := fun () => ().
 Ltac2 names_tac () : unit :=
   Control.enter (fun () => Control.once (fun () =>
     names_rel (); Control.enter (fun () =>
-      let c := has_ctx () in
-      (if c then ctx_pre () else ());
+      let c := CtxNorm.ctx_pass () in
+      CtxNorm.has_goal ();
+      Control.enter (fun () =>
       names_pass ();
       (if c then ctx_post () else ());
       names_rel_post ();
-      names_hook ()))).
+      names_hook ())))).
 
 Ltac2 Notation "names" := names_tac ().
+
+(** [names in H]: [names] on the hypothesis [H], the goal left as it is
+    (set aside as a local definition while [names] works on [H -> P]); a
+    look-up [has Γ v A] that is [H] then made ([CtxNorm.has_hyp]). *)
+Ltac2 names_in (id : ident) : unit :=
+  Control.enter (fun () =>
+    let p := Fresh.in_goal @P in
+    let g := Control.goal () in
+    Std.pose (Some p) g;
+    Std.change None (fun _ => Control.hyp p) { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences };
+    Std.revert [id];
+    names_tac ();
+    Control.enter (fun () =>
+      Std.intros false [Std.IntroNaming (Std.IntroIdentifier id)];
+      Std.change None (fun _ => g) { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences };
+      Std.clear [p];
+      CtxNorm.has_hyp id)).
+
+Ltac2 Notation "names" "in" id(ident) := names_in id.
+
+Tactic Notation "names" "in" hyp(h) := let f := ltac2:(h |- names_in (Option.get (Ltac1.to_ident h))) in f h.
 
 (** For Ltac1 proofs. *)
 Ltac names := ltac2:(names_tac ()).

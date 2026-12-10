@@ -58,7 +58,7 @@ Proof.
   - cbn; constructor; [apply IHA|apply IHB]; exact Hρ.
   - cbn; constructor; intros x.
     refine (wconv _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _); [|names; same_form].
-    apply crel_under; [apply WVAR, has_here|apply wfk_wk|exact Hρ].
+    apply crel_under; [apply WVAR; names|apply wfk_wk|exact Hρ].
 Qed.
 
 (** ** Typing *)
@@ -93,7 +93,7 @@ Proof.
   - refine (conv _ _ _ (APP _ _ _ _ (A [ρ]) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
   - refine (conv _ _ _ (TLAM _ _ (b {{ lift ρ }}) (B [lift ρ]) _) eq_refl _ _); [|cbn; names; same_form..].
     intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _ _ _).
-    + apply crel_under; [apply WVAR, has_here|apply wfk_wk|exact Hρ].
+    + apply crel_under; [apply WVAR; names|apply wfk_wk|exact Hρ].
     + names; same_form.
     + names; same_form.
     + names; same_form.
@@ -193,7 +193,7 @@ Proof.
   - exact (Hσ v A Hv).
   - cbn; constructor; [exact HA|intros x].
     refine (conv _ _ _ (IH x _ _ (crel_under (T := tm 0) (typesk Δ) σ Γ Γ' x x A _ (typesk_wk Δ) Hσ)) eq_refl _ eq_refl).
-    + apply VAR, has_here.
+    + apply VAR; names.
     + names; same_form.
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.

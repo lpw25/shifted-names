@@ -75,3 +75,4 @@ theories/Tests/SingleSubstTests.v
 theories/Tests/VMapTests.v
 theories/Tests/TeleTests.v
 theories/Tests/UsageTests.v
+theories/Tests/CtxTests.v

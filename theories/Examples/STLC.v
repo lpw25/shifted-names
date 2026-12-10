@@ -58,7 +58,7 @@ Proof.
   - constructor.
   - cbn; constructor; intros x.
     refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); [|names; same_form].
-    apply crel_under; [apply VAR, has_here|apply types_wk|exact Hσ].
+    apply crel_under; [apply VAR; names|apply types_wk|exact Hσ].
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
 Qed.
 

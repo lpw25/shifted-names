@@ -8,7 +8,7 @@
     goes past them.
 
     - A context's normal form is its base (an atom, or [∅]) and its
-      entries, sorted by label (the syntactic order [lexp_cmp]), those on
+      entries, sorted by label (by the order the facts give), those on
       one label kept in their order.  [cnorm_sound]: it means the same.
       [cnorm_complete]: two contexts whose labels are all decided are equal
       for every value of their atoms exactly when their normal forms are
@@ -114,16 +114,17 @@ Fixpoint knorm (v : kexp) : knf :=
       end
   end.
 
-(** The new outermost entry, moved inwards past greater labels decided
-    distinct from it: the entries end sorted, the greatest outermost. *)
+(** [a] known to be less than [b]. *)
+Definition lord (a b : lexp) : bool :=
+  match ldec F a b, lcmp F a b with Some false, Some Lt => true | _, _ => false end.
+
+(** The new outermost entry, moved inwards past labels known greater:
+    with every label decided, the entries end sorted, the greatest
+    outermost. *)
 Fixpoint cins (x : lexp) (a : N) (l : list (lexp * N)) : list (lexp * N) :=
   match l with
   | [] => [(x, a)]
-  | (y, b) :: l' =>
-      match lexp_cmp x y with
-      | Lt => match ldec F x y with Some false => (y, b) :: cins x a l' | _ => (x, a) :: l end
-      | _ => (x, a) :: l
-      end
+  | (y, b) :: l' => if lord x y then (y, b) :: cins x a l' else (x, a) :: l
   end.
 
 Fixpoint cnorm (c : cexp) : cnf :=
@@ -244,8 +245,8 @@ Qed.
 Lemma cins_sound x a b l : eden b (cins F x a l) = vcons (eden b l) (lab x) (val a).
 Proof.
   induction l as [|[y c] l IH]; [reflexivity|]; cbn [cins].
-  destruct (lexp_cmp x y); try reflexivity.
-  destruct (ldec F x y) as [[]|] eqn:E; try reflexivity.
+  destruct (lord F x y) eqn:Eo; [|reflexivity].
+  assert (E : ldec F x y = Some false) by (unfold lord in Eo; destruct (ldec F x y) as [[]|]; try discriminate; reflexivity).
   cbn [eden]; rewrite IH; apply vcons_comm, (ldec_neq _ _ E).
 Qed.
 
@@ -317,20 +318,13 @@ Fixpoint cvals (c : cexp) : list N :=
 Fixpoint catoms (c : cexp) : list N :=
   match c with CAtom n => [n] | CEmpty => [] | CCons c _ _ => catoms c end.
 
-(** Sorted: each entry's label at least those after it. *)
-Fixpoint sorted (l : list (lexp * N)) : Prop :=
-  match l with [] => True | p :: l' => Forall (fun q => lexp_cmp (fst p) (fst q) <> Lt) l' /\ sorted l' end.
-
-Lemma cmp_gt a b : lexp_cmp a b = Gt -> lexp_cmp b a = Lt.
-Proof. intros H; rewrite lexp_cmp_sym, H; reflexivity. Qed.
-
-Lemma cmp_ge_trans a b c : lexp_cmp a b <> Lt -> lexp_cmp b c <> Lt -> lexp_cmp a c <> Lt.
+Lemma nlt_trans s t u : ~ label_lt s t -> ~ label_lt t u -> ~ label_lt s u.
 Proof.
-  intros H1 H2 H3.
-  destruct (lexp_cmp a b) eqn:E1; [apply lexp_cmp_eq in E1; subst; contradiction|contradiction|].
-  destruct (lexp_cmp b c) eqn:E2; [apply lexp_cmp_eq in E2; subst; congruence|contradiction|].
-  pose proof (lexp_cmp_trans _ _ _ (cmp_gt _ _ E2) (cmp_gt _ _ E1)) as H.
-  rewrite lexp_cmp_sym, H3 in H; discriminate.
+  unfold label_lt, label_ltb; intros H1 H2 H3.
+  destruct (is_less_than_label u t) eqn:E.
+  - exact (H1 (is_less_than_label_transitive _ _ _ H3 E)).
+  - assert (t = u) as <- by (apply is_less_than_label_total; [destruct (is_less_than_label t u); [contradiction|reflexivity]|exact E]).
+    exact (H1 H3).
 Qed.
 
 Definition lexp_eq_dec (a b : lexp) : {a = b} + {a <> b}.
@@ -343,11 +337,40 @@ Hypothesis HF : facts_ok le F.
 
 Local Abbreviation lab := (LabelDec.lab le).
 
+(** Sorted: each entry's label at least those after it. *)
+Fixpoint sorted (l : list (lexp * N)) : Prop :=
+  match l with [] => True | p :: l' => Forall (fun q => ~ label_lt (lab (fst p)) (lab (fst q))) l' /\ sorted l' end.
+
+Lemma lden_lab a : a <> LNone -> lden le a = Some (lab a).
+Proof. destruct a; [contradiction|reflexivity|reflexivity]. Qed.
+
+Lemma ldec_some_none a b c : ldec F a b = Some c -> a <> LNone /\ b <> LNone.
+Proof. unfold ldec; destruct a, b; try discriminate; split; discriminate. Qed.
+
+Lemma lord_lt a b : lord F a b = true -> label_lt (lab a) (lab b).
+Proof.
+  unfold lord; destruct (ldec F a b) as [[]|] eqn:E1; try discriminate.
+  destruct (lcmp F a b) as [[]|] eqn:E2; try discriminate; intros _.
+  destruct (ldec_some_none _ _ _ E1) as [Ha Hb].
+  apply (lcmp_sound le F HF) in E2; cbn in E2; rewrite (lden_lab a Ha), (lden_lab b Hb) in E2; exact E2.
+Qed.
+
+Lemma lord_false a b : is_some (ldec F a b) = true -> lord F a b = false -> ~ label_lt (lab a) (lab b).
+Proof.
+  intros Hs Ho; destruct (ldec F a b) as [[]|] eqn:E1; [| |discriminate].
+  - apply (ldec_true le F HF) in E1; subst; apply label_lt_irrefl.
+  - destruct (ldec_some_none _ _ _ E1) as [Ha Hb].
+    unfold lord in Ho; rewrite E1 in Ho.
+    assert (Hc : lcmp F a b = Some Gt).
+    { unfold ldec in E1; destruct a, b; try contradiction; destruct (lcmp F _ _) as [[]|]; try discriminate; reflexivity. }
+    apply (lcmp_sound le F HF) in Hc; cbn in Hc; rewrite (lden_lab a Ha), (lden_lab b Hb) in Hc.
+    apply label_lt_asym, Hc.
+Qed.
+
 Lemma cins_in x a l p : In p (cins F x a l) <-> In p ((x, a) :: l).
 Proof.
   induction l as [|[y b] l IH]; cbn [cins]; [cbn; tauto|].
-  destruct (lexp_cmp x y); [cbn; tauto| |cbn; tauto].
-  destruct (ldec F x y) as [[]|]; cbn; [tauto| |tauto]; rewrite IH; cbn [In]; tauto.
+  destruct (lord F x y); [|reflexivity]; cbn; rewrite IH; cbn [In]; tauto.
 Qed.
 
 Lemma cnorm_in c p : In p (snd (cnorm F c)) -> In (fst p) (clabels c) /\ In (snd p) (cvals c).
@@ -368,18 +391,14 @@ Lemma cins_sorted x a l :
 Proof.
   induction l as [|[y b] l IH]; intros Hd Hs; cbn [cins]; [cbn; auto|].
   destruct Hs as [Hy Hs].
-  assert (Hge : lexp_cmp x y <> Lt -> Forall (fun q => lexp_cmp x (fst q) <> Lt) ((y, b) :: l)).
-  { intros Hxy; constructor; [exact Hxy|]; rewrite Forall_forall in *; intros q Hq; exact (cmp_ge_trans _ _ _ Hxy (Hy q Hq)). }
-  destruct (lexp_cmp x y) eqn:E.
-  - split; [apply Hge; discriminate|cbn; auto].
-  - pose proof (Hd y (or_introl eq_refl)) as Hdy.
-    destruct (ldec F x y) as [[]|] eqn:E2; [| |discriminate].
-    + apply (ldec_true le F HF) in E2; subst; rewrite lexp_cmp_refl in E; discriminate.
-    + split; [|apply IH; [intros z Hz; apply Hd; right; exact Hz|exact Hs]].
-      * rewrite Forall_forall; intros q Hq; apply cins_in in Hq as [<-|Hq]; cbn [fst].
-        -- rewrite lexp_cmp_sym, E; discriminate.
-        -- rewrite Forall_forall in Hy; exact (Hy q Hq).
-  - split; [apply Hge; discriminate|cbn; auto].
+  destruct (lord F x y) eqn:E.
+  - split; [|apply IH; [intros z Hz; apply Hd; right; exact Hz|exact Hs]].
+    rewrite Forall_forall; intros q Hq; apply cins_in in Hq as [<-|Hq]; cbn [fst].
+    + apply label_lt_asym, lord_lt, E.
+    + rewrite Forall_forall in Hy; exact (Hy q Hq).
+  - pose proof (lord_false x y (Hd y (or_introl eq_refl)) E) as Hxy.
+    split; [|split; assumption].
+    constructor; [exact Hxy|]; rewrite Forall_forall in *; intros q Hq; exact (nlt_trans _ _ _ Hxy (Hy q Hq)).
 Qed.
 
 Lemma lab_eqb_decided_eq L a b : decided F L = true -> In a L -> In b L -> lab a = lab b -> a = b.
@@ -412,30 +431,36 @@ Proof.
   apply IH; intros H; apply Hx; right; exact H.
 Qed.
 
-Lemma sorted_ents l1 l2 : sorted l1 -> sorted l2 -> (forall x, ents x l1 = ents x l2) -> l1 = l2.
+Lemma sorted_ents L l1 l2 : decided F L = true -> List.incl (map fst l1) L -> List.incl (map fst l2) L ->
+  sorted l1 -> sorted l2 -> (forall x, ents x l1 = ents x l2) -> l1 = l2.
 Proof.
-  revert l2; induction l1 as [|[x a] l1 IH]; intros [|[y b] l2] H1 H2 He.
+  intros Hd; revert l2; induction l1 as [|[x a] l1 IH]; intros [|[y b] l2] I1 I2 H1 H2 He.
   - reflexivity.
   - specialize (He y); unfold ents in He; cbn [filter fst] in He; rewrite (proj2 (lexp_eqb_eq y y) eq_refl) in He; discriminate.
   - specialize (He x); unfold ents in He; cbn [filter fst] in He; rewrite (proj2 (lexp_eqb_eq x x) eq_refl) in He; discriminate.
   - destruct H1 as [Hx H1], H2 as [Hy H2].
     (* the first labels are the greatest of each list, so the same *)
-    assert (Hm : forall z l w c, Forall (fun q => lexp_cmp z (fst q) <> Lt) l -> lexp_cmp z w = Lt ->
+    assert (Hm : forall z l w c, Forall (fun q => ~ label_lt (lab z) (lab (fst q))) l -> label_lt (lab z) (lab w) ->
                  ents w ((z, c) :: l) = []).
     { intros z l w c Hf Hlt; unfold ents; cbn [filter fst].
-      destruct (lexp_eqb z w) eqn:E; [apply lexp_eqb_eq in E; subst; rewrite lexp_cmp_refl in Hlt; discriminate|].
+      destruct (lexp_eqb z w) eqn:E; [apply lexp_eqb_eq in E; subst; exfalso; exact (label_lt_irrefl _ Hlt)|].
       apply ents_nil; intros Hin; apply in_map_iff in Hin as [[w' c'] [Ew Hin]]; cbn [fst] in Ew; subst w'.
       rewrite Forall_forall in Hf; exact (Hf _ Hin Hlt). }
     assert (Exy : x = y).
-    { destruct (lexp_cmp x y) eqn:E; [apply lexp_cmp_eq, E| |].
-      - pose proof (He y) as Hey; rewrite (Hm x l1 y a Hx E) in Hey; unfold ents in Hey; cbn [filter fst] in Hey;
+    { assert (Hxl : In x L) by (apply I1; left; reflexivity).
+      assert (Hyl : In y L) by (apply I2; left; reflexivity).
+      destruct (String.eqb_spec (lab x) (lab y)) as [E|E]; [exact (lab_eqb_decided_eq L x y Hd Hxl Hyl E)|].
+      unfold label_lt, label_ltb in Hm.
+      destruct (is_less_than_label (lab x) (lab y)) eqn:Lxy.
+      - pose proof (He y) as Hey; rewrite (Hm x l1 y a Hx Lxy) in Hey; unfold ents in Hey; cbn [filter fst] in Hey;
           rewrite (proj2 (lexp_eqb_eq y y) eq_refl) in Hey; discriminate.
-      - pose proof (He x) as Hex; rewrite (Hm y l2 x b Hy (cmp_gt _ _ E)) in Hex; unfold ents in Hex; cbn [filter fst] in Hex;
+      - destruct (is_less_than_label (lab y) (lab x)) eqn:Lyx; [|exfalso; exact (E (is_less_than_label_total _ _ Lxy Lyx))].
+        pose proof (He x) as Hex; rewrite (Hm y l2 x b Hy Lyx) in Hex; unfold ents in Hex; cbn [filter fst] in Hex;
           rewrite (proj2 (lexp_eqb_eq x x) eq_refl) in Hex; discriminate. }
     subst y.
     pose proof (He x) as Hex; unfold ents in Hex; cbn [filter fst] in Hex; rewrite (proj2 (lexp_eqb_eq x x) eq_refl) in Hex.
     cbn [map snd] in Hex; injection Hex as <- Hex.
-    f_equal; apply IH; [exact H1|exact H2|].
+    f_equal; apply IH; [intros w Hw; apply I1; right; exact Hw|intros w Hw; apply I2; right; exact Hw|exact H1|exact H2|].
     intros w; specialize (He w); unfold ents in *; cbn [filter fst] in He.
     destruct (lexp_eqb x w) eqn:E; [|exact He].
     apply lexp_eqb_eq in E; subst; exact Hex.
@@ -553,14 +578,14 @@ Proof.
       cbn in Hz0; congruence. }
   subst b2; f_equal.
   (* the entries, read label by label *)
-  apply sorted_ents; [exact S1|exact S2|]; intros x.
+  assert (Hl1 : List.incl (map fst l1) L) by (intros y Hy; apply in_map_iff in Hy as [p [<- Hp]]; apply I1L, (I1 p Hp)).
+  assert (Hl2 : List.incl (map fst l2) L) by (intros y Hy; apply in_map_iff in Hy as [p [<- Hp]]; apply I2L, (I2 p Hp)).
+  apply (sorted_ents L); [exact Hd|exact Hl1|exact Hl2|exact S1|exact S2|]; intros x.
   destruct (in_dec lexp_eq_dec x L) as [Hx|Hx].
   2:{ rewrite !ents_nil; [reflexivity| |];
       intros Hin; apply in_map_iff in Hin as [p [<- Hp]]; apply Hx;
       [apply I2L, (I2 p Hp)|apply I1L, (I1 p Hp)]. }
   assert (Hxz : lab x <> z) by (intros E; apply Hz; rewrite <- E; apply in_map, Hx).
-  assert (Hl1 : List.incl (map fst l1) L) by (intros y Hy; apply in_map_iff in Hy as [p [<- Hp]]; apply I1L, (I1 p Hp)).
-  assert (Hl2 : List.incl (map fst l2) L) by (intros y Hy; apply in_map_iff in Hy as [p [<- Hp]]; apply I2L, (I2 p Hp)).
   pose proof (fun i => f_equal (fun m => vget m (lab x) i) Heq) as Hi; cbn beta in Hi.
   setoid_rewrite (vget_eden_lab K z L b1 l1 x _ Hd Hl1 Hx Hxz Hb1) in Hi.
   setoid_rewrite (vget_eden_lab K z L b1 l2 x _ Hd Hl2 Hx Hxz Hb1) in Hi.
@@ -702,3 +727,524 @@ Proof.
 Qed.
 
 End Complete.
+
+(** ** The tactic's lemmas *)
+
+Section Tac.
+
+Context {V : Type} {M : nat}.
+Variables (le : list label) (ve : list (option V)) (ce : list (ctx V)) (xe : list (var M)) (l : list (lexp * lexp)).
+Hypothesis hl : lfacts_ok le l.
+
+Lemma ctx_norm_tac c C : cnorm (order_of l) c = C -> cden le ve ce c = cnden le ve ce C.
+Proof. apply (cnorm_eq le ve ce (order_of l) (order_of_ok le l hl)). Qed.
+
+Lemma ctx_look_tac c v r :
+  clook (order_of l) (cnorm (order_of l) c) (knorm (order_of l) v) = r -> vat (cden le ve ce c) (kden le xe v) = lden' le ve ce xe r.
+Proof. apply (clook_eq le ve ce xe (order_of l) (order_of_ok le l hl)). Qed.
+
+End Tac.
+
+Section Has.
+
+Context {V : Type} {N : nat}.
+Implicit Types (Γ : ctx V) (v : var N) (A B : V).
+
+Lemma has_of_vat Γ v B A : vat Γ v = Some B -> B = A -> has Γ v A.
+Proof. intros H <-; exact H. Qed.
+
+Lemma has_of_vat_none Γ v A : vat Γ v = None -> False -> has Γ v A.
+Proof. intros _ []. Qed.
+
+Lemma has_of_vat_eq Γ Γ' v v' A : vat Γ v = vat Γ' v' -> has Γ' v' A -> has Γ v A.
+Proof. unfold has; intros ->; exact (fun H => H). Qed.
+
+Lemma vat_of_has Γ v B A : vat Γ v = Some B -> has Γ v A -> B = A.
+Proof. unfold has; intros -> H; injection H as ->; reflexivity. Qed.
+
+Lemma vat_of_has_none Γ v A : vat Γ v = None -> has Γ v A -> False.
+Proof. unfold has; intros ->; discriminate. Qed.
+
+Lemma vat_of_has_eq Γ Γ' v v' A : vat Γ v = vat Γ' v' -> has Γ v A -> has Γ' v' A.
+Proof. unfold has; intros ->; exact (fun H => H). Qed.
+
+End Has.
+
+(** ** The tactic
+
+    [ctx_pass] works on the context expressions and look-ups of the goal
+    where contexts are (arguments of propositions, not inside terms):
+    maps are pushed into the entries ([cmap_cons], [ctx_subst_cons], …,
+    fused by [cmap_cmap] and [ctx_subst_comp], [cmap_id] dropped); then
+    each context is put in normal form and each look-up made, all read
+    with one table of labels and one proof of the facts, and rewritten
+    together.  [has_goal] and [has_hyp] take a look-up [has Γ v A] at the
+    top of the goal or of a hypothesis to [B = A], [False], or a look-up in
+    less. *)
+
+From ShiftedNames.Core Require Import Adjustment NamesLaws.
+From Ltac2 Require Import Ltac2.
+From ShiftedNames.Core Require Names.
+Set Default Proof Mode "Classic".
+
+Ltac2 Type ch := { c_cons : constr; c_empty : constr; c_map : constr; c_subst : constr; c_vat : constr;
+                   c_vget : constr; c_has : constr; c_fvar : constr; c_shift : constr; c_option : constr }.
+
+Ltac2 mk_ch () : ch := {
+  c_cons := constr:(@ctx_cons); c_empty := constr:(@ctx_empty); c_map := constr:(@cmap); c_subst := constr:(@ctx_subst);
+  c_vat := constr:(@vat); c_vget := constr:(@vget); c_has := constr:(@has); c_fvar := constr:(@fvar);
+  c_shift := constr:(@vshift_free); c_option := constr:(@option) }.
+
+Ltac2 is_app (f : constr) (h : constr) (a : constr array) (n : int) : bool :=
+  if Constr.equal f h then Int.equal (Array.length a) n else false.
+
+(** [ctx v], its instance written out ([ '(ctx $v) ] would leave it to be
+    found, as a goal). *)
+Ltac2 ctx_ty (v : constr) : constr := '(@vmap (option $v) (@option_vdefault $v)).
+
+Ltac2 rel1 () : constr := Constr.Unsafe.make (Constr.Unsafe.Rel 1).
+
+Ltac2 lam1 (ty : constr) (b : constr) : constr :=
+  Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.unsafe_make None Constr.Binder.Relevant ty) b).
+
+(** [g a], reduced when [g] is a [fun]. *)
+Ltac2 beta (g : constr) (a : constr) : constr :=
+  match Constr.Unsafe.kind g with
+  | Constr.Unsafe.Lambda _ b => Constr.Unsafe.substnl [a] 0 b
+  | _ => Names.app g [a]
+  end.
+
+(** [fun A => f A] as [f]. *)
+Ltac2 eta (ty : constr) (b : constr) : constr :=
+  match Constr.Unsafe.kind b with
+  | Constr.Unsafe.App f a =>
+      let n := Array.length a in
+      let last := Array.get a (Int.sub n 1) in
+      let is_rel1 := match Constr.Unsafe.kind last with Constr.Unsafe.Rel 1 => true | _ => false end in
+      let g := if Int.equal n 1 then f else Constr.Unsafe.make (Constr.Unsafe.App f (Array.sub a 0 (Int.sub n 1))) in
+      if (if is_rel1 then Constr.Unsafe.noccurn 1 g else false) then Constr.Unsafe.liftn (-1) 1 g else lam1 ty b
+  | _ => lam1 ty b
+  end.
+
+Ltac2 eta_fun (g : constr) : constr :=
+  match Constr.Unsafe.kind g with
+  | Constr.Unsafe.Lambda bd b => eta (Constr.Binder.type bd) b
+  | _ => g
+  end.
+
+(** [fun A => g (h A)], reduced. *)
+Ltac2 compose_fun (ty : constr) (g : constr) (h : constr) : constr :=
+  eta ty (beta (Constr.Unsafe.liftn 1 1 g) (beta (Constr.Unsafe.liftn 1 1 h) (rel1 ()))).
+
+Ltac2 is_id_fun (g : constr) : bool :=
+  match Constr.Unsafe.kind g with
+  | Constr.Unsafe.Lambda _ b => match Constr.Unsafe.kind b with Constr.Unsafe.Rel 1 => true | _ => false end
+  | _ => false
+  end.
+
+Ltac2 trans (p : constr option) (q : constr option) : constr option :=
+  match p, q with
+  | None, _ => q
+  | _, None => p
+  | Some p, Some q => Some '(eq_trans $p $q)
+  end.
+
+(** [p : Γ = Γ'] under [k], the rest of the expression around the hole. *)
+Ltac2 congr (k : constr) (p : constr option) : constr option :=
+  match p with None => None | Some p => Some '(f_equal $k $p) end.
+
+(** *** Pushing maps into the entries
+
+    [push c] is [(c', p)], [p : c = c'] when they differ. *)
+Ltac2 rec push (h : ch) (c : constr) : constr * constr option :=
+  let (f, a) := Names.split_app c in
+  if is_app f (h.(c_cons)) a 4 then
+    let (g', p) := push h (Array.get a 1) in
+    match p with
+    | None => (c, None)
+    | Some _ =>
+        let (v, y, x) := (Array.get a 0, Array.get a 2, Array.get a 3) in
+        let ty := Constr.type c in
+        (Names.app f [v; g'; y; x], congr (lam1 ty (Names.app f [v; rel1 (); y; x])) p)
+    end
+  else if is_app f (h.(c_map)) a 4 then
+    let (v, w, g, gam) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
+    let (g', p) := push h gam in
+    let (r, q) := mapc h v w g g' in
+    let ty := Constr.type gam in
+    (r, trans (congr (lam1 ty (Names.app f [v; w; g; rel1 ()])) p) q)
+  else if is_app f (h.(c_subst)) a 7 then
+    let gam := Array.get a 6 in
+    let (g', p) := push h gam in
+    let (r, q) := substc h f a g' in
+    let ty := Constr.type gam in
+    let k := lam1 ty (Names.app f (List.append (List.firstn 6 (Array.to_list a)) [rel1 ()])) in
+    (r, trans (congr k p) q)
+  else (c, None)
+
+(** [cmap g c], [c] pushed. *)
+with mapc (h : ch) (v : constr) (w : constr) (g : constr) (c : constr) : constr * constr option :=
+  let (f, a) := Names.split_app c in
+  if is_app f (h.(c_cons)) a 4 then
+    let (c0, y, x) := (Array.get a 1, Array.get a 2, Array.get a 3) in
+    let (r0, q0) := mapc h v w g c0 in
+    let tw := (ctx_ty w) in
+    let gx := beta g x in
+    (Names.app f [w; r0; y; gx],
+     trans (Some '(cmap_cons $g $c0 $y $x)) (congr (lam1 tw (Names.app f [w; rel1 (); y; gx])) q0))
+  else if is_app f (h.(c_empty)) a 1 then (Names.app f [w], Some '(cmap_empty (V := $v) $g))
+  else if is_app f (h.(c_map)) a 4 then
+    let (u, h0, d) := (Array.get a 0, Array.get a 2, Array.get a 3) in
+    let k := compose_fun u g h0 in
+    let p := '(cmap_cmap $h0 $g $d) in
+    if is_id_fun k then (d, Some '(eq_trans $p (cmap_id $d)))
+    else (Names.app (h.(c_map)) [u; w; k; d], Some p)
+  else if is_app f (h.(c_subst)) a 7 then
+    let (d, rho) := (Array.get a 6, Array.get a 5) in
+    let h0 := '(subst $rho) in
+    let un := lazy_match! Constr.type h0 with ?u -> _ => u end in
+    let k := compose_fun un g h0 in
+    let p := '(cmap_cmap $h0 $g $d) in
+    if is_id_fun k then (d, Some '(eq_trans $p (cmap_id $d)))
+    else (Names.app (h.(c_map)) [un; w; k; d], Some p)
+  else if is_id_fun g then (c, Some '(cmap_id $c))
+  else (Names.app (h.(c_map)) [v; w; eta_fun g; c], None)
+
+(** [c {{ ρ }}], [c] pushed; [f a] the substitution as written. *)
+with substc (h : ch) (f0 : constr) (a0 : constr array) (c : constr) : constr * constr option :=
+  let rho := Array.get a0 5 in
+  let at_ c' := Names.app f0 (List.append (List.firstn 6 (Array.to_list a0)) [c']) in
+  let (f, a) := Names.split_app c in
+  if is_app f (h.(c_cons)) a 4 then
+    let (c1, y, x) := (Array.get a 1, Array.get a 2, Array.get a 3) in
+    let (r1, q1) := substc h f0 a0 c1 in
+    let sx := '(subst $rho $x) in
+    let w := Constr.type sx in
+    (Names.app f [w; r1; y; sx],
+     trans (Some '(ctx_subst_cons $rho $c1 $y $x)) (congr (lam1 (ctx_ty w) (Names.app f [w; rel1 (); y; sx])) q1))
+  else if is_app f (h.(c_empty)) a 1 then
+    let w := Constr.type '(subst $rho) in
+    let wn := lazy_match! w with _ -> ?w => w end in
+    (Names.app f [wn], Some '(ctx_subst_empty $rho))
+  else if is_app f (h.(c_subst)) a 7 then
+    let (tau, d) := (Array.get a 5, Array.get a 6) in
+    let r := '(ctx_subst (compose $rho $tau) $d) in
+    (r, Some '(ctx_subst_comp $rho $tau $d))
+  else if is_app f (h.(c_map)) a 4 then
+    let (u, h0, d) := (Array.get a 0, Array.get a 2, Array.get a 3) in
+    let g := '(subst $rho) in
+    let k := compose_fun u g h0 in
+    let w := lazy_match! Constr.type g with _ -> ?w => w end in
+    (Names.app (h.(c_map)) [u; w; k; d], Some '(cmap_cmap $h0 $g $d))
+  else (at_ c, None).
+
+(** *** Reading the goal *)
+
+(** A context expression or look-up of the goal: as written, with its
+    context pushed ([pctx], [ppf]), and the tables of its atoms. *)
+Ltac2 Type cand := {
+  orig : constr; look : int;                    (* 0: a context; 1: [vat]; 2: [vget] *)
+  oargs : constr array; vty : constr; pctx : constr; ppf : constr option;
+  vt : Names.tbl; ct : Names.tbl; xt : Names.tbl; mutable ce : constr; mutable ke : constr }.
+
+Ltac2 lets_of () : ident FSet.t :=
+  List.fold_left (fun acc (id, b, _) => match b with Some _ => FSet.add id acc | None => acc end)
+    (FSet.empty FSet.Tags.ident_tag) (Control.hyps ()).
+
+Ltac2 rec reify_c (h : ch) (s : Names.st) (ls : ident FSet.t) (k : cand) (c : constr) : constr :=
+  let (f, a) := Names.split_app c in
+  if is_app f (h.(c_cons)) a 4 then
+    Names.app constr:(CCons) [reify_c h s ls k (Array.get a 1); Names.reify_lab s (Array.get a 2);
+                              Names.n_lit (Names.tbl_add ls (k.(vt)) (Array.get a 3))]
+  else if is_app f (h.(c_empty)) a 1 then constr:(CEmpty)
+  else Names.app constr:(CAtom) [Names.n_lit (Names.tbl_add ls (k.(ct)) c)].
+
+Ltac2 rec reify_k (h : ch) (s : Names.st) (ls : ident FSet.t) (k : cand) (v : constr) : constr :=
+  let (f, a) := Names.split_app v in
+  if (if is_app f (h.(c_fvar)) a 3 then Names.is_nat_lit (Array.get a 2) else false) then
+    Names.app constr:(KF) [Names.reify_lab s (Array.get a 1); Names.n_lit (Names.int_of_nat (Array.get a 2))]
+  else if is_app f (h.(c_shift)) a 3 then
+    Names.app constr:(KS) [Names.reify_lab s (Array.get a 1); reify_k h s ls k (Array.get a 2)]
+  else Names.app constr:(KA) [Names.n_lit (Names.tbl_add ls (k.(xt)) v)].
+
+(** The number of entries over the base. *)
+Ltac2 rec entries (h : ch) (c : constr) : int :=
+  let (f, a) := Names.split_app c in
+  if is_app f (h.(c_cons)) a 4 then Int.add 1 (entries h (Array.get a 1)) else 0.
+
+(** *** Reading results back *)
+
+Ltac2 rb_lab (labs : constr array) (x : constr) : constr :=
+  let (f, a) := Names.split_app x in
+  if Constr.equal f constr:(LCon) then Array.get a 0
+  else if Constr.equal f constr:(LAtom) then Array.get labs (Names.int_of_n (Array.get a 0))
+  else constr:(EmptyString).
+
+Ltac2 rec list_items (l : constr) : constr list :=
+  let (f, a) := Names.split_app l in
+  if Constr.equal f constr:(@cons) then Array.get a 1 :: list_items (Array.get a 2) else [].
+
+Ltac2 snd2 (p : constr) : constr * constr := let (_, a) := Names.split_app p in (Array.get a 2, Array.get a 3).
+
+Ltac2 item (t : Names.tbl) (n : constr) : constr := List.nth (List.rev (t.(Names.items))) (Names.int_of_n n).
+
+Ltac2 rb_cnf (h : ch) (labs : constr array) (k : cand) (cn : constr) : constr :=
+  let (b, l) := snd2 cn in
+  let (bf, ba) := Names.split_app b in
+  let base := if Constr.equal bf constr:(@Some) then item (k.(ct)) (Array.get ba 1) else Names.app (h.(c_empty)) [k.(vty)] in
+  List.fold_right (fun p acc => let (x, a) := snd2 p in
+                     Names.app (h.(c_cons)) [k.(vty); acc; rb_lab labs x; item (k.(vt)) a]) (list_items l) base.
+
+Ltac2 rb_knf (h : ch) (labs : constr array) (k : cand) (m : constr) (kn : constr) : constr :=
+  let (ks, core) := snd2 kn in
+  let (cf, ca) := Names.split_app core in
+  let base := if Constr.equal cf constr:(KFc) then Names.app (h.(c_fvar)) [m; rb_lab labs (Array.get ca 0); Array.get ca 1]
+              else item (k.(xt)) (Array.get ca 0) in
+  List.fold_right (fun y acc => Names.app (h.(c_shift)) [m; rb_lab labs y; acc]) (list_items ks) base.
+
+(** A look-up's result; [a] the arguments of the look-up as written. *)
+Ltac2 rb_lres (h : ch) (labs : constr array) (k : cand) (r : constr) : constr :=
+  let (f, a) := Names.split_app r in
+  let oa := k.(oargs) in
+  if Constr.equal f constr:(RSome) then Names.app constr:(@Some) [k.(vty); item (k.(vt)) (Array.get a 0)]
+  else if Constr.equal f constr:(RNone) then Names.app constr:(@None) [k.(vty)]
+  else
+    let (c, kn) := (Array.get a 0, Array.get a 1) in
+    let g := rb_cnf h labs k c in
+    let (ks, core) := snd2 kn in
+    let (cf, ca) := Names.split_app core in
+    if (if Int.equal (k.(look)) 2 then (if Constr.equal cf constr:(KFc) then Int.equal (List.length (list_items ks)) 0 else false) else false)
+    then Names.app (h.(c_vget)) [Array.get oa 0; Array.get oa 1; g; rb_lab labs (Array.get ca 0); Array.get ca 1]
+    else
+      let m := if Int.equal (k.(look)) 2 then constr:(0) else Array.get oa 2 in
+      Names.app (h.(c_vat)) [Array.get oa 0; Array.get oa 1; m; g; rb_knf h labs k m kn].
+
+(** *** Candidates *)
+
+Ltac2 cast (p : constr) (ty : constr) : constr := Constr.Unsafe.make (Constr.Unsafe.Cast p Constr.Cast.default ty).
+
+Ltac2 eq_ty (ty : constr) (x : constr) (y : constr) : constr := Names.app constr:(@eq) [ty; x; y].
+
+(** The [V] of [ctx V]. *)
+Ltac2 val_ty (h : ch) (cty : constr) : constr option :=
+  let (_, a) := Names.split_app cty in
+  if Int.equal (Array.length a) 0 then None else
+  let (f, b) := Names.split_app (Array.get a 0) in
+  if is_app f (h.(c_option)) b 1 then Some (Array.get b 0) else None.
+
+Ltac2 new_cand (x : constr) (look : int) (oa : constr array) (vty : constr) (c : constr) (p : constr option) : cand :=
+  { orig := x; look := look; oargs := oa; vty := vty; pctx := c; ppf := p;
+    vt := Names.new_tbl (); ct := Names.new_tbl (); xt := Names.new_tbl (); ce := constr:(I); ke := constr:(I) }.
+
+Ltac2 rec has_shift (h : ch) (v : constr) : bool :=
+  let (f, a) := Names.split_app v in if is_app f (h.(c_shift)) a 3 then true else false.
+
+(** [x] as a candidate: a context with maps to push or entries to sort, or
+    a look-up past an entry or a shift. *)
+Ltac2 cand_of (h : ch) (x : constr) : cand option :=
+  let (f, a) := Names.split_app x in
+  if (if is_app f (h.(c_cons)) a 4 then true else if is_app f (h.(c_map)) a 4 then true else is_app f (h.(c_subst)) a 7) then
+    let (c, p) := push h x in
+    let n := entries h c in
+    match p with
+    | None => if Int.lt n 2 then None else
+              match val_ty h (Constr.type x) with Some v => Some (new_cand x 0 a v c p) | None => None end
+    | Some _ => match val_ty h (Constr.type x) with Some v => Some (new_cand x 0 a v c p) | None => None end
+    end
+  else if (if is_app f (h.(c_vat)) a 5 then true else is_app f (h.(c_vget)) a 5) then
+    let look := if Constr.equal f (h.(c_vat)) then 1 else 2 in
+    let (df, da) := Names.split_app (Array.get a 0) in
+    if is_app df (h.(c_option)) da 1 then
+      let g := Array.get a (if Int.equal look 1 then 3 else 2) in
+      let (c, p) := push h g in
+      let worth := match p with Some _ => true | None =>
+                     if Int.lt 0 (entries h c) then true else if Int.equal look 1 then has_shift h (Array.get a 4) else false end in
+      if worth then Some (new_cand x look a (Array.get da 0) c p) else None
+    else None
+  else None.
+
+(** The candidates where contexts are: arguments of propositions, along
+    connectives, quantifiers and implications, not inside terms. *)
+Ltac2 collect (h : ch) (g : constr) : cand list :=
+  let acc := { contents := [] } in
+  let add k := if List.exist (fun k' => Constr.equal (k'.(orig)) (k.(orig))) (acc.(contents)) then ()
+               else acc.(contents) := k :: acc.(contents) in
+  let rec if_prop x :=
+    (* a defined or assumed proposition ([crel …], [P Γ]): by its type, when closed *)
+    if Constr.Unsafe.is_closed x then (if Constr.equal (Constr.type x) constr:(Prop) then prop x else ()) else ()
+  with prop c :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.Prod bd b => prop (Constr.Binder.type bd); prop b
+    | Constr.Unsafe.Lambda _ b => prop b
+    | Constr.Unsafe.App _ a => Array.iter arg a
+    | _ => ()
+    end
+  with arg x :=
+    match (if Constr.Unsafe.is_closed x then cand_of h x else None) with
+    | Some k => add k
+    | None =>
+        match Constr.Unsafe.kind x with
+        | Constr.Unsafe.Prod _ _ => prop x
+        | Constr.Unsafe.Lambda _ _ => prop x
+        | Constr.Unsafe.App f _ =>
+            (match Constr.Unsafe.kind f with
+             | Constr.Unsafe.Ind _ _ => prop x
+             | Constr.Unsafe.Constant _ _ => if_prop x
+             | Constr.Unsafe.Var _ => if_prop x
+             | _ => ()
+             end)
+        | _ => ()
+        end
+    end in
+  prop g;
+  List.rev (acc.(contents)).
+
+(** *** Normalising *)
+
+Ltac2 Type tenv := { t_labs : constr array; t_le : constr; t_l : constr; t_hl : constr }.
+
+Ltac2 finish (s : Names.st) : tenv :=
+  let fs := Names.collect_facts s in
+  let labs := List.rev ((s.(Names.labs)).(Names.items)) in
+  let le := Names.list_of constr:(label) labs in
+  let lty := constr:((lexp * lexp)%type) in
+  let pair := constr:(@pair lexp lexp) in
+  let l := Names.list_of lty (List.map (fun (x, y, _) => Names.app pair [x; y]) fs) in
+  let pr := '(fun pr : lexp * lexp => let '(x, y) := pr in olabel_lt (lden $le x) (lden $le y)) in
+  let hl := Names.forall_proof lty pr (List.map (fun (x, y, _) => Names.app pair [x; y]) fs) (List.map (fun (_, _, id) => Control.hyp id) fs) in
+  { t_labs := Array.of_list labs; t_le := le; t_l := l; t_hl := hl }.
+
+Ltac2 reify (h : ch) (s : Names.st) (ls : ident FSet.t) (k : cand) : unit :=
+  let n := entries h (k.(pctx)) in
+  (if Bool.and (Int.equal (k.(look)) 0) (Int.lt n 2) then () else k.(ce) := reify_c h s ls k (k.(pctx)));
+  let oa := k.(oargs) in
+  if Int.equal (k.(look)) 1 then k.(ke) := reify_k h s ls k (Array.get oa 4)
+  else if Int.equal (k.(look)) 2 then
+    k.(ke) := reify_k h s ls k (Names.app (h.(c_fvar)) [constr:(0); Array.get oa 3; Array.get oa 4])
+  else ().
+
+Ltac2 items_of (t : Names.tbl) : constr list := List.rev (t.(Names.items)).
+
+(** [(x, y, p)], [p : x = y], when [x] changes. *)
+Ltac2 norm_one (h : ch) (e : tenv) (k : cand) : (constr * constr * constr) option :=
+  let (le, l, hl, labs) := (e.(t_le), e.(t_l), e.(t_hl), e.(t_labs)) in
+  let v := k.(vty) in
+  let x := k.(orig) in
+  let ve () := Names.list_of '(option $v) (List.map (fun a => Names.app constr:(@Some) [v; a]) (items_of (k.(vt)))) in
+  let cel () := Names.list_of (ctx_ty v) (items_of (k.(ct))) in
+  if Int.equal (k.(look)) 0 then
+    let cty := Constr.type x in
+    if Int.lt (entries h (k.(pctx))) 2 then
+      match k.(ppf) with Some p => Some (x, k.(pctx), cast p (eq_ty cty x (k.(pctx)))) | None => None end
+    else
+      let c := k.(ce) in
+      let call := '(cnorm (order_of $l) $c) in
+      let cn := Std.eval_vm None call in
+      let rhs := rb_cnf h labs k cn in
+      if Constr.equal rhs x then None else
+      let pf := Names.vm_eq constr:(cnf) call cn in
+      let (ve, cel) := (ve (), cel ()) in
+      let p2 := cast '(ctx_norm_tac $le $ve $cel $l $hl $c $cn $pf) (eq_ty cty (k.(pctx)) rhs) in
+      match trans (k.(ppf)) (Some p2) with Some p => Some (x, rhs, cast p (eq_ty cty x rhs)) | None => None end
+  else
+    let oa := k.(oargs) in
+    let (d, c, kk) := (Array.get oa 0, k.(ce), k.(ke)) in
+    let m := if Int.equal (k.(look)) 1 then Array.get oa 2 else constr:(0) in
+    let call := '(clook (order_of $l) (cnorm (order_of $l) $c) (knorm (order_of $l) $kk)) in
+    let r := Std.eval_vm None call in
+    let rhs := rb_lres h labs k r in
+    if Constr.equal rhs x then None else
+    let pf := Names.vm_eq constr:(lres) call r in
+    let (ve, cel) := (ve (), cel ()) in
+    let xel := Names.list_of '(var $m) (items_of (k.(xt))) in
+    let at_ g := if Int.equal (k.(look)) 1 then Names.app (h.(c_vat)) [d; Array.get oa 1; m; g; Array.get oa 4]
+                 else Names.app (h.(c_vget)) [d; Array.get oa 1; g; Array.get oa 3; Array.get oa 4] in
+    let p2 := cast '(ctx_look_tac (M := $m) $le $ve $cel $xel $l $hl $c $kk $r $pf) (eq_ty d (at_ (k.(pctx))) rhs) in
+    let cty := Constr.type (k.(pctx)) in
+    let p1 := congr (lam1 cty (at_ (rel1 ()))) (k.(ppf)) in
+    match trans p1 (Some p2) with Some p => Some (x, rhs, cast p (eq_ty d x rhs)) | None => None end.
+
+(** The pass: whether the goal had contexts. *)
+Ltac2 ctx_pass () : bool :=
+  let h := mk_ch () in
+  let cs := collect h (Control.goal ()) in
+  match cs with
+  | [] => false
+  | _ =>
+      let s := Names.new_st () in
+      let ls := lets_of () in
+      List.iter (reify h s ls) cs;
+      let e := finish s in
+      let eqs := List.fold_right (fun k acc => match norm_one h e k with Some q => q :: acc | None => acc end) cs [] in
+      Names.rewrite_many eqs;
+      true
+  end.
+
+(** *** Look-ups at the top *)
+
+(** The look-up [vat g x] normalised: its result and proof. *)
+Ltac2 look_at (d : constr) (inst : constr) (n : constr) (g : constr) (x : constr) : (constr * constr) option :=
+  let h := mk_ch () in
+  let t := Names.app (h.(c_vat)) [d; inst; n; g; x] in
+  let (df, da) := Names.split_app d in
+  if is_app df (h.(c_option)) da 1 then
+    let (c, p) := push h g in
+    let k := new_cand t 1 [|d; inst; n; g; x|] (Array.get da 0) c p in
+    let s := Names.new_st () in
+    reify h s (lets_of ()) k;
+    let e := finish s in
+    match norm_one h e k with Some (_, r, pf) => Some (r, pf) | None => None end
+  else None.
+
+Ltac2 has_goal () : unit :=
+  lazy_match! goal with
+  | [ |- @has ?v ?n ?g ?x ?a ] =>
+      let d := '(option $v) in
+      let inst := '(@option_vdefault $v) in
+      match look_at d inst n g x with
+      | Some (r, pf) =>
+          let h := mk_ch () in
+          let (f, ra) := Names.split_app r in
+          if Constr.equal f constr:(@Some) then
+            let b := Array.get ra 1 in
+            refine '(has_of_vat $g $x $b $a $pf _);
+            (if Constr.equal b a then Control.enter (fun () => exact eq_refl) else ())
+          else if Constr.equal f constr:(@None) then refine '(has_of_vat_none $g $x $a $pf _)
+          else
+            let (_, va) := Names.split_app r in
+            if is_app f (h.(c_vat)) va 5 then
+              let (g', x') := (Array.get va 3, Array.get va 4) in
+              refine '(has_of_vat_eq $g $g' $x $x' $a $pf _)
+            else ()
+      | None => ()
+      end
+  | [ |- _ ] => ()
+  end.
+
+Ltac2 has_hyp (id : ident) : unit :=
+  let hy := Control.hyp id in
+  lazy_match! Constr.type hy with
+  | @has ?v ?n ?g ?x ?a =>
+      let d := '(option $v) in
+      let inst := '(@option_vdefault $v) in
+      match look_at d inst n g x with
+      | Some (r, pf) =>
+          let h := mk_ch () in
+          let (f, ra) := Names.split_app r in
+          let replace q :=
+            let id' := Fresh.in_goal id in
+            Std.assert (Std.AssertValue id' q);
+            Std.clear [id]; Std.rename [(id', id)] in
+          if Constr.equal f constr:(@Some) then
+            let b := Array.get ra 1 in replace '(vat_of_has $g $x $b $a $pf $hy)
+          else if Constr.equal f constr:(@None) then exact (False_ind _ (vat_of_has_none $g $x $a $pf $hy))
+          else
+            let (_, va) := Names.split_app r in
+            if is_app f (h.(c_vat)) va 5 then
+              let (g', x') := (Array.get va 3, Array.get va 4) in
+              replace '(vat_of_has_eq $g $g' $x $x' $a $pf $hy)
+            else ()
+      | None => ()
+      end
+  | _ => ()
+  end.
