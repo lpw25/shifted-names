@@ -416,8 +416,8 @@ Ltac2 rn_heads () : rn_heads :=
 (** [Γ] and [v] a renamed context and a variable sent by the same
     renaming: the values' type, the renaming, the context and the
     variable. *)
-Ltac2 rn_crename (h : rn_heads) (g : constr) (v : constr) : (constr * constr * constr * constr) option :=
-  match Constr.Unsafe.kind g, Constr.Unsafe.kind v with
+Ltac2 rn_crename (h : rn_heads) (view : constr -> constr) (g : constr) (v : constr) : (constr * constr * constr * constr) option :=
+  match Constr.Unsafe.kind (view g), Constr.Unsafe.kind (view v) with
   | Constr.Unsafe.App fg ag, Constr.Unsafe.App fv av =>
       if Constr.equal fg (h.(h_crename)) then
         if Constr.equal fv (h.(h_rn_var)) then
@@ -434,15 +434,16 @@ Ltac2 rn_crename (h : rn_heads) (g : constr) (v : constr) : (constr * constr * c
 
 (** The equation for [f a], when it is an application of a renaming that
     [names] reads.  An operation's equation takes its arguments, after
-    the family for [to_adj]; [rename]'s and [rename_on]'s take theirs. *)
-Ltac2 rn_eqn (h : rn_heads) (f : constr) (a : constr array) : constr option :=
+    the family for [to_adj]; [rename]'s and [rename_on]'s take theirs.
+    [view] shows what a shared node ([rn_share]) stands for. *)
+Ltac2 rn_eqn (h : rn_heads) (view : constr -> constr) (f : constr) (a : constr array) : constr option :=
   let n := Array.length a in
   if Constr.equal f (h.(h_rename)) then (if Int.equal n 7 then Some (rn_app constr:(@rename_def) a) else None)
   else if Constr.equal f (h.(h_rename_on)) then (if Int.equal n 9 then Some (rn_app constr:(@rename_on_def) a) else None)
   else if Constr.equal f (h.(h_has)) then
     (* [@has V 0 (crename r Γ) (rn_var r v) A] *)
     (if Int.equal n 5 then
-       match rn_crename h (Array.get a 2) (Array.get a 3) with
+       match rn_crename h view (Array.get a 2) (Array.get a 3) with
        | Some (tV, r, g, v) => Some (rn_app constr:(@has_crename_eq) (Array.of_list [tV; r; g; v; Array.get a 4]))
        | None => None
        end
@@ -450,14 +451,14 @@ Ltac2 rn_eqn (h : rn_heads) (f : constr) (a : constr array) : constr option :=
   else if Constr.equal f (h.(h_vat)) then
     (* [@vat (option V) _ 0 (crename r Γ) (rn_var r v)] *)
     (if Int.equal n 5 then
-       match rn_crename h (Array.get a 3) (Array.get a 4) with
+       match rn_crename h view (Array.get a 3) (Array.get a 4) with
        | Some (tV, r, g, v) => Some (rn_app constr:(@vat_crename) (Array.of_list [tV; r; g; v]))
        | None => None
        end
      else None)
   else
     let op (r : constr) (pick : constr * constr * constr -> constr) (pre : constr array) :=
-      match Constr.Unsafe.kind r with
+      match Constr.Unsafe.kind (view r) with
       | Constr.Unsafe.App g b =>
           match List.find_opt (fun (o, _, _) => Constr.equal o g) (h.(h_ops)) with
           | Some o => Some (rn_app (pick o) (Array.append pre b))
@@ -477,7 +478,7 @@ Ltac2 rn_find (h : rn_heads) (skip : constr list) (g : constr) : (constr * const
     match Constr.Unsafe.kind c with
     | Constr.Unsafe.App f a =>
         let here :=
-          match rn_eqn h f a with
+          match rn_eqn h (fun c => c) f a with
           | Some e =>
               if Constr.Unsafe.is_closed c then
                 (if List.exist (fun s => Constr.equal s c) skip then None else Some (c, e))
@@ -533,9 +534,254 @@ Ltac2 rn_rewrite (c : constr) (e : constr) : unit :=
   let g' := Constr.Unsafe.substnl [d] 0 body in
   refine open_constr:(@eq_rect_r $ty $d $p (_ : $g') $c $e).
 
+(** The type of [f a₀ … aₖ₋₁] (all of [a] when [k] is its length), from
+    [f]'s type with the arguments put for its products: [Constr.type]
+    would check the arguments again, at each level of a nested term.
+    [None] when [f]'s type is not products as far as that. *)
+Ltac2 rn_type_at (f : constr) (a : constr array) (k : int) : constr option :=
+  let rec peel t i :=
+    if Int.equal i k then Some t else
+    match Constr.Unsafe.kind t with
+    | Constr.Unsafe.Prod _ b => peel b (Int.add i 1)
+    | _ => None
+    end in
+  match peel (Constr.type f) 0 with
+  | Some b => Some (Constr.Unsafe.substnl (List.rev (Array.to_list (Array.sub a 0 k))) 0 b)
+  | None => None
+  end.
+
+(** ** Sharing
+
+    A nested renaming is made from the outside in ([rn_norm]); each
+    step's proof names the terms it relates, and those hold the levels
+    below.  Written out, the proof would be quadratic in the nesting.  So
+    every node the steps name is shared: a fresh variable standing for
+    the node with its arguments shared in turn, and the proof is a [let]
+    for each, in order, around the steps.  Subterms with nothing to
+    rewrite are kept as they are. *)
+Ltac2 Type rn_share := { sh_base : string; sh_hyps : ident FSet.t; mutable sh_vals : (ident, constr) FMap.t;
+                         mutable sh_defs : (ident * constr * constr) list; mutable sh_n : int;
+                         mutable sh_exp : (ident, constr) FMap.t; mutable sh_univ : constr list; sh_lits : inductive list }.
+
+Ltac2 rn_share_new () : rn_share :=
+  let hyps := List.fold_left (fun acc (x, _, _) => FSet.add x acc) (FSet.empty FSet.Tags.ident_tag) (Control.hyps ()) in
+  { sh_base := Ident.to_string (Fresh.fresh (Fresh.Free.of_goal ()) @rn_s); sh_hyps := hyps; sh_vals := FMap.empty FSet.Tags.ident_tag; sh_defs := []; sh_n := 0;
+    sh_exp := FMap.empty FSet.Tags.ident_tag; sh_univ := []; sh_lits := Names.lit_inds () }.
+
+(** What a shared variable stands for (one level). *)
+Ltac2 rn_view (st : rn_share) (c : constr) : constr :=
+  match Constr.Unsafe.kind c with
+  | Constr.Unsafe.Var x => match FMap.find_opt x (st.(sh_vals)) with Some v => v | None => c end
+  | _ => c
+  end.
+
+(** [c] with its shared variables put back. *)
+Ltac2 rec rn_expand (st : rn_share) (c : constr) : constr :=
+  match Constr.Unsafe.kind c with
+  | Constr.Unsafe.Var x =>
+      match FMap.find_opt x (st.(sh_exp)) with
+      | Some v => v
+      | None =>
+          match FMap.find_opt x (st.(sh_vals)) with
+          | Some v => let v := rn_expand st v in st.(sh_exp) := FMap.add x v (st.(sh_exp)); v
+          | None => c
+          end
+      end
+  | Constr.Unsafe.App f a => if Names.is_lit (st.(sh_lits)) c then c else rn_app f (Array.map (rn_expand st) a)
+  | _ => Constr.Unsafe.map (rn_expand st) c
+  end.
+
+(** The type of [c], whose arguments may be shared variables. *)
+Ltac2 rn_type (st : rn_share) (c : constr) : constr :=
+  match Constr.Unsafe.kind (rn_view st c) with
+  | Constr.Unsafe.App f a =>
+      match rn_type_at f a (Array.length a) with
+      | Some t => t
+      | None => Constr.type (rn_expand st c)
+      end
+  | _ => Constr.type (rn_expand st c)
+  end.
+
+(** [k] ([eq_trans] or [f_equal]), its universe constraints at the
+    types [ts] added, by elaborating it at them (once for each). *)
+Ltac2 rn_univ (st : rn_share) (k : constr) (ts : constr list) : constr :=
+  let ts := List.map (rn_expand st) ts in
+  let key := rn_app k (Array.of_list ts) in
+  (if List.exist (Constr.equal key) (st.(sh_univ)) then () else
+   (match ts with
+    | [t] => let _ := open_constr:(@eq_trans $t) in ()
+    | [a; b] => let _ := open_constr:(@f_equal $a $b) in ()
+    | _ => ()
+    end;
+    st.(sh_univ) := key :: st.(sh_univ)));
+  k.
+
+(** The type of the [i]-th argument of [f a]. *)
+Ltac2 rn_arg_type (st : rn_share) (f : constr) (a : constr array) (i : int) : constr :=
+  match rn_type_at f a i with
+  | Some t => match Constr.Unsafe.kind t with
+              | Constr.Unsafe.Prod bd _ => Constr.Binder.type bd
+              | _ => rn_type st (Array.get a i)
+              end
+  | None => rn_type st (Array.get a i)
+  end.
+
+(** The node [c] shared: a fresh variable for it. *)
+Ltac2 rn_bind (st : rn_share) (c : constr) : constr :=
+  let ty := rn_type st c in
+  (* [base_k], for the first [k] not a hypothesis *)
+  let rec name k :=
+    let x := match Ident.of_string (String.concat "_" [st.(sh_base); Message.to_string (Message.of_int k)]) with
+             | Some x => x | None => Control.throw Not_found end in
+    if FSet.mem x (st.(sh_hyps)) then name (Int.add k 1) else (x, k) in
+  let (x, k) := name (st.(sh_n)) in
+  st.(sh_n) := k;
+  st.(sh_vals) := FMap.add x c (st.(sh_vals));
+  st.(sh_defs) := (x, c, ty) :: st.(sh_defs);
+  st.(sh_n) := Int.add (st.(sh_n)) 1;
+  Constr.Unsafe.make (Constr.Unsafe.Var x).
+
+(** [c] with each application whose head [names] reads (renamings and
+    their operations among them), and those above one, shared; the rest
+    kept.  Binders are not entered. *)
+Ltac2 rec rn_hc (st : rn_share) (h : rn_heads) (li : inductive list) (c : constr) : constr * bool :=
+  if Names.is_lit li c then (c, false) else
+  match Constr.Unsafe.kind c with
+  | Constr.Unsafe.Var x => (c, match FMap.find_opt x (st.(sh_vals)) with Some _ => true | None => false end)
+  | Constr.Unsafe.App f a =>
+      let any := { contents := false } in
+      let a' := Array.map (fun x => let (y, b) := rn_hc st h li x in (if b then any.(contents) := true else ()); y) a in
+      let mine := if List.exist (Constr.equal f)
+                       [h.(h_rename); h.(h_rename_on); h.(h_rn_adj); h.(h_to_adj); h.(h_has); h.(h_vat); h.(h_crename); h.(h_rn_var)]
+                  then true else List.exist (fun (o, _, _) => Constr.equal o f) (h.(h_ops)) in
+      if if any.(contents) then true else mine then (rn_bind st (rn_app f a'), true) else (c, false)
+  | _ => (c, false)
+  end.
+
+(** The [let]s around [p], the shared variables made de Bruijn indices. *)
+Ltac2 rn_close (st : rn_share) (p : constr) : constr :=
+  let defs := Array.of_list (List.rev (st.(sh_defs))) in
+  let m := Array.length defs in
+  let pos := { contents := FMap.empty FSet.Tags.ident_tag } in
+  Array.iteri (fun j (x, _, _) => pos.(contents) := FMap.add x j (pos.(contents))) defs;
+  (* in scope: definitions [0 .. i-1] *)
+  let rec cl i d c :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.Var x =>
+        match FMap.find_opt x (pos.(contents)) with
+        | Some j => Constr.Unsafe.make (Constr.Unsafe.Rel (Int.add (Int.sub i j) d))
+        | None => c
+        end
+    | _ => if Names.is_lit (st.(sh_lits)) c then c else Constr.Unsafe.map_with_binders (fun d _ => Int.add d 1) (cl i) d c
+    end in
+  let rec wrap i :=
+    if Int.equal i m then cl m 0 p else
+    let (x, v, ty) := Array.get defs i in
+    Constr.Unsafe.make (Constr.Unsafe.LetIn (Constr.Binder.make (Some x) (cl i 0 ty)) (cl i 0 v) (wrap (Int.add i 1))) in
+  wrap 0.
+
+(** [c] (a shared variable, or a node of them) with its equations made
+    from the outside in: the result, shared, and unless it is [c] a proof
+    of [c = result] naming shared variables.  An equation's right side
+    holds the arguments of its left side once each ([to_adj r],
+    [rn_adj r], [subst a t]), so each node is visited once.  Changed
+    arguments are put back by [f_equal]; binders are not entered (the
+    loop below takes what is left there).  [f_equal] and [eq_trans] are
+    elaborated at their types, once per type, for the universe
+    constraints those bring. *)
+Ltac2 rec rn_norm (st : rn_share) (h : rn_heads) (li : inductive list) (c : constr) : constr * constr option :=
+  let c0 := rn_view st c in
+  if Names.is_lit li c0 then (c, None) else
+  match Constr.Unsafe.kind c0 with
+  | Constr.Unsafe.App f a =>
+      match rn_eqn h (rn_view st) f a with
+      | Some e =>
+          match Constr.Unsafe.kind (rn_type st e) with
+          | Constr.Unsafe.App _ ea =>
+              let ty := Array.get ea 0 in
+              let (r, _) := rn_hc st h li (Array.get ea 2) in
+              let (d, q) := rn_norm st h li r in
+              (d, Some (match q with
+                        | None => e
+                        | Some q => rn_app (rn_univ st constr:(@eq_trans) [ty]) (Array.of_list [ty; c; r; d; e; q])
+                        end))
+          | _ => (c, None)
+          end
+      | None =>
+          let n := Array.length a in
+          let a' := Array.copy a in
+          let pf := { contents := None } in
+          let cur := { contents := c } in
+          let tyc := { contents := None } in
+          let rec args i :=
+            if Int.equal i n then () else
+            let ai := Array.get a i in
+            let (ai', p) := rn_norm st h li ai in
+            (match p with
+             | None => ()
+             | Some p =>
+                 let tB := match tyc.(contents) with Some t => t | None => let t := rn_type st c in tyc.(contents) := Some t; t end in
+                 let tA := rn_arg_type st f a i in
+                 let body := Array.copy a' in
+                 Array.set body i (Constr.Unsafe.make (Constr.Unsafe.Rel 1));
+                 let fn := Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make None tA) (rn_app f body)) in
+                 Array.set a' i ai';
+                 let next := rn_app f (Array.copy a') in
+                 let step := rn_app (rn_univ st constr:(@f_equal) [tA; tB]) (Array.of_list [tA; tB; fn; ai; ai'; p]) in
+                 pf.(contents) := Some (match pf.(contents) with
+                                        | None => step
+                                        | Some q => rn_app (rn_univ st constr:(@eq_trans) [tB]) (Array.of_list [tB; c; cur.(contents); next; q; step])
+                                        end);
+                 cur.(contents) := next
+             end);
+            args (Int.add i 1) in
+          args 0;
+          match pf.(contents) with
+          | None => (c, None)
+          | Some p => (rn_bind st (cur.(contents)), Some p)
+          end
+      end
+  | _ => (c, None)
+  end.
+
+(** The goal's closed applications with an equation, each made to the
+    end ([rn_norm]), then all rewritten at once ([Names.rewrite_many]). *)
+Ltac2 rn_once (h : rn_heads) : unit :=
+  let li := Names.lit_inds () in
+  let eqs := { contents := [] } in
+  let rec go c :=
+    if Names.is_lit li c then () else
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App f a =>
+        let here :=
+          match rn_eqn h (fun c => c) f a with
+          | Some _ => Constr.Unsafe.is_closed c
+          | None => false
+          end in
+        if here then
+          (if List.exist (fun (l, _, _) => Constr.equal l c) (eqs.(contents)) then () else
+           let st := rn_share_new () in
+           let (ch, _) := rn_hc st h li c in
+           match rn_norm st h li ch with
+           | (d, Some p) => eqs.(contents) := (c, rn_expand st d, rn_close st p) :: eqs.(contents)
+           | (_, None) => ()
+           end)
+        else (go f; Array.iter go a)
+    | Constr.Unsafe.Prod bd b => go (Constr.Binder.type bd); go b
+    | Constr.Unsafe.Lambda bd b => go (Constr.Binder.type bd); go b
+    | Constr.Unsafe.LetIn bd v b => go (Constr.Binder.type bd); go v; go b
+    | Constr.Unsafe.Cast x _ t => go x; go t
+    | _ => ()
+    end in
+  go (Control.goal ());
+  match eqs.(contents) with
+  | [] => ()
+  | l => Names.rewrite_many (List.rev l)
+  end.
+
 (** Rewrite until nothing is left to; an instance whose rewrite fails is
     left as it is. *)
-Ltac2 rn_pass () : unit :=
+Ltac2 rn_loop () : unit :=
   let h := rn_heads () in
   let rec loop skip :=
     match rn_find h skip (Control.goal ()) with
@@ -566,6 +812,10 @@ Ltac2 rn_mentions () : bool :=
   | [ |- context [ @crename ] ] => true
   | [ |- _ ] => false
   end.
+
+(** What one pass leaves (under binders, or where its rewrite would not
+    do): one at a time. *)
+Ltac2 rn_pass () : unit := rn_once (rn_heads ()); Control.enter rn_loop.
 
 Ltac2 rn_first () : unit := rn_eq (); Control.enter (fun () => if rn_mentions () then rn_pass () else ()).
 
