@@ -43,6 +43,18 @@ Proof. intros. names. reflexivity. Qed.
 Goal forall (G : ctx V) A B, vget (G & "x" ~ A & "y" ~ B)%ctx "x" 1 = vget G "x" 0.
 Proof. intros. names. reflexivity. Qed.
 
+(** Empty bindings: sorted with the entries, and a variable they hold
+    has no value. *)
+Goal forall (G : ctx V) A, P (G & "b" & "a" ~ A)%ctx -> P (G & "a" ~ A & "b")%ctx.
+Proof. intros G A H. names in H. names. exact H. Qed.
+
+Goal forall (G : ctx V) A, ~ has (N := 0) (G & "x" ~ A & "x")%ctx (fvar "x" 0) A.
+Proof. intros G A H. names in H. Qed.
+
+Goal forall (G : ctx V) A, has (N := 0) (G & "x" ~ A & "x" & "y")%ctx (fvar "x" 1) A.
+Proof. intros. names. Qed.
+
+
 End T.
 
 Section M.

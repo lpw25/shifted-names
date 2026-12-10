@@ -76,6 +76,30 @@ Proof.
   lazymatch goal with |- _ ∷ Γ ⇒[P] (Δ & x ~ A)%ctx => idtac end.
 Abort.
 
+(** Empty bindings.  Past one the target adds: an equivalence, so
+    [names_equiv] takes it too. *)
+Goal forall (Γ : ctx V) y, ⟦ \ y as _ ⟧ ∷ Γ ⇒[P] (Γ & y)%ctx.
+Proof. intros. names_equiv. Qed.
+
+Goal forall Γ Δ (σ : sub 0 0) y z, σ ∷ Γ ⇒[P] Δ -> σ ⨾ ⟦ \ y as _ ⟧ ⨾ ⟦ \ z as _ ⟧ ∷ Γ ⇒[P] (Δ & y & z)%ctx.
+Proof. intros. names_equiv. lazymatch goal with |- σ ∷ Γ ⇒[P] Δ => assumption end. Qed.
+
+(** Past an entry: its value forgotten, which [names_equiv] does not
+    do; then past the empty binding. *)
+Goal forall Γ Δ (σ : sub 0 0) y z B, σ ∷ Γ ⇒[P] Δ -> σ ⨾ ⟦ \ y as _ ⟧ ⨾ ⟦ \ z as _ ⟧ ∷ Γ ⇒[P] (Δ & y ~ B & z)%ctx.
+Proof.
+  intros. names_equiv.
+  lazymatch goal with |- _ ∷ Γ ⇒[P] (Δ & y ~ B)%ctx => idtac end.
+  names. assumption.
+Qed.
+
+(** In the source: nothing to relate. *)
+Goal forall (Γ : ctx V) x, ⟦⟧ ∷ Γ & x ⇒[P] (Γ & x)%ctx.
+Proof. intros. names_equiv. Qed.
+
+Goal forall Γ Δ (σ : sub 0 0) x y, σ ∷ Γ ⇒[P] Δ -> ⟦ x | R \ y | R[σ] ⟧ ∷ Γ & x ⇒[P] (Δ & y)%ctx.
+Proof. intros. names_equiv. lazymatch goal with |- σ ∷ Γ ⇒[P] Δ => assumption end. Qed.
+
 End T.
 
 (** The renaming judgement's kit is the library's. *)

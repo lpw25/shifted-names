@@ -2757,13 +2757,16 @@ Ltac2 instance (c : constr) : constr option :=
     family [T tv Sb] first), its contexts' [&] and [∅], and its lemmas. *)
 Ltac2 Type relk := {
   r_rel : constr; r_n : int; r_p : int;
-  r_cons : constr; r_empty : constr;
+  r_cons : constr; r_skip : constr; r_empty : constr;
   r_split : unit -> unit;                       (* [Γ & x ~ A]: the entry and the rest *)
+  r_skip_split : unit -> unit;                  (* [Γ & x]: the rest *)
   r_nil : unit -> unit;                         (* [∅] *)
   r_kit : constr array -> constr;               (* the kit's class *)
   r_eq : constr array -> constr -> constr;      (* [σ = τ'], and at [τ'] *)
   r_wk : constr array -> constr -> constr;      (* past an entry, by the kit: applied to [σ' Γ Δ y B] *)
   r_wk_id : constr array -> constr -> constr;   (* the identity past an entry: applied to [Γ Δ y B] *)
+  r_wk_skip : constr array -> constr -> constr; (* past an empty binding, by the kit: applied to [σ' Γ Δ y] *)
+  r_wk_skip_id : constr array -> constr -> constr; (* the identity past one: applied to [Γ Δ y] *)
   r_id : constr array -> constr -> constr;      (* the identity, by the kit *)
   r_lift : constr array -> constr -> constr;    (* under a binder, by the kit: applied to [σ' Γ Δ x y A B] *)
   r_lift_eq : constr -> constr -> constr -> constr; (* its entries' equation, from [σ' A B] *)
@@ -2880,19 +2883,26 @@ Ltac2 Type level := [ Lift (constr array, constr, constr, constr, constr, constr
                     | Peel (constr array, constr, constr, constr)
                         (* [σ]'s [compose] arguments, [Δ]'s value type, [y B] *)
                     | PeelId (constr, constr, constr, constr)
-                        (* [σ], the weakening itself, [Δ]'s value type, [y B] *) ].
+                        (* [σ], the weakening itself, [Δ]'s value type, [y B] *)
+                    | Skip (constr array, constr, constr)
+                        (* past an empty binding: [σ]'s [compose] arguments, [Δ]'s value type, [y] *)
+                    | SkipId (constr, constr, constr)
+                        (* [σ], the weakening itself, [Δ]'s value type, [y] *) ].
 
 (** Under binders and past weakenings, by the kit, while [σ] is lifted
     past a binder the contexts both add (the entries' values equal, by
-    the pass, unless they are the same) or weakened past an entry the
-    target adds: the relation left below them.
+    the pass, unless they are the same) or weakened past an entry or an
+    empty binding the target adds: the relation left below them.  Past
+    an empty binding is an equivalence; under a binder and past an entry
+    (its value forgotten, then past the empty binding) are not, and are
+    taken only with [fill].
 
     The chain of steps is built from the goal's own parts, as one term,
     and not checked here (by unification each step would compare the
     contexts); the kernel checks it.  Each step names the contexts and
     the adjustment below it, which hold the levels below, so those are
     shared by [let]s, one level each, and the term is linear. *)
-Ltac2 fill_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
+Ltac2 fill_step (kits : kit_cache) (fill : bool) (k : relk) (a : constr array) : unit :=
   let pi := k.(r_p) in
   let tT := Array.get a 0 in
   (* the levels, outermost first *)
@@ -2901,7 +2911,16 @@ Ltac2 fill_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
     let (fd, da) := Names.split_app d in
     let stop () := (sg, g, d, acc) in
     let gc := if Constr.equal fg (k.(r_cons)) then Int.equal (Array.length ga) 4 else false in
-    if (if Constr.equal fd (k.(r_cons)) then Int.equal (Array.length da) 4 else false) then
+    if (if Constr.equal fd (k.(r_skip)) then Int.equal (Array.length da) 3 else false) then
+      let y := Array.get da 2 in
+      match peel_of tT sg y with
+      | Some sa => walk (Array.get sa 5) g (Array.get da 1) (Skip sa (Array.get da 0) y :: acc)
+      | None =>
+          if is_wk tT sg y then
+            (Names.app constr:(@identity) [tT; constr:(0)], g, Array.get da 1, SkipId sg (Array.get da 0) y :: acc)
+          else stop ()
+      end
+    else if (if fill then (if Constr.equal fd (k.(r_cons)) then Int.equal (Array.length da) 4 else false) else false) then
       let y := Array.get da 2 in
       match (if gc then lift_of sg (Array.get ga 2) y else None) with
       | Some sg' =>
@@ -2929,9 +2948,12 @@ Ltac2 fill_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
       let pre_l := k.(r_lift) a kt in
       let pre_w := k.(r_wk) a kt in
       let pre_wi := k.(r_wk_id) a kt in
+      let pre_ws := k.(r_wk_skip) a kt in
+      let pre_wsi := k.(r_wk_skip_id) a kt in
       let rel i := Constr.Unsafe.make (Constr.Unsafe.Rel i) in
       let mk_s sa i r := (let sa := Array.copy sa in Array.set sa i r; Names.app (if Int.equal i 8 then constr:(@cform) else constr:(@compose)) (Array.to_list sa)) in
       let mk_c v r x aa := Names.app (k.(r_cons)) [v; r; x; aa] in
+      let mk_k v r x := Names.app (k.(r_skip)) [v; r; x] in
       (* the residual goal, and the equations not by reflexivity *)
       let a' := Array.copy a in
       Array.set a' (Int.add pi 1) s0; Array.set a' (Int.add pi 2) g0; Array.set a' (Int.add pi 3) d0;
@@ -2964,6 +2986,8 @@ Ltac2 fill_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
            | Lift _ _ _ x y aa bb _ => Names.app pre_l [s; g; d; x; y; aa; bb; Array.get eqp j; p]
            | Peel _ _ y bb => Names.app pre_w [s; g; d; y; bb; p]
            | PeelId _ _ y bb => Names.app pre_wi [g; d; y; bb; p]
+           | Skip _ _ y => Names.app pre_ws [s; g; d; y; p]
+           | SkipId _ _ y => Names.app pre_wsi [g; d; y; p]
            end) in
       let rec lets j :=
         if Int.equal j n then body 0 h else
@@ -2974,6 +2998,8 @@ Ltac2 fill_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
           | Lift sa gv dv x y aa bb _ => (mk_s sa 8 (prev 3 s0), mk_c gv (prev 3 g0) x aa, mk_c dv (prev 3 d0) y bb)
           | Peel sa dv y bb => (mk_s sa 5 (prev 3 s0), prev 3 g0, mk_c dv (prev 3 d0) y bb)
           | PeelId sg dv y bb => (sg, prev 3 g0, mk_c dv (prev 3 d0) y bb)
+          | Skip sa dv y => (mk_s sa 5 (prev 3 s0), prev 3 g0, mk_k dv (prev 3 d0) y)
+          | SkipId sg dv y => (sg, prev 3 g0, mk_k dv (prev 3 d0) y)
           end in
         let bs := Constr.Binder.make None ty_s in
         let bg := Constr.Binder.make None ty_g in
@@ -2992,12 +3018,14 @@ Ltac2 fill_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
   end.
 
 (** [σ] weakened past [y] below other weakenings, with [Δ] ending with
-    [y]: [σ] with that weakening outermost (an equation the pass shows). *)
-Ltac2 reorder_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
+    [y] (an entry, with [fill], or an empty binding): [σ] with that
+    weakening outermost (an equation the pass shows). *)
+Ltac2 reorder_step (kits : kit_cache) (fill : bool) (k : relk) (a : constr array) : unit :=
   let pi := k.(r_p) in
   let (tT, sg, d) := (Array.get a 0, Array.get a (Int.add pi 1), Array.get a (Int.add pi 3)) in
   let (fd, da) := Names.split_app d in
-  if (if Constr.equal fd (k.(r_cons)) then Int.equal (Array.length da) 4 else false) then
+  if (if (if fill then (if Constr.equal fd (k.(r_cons)) then Int.equal (Array.length da) 4 else false) else false) then true
+      else if Constr.equal fd (k.(r_skip)) then Int.equal (Array.length da) 3 else false) then
     let y := Array.get da 2 in
     let (ys, s) := wk_chain sg in
     match ys with
@@ -3040,10 +3068,12 @@ Ltac2 rec names_rel (kits : kit_cache) (fill : bool) (spl : bool) : unit :=
       let again () := Control.enter (fun () => names_rel kits fill spl) in
       first_of [
         (fun () => id_step kits k a);
-        (fun () => if fill then (fill_step kits k a; again ()) else fail0 ());
-        (fun () => if fill then (reorder_step kits k a; again ()) else fail0 ());
+        (fun () => fill_step kits fill k a; again ());
+        (fun () => reorder_step kits fill k a; again ());
         (fun () => if (if spl then (if Constr.equal f (k.(r_cons)) then Int.equal (Array.length ga) 4 else false) else false)
                    then (let _ := kit_for kits k a in k.(r_split) (); again ()) else fail0 ());
+        (fun () => if (if spl then (if Constr.equal f (k.(r_skip)) then Int.equal (Array.length ga) 3 else false) else false)
+                   then (k.(r_skip_split) (); again ()) else fail0 ());
         (fun () => ()) ]
   | None => ()
   end.

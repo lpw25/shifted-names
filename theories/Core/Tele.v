@@ -273,6 +273,27 @@ Qed.
 Definition tcons (Γ : tele) (x : label) (A : T 0) : tele :=
   mk_tele (vcons (tents Γ) x (Some (tnew Γ A))) (cinc x (tnow Γ)) (tcons_ok Γ x A).
 
+(** *** An empty binding: [Γ & x]
+
+    It counts as an entry for [x], with no value. *)
+
+Lemma tskip_ok (Γ : tele) (x : label) : Is_true_s (tokb (vcons (tents Γ) x None) (cinc x (tnow Γ))).
+Proof.
+  apply Is_true_s_intro, tokb_spec; destruct (tele_ok Γ) as [Hc He].
+  assert (Hle : forall s, cleqb s (tnow Γ) = true -> cleqb s (cinc x (tnow Γ)) = true).
+  { intros s; rewrite !cleqb_spec; intros L k; rewrite dval_cinc; specialize (L k); lia. }
+  split; [apply cnowb_cinc, Hc|intros y i].
+  rewrite vget_vcons; destruct (String.eqb x y); [destruct i|].
+  - reflexivity.
+  - specialize (He x i); destruct (vget (tents Γ) x i) as [e|]; [|reflexivity].
+    cbn [tentb] in *; apply andb_true_iff in He as [K L]; rewrite K; apply Hle, L.
+  - specialize (He y i); destruct (vget (tents Γ) y i) as [e|]; [|reflexivity].
+    cbn [tentb] in *; apply andb_true_iff in He as [K L]; rewrite K; apply Hle, L.
+Qed.
+
+Definition tskip (Γ : tele) (x : label) : tele :=
+  mk_tele (vcons (tents Γ) x None) (cinc x (tnow Γ)) (tskip_ok Γ x).
+
 (** *** Look-up
 
     The [i]-th innermost entry for [x], as a payload in the scope of the
@@ -346,6 +367,24 @@ Proof.
   apply tget_old; intros; apply (tele_ok Γ).
 Qed.
 
+Theorem tget_skip_here Γ x : tget (tskip Γ x) x 0 = None.
+Proof. unfold tget; cbn [tskip tents tnow]; rewrite vget_vcons, String.eqb_refl; reflexivity. Qed.
+
+Theorem tget_skip_there Γ x i :
+  tget (tskip Γ x) x (S i) = option_map (pmapc (out_free x identity)) (tget Γ x i).
+Proof.
+  unfold tget; cbn [tskip tents tnow]; rewrite vget_vcons, String.eqb_refl.
+  apply tget_old; intros; apply (tele_ok Γ).
+Qed.
+
+Theorem tget_skip_other Γ x y i : x <> y ->
+  tget (tskip Γ x) y i = option_map (pmapc (out_free x identity)) (tget Γ y i).
+Proof.
+  intros Hne; unfold tget; cbn [tskip tents tnow]; rewrite vget_vcons.
+  apply String.eqb_neq in Hne; rewrite Hne.
+  apply tget_old; intros; apply (tele_ok Γ).
+Qed.
+
 End Tele.
 
 (** ** Values
@@ -388,5 +427,15 @@ Proof. unfold tval; rewrite tget_there; apply tval_shift. Qed.
 Theorem tval_other (Γ : tele (T := T)) x A y i : x <> y ->
   tval (tcons Γ x A) y i = option_map (subst ⟦ \ x as _ ⟧) (tval Γ y i).
 Proof. intros Hne; unfold tval; rewrite tget_other by exact Hne; apply tval_shift. Qed.
+
+Theorem tval_skip_here (Γ : tele (T := T)) x : tval (tskip Γ x) x 0 = None.
+Proof. unfold tval; rewrite tget_skip_here; reflexivity. Qed.
+
+Theorem tval_skip_there (Γ : tele (T := T)) x i : tval (tskip Γ x) x (S i) = option_map (subst ⟦ \ x as _ ⟧) (tval Γ x i).
+Proof. unfold tval; rewrite tget_skip_there; apply tval_shift. Qed.
+
+Theorem tval_skip_other (Γ : tele (T := T)) x y i : x <> y ->
+  tval (tskip Γ x) y i = option_map (subst ⟦ \ x as _ ⟧) (tval Γ y i).
+Proof. intros Hne; unfold tval; rewrite tget_skip_other by exact Hne; apply tval_shift. Qed.
 
 End Values.

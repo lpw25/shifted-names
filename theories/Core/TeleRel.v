@@ -53,6 +53,32 @@ Proof.
     apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite (proj2 (String.eqb_neq _ _) Hne); reflexivity.
 Qed.
 
+(** An empty binding [tskip Γ x]: no value at [x⁰], the rest shifted. *)
+Lemma thas_skip_here Γ x A : ~ thas (tskip Γ x) (fvar x 0) A.
+Proof. unfold thas; cbn [var_raw fvar]; rewrite tval_skip_here; discriminate. Qed.
+
+Lemma thas_skip_shift Γ x (v : var 0) B : thas Γ v B -> thas (tskip Γ x) (vshift_free x v) (subst ⟦ \ x as _ ⟧ B).
+Proof.
+  destruct v as [[[y|] i] Hv]; unfold thas, vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|contradiction].
+  intros H; destruct (String.eqb_spec x y) as [->|Hne]; cbn [andb Nat.leb].
+  - rewrite tval_skip_there, H; reflexivity.
+  - rewrite tval_skip_other, H by exact Hne; reflexivity.
+Qed.
+
+Lemma thas_skip_cases Γ x (v : var 0) B :
+  thas (tskip Γ x) v B -> exists v' B', v = vshift_free x v' /\ thas Γ v' B' /\ B = subst ⟦ \ x as _ ⟧ B'.
+Proof.
+  destruct v as [[[y|] i] Hv]; unfold thas; cbn [var_raw]; [|contradiction].
+  destruct (String.eqb_spec x y) as [<-|Hne].
+  - destruct i as [|i]; intros H; [rewrite tval_skip_here in H; discriminate|].
+    rewrite tval_skip_there in H; destruct (tval Γ x i) as [B'|] eqn:E; [|discriminate].
+    injection H as <-; exists (mk_var (mk_rvar (Some x) i) stt), B'; split; [|split; [exact E|reflexivity]].
+    apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite String.eqb_refl; reflexivity.
+  - intros H; rewrite tval_skip_other in H by exact Hne; destruct (tval Γ y i) as [B'|] eqn:E; [|discriminate].
+    injection H as <-; exists (mk_var (mk_rvar (Some y) i) Hv), B'; split; [|split; [exact E|reflexivity]].
+    apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite (proj2 (String.eqb_neq _ _) Hne); reflexivity.
+Qed.
+
 (** The relation: each entry's variable substituted by [σ] is accepted
     by [P] against [Δ] at the entry's value, also substituted. *)
 Definition trel (P : tele -> T 0 -> T 0 -> Prop) σ Γ Δ : Prop :=
@@ -138,6 +164,20 @@ Proof.
   rewrite (sl_comp _ _ _ L); apply H, Hv'.
 Qed.
 
+(** An empty binding in the source holds nothing. *)
+Theorem trel_skip_iff P σ Γ Δ x : trel P σ (tskip Γ x) Δ <-> trel P (compose σ ⟦ \ x as _ ⟧) Γ Δ.
+Proof.
+  split; intros H v B Hv.
+  - rewrite (sub_tv_same _ σ v (vshift_free x v)) by apply apply_var_compose_weaken.
+    rewrite <- (sl_comp _ _ _ L); apply H, thas_skip_shift, Hv.
+  - destruct (thas_skip_cases _ _ _ _ Hv) as [v' [B' [-> [Hv' ->]]]].
+    rewrite (sub_tv_same _ (compose σ ⟦ \ x as _ ⟧) _ v') by (symmetry; apply apply_var_compose_weaken).
+    rewrite (sl_comp _ _ _ L); apply H, Hv'.
+Qed.
+
+Theorem trel_skip_intro P σ Γ Δ x : trel P (compose σ ⟦ \ x as _ ⟧) Γ Δ -> trel P σ (tskip Γ x) Δ.
+Proof. apply trel_skip_iff. Qed.
+
 Theorem trel_empty P σ Δ : trel P σ tempty Δ.
 Proof.
   intros [[[x|] i] Hw] A Hv; unfold thas in Hv; cbn [var_raw] in Hv; [rewrite tval_empty in Hv; discriminate|contradiction].
@@ -186,6 +226,70 @@ Proof. apply tkit_of_ren; [intros Δ v A H; exists v; split; [reflexivity|exact 
 Lemma trel_is_var_weaken (Δ : tele) y B : trel tis_var ⟦ \ y as _ ⟧ Δ (tcons Δ y B).
 Proof. intros v A Hv; apply tis_var_wk; exists v; split; [reflexivity|exact Hv]. Qed.
 
+(** Weakening into an empty binding, its inverse, and forgetting an
+    entry's value: renamings. *)
+Lemma trel_is_var_weaken_skip (Δ : tele) y : trel tis_var ⟦ \ y as _ ⟧ Δ (tskip Δ y).
+Proof.
+  intros v A Hv; exists (vshift_free y v); split; [apply sub_tv_rename, apply_var_weaken|apply thas_skip_shift, Hv].
+Qed.
+
+Lemma trel_is_var_contract_skip (Δ : tele) y (w : var 0) : trel tis_var ⟦ y as w ⟧ (tskip Δ y) Δ.
+Proof.
+  intros v B Hv; destruct (thas_skip_cases _ _ _ _ Hv) as [v' [B' [-> [Hv' ->]]]].
+  exists v'; split; [apply sub_tv_rename, apply_var_contract_shift|].
+  rewrite (sl_comp _ _ _ (@subst_law T tv Sb)), compose_contract_weaken, (sl_id _ _ _ (@subst_law T tv Sb)); exact Hv'.
+Qed.
+
+Lemma trel_is_var_forget (Δ : tele) y B : trel tis_var identity (tskip Δ y) (tcons Δ y B).
+Proof.
+  intros v A Hv; destruct (thas_skip_cases _ _ _ _ Hv) as [v' [A' [-> [Hv' ->]]]].
+  exists (vshift_free y v'); split; [apply sub_tv_rename, apply_var_identity|].
+  rewrite (sl_id _ _ _ (@subst_law T tv Sb)); apply thas_shift, Hv'.
+Qed.
+
+(** Along a renaming of the target. *)
+Lemma trel_ren_kit P {K : TKit (Sb := Sb) P} (r : renaming 0 0) σ Γ Δ Δ' :
+  trel tis_var (to_adj r) Δ Δ' -> trel P σ Γ Δ -> trel P (compose (to_adj r) σ) Γ Δ'.
+Proof.
+  intros Hr H v A Hv; rewrite <- !(sl_comp _ _ _ (@subst_law T tv Sb)), <- !rename_def.
+  apply (tkit_ren r Δ Δ'); [exact Hr|apply H, Hv].
+Qed.
+
+(** Past an empty binding the target adds: an equivalence. *)
+Lemma trel_wk_skip_kit P {K : TKit (Sb := Sb) P} σ Γ Δ y :
+  trel P σ Γ Δ -> trel P (compose ⟦ \ y as _ ⟧ σ) Γ (tskip Δ y).
+Proof.
+  intros H; assert (Hr : trel tis_var (to_adj (T := T) (rn_weaken y)) Δ (tskip Δ y))
+    by (rewrite to_adj_weaken; apply trel_is_var_weaken_skip).
+  pose proof (trel_ren_kit P _ σ Γ Δ _ Hr H) as R; rewrite to_adj_weaken in R; exact R.
+Qed.
+
+Lemma trel_wk_skip_inv_kit P {K : TKit (Sb := Sb) P} σ Γ Δ y :
+  trel P (compose ⟦ \ y as _ ⟧ σ) Γ (tskip Δ y) -> trel P σ Γ Δ.
+Proof.
+  intros H; assert (Hr : trel tis_var (to_adj (T := T) (rn_contract y (fvar y 0))) (tskip Δ y) Δ)
+    by (rewrite to_adj_contract; apply trel_is_var_contract_skip).
+  pose proof (trel_ren_kit P _ _ Γ _ _ Hr H) as R.
+  rewrite to_adj_contract, compose_assoc, compose_contract_weaken, compose_identity_l in R; exact R.
+Qed.
+
+Theorem trel_wk_skip_iff P {K : TKit (Sb := Sb) P} σ Γ Δ y :
+  trel P (compose ⟦ \ y as _ ⟧ σ) Γ (tskip Δ y) <-> trel P σ Γ Δ.
+Proof. split; [apply trel_wk_skip_inv_kit|apply trel_wk_skip_kit]; exact K. Qed.
+
+Lemma trel_wk_skip_id_kit P {K : TKit (Sb := Sb) P} Γ Δ y :
+  trel P identity Γ Δ -> trel P ⟦ \ y as _ ⟧ Γ (tskip Δ y).
+Proof. intros H; pose proof (trel_wk_skip_kit P _ Γ Δ y H) as H'; rewrite compose_identity_r in H'; exact H'. Qed.
+
+(** Forgetting an entry's value: not an equivalence. *)
+Lemma trel_forget_kit P {K : TKit (Sb := Sb) P} σ Γ Δ y B :
+  trel P σ Γ (tskip Δ y) -> trel P σ Γ (tcons Δ y B).
+Proof.
+  intros H; assert (Hr : trel tis_var (to_adj (T := T) rn_id) (tskip Δ y) (tcons Δ y B))
+    by (rewrite to_adj_id; apply trel_is_var_forget).
+  pose proof (trel_ren_kit P _ σ Γ _ _ Hr H) as R; rewrite to_adj_id, compose_identity_l in R; exact R.
+Qed.
+
 Lemma tkit_wk P {K : TKit (Sb := Sb) P} : twk_stable P.
 Proof.
   intros Δ t A y B H.
@@ -194,11 +298,11 @@ Proof.
   rewrite !rename_def, to_adj_weaken in H'; exact H'.
 Qed.
 
-#[local] Transparent out_free.
-
+(** Past an entry the target adds: its value forgotten, then past the
+    empty binding. *)
 Lemma trel_wk_kit P {K : TKit (Sb := Sb) P} σ Γ Δ y B :
   trel P σ Γ Δ -> trel P (compose ⟦ \ y as _ ⟧ σ) Γ (tcons Δ y B).
-Proof. intros H; rewrite <- out_free_compose; exact (trel_weaken P σ Γ Δ y B (tkit_wk P) H). Qed.
+Proof. intros H; exact (trel_forget_kit P _ _ _ _ _ (trel_wk_skip_kit P _ _ _ _ H)). Qed.
 
 Lemma trel_wk_id_kit P {K : TKit (Sb := Sb) P} Γ Δ y B :
   trel P identity Γ Δ -> trel P ⟦ \ y as _ ⟧ Γ (tcons Δ y B).

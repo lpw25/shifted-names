@@ -317,11 +317,54 @@ Proof.
   rewrite rename_def, to_adj_weaken in H'; exact H'.
 Qed.
 
-#[local] Transparent out_free.
+(** Along a renaming of the target. *)
+Lemma crel_ren_kit P {K : Kit (Sb := Sb) P} (r : renaming 0 0) σ Γ Δ Δ' :
+  r ∷ Δ ⇒ Δ' -> crel P σ Γ Δ -> crel P (compose (to_adj r) σ) Γ (Δ' : ctx V).
+Proof.
+  intros Hr H v A Hv; rewrite <- (sl_comp _ _ _ (@subst_law T tv Sb)), <- rename_def.
+  apply (kit_ren r Δ Δ'); [exact Hr|apply H, Hv].
+Qed.
 
+(** Past an empty binding the target adds: an equivalence (its inverse
+    contracts the binding away). *)
+Lemma crel_wk_skip_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y :
+  crel P σ Γ Δ -> crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_skip (Δ : ctx V) y).
+Proof.
+  intros H; assert (Hr : rn_weaken y ∷ Δ ⇒ ctx_skip Δ y) by (rewrite to_adj_weaken; apply crel_is_var_weaken_skip).
+  pose proof (crel_ren_kit P _ σ Γ Δ _ Hr H) as R; rewrite to_adj_weaken in R; exact R.
+Qed.
+
+Lemma crel_wk_skip_inv_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y :
+  crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_skip (Δ : ctx V) y) -> crel P σ Γ Δ.
+Proof.
+  intros H; assert (Hr : rn_contract y (fvar y 0) ∷ ctx_skip Δ y ⇒ Δ)
+    by (rewrite to_adj_contract; apply crel_is_var_contract_skip).
+  pose proof (crel_ren_kit P _ _ Γ _ _ Hr H) as R.
+  rewrite to_adj_contract, compose_assoc, compose_contract_weaken, compose_identity_l in R; exact R.
+Qed.
+
+Theorem crel_wk_skip_iff P {K : Kit (Sb := Sb) P} σ Γ Δ y :
+  crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_skip (Δ : ctx V) y) <-> crel P σ Γ Δ.
+Proof. split; [apply crel_wk_skip_inv_kit|apply crel_wk_skip_kit]; exact K. Qed.
+
+Lemma crel_wk_skip_id_kit P {K : Kit (Sb := Sb) P} Γ Δ y :
+  crel P identity Γ Δ -> crel P ⟦ \ y as _ ⟧ Γ (ctx_skip (Δ : ctx V) y).
+Proof. intros H; pose proof (crel_wk_skip_kit P _ Γ Δ y H) as H'; rewrite compose_identity_r in H'; exact H'. Qed.
+
+(** Forgetting an entry's value, the one step that is not an
+    equivalence: an empty binding holds less. *)
+Lemma crel_forget_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y B :
+  crel P σ Γ (ctx_skip (Δ : ctx V) y) -> crel P σ Γ (ctx_cons Δ y B).
+Proof.
+  intros H; assert (Hr : rn_id ∷ ctx_skip Δ y ⇒ ctx_cons Δ y B) by (rewrite to_adj_id; apply crel_is_var_forget).
+  pose proof (crel_ren_kit P _ σ Γ _ _ Hr H) as R; rewrite to_adj_id, compose_identity_l in R; exact R.
+Qed.
+
+(** Past an entry the target adds: its value forgotten, then past the
+    empty binding. *)
 Lemma crel_wk_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y B :
   crel P σ Γ Δ -> crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_cons Δ y (B : V)).
-Proof. intros H; rewrite <- out_free_compose; exact (crel_weaken P σ Γ Δ y B (kit_wk P) H). Qed.
+Proof. intros H; exact (crel_forget_kit P _ _ _ _ _ (crel_wk_skip_kit P _ _ _ _ H)). Qed.
 
 Lemma crel_wk_id_kit P {K : Kit (Sb := Sb) P} Γ Δ y B :
   crel P identity Γ Δ -> crel P ⟦ \ y as _ ⟧ Γ (ctx_cons Δ y (B : V)).
@@ -751,8 +794,9 @@ Ltac2 rn_first () : unit := rn_eq (); Control.enter (fun () => if rn_mentions ()
     identity, binders and weakenings. *)
 Ltac2 crel_kind () : SingleNames.relk := {
   SingleNames.r_rel := constr:(@crel); SingleNames.r_n := 8; SingleNames.r_p := 4;
-  SingleNames.r_cons := constr:(@ctx_cons); SingleNames.r_empty := constr:(@ctx_empty);
+  SingleNames.r_cons := constr:(@ctx_cons); SingleNames.r_skip := constr:(@ctx_skip); SingleNames.r_empty := constr:(@ctx_empty);
   SingleNames.r_split := (fun () => apply crel_cons_entry);
+  SingleNames.r_skip_split := (fun () => apply crel_skip_intro);
   SingleNames.r_nil := (fun () => apply crel_empty);
   SingleNames.r_kit := (fun a => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
                                  '(@Kit $tT $tv $sb $v $p));
@@ -763,6 +807,10 @@ Ltac2 crel_kind () : SingleNames.relk := {
                                    '(@crel_wk_kit $tT $tv $sb $v $p $kt));
   SingleNames.r_wk_id := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
                                       '(@crel_wk_id_kit $tT $tv $sb $v $p $kt));
+  SingleNames.r_wk_skip := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
+                                        '(@crel_wk_skip_kit $tT $tv $sb $v $p $kt));
+  SingleNames.r_wk_skip_id := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
+                                           '(@crel_wk_skip_id_kit $tT $tv $sb $v $p $kt));
   SingleNames.r_id := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
                                    '(@crel_id_kit $tT $tv $sb $v $p $kt _));
   SingleNames.r_lift := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in

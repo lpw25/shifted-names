@@ -48,4 +48,27 @@ Proof. intros A B C H. names in H. Qed.
 Goal forall (G : tele) A B C, thas (tcons (tcons G "x" A) "y" B) (fvar "y" 0) C -> C = subst ⟦ \ "y" as _ ⟧ B.
 Proof. intros G A B C H. names in H. symmetry; exact H. Qed.
 
+(** Empty bindings: no value, and the rest shifted past them. *)
+Goal forall (G : tele) A C, ~ thas (tskip (tcons G "x" A) "x") (fvar "x" 0) C.
+Proof. intros G A C H. names in H. Qed.
+
+Goal forall (G : tele) A, thas (tskip (tcons G "x" A) "y") (fvar "x" 0) (subst ⟦ \ "y" as _ ⟧ (subst ⟦ \ "x" as _ ⟧ A)).
+Proof. intros. names. Qed.
+
+Goal forall (G : tele) A, P (tval (tskip (tcons G "x" A) "x") "x" 1).
+Proof.
+  intros. names.
+  lazymatch goal with |- P (Some (subst _ (subst _ A))) => idtac end.
+Abort.
+
+(** Relation goals past an empty binding, and from one. *)
+Goal forall (G : tele) y, trel tis_var ⟦ \ y as _ ⟧ G (tskip G y).
+Proof. intros. names_equiv. Qed.
+
+Goal forall (G : tele) x, trel tis_var identity (tskip G x) (tskip G x).
+Proof. intros. names_equiv. Qed.
+
+Goal forall (G : tele) y z B, trel tis_var (compose ⟦ \ y as _ ⟧ ⟦ \ z as _ ⟧) G (tcons (tskip G z) y B).
+Proof. intros. names. Qed.
+
 End T.

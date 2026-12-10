@@ -1,7 +1,7 @@
 (** * Normalising look-ups in telescopes
 
     A look-up in a telescope ([tval], and so [thas]) built from atoms,
-    [tempty] and [tcons] is made by computation, labels decided by the
+    [tempty], [tcons] and [tskip] is made by computation, labels decided by the
     goal's facts as for contexts ([CtxNorm], [LabelDec]).  Telescopes
     have no exchange, so there is no normal form of the telescope itself:
     the look-up follows the variable from the outermost entry inwards,
@@ -47,6 +47,14 @@ Proof.
   - apply tval_other, Hne.
 Qed.
 
+Lemma tvat_skip_shift Γ y (w : var 0) : tvat (tskip Γ y) (vshift_free y w) = option_map (subst ⟦ \ y as _ ⟧) (tvat Γ w).
+Proof.
+  destruct w as [[[x|] i] Hw]; unfold tvat, vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|reflexivity].
+  destruct (String.eqb_spec y x) as [<-|Hne]; cbn [andb Nat.leb v_label v_index].
+  - apply tval_skip_there.
+  - apply tval_skip_other, Hne.
+Qed.
+
 Lemma thas_tvat Γ v A : thas Γ v A <-> tvat Γ v = Some A.
 Proof. destruct v as [[[x|] i] Hv]; unfold thas, tvat; cbn [var_raw]; [reflexivity|split; [contradiction|discriminate]]. Qed.
 
@@ -54,8 +62,9 @@ End Tvat.
 
 (** ** Syntax and the look-up *)
 
-(** Telescopes: an atom, [tempty], an entry (its value an atom). *)
-Inductive texp : Type := TAtom (n : N) | TEmpty | TCons (t : texp) (x : lexp) (a : N).
+(** Telescopes: an atom, [tempty], an entry (its value an atom), an
+    empty binding. *)
+Inductive texp : Type := TAtom (n : N) | TEmpty | TCons (t : texp) (x : lexp) (a : N) | TSkip (t : texp) (x : lexp).
 
 (** The end of a look-up: a value, nothing, stuck. *)
 Inductive tend : Type := TSome (a : N) | TNone | TStuck (t : texp) (v : knf).
@@ -92,6 +101,24 @@ Fixpoint tlook (t : texp) (κ : list lexp) (k : kcore) : tres :=
           | KAc _ => ([], TStuck t ([], k))
           end
       end
+  | TSkip t' y =>
+      match κ with
+      | z :: κ' =>
+          match ldec F z y with
+          | Some true => tpast y (tlook t' κ' k)
+          | _ => ([], TStuck t (κ, k))
+          end
+      | [] =>
+          match k with
+          | KFc x i =>
+              match ldec F x y with
+              | Some true => match i with 0 => ([], TNone) | S j => tpast y (tlook t' [] (KFc x j)) end
+              | Some false => tpast y (tlook t' [] k)
+              | None => ([], TStuck t ([], k))
+              end
+          | KAc _ => ([], TStuck t ([], k))
+          end
+      end
   end.
 
 Definition tlookv (t : texp) (v : knf) : tres := tlook t (fst v) (snd v).
@@ -117,6 +144,7 @@ Fixpoint tden (t : texp) : tele :=
   | TAtom n => nth (N.to_nat n) te tempty
   | TEmpty => tempty
   | TCons t x a => tcons (tden t) (lab x) (aval a)
+  | TSkip t x => tskip (tden t) (lab x)
   end.
 
 Definition wk1 (x : label) : T 0 -> T 0 := subst ⟦ \ x as _ ⟧.
@@ -140,7 +168,7 @@ Proof. reflexivity. Qed.
 
 Theorem tlook_sound t κ k : tnden (tlook F t κ k) = tvat (tden t) (shifts le κ (kcden le xe k)).
 Proof.
-  revert κ k; induction t as [n| |t IH y a]; intros κ k; cbn [tlook tden].
+  revert κ k; induction t as [n| |t IH y a|t IH y]; intros κ k; cbn [tlook tden].
   - reflexivity.
   - symmetry; apply tvat_empty.
   - destruct κ as [|z κ].
@@ -152,6 +180,15 @@ Proof.
       * rewrite tnden_past, IH, tvat_fvar, tval_other by exact (not_eq_sym (ldec_neq _ _ E)); reflexivity.
     + cbn [shifts]; destruct (ldec F z y) as [[]|] eqn:E; [|reflexivity|reflexivity].
       rewrite tnden_past, IH, (ldec_eq _ _ E), tvat_shift; reflexivity.
+  - destruct κ as [|z κ].
+    + destruct k as [x i|n]; [|reflexivity].
+      cbn [shifts kcden]; destruct (ldec F x y) as [[]|] eqn:E; [| |reflexivity].
+      * rewrite (ldec_eq _ _ E); destruct i as [|j].
+        -- rewrite tvat_fvar, tval_skip_here; reflexivity.
+        -- rewrite tnden_past, IH, tvat_fvar, tval_skip_there; cbn [shifts kcden]; rewrite tvat_fvar, (ldec_eq _ _ E); reflexivity.
+      * rewrite tnden_past, IH, tvat_fvar, tval_skip_other by exact (not_eq_sym (ldec_neq _ _ E)); reflexivity.
+    + cbn [shifts]; destruct (ldec F z y) as [[]|] eqn:E; [|reflexivity|reflexivity].
+      rewrite tnden_past, IH, (ldec_eq _ _ E), tvat_skip_shift; reflexivity.
 Qed.
 
 (** The tactic's lemma. *)
@@ -163,7 +200,7 @@ End Den.
 (** ** Progress *)
 
 Fixpoint tlabels (t : texp) : list lexp :=
-  match t with TAtom _ | TEmpty => [] | TCons t x _ => x :: tlabels t end.
+  match t with TAtom _ | TEmpty => [] | TCons t x _ | TSkip t x => x :: tlabels t end.
 
 Lemma decided_incl F L L' : decided F L = true -> List.incl L' L -> decided F L' = true.
 Proof.
@@ -175,11 +212,15 @@ Theorem tlook_progress F t x i :
   decided F (x :: tlabels t) = true ->
   match snd (tlook F t [] (KFc x i)) with TStuck t' _ => exists n, t' = TAtom n | _ => True end.
 Proof.
-  revert i; induction t as [n| |t IH y a]; intros i Hd; cbn [tlook]; [exists n; reflexivity|exact I|].
-  assert (Hxy : is_some (ldec F x y) = true) by (apply (decided_in F (x :: tlabels (TCons t y a))); [exact Hd|left|right; left]; reflexivity).
-  assert (Ht : decided F (x :: tlabels t) = true)
-    by (apply (decided_incl F _ _ Hd); intros z [<-|Hz]; [left; reflexivity|right; right; exact Hz]).
-  destruct (ldec F x y) as [[]|]; [destruct i as [|j]; [exact I|apply IH, Ht]|apply IH, Ht|discriminate].
+  revert i; induction t as [n| |t IH y a|t IH y]; intros i Hd; cbn [tlook]; [exists n; reflexivity|exact I| |].
+  - assert (Hxy : is_some (ldec F x y) = true) by (apply (decided_in F (x :: tlabels (TCons t y a))); [exact Hd|left|right; left]; reflexivity).
+    assert (Ht : decided F (x :: tlabels t) = true)
+      by (apply (decided_incl F _ _ Hd); intros z [<-|Hz]; [left; reflexivity|right; right; exact Hz]).
+    destruct (ldec F x y) as [[]|]; [destruct i as [|j]; [exact I|apply IH, Ht]|apply IH, Ht|discriminate].
+  - assert (Hxy : is_some (ldec F x y) = true) by (apply (decided_in F (x :: tlabels (TSkip t y))); [exact Hd|left|right; left]; reflexivity).
+    assert (Ht : decided F (x :: tlabels t) = true)
+      by (apply (decided_incl F _ _ Hd); intros z [<-|Hz]; [left; reflexivity|right; right; exact Hz]).
+    destruct (ldec F x y) as [[]|]; [destruct i as [|j]; [exact I|apply IH, Ht]|apply IH, Ht|discriminate].
 Qed.
 
 (** ** The tactic
@@ -250,7 +291,7 @@ Ltac2 is_app (f : constr) (h : constr) (a : constr array) (n : int) : bool := Ct
 
 Ltac2 is_tele (g : constr) : bool :=
   let (f, a) := Names.split_app g in
-  if is_app f constr:(@tcons) a 4 then true else is_app f constr:(@tempty) a 1.
+  if is_app f constr:(@tcons) a 4 then true else if is_app f constr:(@tskip) a 3 then true else is_app f constr:(@tempty) a 1.
 
 Ltac2 new_tcand (x : constr) (fam : constr array) (g : constr) (v : constr) : tcand :=
   { t_orig := x; t_fam := fam; t_gam := g; t_var := v;
@@ -274,6 +315,8 @@ Ltac2 rec reify_t (s : Names.st) (ls : ident FSet.t) (k : tcand) (c : constr) : 
   if is_app f constr:(@tcons) a 4 then
     Names.app constr:(TCons) [reify_t s ls k (Array.get a 1); Names.reify_lab s (Array.get a 2);
                               Names.n_lit (Names.tbl_add ls (k.(t_at)) (Array.get a 3))]
+  else if is_app f constr:(@tskip) a 3 then
+    Names.app constr:(TSkip) [reify_t s ls k (Array.get a 1); Names.reify_lab s (Array.get a 2)]
   else if is_app f constr:(@tempty) a 1 then constr:(TEmpty)
   else Names.app constr:(TAtom) [Names.n_lit (Names.tbl_add ls (k.(t_tt)) c)].
 
@@ -298,6 +341,8 @@ Ltac2 rec rb_t (labs : constr array) (k : tcand) (t : constr) : constr :=
   let tT := Array.get (k.(t_fam)) 0 in
   if Constr.equal f constr:(TCons) then
     Names.app constr:(@tcons) [tT; rb_t labs k (Array.get a 0); CtxNorm.rb_lab labs (Array.get a 1); item (k.(t_at)) (Array.get a 2)]
+  else if Constr.equal f constr:(TSkip) then
+    Names.app constr:(@tskip) [tT; rb_t labs k (Array.get a 0); CtxNorm.rb_lab labs (Array.get a 1)]
   else if Constr.equal f constr:(TEmpty) then Names.app constr:(@tempty) [tT]
   else item (k.(t_tt)) (Array.get a 0).
 
@@ -461,8 +506,9 @@ Ltac2 tele_hyp (id : ident) : unit :=
     for the identity, binders and weakenings. *)
 Ltac2 trel_kind () : SingleNames.relk := {
   SingleNames.r_rel := constr:(@trel); SingleNames.r_n := 7; SingleNames.r_p := 3;
-  SingleNames.r_cons := constr:(@tcons); SingleNames.r_empty := constr:(@tempty);
+  SingleNames.r_cons := constr:(@tcons); SingleNames.r_skip := constr:(@tskip); SingleNames.r_empty := constr:(@tempty);
   SingleNames.r_split := (fun () => apply trel_cons_entry);
+  SingleNames.r_skip_split := (fun () => apply trel_skip_intro);
   SingleNames.r_nil := (fun () => apply trel_empty);
   SingleNames.r_kit := (fun a => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
                                  '(@TKit $tT $tv $sb $p));
@@ -473,6 +519,10 @@ Ltac2 trel_kind () : SingleNames.relk := {
                                    '(@trel_wk_kit $tT $tv $sb $p $kt));
   SingleNames.r_wk_id := (fun a kt => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
                                       '(@trel_wk_id_kit $tT $tv $sb $p $kt));
+  SingleNames.r_wk_skip := (fun a kt => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
+                                        '(@trel_wk_skip_kit $tT $tv $sb $p $kt));
+  SingleNames.r_wk_skip_id := (fun a kt => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
+                                           '(@trel_wk_skip_id_kit $tT $tv $sb $p $kt));
   SingleNames.r_id := (fun a kt => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
                                    '(@trel_id_kit $tT $tv $sb $p $kt _));
   SingleNames.r_lift := (fun a kt => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in

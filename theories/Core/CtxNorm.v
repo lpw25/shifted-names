@@ -1,6 +1,6 @@
 (** * Normalising context expressions
 
-    Unordered contexts built from atoms, [∅] and [Γ & x ~ A], and look-ups
+    Unordered contexts built from atoms, [∅], [Γ & x ~ A] and [Γ & x], and look-ups
     in them ([vat], and so [vget] and [has]), are normalised by
     computation.  Labels are decided by the goal's facts, as for
     adjustments ([LabelDec]); entries on labels decided distinct commute
@@ -787,11 +787,11 @@ From Ltac2 Require Import Ltac2.
 From ShiftedNames.Core Require Names.
 Set Default Proof Mode "Classic".
 
-Ltac2 Type ch := { c_cons : constr; c_empty : constr; c_map : constr; c_subst : constr; c_vat : constr;
+Ltac2 Type ch := { c_cons : constr; c_skip : constr; c_empty : constr; c_map : constr; c_subst : constr; c_vat : constr;
                    c_vget : constr; c_has : constr; c_fvar : constr; c_shift : constr; c_option : constr }.
 
 Ltac2 mk_ch () : ch := {
-  c_cons := constr:(@ctx_cons); c_empty := constr:(@ctx_empty); c_map := constr:(@cmap); c_subst := constr:(@ctx_subst);
+  c_cons := constr:(@ctx_cons); c_skip := constr:(@ctx_skip); c_empty := constr:(@ctx_empty); c_map := constr:(@cmap); c_subst := constr:(@ctx_subst);
   c_vat := constr:(@vat); c_vget := constr:(@vget); c_has := constr:(@has); c_fvar := constr:(@fvar);
   c_shift := constr:(@vshift_free); c_option := constr:(@option) }.
 
@@ -867,6 +867,15 @@ Ltac2 rec push (h : ch) (c : constr) : constr * constr option :=
         let ty := Constr.type c in
         (Names.app f [v; g'; y; x], congr (lam1 ty (Names.app f [v; rel1 (); y; x])) p)
     end
+  else if is_app f (h.(c_skip)) a 3 then
+    let (g', p) := push h (Array.get a 1) in
+    match p with
+    | None => (c, None)
+    | Some _ =>
+        let (v, y) := (Array.get a 0, Array.get a 2) in
+        let ty := Constr.type c in
+        (Names.app f [v; g'; y], congr (lam1 ty (Names.app f [v; rel1 (); y])) p)
+    end
   else if is_app f (h.(c_map)) a 4 then
     let (v, w, g, gam) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
     let (g', p) := push h gam in
@@ -892,6 +901,12 @@ with mapc (h : ch) (v : constr) (w : constr) (g : constr) (c : constr) : constr 
     let gx := beta g x in
     (Names.app f [w; r0; y; gx],
      trans (Some '(cmap_cons $g $c0 $y $x)) (congr (lam1 tw (Names.app f [w; rel1 (); y; gx])) q0))
+  else if is_app f (h.(c_skip)) a 3 then
+    let (c0, y) := (Array.get a 1, Array.get a 2) in
+    let (r0, q0) := mapc h v w g c0 in
+    let tw := (ctx_ty w) in
+    (Names.app f [w; r0; y],
+     trans (Some '(cmap_skip $g $c0 $y)) (congr (lam1 tw (Names.app f [w; rel1 (); y])) q0))
   else if is_app f (h.(c_empty)) a 1 then (Names.app f [w], Some '(cmap_empty (V := $v) $g))
   else if is_app f (h.(c_map)) a 4 then
     let (u, h0, d) := (Array.get a 0, Array.get a 2, Array.get a 3) in
@@ -922,6 +937,13 @@ with substc (h : ch) (f0 : constr) (a0 : constr array) (c : constr) : constr * c
     let w := Constr.type sx in
     (Names.app f [w; r1; y; sx],
      trans (Some '(ctx_subst_cons $rho $c1 $y $x)) (congr (lam1 (ctx_ty w) (Names.app f [w; rel1 (); y; sx])) q1))
+  else if is_app f (h.(c_skip)) a 3 then
+    let (c1, y) := (Array.get a 1, Array.get a 2) in
+    let (r1, q1) := substc h f0 a0 c1 in
+    let w := Constr.type '(subst $rho) in
+    let wn := lazy_match! w with _ -> ?w => w end in
+    (Names.app f [wn; r1; y],
+     trans (Some '(ctx_subst_skip $rho $c1 $y)) (congr (lam1 (ctx_ty wn) (Names.app f [wn; rel1 (); y])) q1))
   else if is_app f (h.(c_empty)) a 1 then
     let w := Constr.type '(subst $rho) in
     let wn := lazy_match! w with _ -> ?w => w end in
@@ -955,7 +977,10 @@ Ltac2 rec reify_c (h : ch) (s : Names.st) (ls : ident FSet.t) (k : cand) (c : co
   let (f, a) := Names.split_app c in
   if is_app f (h.(c_cons)) a 4 then
     Names.app constr:(CCons) [reify_c h s ls k (Array.get a 1); Names.reify_lab s (Array.get a 2);
-                              Names.n_lit (Names.tbl_add ls (k.(vt)) (Array.get a 3))]
+                              Names.n_lit (Names.tbl_add ls (k.(vt)) (Names.app constr:(@Some) [Array.get a 0; Array.get a 3]))]
+  else if is_app f (h.(c_skip)) a 3 then
+    Names.app constr:(CCons) [reify_c h s ls k (Array.get a 1); Names.reify_lab s (Array.get a 2);
+                              Names.n_lit (Names.tbl_add ls (k.(vt)) (Names.app constr:(@None) [Array.get a 0]))]
   else if is_app f (h.(c_empty)) a 1 then constr:(CEmpty)
   else Names.app constr:(CAtom) [Names.n_lit (Names.tbl_add ls (k.(ct)) c)].
 
@@ -970,7 +995,8 @@ Ltac2 rec reify_k (h : ch) (s : Names.st) (ls : ident FSet.t) (k : cand) (v : co
 (** The number of entries over the base. *)
 Ltac2 rec entries (h : ch) (c : constr) : int :=
   let (f, a) := Names.split_app c in
-  if is_app f (h.(c_cons)) a 4 then Int.add 1 (entries h (Array.get a 1)) else 0.
+  if is_app f (h.(c_cons)) a 4 then Int.add 1 (entries h (Array.get a 1))
+  else if is_app f (h.(c_skip)) a 3 then Int.add 1 (entries h (Array.get a 1)) else 0.
 
 (** *** Reading results back *)
 
@@ -993,7 +1019,9 @@ Ltac2 rb_cnf (h : ch) (labs : constr array) (k : cand) (cn : constr) : constr :=
   let (bf, ba) := Names.split_app b in
   let base := if Constr.equal bf constr:(@Some) then item (k.(ct)) (Array.get ba 1) else Names.app (h.(c_empty)) [k.(vty)] in
   List.fold_right (fun p acc => let (x, a) := snd2 p in
-                     Names.app (h.(c_cons)) [k.(vty); acc; rb_lab labs x; item (k.(vt)) a]) (list_items l) base.
+                     let (vf, va) := Names.split_app (item (k.(vt)) a) in
+                     if Constr.equal vf constr:(@Some) then Names.app (h.(c_cons)) [k.(vty); acc; rb_lab labs x; Array.get va 1]
+                     else Names.app (h.(c_skip)) [k.(vty); acc; rb_lab labs x]) (list_items l) base.
 
 Ltac2 rb_knf (h : ch) (labs : constr array) (k : cand) (m : constr) (kn : constr) : constr :=
   let (ks, core) := snd2 kn in
@@ -1006,7 +1034,7 @@ Ltac2 rb_knf (h : ch) (labs : constr array) (k : cand) (m : constr) (kn : constr
 Ltac2 rb_lres (h : ch) (labs : constr array) (k : cand) (r : constr) : constr :=
   let (f, a) := Names.split_app r in
   let oa := k.(oargs) in
-  if Constr.equal f constr:(RSome) then Names.app constr:(@Some) [k.(vty); item (k.(vt)) (Array.get a 0)]
+  if Constr.equal f constr:(RSome) then item (k.(vt)) (Array.get a 0)
   else if Constr.equal f constr:(RNone) then Names.app constr:(@None) [k.(vty)]
   else
     let (c, kn) := (Array.get a 0, Array.get a 1) in
@@ -1043,7 +1071,8 @@ Ltac2 rec has_shift (h : ch) (v : constr) : bool :=
     a look-up past an entry or a shift. *)
 Ltac2 cand_of (h : ch) (x : constr) : cand option :=
   let (f, a) := Names.split_app x in
-  if (if is_app f (h.(c_cons)) a 4 then true else if is_app f (h.(c_map)) a 4 then true else is_app f (h.(c_subst)) a 7) then
+  if (if is_app f (h.(c_cons)) a 4 then true else if is_app f (h.(c_skip)) a 3 then true
+      else if is_app f (h.(c_map)) a 4 then true else is_app f (h.(c_subst)) a 7) then
     let (c, p) := push h x in
     let n := entries h c in
     match p with
@@ -1132,7 +1161,7 @@ Ltac2 norm_one (h : ch) (e : tenv) (k : cand) : (constr * constr * constr) optio
   let (le, l, hl, labs) := (e.(t_le), e.(t_l), e.(t_hl), e.(t_labs)) in
   let v := k.(vty) in
   let x := k.(orig) in
-  let ve () := Names.list_of '(option $v) (List.map (fun a => Names.app constr:(@Some) [v; a]) (items_of (k.(vt)))) in
+  let ve () := Names.list_of '(option $v) (items_of (k.(vt))) in
   let cel () := Names.list_of (ctx_ty v) (items_of (k.(ct))) in
   if Int.equal (k.(look)) 0 then
     let cty := Constr.type x in
