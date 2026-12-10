@@ -20,6 +20,7 @@ From ShiftedNames.Examples Require Import Lambda.
 Open Scope string_scope.
 Section S.
 '''
+hdrK = hdrC.replace('SingleNames.', 'SingleNames Renaming.')
 hdrT = '''From Stdlib Require Import String StrictProp NArith.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Tele TeleRel Single SingleSubst SingleNames.
 From ShiftedNames.Core Require TeleNorm.
@@ -119,13 +120,13 @@ elif fam == 'TL':   # telescope look-up of the first of n entries
 elif fam == 'RW':   # relation goal: σ weakened past n entries
     a = lnest(['σ'] + ['⟦ \\ %s as _ ⟧' % x(i) for i in range(1, n+1)])
     c = cchain('Δ', ['%s ~ (f %d%%N)' % (x(i), i) for i in range(1, n+1)])
-    print(hdrC + f'Context (P : ctx (tm 0) -> tm 0 -> tm 0 -> Prop) {{KP : Kit P}}.\nLemma L Γ Δ (σ : sub 0 0) (f : BinNums.N -> tm 0) : σ ∷ Γ ⇒[P] Δ -> {a} ∷ Γ ⇒[P] ({c})%ctx.\nProof.\nintros.\nTime names.\nTime Qed.\nEnd S.\n')
+    print(hdrK + f'Context (P : ctx (tm 0) -> tm 0 -> tm 0 -> Prop) {{KP : Kit P}}.\nLemma L Γ Δ (σ : sub 0 0) (f : BinNums.N -> tm 0) : σ ∷ Γ ⇒[P] Δ -> {a} ∷ Γ ⇒[P] ({c})%ctx.\nProof.\nintros.\nTime names.\nassumption.\nTime Qed.\nEnd S.\n')
 elif fam == 'RB':   # relation goal: σ under n binders
     a = 'σ'
     for i in range(1, n+1): a = '⟦ %s | R \\ %s | R[%s] ⟧' % (x(i), x(i), a)
     c1 = cchain('Γ', ['%s ~ (f %d%%N)' % (x(i), i) for i in range(1, n+1)])
     c2 = cchain('Δ', ['%s ~ (f %d%%N)' % (x(i), i) for i in range(1, n+1)])
-    print(hdrC + f'Context (P : ctx (tm 0) -> tm 0 -> tm 0 -> Prop) {{KP : Kit P}}.\nLemma L Γ Δ (σ : sub 0 0) (f : BinNums.N -> tm 0) : σ ∷ Γ ⇒[P] Δ -> {a} ∷ {c1} ⇒[P] ({c2})%ctx.\nProof.\nintros.\nTime names.\nTime Qed.\nEnd S.\n')
+    print(hdrK + f'Context (P : ctx (tm 0) -> tm 0 -> tm 0 -> Prop) {{KP : Kit P}}.\nLemma L Γ Δ (σ : sub 0 0) (f : BinNums.N -> tm 0) : σ ∷ Γ ⇒[P] Δ -> {a} ∷ {c1} ⇒[P] ({c2})%ctx.\nProof.\nintros.\nTime names.\nassumption.\nTime Qed.\nEnd S.\n')
 elif fam == 'UX':   # usage vectors: n entries in descending against ascending label order
     u1 = 'u'; u2 = 'u'
     for i in range(n, 0, -1): u1 = '(ucons %s %s r)' % (u1, x(i))

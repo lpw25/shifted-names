@@ -7,7 +7,7 @@
     name. *)
 
 From Stdlib Require Import String StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Context Single SingleSubst SingleNames.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Context Single SingleSubst SingleNames Renaming.
 From ShiftedNames.Tests Require Import SameForm.
 From ShiftedNames.Examples Require Import Lambda.
 Open Scope ctx_scope.
@@ -32,15 +32,15 @@ Proof. intros H <-; exact H. Qed.
     Typing is kept along a [P]-substitution for any judgement [P] with a
     kit whose terms are typed (typing's variable rule, for [P]'s
     terms).  Renaming and the substitution lemma are this one proof at
-    two judgements, renaming first: it gives weakening, so typing is a
-    kit, and then the substitution lemma is this proof again. *)
+    two judgements, renaming first: with the variable rule it is
+    typing's kit, and then the substitution lemma is this proof again. *)
 Theorem typing_along P {K : Kit P} : (forall Δ t A, P Δ t A -> Δ ⊢ t ~ A) -> stable_along types P types.
 Proof.
   intros HP Γ e A H; induction H as [Γ v A Hv|Γ k|Γ body A B _ IH|Γ f e A B _ IHf _ IHe]; intros σ Δ Hσ.
   - apply HP, Hσ, Hv.
   - constructor.
   - cbn; constructor; intros x.
-    refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; same_form.
+    refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; first [assumption|same_form].
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
 Qed.
 
@@ -53,8 +53,8 @@ Proof.
   intros H; refine (conv _ (weakening H ⟦ \ x as _ ⟧ (Γ & x ~ B) _) _); names; same_form.
 Qed.
 
-(** The judgement's kit: [names] then closes relation goals that follow
-    from the hypotheses by the variable rule and weakening. *)
+(** The judgement's kit: [names] then rewrites relation goals on
+    [types] by the variable rule and renaming. *)
 #[local] Instance types_kit : Kit types := kit_of_ren types VAR (@weakening).
 
 Theorem substitution {Γ e A} :
@@ -81,7 +81,7 @@ Qed.
 
 Corollary substitution1 {Γ e e' A} x B : Γ & x ~ B ⊢ e ~ A -> Γ ⊢ e' ~ B -> Γ ⊢ subst ⟦ x := e' ⟧ e ~ A.
 Proof.
-  intros He He'; apply (substitution He); names.
+  intros He He'; apply (substitution He); names; exact He'.
 Qed.
 
 (** A binder can be typed by opening with one chosen name. *)

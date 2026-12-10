@@ -292,15 +292,25 @@ substitution in a category with families, with what each needs of `P`:
 | empty `ε : Δ → ∅` | `crel_empty` | nothing |
 | pairing `⟨σ, t⟩`, and its inverse (`Δ → Γ & x ~ A` is a `σ : Δ → Γ` and a `P`-term at `A`) | `crel_cons_iff`, `crel_cons_intro` | nothing |
 | identity | `crel_id_kit` (`crel_id`) | the variable rule |
-| weakening `p` | `crel_wk_kit` (`crel_weaken`) | weakening |
-| lifting `σ⁺` under a binder, `x` to `y` | `crel_lift_kit` (`crel_under`) | the variable rule and weakening |
+| weakening `p` | `crel_wk_kit` (`crel_weaken`) | renaming (`kit_wk`) |
+| lifting `σ⁺` under a binder, `x` to `y` | `crel_lift_kit` (`crel_under`) | the variable rule and renaming |
 | a single substitution `⟨id, u⟩` | `crel_single` | the variable rule, and `P Γ u A` |
 | composition `σ ⨾ τ` | `crel_comp` | `P`'s terms along `Q`-substitutions (`stable_along P Q R`) |
 | along a map of the values | `crel_cmap` | `P`'s terms mapped are `Q`'s |
 
-The variable rule and weakening are the kit, `Kit P`: what Allais et
-al. call `VarLike` and Fiore and Szamozvancev a pointed
-□-coalgebra (their laws hold trivially for a `Prop`-valued `P`). The
+The variable rule and stability along renamings are the kit, `Kit P`
+(`Core/Renaming.v`): what Allais et al. call `VarLike` and `Thinnable`,
+and Fiore and Szamozvancev a pointed □-coalgebra (their laws hold
+trivially for a `Prop`-valued `P`). The renamings are the library's
+(`renaming`: an adjustment with a left inverse, so injective), and a
+renaming `r` carries `P Δ t A` to `P Δ' (rename r t) A` when it sends
+`Δ`'s entries to `Δ'`'s (`r ∷ Δ ⇒[ren] Δ'`). Weakening is one renaming
+(`kit_wk`). The kit is over renamings rather than weakenings as the rest
+of the library is, and because some judgements are stable along
+renamings but not along all `ren`-substitutions: FSubSub's narrowing
+relation carries `trans_ren B`, transitivity through every renaming of
+`B` (`trans_ren_rename`), and a `ren`-substitution may merge variables,
+which a renaming does not. The
 identity, weakening, lifting and single substitutions are what Kaposi
 and Xie's single-substitution calculus has; pairing and composition
 are the parallel calculus' rest.
@@ -325,12 +335,13 @@ renaming, and closure under substitution is a theorem. The order is:
        typing_along P {Kit P} : (∀ Δ t A, P Δ t A → Δ ⊢ t ~ A) → stable_along types P types
 
    Its variable case is the premise; under a binder the relation goal
-   is `σ⁺ ∷ Γ & x ~ A ⇒[P] Δ & x ~ A`, which `names` closes by lifting
-   with `P`'s kit; every other case only passes `σ` on. (This is Allais
+   is `σ⁺ ∷ Γ & x ~ A ⇒[P] Δ & x ~ A`, which `names` takes back to the
+   hypothesis `σ ∷ Γ ⇒[P] Δ` by lifting with `P`'s kit; every other
+   case only passes `σ` on. (This is Allais
    et al.'s generic traversal, and Bocquet, Kaposi and Sattler's
    `var•`.)
 3. At `ren`, its variable case is the variable rule: the renaming
-   lemma. That gives weakening, so typing is a kit (`kit_of_ren`).
+   lemma. So typing is a kit (`kit_of_ren`).
 4. At typing, its variable case is trivial: the substitution lemma.
 5. Typed substitutions compose (`crel_comp` with the substitution
    lemma; STLC's `substitution_comp`), and a renaming followed by any
@@ -352,45 +363,52 @@ syntax's laws (`tval_here`: `tval (Γ & x ~ A) x 0 = Some (subst ⟦ \ x as _ �
 ([above](#constructors-and-their-normal-forms)).
 
 **Reducing relation goals.** A user registers their judgement's kit
-once, as an instance: `Kit P` (`Core/Context.v`) is the variable rule
-(`Δ ∋ v ~ A → P Δ (var v) A`) and stability under weakening
-(`wk_stable P`), and `TKit P` (`Core/TeleRel.v`) the same for
-telescopes; the renaming judgements' kits (`ren_kit`, `tren_kit`) are
-the library's. `names` then closes a relation goal `σ ∷ Γ ⇒[P] Δ`:
+once, as an instance: `Kit P` (`Core/Renaming.v`) and `TKit P`
+(`Core/TeleRel.v`, for telescopes, the value renamed too); the renaming
+judgements' kits (`ren_kit`, `tren_kit`) are the library's. `names`
+rewrites a relation goal `σ ∷ Γ ⇒[P] Δ`; it does not solve it. What it
+leaves is closed by tactics that know nothing of `P`: `assumption`,
+`exact H`. The steps:
 
-- with `σ` lifted past binders that both contexts extend, by lifting
-  (`crel_lift_kit`, all the binders in one step), leaving the
-  relation below them;
-- by a hypothesis `τ ∷ Γ ⇒[P] Δ₀` with `Δ` extending `Δ₀` by entries on
-  `y₁ … yₙ` and `σ = τ ⨾ ⟦ \ y₁ ⟧ ⨾ … ⨾ ⟦ \ yₙ ⟧` (an equation `names`
-  shows, or sees at once when its pass has left `σ` in that form), or by
-  the identity so weakened when `Δ` extends `Γ` (`crel_wk_kit`,
-  `crel_id_kit`);
-- otherwise, with `Γ` built by `&`, by splitting it (`crel_cons_entry`):
-  one goal per entry, `P Δ (subst σ (var x)) A`, closed by an assumption,
-  the kit's variable rule (a look-up `names` makes), or a hypothesis at
-  the entry's variable (`crel_at`); and one for the rest,
-  `⟦ \ x as _ ⟧ ⨾ σ ∷ Γ' ⇒[P] Δ`, closed as above after the pass.
+- at `∅`, the goal goes (`crel_empty`);
+- with `Γ` built by `&`, it splits (`crel_cons_entry`): one goal per
+  entry, `P Δ (subst σ (var x)) A`, and one for the rest,
+  `⟦ \ x as _ ⟧ ⨾ σ ∷ Γ' ⇒[P] Δ`; the pass then computes the entries'
+  terms and normalises the rest's adjustment;
+- by the kit's variable rule, an entry whose term is a variable of `Δ`
+  at the entry's value goes (a look-up `names` makes), and so does the
+  identity from `Γ` to itself (`crel_id_kit`);
+- with `σ` lifted past binders that both contexts extend, the entries'
+  values agreeing, the goal is the relation below them (`crel_lift_kit`,
+  all the binders in one step);
+- with `σ` weakened past `y` (`σ' ⨾ ⟦ \ y as _ ⟧`) and `Δ` ending with an
+  entry on `y`, the goal is `σ' ∷ Γ ⇒[P] Δ'`, `Δ` without that entry
+  (`crel_wk_kit`, and `crel_wk_id_kit` for the identity weakened); a
+  weakening below others is brought out first when the pass shows they
+  commute (labels it can compare).
 
-What does not follow is left: an entry whose term is not a variable or
-a hypothesis' (a singleton's term, `P Γ u A`, unless it is an
-assumption), or a rest with no matching hypothesis. Without a kit,
-`names` uses the hypotheses as they are and leaves the identity's
-variable case (`crel_id`). So going under a binder, weakening, renaming
-and a singleton substitution are each `names`: STLC's LAM case is
-`refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; same_form`,
-and `substitution1` is `apply (substitution He); names`.
+Without a kit, the relation is left as it is, and the identity as its
+variable case (`crel_id`). The first three steps are equivalences. The
+last two are not for every judgement: going back needs strengthening,
+dropping an entry that the terms do not mention, which is not a
+consequence of the kit (a judgement that can derive anything from an
+entry at an empty type is a counterexample). But it holds of typing,
+subtyping and the like, so for them these steps are equalities too, and
+`names` takes them. `names_equiv` is `names` without them: it only
+splits, and closes empty, variable and identity goals.
 
-The kit is complete (`Core/KitComplete.v`): what follows from the
-hypotheses by the variable rule and weakening, in every judgement with
-a kit, is exactly what holds in the least such judgement `P0`, where
-`P0 Δ t A` holds when `t` is a variable of `Δ` at `A`, or a hypothesis'
-image of one of its source's variables weakened past entries of the
-target (`kit_complete`, `tkit_complete`). Those are look-ups and
-equations of adjustments, which `names` decides, so no other law of
-the judgement could be used; splitting over entries loses nothing
-(`crel_cons_iff`). `names` follows `P0` except at a context atom, where
-it needs one hypothesis to cover the whole atom.
+So going under a binder, weakening, renaming and a singleton
+substitution are each `names`, leaving a hypothesis or a term's
+judgement: STLC's LAM case is
+`refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; first [assumption|same_form]`,
+and `substitution1` is `apply (substitution He); names; exact He'`.
+
+Weakening into an entry the terms do not use is not invertible among
+renamings: its left inverse would send the new entry somewhere, merging
+it with another variable, so it is not injective. Only bijective
+renamings, such as `⟦ x \ y ⟧` from `Γ & x ~ B` to `Γ & y ~ B`, are
+equivalences by the kit alone; `names` reduces those to nothing (the
+entry is a variable, the rest the identity weakened).
 
 Usage environments (`env`, `Core/Usage.v`) carry a linear map as well
 as the adjustment, and splitting one over an entry would need the map's
@@ -942,12 +960,12 @@ time + `Qed`, `OCAMLRUNPARAM='s=64M'`.
 | CX | an unordered context of n entries in descending label order, sorted | 0.03 + 0.01 s | 0.16 + 0.01 s | 100: 0.18 + 0.05 s |
 | CL | a look-up past n entries of an unordered context | 0.03 + 0.00 s | 0.09 + 0.02 s | 100: 0.19 + 0.02 s |
 | TL | a look-up past n entries of a telescope | 0.08 + 0.03 s | 0.21 + 0.05 s | 100: 0.32 + 0.22 s |
-| RW | a relation goal, `σ` weakened past n entries | 0.09 + 0.02 s | 0.19 + 0.06 s | 100: 0.76 + 0.52 s |
+| RW | a relation goal, `σ` weakened past n entries | 0.02 + 0.01 s | 0.05 + 0.03 s | 100: 0.12 + 0.06 s |
 | UX | usage vectors of n entries, descending = ascending | 0.12 + 0.00 s | 0.04 + 0.01 s | 100: 0.17 + 0.03 s |
 | RN | a term renamed along a composition of n renamings | 0.23 + 0.03 s | 0.44 + 0.13 s | 100: 1.6 + 0.51 s |
-| RB | a relation goal, `σ` under n binders | 0.10 + 0.01 s | 0.02 + 0.02 s | 100: 0.05 + 0.11 s |
+| RB | a relation goal, `σ` under n binders | 0.01 + 0.01 s | 0.02 + 0.03 s | 100: 0.04 + 0.13 s |
 
-(Times under about 0.2 s are mostly start-up and noise.)  Four of these
+(Times under about 0.2 s are mostly start-up and noise.)  Five of these
 were found wrong by the families and fixed:
 
 - TL was exponential at `Qed` (0.16, 0.58, 3.5, 21 s for n = 4 to 7):
@@ -996,6 +1014,13 @@ were found wrong by the families and fixed:
   shared by `let`s. The tactic is linear (0.13 s at n = 480, 0.26 s at
   n = 960); `Qed` is somewhat worse (1.0 s at 480, 3.5 s at 960), as the
   kernel types a `let` by putting its value in the type of its body.
+- RW was quadratic (5.7 + 6.2 s at n = 480): the weakenings were matched
+  against a hypothesis by an equation of adjustments, and each was then
+  a step checked by unification. Now weakenings against the target's
+  entries are steps of the same chain as binders (`crel_wk_kit`), built
+  as one term: 0.45 + 0.69 s at n = 480. The renaming pass
+  (`Renaming`, loaded with the kits) looks through the whole goal for
+  renamings; it runs after these steps, on what they leave.
 
 ## Plan
 

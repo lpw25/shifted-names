@@ -19,7 +19,7 @@
 
 From Stdlib Require Import String StrictProp.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names NamesLaws Context
-  Single SingleSubst SingleNames.
+  Single SingleSubst SingleNames Renaming.
 From ShiftedNames.Tests Require Import SameForm.
 From ShiftedNames.Examples Require Import SystemF.
 
@@ -40,8 +40,8 @@ Lemma wfk_var Δ (v : var 0) k : Δ ∋ v ~ k -> wfk Δ (tyvar v) k.
 Proof. destruct k; apply WVAR. Qed.
 
 (** Well-formedness is kept along a [P]-substitution for any judgement
-    [P] with a kit whose terms are well formed: at [ren] (giving
-    weakening, so [wfk] is a kit), then at [wfk]. *)
+    [P] with a kit whose terms are well formed: at [ren] (the
+    renaming lemma, so [wfk] has a kit), then at [wfk]. *)
 Theorem wf_along (P : ctx unit -> ty 0 -> unit -> Prop) {K : Kit P} :
   (forall Δ A k, P Δ A k -> wfk Δ A k) -> stable_along wfk P wfk.
 Proof.
@@ -49,7 +49,7 @@ Proof.
   - exact (HP _ _ _ (Hρ v tt Hv)).
   - cbn; constructor; [apply IHA|apply IHB]; exact Hρ.
   - cbn; constructor; intros x.
-    refine (wconv _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _); names; same_form.
+    refine (wconv _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _); names; first [assumption|same_form].
 Qed.
 
 Lemma wfk_ren : stable_along wfk ren wfk.
@@ -94,7 +94,7 @@ Proof.
     intros x; refine (conv _ _ _ (IH x ρ Δ' Hρ) _ _ eq_refl); names; same_form.
   - refine (conv _ _ _ (APP _ _ _ _ (subst ρ A) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
   - refine (conv _ _ _ (TLAM _ _ (tsubst (lift ρ) b) (subst (lift ρ) B) _) eq_refl _ _); [|cbn; names; same_form..].
-    intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _ _ _); names; same_form.
+    intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _ _ _); names; first [assumption|same_form].
   - refine (conv _ _ _ (TAPP _ _ _ _ (subst ρ A) (IH _ _ Hρ) (wf_subst HA _ _ Hρ)) eq_refl _ _);
       cbn; names; same_form.
 Qed.
@@ -112,7 +112,7 @@ Qed.
 Corollary tinstantiate {Δ Γ t B} x A :
   Δ & x ~ tt ;; ctx_subst ⟦ \ x as _ ⟧ Γ ⊢ t ~ B -> wf Δ A -> Δ ;; Γ ⊢ tsubst ⟦ x := A ⟧ t ~ subst ⟦ x := A ⟧ B.
 Proof.
-  intros H HA; refine (conv _ _ _ (tsubstitution H ⟦ x := A ⟧ Δ _) _ eq_refl eq_refl); names; same_form.
+  intros H HA; refine (conv _ _ _ (tsubstitution H ⟦ x := A ⟧ Δ _) _ eq_refl eq_refl); names; first [assumption|same_form].
 Qed.
 
 (** A type binder can be typed by opening with one chosen name. *)
@@ -153,7 +153,7 @@ Proof.
     intros σ Γ' Hσ.
   - destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; constructor; exact Hw.
   - cbn; constructor; [exact HA|intros x].
-    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; same_form.
+    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
     refine (conv _ _ _ (IH x _ _ (crel_tsub ren ren σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl);
@@ -167,10 +167,7 @@ Proof.
   intros H; refine (conv _ _ _ (trenaming H ⟦ \ y as _ ⟧ (Γ & y ~ B)%ctx _) eq_refl _ eq_refl); names; same_form.
 Qed.
 
-Lemma typesk_wk Δ : wk_stable (typesk Δ).
-Proof. intros Γ t A y B H; exact (weakening y B H). Qed.
-
-#[local] Instance typesk_kit Δ : Kit (typesk Δ) := {| kit_var := VAR Δ; kit_wk := typesk_wk Δ |}.
+#[local] Instance typesk_kit Δ : Kit (typesk Δ) := kit_of_ren (typesk Δ) (VAR Δ) (fun Γ t A H => trenaming H).
 
 (** ** The substitution lemma *)
 
@@ -181,7 +178,7 @@ Proof.
     intros σ Γ' Hσ.
   - exact (Hσ v A Hv).
   - cbn; constructor; [exact HA|intros x].
-    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; same_form.
+    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
     refine (conv _ _ _ (IH x _ _ (crel_tsub (typesk Δ) (typesk (Δ & x ~ tt)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl).
@@ -194,7 +191,7 @@ Qed.
 Corollary instantiate {Δ Γ t B} x u A :
   Δ ;; Γ & x ~ A ⊢ t ~ B -> Δ ;; Γ ⊢ u ~ A -> Δ ;; Γ ⊢ subst ⟦ x := u ⟧ t ~ B.
 Proof.
-  intros H Hu; apply (substitution H); names.
+  intros H Hu; apply (substitution H); names; exact Hu.
 Qed.
 
 (** The β-rule preserves types. *)

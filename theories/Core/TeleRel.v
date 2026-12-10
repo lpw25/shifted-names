@@ -10,7 +10,7 @@
     singleton substitution ([Examples/LambdaPi.v] uses them). *)
 
 From Stdlib Require Import List String Bool StrictProp Arith Lia.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed VMap NamesLaws Tele Context Names SingleNames.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed VMap NamesLaws Tele Context Names SingleNames Renaming.
 
 Section TeleRel.
 
@@ -150,44 +150,20 @@ End TeleRel.
 
 (** ** Kits for telescopes
 
-    As for unordered contexts ([Context.Kit]): the variable rule and
-    stability under weakening. *)
+    As for unordered contexts ([Renaming.Kit]): the variable rule, and
+    stability along renamings, the value renamed too. *)
 Class TKit {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} (P : tele (T := T) -> T 0 -> T 0 -> Prop) : Prop := {
   tkit_var : forall Δ v A, thas Δ v A -> P Δ (tv 0 v) A;
-  tkit_wk : twk_stable P }.
+  tkit_ren : forall (r : renaming 0 0) Δ Δ' t A, trel tren (to_adj r) Δ Δ' -> P Δ t A -> P Δ' (rename r t) (rename r A) }.
 
 Section TKits.
 
 Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv}.
 
-#[export] Instance tren_kit : TKit (Sb := Sb) tren.
-Proof. split; [intros Δ v A H; exists v; split; [reflexivity|exact H]|apply tren_wk]. Qed.
-
-#[local] Transparent out_free.
-
-Lemma trel_wk_kit P {K : TKit (Sb := Sb) P} σ Γ Δ y B :
-  trel P σ Γ Δ -> trel P (compose ⟦ \ y as _ ⟧ σ) Γ (tcons Δ y B).
-Proof. intros H; rewrite <- out_free_compose; exact (trel_weaken P σ Γ Δ y B tkit_wk H). Qed.
-
-Lemma trel_id_kit P {K : TKit (Sb := Sb) P} Γ : trel P identity Γ Γ.
-Proof. apply trel_id; intros v A H; apply tkit_var, H. Qed.
-
-(** Under a binder, by the kit: the target's value the source's
-    substituted. *)
-Lemma trel_lift_kit P {K : TKit (Sb := Sb) P} σ Γ Δ x y A B :
-  B = subst σ A -> trel P σ Γ Δ -> trel P ⟦ x | Γ \ y | Γ[σ] ⟧ (tcons Γ x A) (tcons Δ y B).
-Proof. intros ->; apply trel_under; [apply tkit_var, thas_here|apply tkit_wk]. Qed.
-
 (** *** Along substitutions: as for unordered contexts
     ([Context.stable_along]), the value moved too. *)
 Definition tstable_along (J P J' : tele -> T 0 -> T 0 -> Prop) : Prop :=
   forall Γ t A, J Γ t A -> forall σ Δ, trel P σ Γ Δ -> J' Δ (subst σ t) (subst σ A).
-
-Lemma tkit_of_ren P : (forall Δ v A, thas Δ v A -> P Δ (tv 0 v) A) -> tstable_along P tren P -> TKit (Sb := Sb) P.
-Proof.
-  intros Hv Hr; split; [exact Hv|intros Δ t A y B H; apply (Hr _ _ _ H)].
-  intros v C Hc; apply tren_wk; exists v; split; [reflexivity|exact Hc].
-Qed.
 
 Lemma tren_along P : tstable_along tren P P.
 Proof. intros Γ t A [w [-> Hw]] σ Δ H; apply H, Hw. Qed.
@@ -198,5 +174,43 @@ Proof.
   intros Hs H1 H2 v A Hv; rewrite <- !(sl_comp _ _ _ (@subst_law T tv Sb)).
   exact (Hs _ _ _ (H1 v A Hv) τ Θ H2).
 Qed.
+
+(** The renaming lemma, with the variable rule, is a kit. *)
+Definition tkit_of_ren P (Hv : forall Δ v A, thas Δ v A -> P Δ (tv 0 v) A) (Hr : tstable_along P tren P) : TKit (Sb := Sb) P :=
+  {| tkit_var := Hv; tkit_ren := fun r Δ Δ' t A Hc H => Hr Δ t A H (to_adj r) Δ' Hc |}.
+
+#[export] Instance tren_kit : TKit (Sb := Sb) tren.
+Proof. apply tkit_of_ren; [intros Δ v A H; exists v; split; [reflexivity|exact H]|apply tren_along]. Defined.
+
+(** Weakening is a renaming. *)
+Lemma trel_ren_weaken (Δ : tele) y B : trel tren ⟦ \ y as _ ⟧ Δ (tcons Δ y B).
+Proof. intros v A Hv; apply tren_wk; exists v; split; [reflexivity|exact Hv]. Qed.
+
+Lemma tkit_wk P {K : TKit (Sb := Sb) P} : twk_stable P.
+Proof.
+  intros Δ t A y B H.
+  assert (Hc : trel tren (to_adj (T := T) (rn_weaken y)) Δ (tcons Δ y B)) by (rewrite to_adj_weaken; apply trel_ren_weaken).
+  pose proof (tkit_ren (rn_weaken y) Δ (tcons Δ y B) t A Hc H) as H'.
+  rewrite !rename_def, to_adj_weaken in H'; exact H'.
+Qed.
+
+#[local] Transparent out_free.
+
+Lemma trel_wk_kit P {K : TKit (Sb := Sb) P} σ Γ Δ y B :
+  trel P σ Γ Δ -> trel P (compose ⟦ \ y as _ ⟧ σ) Γ (tcons Δ y B).
+Proof. intros H; rewrite <- out_free_compose; exact (trel_weaken P σ Γ Δ y B (tkit_wk P) H). Qed.
+
+Lemma trel_wk_id_kit P {K : TKit (Sb := Sb) P} Γ Δ y B :
+  trel P identity Γ Δ -> trel P ⟦ \ y as _ ⟧ Γ (tcons Δ y B).
+Proof. intros H; pose proof (trel_wk_kit P _ Γ Δ y B H) as H'; rewrite compose_identity_r in H'; exact H'. Qed.
+
+Lemma trel_id_kit P {K : TKit (Sb := Sb) P} Γ : trel P identity Γ Γ.
+Proof. apply trel_id; intros v A H; apply tkit_var, H. Qed.
+
+(** Under a binder, by the kit: the target's value the source's
+    substituted. *)
+Lemma trel_lift_kit P {K : TKit (Sb := Sb) P} σ Γ Δ x y A B :
+  B = subst σ A -> trel P σ Γ Δ -> trel P ⟦ x | Γ \ y | Γ[σ] ⟧ (tcons Γ x A) (tcons Δ y B).
+Proof. intros ->; apply trel_under; [apply tkit_var, thas_here|apply (tkit_wk P)]. Qed.
 
 End TKits.

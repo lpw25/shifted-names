@@ -2698,21 +2698,28 @@ Ltac2 names_pass () : unit :=
 
 (** ** Relation goals
 
-    [σ ∷ Γ ⇒[ P ] Δ] is first closed, where it can be, by a hypothesis
-    [τ ∷ Γ ⇒[ P ] Δ₀] with [Δ] extending [Δ₀] by entries on [y₁ … yₙ] and
-    [σ = ⟦ \ yₙ ⟧ ∘ … ∘ ⟦ \ y₁ ⟧ ∘ τ] (shown by [names]), or, for [Δ]
-    extending [Γ], by the identity so weakened; going past entries needs
-    the judgement's kit ([Context.Kit], found by instance resolution).
-    Otherwise, with [Γ] built by [&], it splits into one goal per entry,
+    [σ ∷ Γ ⇒[ P ] Δ] is rewritten, not solved: what is left is closed by
+    tactics that know nothing of [P] ([assumption], [exact H]).  With
+    [Γ] built by [&], it splits into one goal per entry,
     [P Δ ((var x) [σ]) A] (marked [entry]), and one for the rest,
-    [⟦ \ x as _ ⟧ ⨾ σ ∷ Γ ⇒[ P ] Δ]; the pass then computes the substituted
-    variables and normalises the adjustments.  After it, the rest is
-    closed as above, or, with no kit, by a hypothesis or the variable case
-    ([crel_id]); an entry by a hypothesis or the kit's variable rule, or
-    left to the user.  [KitComplete.v] shows the kit's laws are all that
-    can be used. *)
+    [⟦ \ x as _ ⟧ ⨾ σ ∷ Γ ⇒[ P ] Δ]; the pass then computes the
+    substituted variables and normalises the adjustments.  At [∅] the
+    goal goes, and, by the judgement's kit (its variable rule; the kind's
+    class, found by instance resolution), so do the identity from [Γ] to
+    itself and an entry at a variable of [Δ].  Without a kit, the
+    identity is left as its variable case ([crel_id]).  These steps are
+    equivalences.
 
-(** What the closers run on the goals they make (equations of
+    Two more, by the kit, are not in general, but are for every
+    judgement with strengthening (an entry its terms do not mention can
+    be dropped), as typing judgements have: under a binder, while [σ] is
+    lifted past it and the entries' values agree, the goal is the one
+    below it ([crel_lift_kit]); and while [σ] is weakened past [y] and
+    [Δ] ends with [y], the goal is [σ] without that weakening to [Δ]
+    without that entry ([crel_wk_kit]).  [names_equiv] does not take
+    them. *)
+
+(** What the steps run on the goals they make (equations of
     adjustments, look-ups): the look-up at the top and the pass, not the
     whole of [names]. *)
 Ltac2 mutable names_fwd : unit -> unit := fun () => names_pass ().
@@ -2734,15 +2741,20 @@ Ltac2 rec first_of (l : (unit -> unit) list) : unit :=
 
 (** An instance of the class [c], if one is found. *)
 Ltac2 instance (c : constr) : constr option :=
-  let k := open_constr:(_ : $c) in
-  match Control.case (fun () => Std.resolve_tc k) with
-  | Val _ => if Constr.has_evar k then None else Some k
+  match Control.case (fun () =>
+    let k := open_constr:(_ : $c) in
+    Std.resolve_tc k;
+    (* its value, not the evar, which a later backtrack would undeclare *)
+    let k := Std.eval_cbv { Std.rStrength := Std.Norm; Std.rBeta := false; Std.rMatch := false; Std.rFix := false;
+                            Std.rCofix := false; Std.rZeta := false; Std.rDelta := false; Std.rConst := [] } k in
+    (if Constr.has_evar k then fail0 () else ()); k) with
+  | Val (k, _) => Some k
   | Err _ => None
   end.
 
-(** A kind of relation ([crel], and [trel] from [TeleRel]): its head and
-    arity, where [P] is (with [σ], [Γ], [Δ] after it, the family
-    [T tv Sb] first), its contexts' [&] and [∅], and its lemmas. *)
+(** A kind of relation ([crel] from [Renaming], [trel] from [TeleNorm]):
+    its head and arity, where [P] is (with [σ], [Γ], [Δ] after it, the
+    family [T tv Sb] first), its contexts' [&] and [∅], and its lemmas. *)
 Ltac2 Type relk := {
   r_rel : constr; r_n : int; r_p : int;
   r_cons : constr; r_empty : constr;
@@ -2750,27 +2762,16 @@ Ltac2 Type relk := {
   r_nil : unit -> unit;                         (* [∅] *)
   r_kit : constr array -> constr;               (* the kit's class *)
   r_eq : constr array -> constr -> constr;      (* [σ = τ'], and at [τ'] *)
-  r_wk : constr array -> constr -> constr;      (* past an entry, by the kit *)
+  r_wk : constr array -> constr -> constr;      (* past an entry, by the kit: applied to [σ' Γ Δ y B] *)
+  r_wk_id : constr array -> constr -> constr;   (* the identity past an entry: applied to [Γ Δ y B] *)
   r_id : constr array -> constr -> constr;      (* the identity, by the kit *)
   r_lift : constr array -> constr -> constr;    (* under a binder, by the kit: applied to [σ' Γ Δ x y A B] *)
   r_lift_eq : constr -> constr -> constr -> constr; (* its entries' equation, from [σ' A B] *)
   r_noid : unit -> unit;                        (* the identity's variable case *)
-  r_ekit : constr -> constr;                    (* an entry's kit class, from [P] *)
-  r_at : (constr array -> constr -> constr -> constr -> constr -> constr) option;
-                                                (* an entry from a relation [σ'] to [Δ] at [v] *)
   r_evar : constr -> constr -> constr           (* the variable rule, from [P] and the kit *)
 }.
 
-(** The labels of the entries [d] adds to [d0], innermost last. *)
-Ltac2 rec ext_of (k : relk) (d : constr) (d0 : constr) : constr list option :=
-  if Constr.equal d d0 then Some [] else
-  let (f, a) := Names.split_app d in
-  if (if Constr.equal f (k.(r_cons)) then Int.equal (Array.length a) 4 else false) then
-    match ext_of k (Array.get a 1) d0 with Some l => Some (List.append l [Array.get a 2]) | None => None end
-  else None.
-
-(** In the form [names] leaves it, so that a goal it normalised is seen
-    to be one with no equation to show. *)
+(** In the form [names] leaves it. *)
 Ltac2 wk_after_body () : constr :=
   constr:(fun (T : nat -> Type) (y : label) (s : adj T 0 0) =>
     @compose T 0 0 0 (@cform_id T 1 0 0 0 0 (@ONamF T 1 0 0 0 0 0 0 0 None y (fun _ => @OEnd T 1 0 0 0 0 (@IEmpty T 1 0 0)))) s).
@@ -2784,88 +2785,49 @@ Ltac2 wk_after (tT : constr) (ys : constr list) (s : constr) : constr :=
   let b := lam_body 3 (wk_after_body ()) in
   List.fold_left (fun acc y => Constr.Unsafe.substnl [acc; y; tT] 0 b) s ys.
 
-(** The goal ([a], its arguments) closed from the relation at [τ] from
-    [Γ] to [Δ₀] ([h], or the identity when [None]), [Δ] past [Δ₀] by
-    [ys], with the kit [kt]. *)
-Ltac2 close_from (k : relk) (a : constr array) (kt : constr option) (h : constr option) (ys : constr list) : unit :=
-  let pi := k.(r_p) in
-  let sg := Array.get a (Int.add pi 1) in
-  let tau := match h with
-             | Some hy => let (_, ha) := Names.split_app (Constr.type hy) in Array.get ha (Int.add pi 1)
-             | None => Names.app constr:(@identity) [Array.get a 0; constr:(0)] end in
-  let tau' := wk_after (Array.get a 0) ys tau in
-  let close () :=
-    List.iter (fun _ => Control.enter (fun () => refine (k.(r_wk) a (Option.get kt)))) ys;
-    Control.enter (fun () =>
-      match h with
-      | Some hy => exact $hy
-      | None => refine (k.(r_id) a (Option.get kt))
-      end) in
-  if Constr.equal tau' sg then close ()
-  else
-    (refine (k.(r_eq) a tau');
-     Control.focus 1 1 (fun () => solves (fun () => names_pass (); Control.enter eq_same));
-     close ()).
+(** The weakening past [y], [⟦ \ y as _ ⟧], as [names] leaves it and as
+    written. *)
+Ltac2 wk_of (tT : constr) (y : constr) : constr :=
+  let (_, a) := Names.split_app (wk_after tT [y] constr:(I)) in Array.get a 4.
+
+Ltac2 wk_written_body () : constr :=
+  constr:(fun (T : nat -> Type) (y : label) => (⟦ \ y as _ ⟧ : adj T 0 0)).
+
+Ltac2 is_wk (tT : constr) (w : constr) (y : constr) : bool :=
+  if Constr.equal w (wk_of tT y) then true
+  else Constr.equal w (Constr.Unsafe.substnl [y; tT] 0 (lam_body 2 (wk_written_body ()))).
+
+(** [s] when [σ] is [s] weakened past [y]: its [compose]'s arguments. *)
+Ltac2 peel_of (tT : constr) (sg : constr) (y : constr) : constr array option :=
+  let (f, a) := Names.split_app sg in
+  if (if Constr.equal f constr:(@compose) then Int.equal (Array.length a) 6 else false) then
+    if is_wk tT (Array.get a 4) y then Some a else None
+  else None.
+
+(** The labels [σ] is weakened past, outermost first, and what is below
+    them. *)
+Ltac2 rec wk_chain (sg : constr) : constr list * constr :=
+  let (f, a) := Names.split_app sg in
+  if (if Constr.equal f constr:(@compose) then Int.equal (Array.length a) 6 else false) then
+    let (w, wa) := Names.split_app (Array.get a 4) in
+    if (if Constr.equal w constr:(@cform_id) then Int.equal (Array.length wa) 7 else false) then
+      let (o, oa) := Names.split_app (Array.get wa 6) in
+      if (if Constr.equal o constr:(@ONamF) then Int.equal (Array.length oa) 12 else false) then
+        let y := Array.get oa 10 in
+        if is_wk (Array.get a 0) (Array.get a 4) y then
+          let (ys, s) := wk_chain (Array.get a 5) in (y :: ys, s)
+        else ([], sg)
+      else ([], sg)
+    else ([], sg)
+  else ([], sg).
 
 Ltac2 rel_args (k : relk) (c : constr) : constr array option :=
   let (f, a) := Names.split_app c in
   if (if Constr.equal f (k.(r_rel)) then Int.equal (Array.length a) (k.(r_n)) else false) then Some a else None.
 
-(** Ways to close the relation goal [a] (its arguments). *)
-Ltac2 closers (k : relk) (a : constr array) : (unit -> unit) list :=
-  let pi := k.(r_p) in
-  let (p, g, d) := (Array.get a pi, Array.get a (Int.add pi 2), Array.get a (Int.add pi 3)) in
-  let kit := { contents := None } in
-  let get_kit () := match kit.(contents) with
-                    | Some kt => kt
-                    | None => let kt := instance (k.(r_kit) a) in kit.(contents) := Some kt; kt end in
-  let via ys f := match ys with
-                  | [] => [fun () => f None]
-                  | _ => match get_kit () with Some kt => [fun () => f (Some kt)] | None => [] end end in
-  let hyps := List.flat_map (fun (id, b, ty) =>
-    match b with Some _ => [] | None =>
-    match rel_args k ty with
-    | Some ha =>
-        if (if Constr.equal (Array.get ha pi) p then Constr.equal (Array.get ha (Int.add pi 2)) g else false) then
-          match ext_of k d (Array.get ha (Int.add pi 3)) with
-          | Some ys => via ys (fun kt => close_from k a kt (Some (Control.hyp id)) ys)
-          | None => []
-          end
-        else []
-    | None => []
-    end end) (Control.hyps ()) in
-  let idn := match ext_of k d g with
-             | Some ys => (match get_kit () with Some kt => [fun () => close_from k a (Some kt) None ys] | None => [] end)
-             | None => [] end in
-  List.append hyps idn.
-
-Ltac2 crel_kind () : relk := {
-  r_rel := constr:(@Context.crel); r_n := 8; r_p := 4;
-  r_cons := constr:(@Context.ctx_cons); r_empty := constr:(@Context.ctx_empty);
-  r_split := (fun () => apply Context.crel_cons_entry);
-  r_nil := (fun () => apply Context.crel_empty);
-  r_kit := (fun a => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
-                     '(@Context.Kit $tT $tv $sb $v $p));
-  r_eq := (fun a t' => let (tT, tv, sb, v, p, sg, g, d) :=
-                         (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5, Array.get a 6, Array.get a 7) in
-                       '(@Context.crel_eq $tT $tv $sb $v $p $sg $t' $g $d _ _));
-  r_wk := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
-                       '(@Context.crel_wk_kit $tT $tv $sb $v $p $kt _ _ _ _ _ _));
-  r_id := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
-                       '(@Context.crel_id_kit $tT $tv $sb $v $p $kt _));
-  r_lift := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
-                         '(@Context.crel_lift_kit $tT $tv $sb $v $p $kt));
-  r_lift_eq := (fun _ aa bb => '($bb = $aa));
-  r_noid := (fun () => apply Context.crel_id);
-  r_ekit := (fun p => '(Context.Kit $p));
-  r_at := Some (fun ha sg d v t =>
-            let (tT, tv, sb, vv, p, g) := (Array.get ha 0, Array.get ha 1, Array.get ha 2, Array.get ha 3, Array.get ha 4, Array.get ha 6) in
-            '(@Context.crel_at $tT $tv $sb $vv $p $sg $g $d $v _ $t _ _ _));
-  r_evar := (fun p kt => '(@Context.kit_var _ _ _ _ $p $kt _ _ _ _))
-}.
-
-(** The kinds of relation [names] knows, extended by [TeleRel]. *)
-Ltac2 mutable rel_kinds : unit -> relk list := fun () => [crel_kind ()].
+(** The kinds of relation [names] knows, extended by [Renaming] and
+    [TeleNorm]. *)
+Ltac2 mutable rel_kinds : unit -> relk list := fun () => [].
 
 Ltac2 rec kind_of (ks : relk list) (g : constr) : (relk * constr array) option :=
   match ks with
@@ -2893,36 +2855,67 @@ Ltac2 lift_of (sg : constr) (x : constr) (y : constr) : constr option :=
     end
   else None.
 
+(** The kits found in this run of [names], by [P]: an entry's kit is
+    the one of the relation it came from (found with the family, which
+    [P] alone does not give). *)
+Ltac2 Type kit_cache := { mutable kc : (constr * (relk * constr) option) list }.
+Ltac2 kit_for (kits : kit_cache) (k : relk) (a : constr array) : constr option :=
+  let p := Array.get a (k.(r_p)) in
+  match List.find_opt (fun (q, _) => Constr.equal p q) (kits.(kc)) with
+  | Some (_, r) => match r with Some (_, kt) => Some kt | None => None end
+  | None =>
+      let r := instance (k.(r_kit) a) in
+      kits.(kc) := (p, match r with Some kt => Some (k, kt) | None => None end) :: kits.(kc);
+      r
+  end.
+
 (** A new goal [ty], as an evar. *)
 Ltac2 goal_ev (ty : constr) : constr * evar :=
   let ev := Names.nocast '(_ : $ty) in
   match Constr.Unsafe.kind ev with Constr.Unsafe.Evar e _ => (ev, e) | _ => Control.zero Not_found end.
 
-(** Under binders, by the kit, while [σ] is lifted past them and both
-    contexts are extended: the entries' values equal (by the pass, unless
-    they are the same), and the relation left at the [σ'] under them.
+(** A level of [fill_step]: under a binder, or past a weakening. *)
+Ltac2 Type level := [ Lift (constr array, constr, constr, constr, constr, constr, constr, constr)
+                        (* [σ]'s [cform] arguments, the contexts' value types, [x y A B σ'] *)
+                    | Peel (constr array, constr, constr, constr)
+                        (* [σ]'s [compose] arguments, [Δ]'s value type, [y B] *)
+                    | PeelId (constr, constr, constr, constr)
+                        (* [σ], the weakening itself, [Δ]'s value type, [y B] *) ].
+
+(** Under binders and past weakenings, by the kit, while [σ] is lifted
+    past a binder the contexts both add (the entries' values equal, by
+    the pass, unless they are the same) or weakened past an entry the
+    target adds: the relation left below them.
 
     The chain of steps is built from the goal's own parts, as one term,
     and not checked here (by unification each step would compare the
-    contexts); the kernel checks it. Each step names the contexts and
+    contexts); the kernel checks it.  Each step names the contexts and
     the adjustment below it, which hold the levels below, so those are
     shared by [let]s, one level each, and the term is linear. *)
-Ltac2 lift_step (k : relk) (a : constr array) : unit :=
+Ltac2 fill_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
   let pi := k.(r_p) in
-  (* the levels, outermost first: [(c, o, x, y, A, B)] for [σ] =
-     [cform c.. o σ'], [Γ & x ~ A], [Δ & y ~ B] *)
+  let tT := Array.get a 0 in
+  (* the levels, outermost first *)
   let rec walk sg g d acc :=
     let (fg, ga) := Names.split_app g in
     let (fd, da) := Names.split_app d in
     let stop () := (sg, g, d, acc) in
-    if (if Constr.equal fg (k.(r_cons)) then Constr.equal fd (k.(r_cons)) else false) then
-      let (x, y) := (Array.get ga 2, Array.get da 2) in
-      match lift_of sg x y with
+    let gc := if Constr.equal fg (k.(r_cons)) then Int.equal (Array.length ga) 4 else false in
+    if (if Constr.equal fd (k.(r_cons)) then Int.equal (Array.length da) 4 else false) then
+      let y := Array.get da 2 in
+      match (if gc then lift_of sg (Array.get ga 2) y else None) with
       | Some sg' =>
           let (_, sa) := Names.split_app sg in
           walk sg' (Array.get ga 1) (Array.get da 1)
-            ((sa, Array.get ga 0, Array.get da 0, x, y, Array.get ga 3, Array.get da 3, sg') :: acc)
-      | None => stop ()
+            (Lift sa (Array.get ga 0) (Array.get da 0) (Array.get ga 2) y (Array.get ga 3) (Array.get da 3) sg' :: acc)
+      | None =>
+          match peel_of tT sg y with
+          | Some sa => walk (Array.get sa 5) g (Array.get da 1) (Peel sa (Array.get da 0) y (Array.get da 3) :: acc)
+          | None =>
+              if is_wk tT sg y then
+                (Names.app constr:(@identity) [tT; constr:(0)], g, Array.get da 1, PeelId sg (Array.get da 0) y (Array.get da 3) :: acc)
+              else stop ()
+          end
       end
     else stop () in
   let (s0, g0, d0, lv) := walk (Array.get a (Int.add pi 1)) (Array.get a (Int.add pi 2)) (Array.get a (Int.add pi 3)) [] in
@@ -2930,12 +2923,14 @@ Ltac2 lift_step (k : relk) (a : constr array) : unit :=
   let lv := Array.of_list lv in
   let n := Array.length lv in
   if Int.equal n 0 then fail0 () else
-  match instance (k.(r_kit) a) with
+  match kit_for kits k a with
   | None => fail0 ()
   | Some kt =>
-      let pre := k.(r_lift) a kt in
+      let pre_l := k.(r_lift) a kt in
+      let pre_w := k.(r_wk) a kt in
+      let pre_wi := k.(r_wk_id) a kt in
       let rel i := Constr.Unsafe.make (Constr.Unsafe.Rel i) in
-      let mk_s sa r := (let sa := Array.copy sa in Array.set sa 8 r; Names.app constr:(@cform) (Array.to_list sa)) in
+      let mk_s sa i r := (let sa := Array.copy sa in Array.set sa i r; Names.app (if Int.equal i 8 then constr:(@cform) else constr:(@compose)) (Array.to_list sa)) in
       let mk_c v r x aa := Names.app (k.(r_cons)) [v; r; x; aa] in
       (* the residual goal, and the equations not by reflexivity *)
       let a' := Array.copy a in
@@ -2943,12 +2938,15 @@ Ltac2 lift_step (k : relk) (a : constr array) : unit :=
       let (h, hid) := goal_ev (Names.app (k.(r_rel)) (Array.to_list a')) in
       let eqs := { contents := [] } in
       let eqp := Array.init n (fun j =>
-        let (_, _, _, _, _, aa, bb, sg') := Array.get lv j in
-        let ety := k.(r_lift_eq) sg' aa bb in
-        let (_, ea) := Names.split_app ety in
-        if Constr.equal (Array.get ea 1) (Array.get ea 2) then
-          Names.app constr:(@eq_refl) [Array.get ea 0; Array.get ea 1]
-        else (let (e, eid) := goal_ev ety in eqs.(contents) := eid :: eqs.(contents); e)) in
+        match Array.get lv j with
+        | Lift _ _ _ _ _ aa bb sg' =>
+            let ety := k.(r_lift_eq) sg' aa bb in
+            let (_, ea) := Names.split_app ety in
+            if Constr.equal (Array.get ea 1) (Array.get ea 2) then
+              Names.app constr:(@eq_refl) [Array.get ea 0; Array.get ea 1]
+            else (let (e, eid) := goal_ev ety in eqs.(contents) := eid :: eqs.(contents); e)
+        | _ => constr:(I)
+        end) in
       (* [let]s for levels [1 .. n-1] (level [j] is below step [j]),
          [s], [Γ], [Δ] each; inside them the level [j] (from 1) is at
          [Rel (dp - 3 (j - 1))], and so on, at depth [dp] *)
@@ -2960,20 +2958,29 @@ Ltac2 lift_step (k : relk) (a : constr array) : unit :=
       let get j off c0 := match at_ j off with Some r => r | None => c0 end in
       let rec body j p :=
         if Int.equal j n then p else
-        let (_, _, _, x, y, aa, bb, _) := Array.get lv j in
+        let (s, g, d) := (get j 0 s0, get j 1 g0, get j 2 d0) in
         body (Int.add j 1)
-          (Names.app pre [get j 0 s0; get j 1 g0; get j 2 d0; x; y; aa; bb; Array.get eqp j; p]) in
+          (match Array.get lv j with
+           | Lift _ _ _ x y aa bb _ => Names.app pre_l [s; g; d; x; y; aa; bb; Array.get eqp j; p]
+           | Peel _ _ y bb => Names.app pre_w [s; g; d; y; bb; p]
+           | PeelId _ _ y bb => Names.app pre_wi [g; d; y; bb; p]
+           end) in
       let rec lets j :=
         if Int.equal j n then body 0 h else
         if Int.equal j 0 then lets 1 else
-        let (sa, gv, dv, x, y, aa, bb, _) := Array.get lv (Int.sub j 1) in
         let prev d c0 := if Int.equal j 1 then c0 else rel d in
+        let (vs, vg, vd) :=
+          match Array.get lv (Int.sub j 1) with
+          | Lift sa gv dv x y aa bb _ => (mk_s sa 8 (prev 3 s0), mk_c gv (prev 3 g0) x aa, mk_c dv (prev 3 d0) y bb)
+          | Peel sa dv y bb => (mk_s sa 5 (prev 3 s0), prev 3 g0, mk_c dv (prev 3 d0) y bb)
+          | PeelId sg dv y bb => (sg, prev 3 g0, mk_c dv (prev 3 d0) y bb)
+          end in
         let bs := Constr.Binder.make None ty_s in
         let bg := Constr.Binder.make None ty_g in
         let bd := Constr.Binder.make None ty_d in
-        Constr.Unsafe.make (Constr.Unsafe.LetIn bs (mk_s sa (prev 3 s0))
-          (Constr.Unsafe.make (Constr.Unsafe.LetIn bg (mk_c gv (prev 3 g0) x aa)
-            (Constr.Unsafe.make (Constr.Unsafe.LetIn bd (mk_c dv (prev 3 d0) y bb) (lets (Int.add j 1))))))) in
+        Constr.Unsafe.make (Constr.Unsafe.LetIn bs vs
+          (Constr.Unsafe.make (Constr.Unsafe.LetIn bg vg
+            (Constr.Unsafe.make (Constr.Unsafe.LetIn bd vd (lets (Int.add j 1))))))) in
       Std.exact_no_check (lets 0);
       let eqs := List.rev (eqs.(contents)) in
       List.iter Control.new_goal eqs; Control.new_goal hid;
@@ -2984,82 +2991,88 @@ Ltac2 lift_step (k : relk) (a : constr array) : unit :=
       end
   end.
 
-Ltac2 rec names_rel () : unit :=
+(** [σ] weakened past [y] below other weakenings, with [Δ] ending with
+    [y]: [σ] with that weakening outermost (an equation the pass shows). *)
+Ltac2 reorder_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
+  let pi := k.(r_p) in
+  let (tT, sg, d) := (Array.get a 0, Array.get a (Int.add pi 1), Array.get a (Int.add pi 3)) in
+  let (fd, da) := Names.split_app d in
+  if (if Constr.equal fd (k.(r_cons)) then Int.equal (Array.length da) 4 else false) then
+    let y := Array.get da 2 in
+    let (ys, s) := wk_chain sg in
+    match ys with
+    | [] => fail0 ()
+    | y0 :: _ =>
+        if Constr.equal y0 y then fail0 () else
+        if List.exist (Constr.equal y) ys then
+          let rest := List.filter (fun z => Bool.neg (Constr.equal z y)) ys in
+          let tau' := wk_after tT [y] (wk_after tT (List.rev rest) s) in
+          (match kit_for kits k a with None => fail0 () | Some _ => () end);
+          refine (k.(r_eq) a tau');
+          Control.focus 1 1 (fun () => solves (fun () => names_pass (); Control.enter eq_same))
+        else fail0 ()
+    end
+  else fail0 ().
+
+(** The identity from [Γ] to itself, by the kit. *)
+Ltac2 id_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
+  let pi := k.(r_p) in
+  let (tT, sg, g, d) := (Array.get a 0, Array.get a (Int.add pi 1), Array.get a (Int.add pi 2), Array.get a (Int.add pi 3)) in
+  if Constr.equal g d then
+    match kit_for kits k a with
+    | None => fail0 ()
+    | Some kt =>
+        let idn := Names.app constr:(@identity) [tT; constr:(0)] in
+        (if Constr.equal sg idn then () else
+          (refine (k.(r_eq) a idn);
+           Control.focus 1 1 (fun () => solves (fun () => names_pass (); Control.enter eq_same))));
+        Control.enter (fun () => refine (k.(r_id) a kt))
+    end
+  else fail0 ().
+
+(** [fill]: with the steps that need strengthening; [spl]: over the
+    source's entries. *)
+Ltac2 rec names_rel (kits : kit_cache) (fill : bool) (spl : bool) : unit :=
   match kind_of (rel_kinds ()) (Control.goal ()) with
   | Some (k, a) =>
-      Control.plus (fun () => first_of (closers k a)) (fun _ =>
-        let (f, ga) := Names.split_app (Array.get a (Int.add (k.(r_p)) 2)) in
-        if (if Constr.equal f (k.(r_cons)) then Int.equal (Array.length ga) 4 else false) then
-          Control.plus (fun () => lift_step k a; Control.enter names_rel)
-            (fun _ => k.(r_split) (); Control.enter names_rel)
-        else if Constr.equal f (k.(r_empty)) then k.(r_nil) ()
-        else ())
+      let (f, ga) := Names.split_app (Array.get a (Int.add (k.(r_p)) 2)) in
+      if Constr.equal f (k.(r_empty)) then k.(r_nil) () else
+      let again () := Control.enter (fun () => names_rel kits fill spl) in
+      first_of [
+        (fun () => id_step kits k a);
+        (fun () => if fill then (fill_step kits k a; again ()) else fail0 ());
+        (fun () => if fill then (reorder_step kits k a; again ()) else fail0 ());
+        (fun () => if (if spl then (if Constr.equal f (k.(r_cons)) then Int.equal (Array.length ga) 4 else false) else false)
+                   then (let _ := kit_for kits k a in k.(r_split) (); again ()) else fail0 ());
+        (fun () => ()) ]
   | None => ()
   end.
 
-(** An entry by the variable rule of a kit for [P]. *)
-Ltac2 entry_kit (ks : relk list) (p : constr) : unit :=
-  first_of (List.map (fun k () =>
-    match Control.case (fun () =>
-      let c := k.(r_ekit) p in
-      let kt := open_constr:(_ : $c) in Std.resolve_tc kt;
-      (if Constr.has_evar kt then fail0 () else ()); kt) with
-    | Val (kt, _) => solves (fun () => refine (k.(r_evar) p kt); names_fwd (); Control.enter eq_same)
-    | Err e => Control.zero e
-    end) ks).
-
-(** The variable [v] of [(var v) [ρ]]. *)
-Ltac2 var_of (t : constr) : constr option :=
-  let (f, a) := Names.split_app t in
-  if (if Constr.equal f constr:(@subst) then Int.equal (Array.length a) 7 else false) then
-    let (_, va) := Names.split_app (Array.get a 6) in
-    let n := Array.length va in
-    if Int.equal n 0 then None else Some (Array.get va (Int.sub n 1))
-  else None.
-
-(** An entry [P Δ t A] from a hypothesis on [P] whose target [Δ] extends,
-    at [t]'s variable. *)
-Ltac2 entry_hyps (ks : relk list) (p : constr) (d : constr) (t : constr) : (unit -> unit) list :=
-  match var_of t with
-  | None => []
-  | Some v =>
-      List.flat_map (fun k =>
-        match k.(r_at) with
-        | None => []
-        | Some at_ =>
-            let pi := k.(r_p) in
-            List.flat_map (fun (id, b, ty) =>
-              match b with Some _ => [] | None =>
-              match rel_args k ty with
-              | Some ha =>
-                  if Constr.equal (Array.get ha pi) p then
-                    match ext_of k d (Array.get ha (Int.add pi 3)) with
-                    | Some ys =>
-                        [fun () =>
-                          let tau' := wk_after (Array.get ha 0) ys (Array.get ha (Int.add pi 1)) in
-                          refine (at_ ha tau' d v t);
-                          Control.focus 1 1 (fun () =>
-                            match rel_args k (Control.goal ()) with
-                            | Some a' =>
-                                let kt := match ys with [] => None | _ => instance (k.(r_kit) a') end in
-                                (match (ys, kt) with (_ :: _, None) => fail0 () | _ => ()  end);
-                                solves (fun () => close_from k a' kt (Some (Control.hyp id)) ys)
-                            | None => fail0 ()
-                            end);
-                          Control.enter (fun () => solves (fun () => names_fwd (); Control.enter eq_same))]
-                    | None => []
-                    end
-                  else []
-              | None => []
-              end end) (Control.hyps ())
-        end) ks
+(** An entry by the variable rule of its relation's kit. *)
+Ltac2 entry_kit (kits : kit_cache) (p : constr) : unit :=
+  match List.find_opt (fun (q, _) => Constr.equal p q) (kits.(kc)) with
+  | Some (_, Some (k, kt)) => solves (fun () => refine (k.(r_evar) p kt); names_fwd (); Control.enter eq_same)
+  | _ => fail0 ()
   end.
 
-Ltac2 names_rel_post () : unit :=
+(** After the pass: relation goals again (their adjustments now
+    normalised), without splitting, and, with no kit, the identity's
+    variable case; entries unmarked, and by the variable rule. *)
+Ltac2 names_rel_post (kits : kit_cache) (fill : bool) : unit :=
   let g := Control.goal () in
   let ks := rel_kinds () in
   match kind_of ks g with
-  | Some (k, a) => Control.plus (fun () => first_of (closers k a)) (fun _ => first [ assumption | k.(r_noid) () | () ])
+  | Some _ =>
+      names_rel kits fill false;
+      Control.enter (fun () =>
+        match kind_of ks (Control.goal ()) with
+        | Some (k, a) =>
+            let pi := k.(r_p) in
+            let idn := Names.app constr:(@identity) [Array.get a 0; constr:(0)] in
+            if (if Constr.equal (Array.get a (Int.add pi 1)) idn then Constr.equal (Array.get a (Int.add pi 2)) (Array.get a (Int.add pi 3)) else false)
+            then k.(r_noid) () else ()
+        | None => ()
+        end)
   | None =>
       let (f, ea) := Names.split_app g in
       if (if Constr.equal f constr:(@Context.entry) then Int.equal (Array.length ea) 1 else false) then
@@ -3067,12 +3080,9 @@ Ltac2 names_rel_post () : unit :=
         let (ph, pa) := Names.split_app q in
         let n := Array.length pa in
         Std.change None (fun _ => q) { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences };
-        if Int.lt n 3 then first [ assumption | () ] else
+        if Int.lt n 3 then () else
         let p := Names.app ph (Array.to_list (Array.sub pa 0 (Int.sub n 3))) in
-        first [ assumption
-              | entry_kit ks p
-              | first_of (entry_hyps ks p (Array.get pa (Int.sub n 3)) (Array.get pa (Int.sub n 2)))
-              | () ]
+        first [ entry_kit kits p | () ]
       else ()
   end.
 
@@ -3098,28 +3108,40 @@ Ltac2 mutable names_hook : unit -> unit := fun () => ().
 Ltac2 mutable names_pre_hook : unit -> unit := fun () => ().
 Ltac2 mutable names_hyp_hook : ident -> unit := fun _ => ().
 
-(** A pass run first, before relation goals are read, set by libraries
-    whose operations [names] reads by their equations (e.g. [Renaming]). *)
+(** A pass run first, around the first steps on relation goals, set by
+    libraries whose operations [names] reads by their equations (e.g.
+    [Renaming]). *)
 Ltac2 mutable names_first_hook : unit -> unit := fun () => ().
 
 (** [names] commits to what it does: a failure after it does not backtrack
     into it. *)
-Ltac2 names_tac () : unit :=
+Ltac2 names_with (fill : bool) : unit :=
   Control.enter (fun () => Control.once (fun () =>
-    names_first_hook (); Control.enter names_rel; Control.enter (fun () =>
+    let kits := { kc := [] } in
+    (* relation goals first, as their steps can leave much less for the
+       first hook to look through, and again after it, for what it made *)
+    Control.enter (fun () => names_rel kits fill true);
+    Control.enter names_first_hook;
+    Control.enter (fun () => names_rel kits fill true); Control.enter (fun () =>
       let c := CtxNorm.ctx_pass () in
       CtxNorm.has_goal ();
       Control.enter names_pre_hook;
       Control.enter (fun () =>
       names_pass ();
       (if c then ctx_post () else ());
-      names_rel_post ();
+      names_rel_post kits fill;
       names_hook ())))).
+
+Ltac2 names_tac () : unit := names_with true.
 
 #[global] Ltac2 Set names_fwd := fun () =>
   names_first_hook (); Control.enter CtxNorm.has_goal; Control.enter names_pre_hook; Control.enter names_pass.
 
 Ltac2 Notation "names" := names_tac ().
+
+(** [names] with the relation steps that are equivalences only: not
+    under binders or past weakenings. *)
+Ltac2 Notation "names_equiv" := names_with false.
 
 (** [names in H]: [names] on the hypothesis [H], the goal left as it is
     (set aside as a local definition while [names] works on [H -> P]); a
@@ -3145,3 +3167,4 @@ Tactic Notation "names" "in" hyp(h) := let f := ltac2:(h |- names_in (Option.get
 
 (** For Ltac1 proofs. *)
 Ltac names := ltac2:(names_tac ()).
+Ltac names_equiv := ltac2:(names_with false).

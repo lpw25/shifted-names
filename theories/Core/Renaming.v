@@ -375,6 +375,60 @@ Qed.
 
 End CRename.
 
+(** ** Kits
+
+    What a judgement [P] needs for [names] to work on its relation goals
+    ([σ ∷ Γ ⇒[P] Δ]): the variable rule, and stability along renamings
+    ([kit_ren]: a judgement renamed by [r], which sends the source's
+    entries to the target's, holds in the target).  Weakening, the
+    identity and going under a binder follow ([kit_wk], [crel_wk_kit],
+    [crel_id_kit], [crel_lift_kit]).  For a typing judgement, its
+    renaming lemma gives the kit ([kit_of_ren]).  A user registers their
+    judgement's kit as an instance. *)
+Class Kit {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type} (P : ctx V -> T 0 -> V -> Prop) : Prop := {
+  kit_var : forall Δ v A, has Δ v A -> P Δ (tv 0 v) A;
+  kit_ren : forall (r : renaming 0 0) Δ Δ' t A, crel ren (to_adj r) Δ Δ' -> P Δ t A -> P Δ' (rename r t) A }.
+
+Section Kits.
+
+Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}.
+
+(** The renaming lemma, with the variable rule, is a kit. *)
+Definition kit_of_ren P (Hv : forall Δ v A, has Δ v A -> P Δ (tv 0 v) A) (Hr : stable_along P ren P) : Kit (Sb := Sb) (V := V) P :=
+  {| kit_var := Hv; kit_ren := fun r Δ Δ' t A Hc H => Hr Δ t A H (to_adj r) Δ' Hc |}.
+
+#[export] Instance ren_kit : Kit (Sb := Sb) (V := V) ren.
+Proof. apply kit_of_ren; [intros Δ v A H; exists v; split; [reflexivity|exact H]|apply ren_along]. Defined.
+
+Lemma kit_wk P {K : Kit (Sb := Sb) P} : wk_stable (V := V) P.
+Proof.
+  intros Δ t A y B H.
+  assert (Hc : crel ren (to_adj (T := T) (rn_weaken y)) Δ (ctx_cons Δ y B)) by (rewrite to_adj_weaken; apply crel_ren_weaken).
+  pose proof (kit_ren (rn_weaken y) Δ (ctx_cons Δ y B) t A Hc H) as H'.
+  rewrite rename_def, to_adj_weaken in H'; exact H'.
+Qed.
+
+#[local] Transparent out_free.
+
+Lemma crel_wk_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y B :
+  crel P σ Γ Δ -> crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_cons Δ y (B : V)).
+Proof. intros H; rewrite <- out_free_compose; exact (crel_weaken P σ Γ Δ y B (kit_wk P) H). Qed.
+
+Lemma crel_wk_id_kit P {K : Kit (Sb := Sb) P} Γ Δ y B :
+  crel P identity Γ Δ -> crel P ⟦ \ y as _ ⟧ Γ (ctx_cons Δ y (B : V)).
+Proof. intros H; pose proof (crel_wk_kit P _ Γ Δ y B H) as H'; rewrite compose_identity_r in H'; exact H'. Qed.
+
+Lemma crel_id_kit P {K : Kit (Sb := Sb) P} (Γ : ctx V) : crel P identity Γ Γ.
+Proof. apply crel_id; intros v A H; apply kit_var, H. Qed.
+
+(** Under a binder, by the kit: [σ] lifted past [x] in the source and
+    [y] in the target, the entries' values equal. *)
+Lemma crel_lift_kit P {K : Kit (Sb := Sb) P} σ Γ Δ x y (A B : V) :
+  B = A -> crel P σ Γ Δ -> crel P ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y B).
+Proof. intros ->; apply crel_under; [apply kit_var, has_here|apply (kit_wk P)]. Qed.
+
+End Kits.
+
 (** ** [names] on renamings
 
     Before anything else, [names] rewrites each application of a renaming
@@ -801,17 +855,15 @@ Ltac2 rn_eq () : unit :=
   | [ |- _ ] => ()
   end.
 
-(** Whether the goal mentions a renaming's application at all (by the
-    matcher, not a walk in Ltac2). *)
+(** Whether the goal mentions a renaming's application at all (by
+    [SingleNames.occurs], which stops at the first, not a walk in Ltac2
+    or the matcher, which tries each subterm in turn). *)
 Ltac2 rn_mentions () : bool :=
-  lazy_match! goal with
-  | [ |- context [ @rename ] ] => true
-  | [ |- context [ @rename_on ] ] => true
-  | [ |- context [ @to_adj ] ] => true
-  | [ |- context [ @rn_adj ] ] => true
-  | [ |- context [ @crename ] ] => true
-  | [ |- _ ] => false
-  end.
+  if SingleNames.occurs pat:(@rename) constr:(@rename) then true
+  else if SingleNames.occurs pat:(@rename_on) constr:(@rename_on) then true
+  else if SingleNames.occurs pat:(@to_adj) constr:(@to_adj) then true
+  else if SingleNames.occurs pat:(@rn_adj) constr:(@rn_adj) then true
+  else SingleNames.occurs pat:(@crename) constr:(@crename).
 
 (** What one pass leaves (under binders, or where its rewrite would not
     do): one at a time. *)
@@ -820,3 +872,33 @@ Ltac2 rn_pass () : unit := rn_once (rn_heads ()); Control.enter rn_loop.
 Ltac2 rn_first () : unit := rn_eq (); Control.enter (fun () => if rn_mentions () then rn_pass () else ()).
 
 #[global] Ltac2 Set SingleNames.names_first_hook as prev := fun () => prev (); Control.enter rn_first.
+
+(** *** Relation goals on contexts
+
+    [crel] as a kind of relation for [names] ([SingleNames.relk]): split
+    over [&] ([crel_cons_entry]), and the judgement's kit ([Kit]) for the
+    identity, binders and weakenings. *)
+Ltac2 crel_kind () : SingleNames.relk := {
+  SingleNames.r_rel := constr:(@crel); SingleNames.r_n := 8; SingleNames.r_p := 4;
+  SingleNames.r_cons := constr:(@ctx_cons); SingleNames.r_empty := constr:(@ctx_empty);
+  SingleNames.r_split := (fun () => apply crel_cons_entry);
+  SingleNames.r_nil := (fun () => apply crel_empty);
+  SingleNames.r_kit := (fun a => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
+                                 '(@Kit $tT $tv $sb $v $p));
+  SingleNames.r_eq := (fun a t' => let (tT, tv, sb, v, p, sg, g, d) :=
+                         (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5, Array.get a 6, Array.get a 7) in
+                       '(@crel_eq $tT $tv $sb $v $p $sg $t' $g $d _ _));
+  SingleNames.r_wk := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
+                                   '(@crel_wk_kit $tT $tv $sb $v $p $kt));
+  SingleNames.r_wk_id := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
+                                      '(@crel_wk_id_kit $tT $tv $sb $v $p $kt));
+  SingleNames.r_id := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
+                                   '(@crel_id_kit $tT $tv $sb $v $p $kt _));
+  SingleNames.r_lift := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
+                                     '(@crel_lift_kit $tT $tv $sb $v $p $kt));
+  SingleNames.r_lift_eq := (fun _ aa bb => '($bb = $aa));
+  SingleNames.r_noid := (fun () => apply crel_id);
+  SingleNames.r_evar := (fun p kt => '(@kit_var _ _ _ _ $p $kt _ _ _ _))
+}.
+
+#[global] Ltac2 Set SingleNames.rel_kinds as prev := fun () => crel_kind () :: prev ().

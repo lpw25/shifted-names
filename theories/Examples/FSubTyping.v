@@ -88,7 +88,7 @@ Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv σ Γ' Hσ; destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; apply T_Var, Hw.
   - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x.
-    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; same_form.
+    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
   - intros Δ Γ t u A B _ IHt _ IHu σ Γ' Hσ; cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_TAbs; intros x.
     refine (conv _ _ _ (IH x _ _ (crel_tsub ren ren σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl);
@@ -102,7 +102,7 @@ Proof.
   - intros Δ Γ k B _ IH σ Γ' Hσ; apply P_Body, IH, Hσ.
   - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x.
     refine (pconv _ _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl eq_refl);
-      names; same_form.
+      names; first [assumption|same_form].
   - intros Δ Γ fs k As B Hd _ IH σ Γ' Hσ; cbn; apply P_Rcd; [exact Hd|apply IH, Hσ].
 Qed.
 
@@ -116,10 +116,7 @@ Qed.
 (** The term judgement at fixed type variables, for [⇒[ ]]. *)
 Definition typesk Δ (Γ : ctx (ty 0)) (t : tm 0 0) (A : ty 0) : Prop := Δ ;; Γ ⊢ t ~ A.
 
-Lemma typesk_wk Δ : wk_stable (typesk Δ).
-Proof. intros Γ t A y B H; exact (weakening y B H). Qed.
-
-#[local] Instance typesk_kit Δ : Kit (typesk Δ) := {| kit_var := T_Var Δ; kit_wk := typesk_wk Δ |}.
+#[local] Instance typesk_kit Δ : Kit (typesk Δ) := kit_of_ren (typesk Δ) (T_Var Δ) (fun Γ => proj1 (trenaming Δ Γ)).
 
 (** ** Substituting types *)
 
@@ -154,7 +151,7 @@ Proof.
     refine (conv _ _ _ (T_App _ _ _ _ (subst ρ A) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
   - intros Δ Γ A b B _ IH ρ Δ' Hρ.
     refine (conv _ _ _ (T_TAbs _ _ (subst ρ A) (tsubst (lift ρ) b) (subst (lift ρ) B) _) eq_refl _ _); [|cbn; names; same_form..].
-    intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (tcons Δ' x (subst ρ A)) _) _ _ _); names; same_form.
+    intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (tcons Δ' x (subst ρ A)) _) _ _ _); names; first [assumption|same_form].
   - intros Δ Γ t A B C _ IH HC ρ Δ' Hρ.
     refine (conv _ _ _ (T_TApp _ _ _ (subst ρ A) (subst (lift ρ) B) (subst ρ C) _ (sub_subst HC _ _ Hρ)) eq_refl _ _);
       [refine (conv _ _ _ (IH _ _ Hρ) eq_refl eq_refl _)|..]; cbn; names; same_form.
@@ -186,7 +183,7 @@ Proof. intros H; apply (proj1 (tsubstitution _ _) _ _ H); names. Qed.
 Corollary tinstantiate {Δ Γ t B x Q} C :
   tcons Δ x Q ;; ctx_subst ⟦ \ x as _ ⟧ Γ ⊢ t ~ B -> Δ ⊢ C <: Q -> Δ ;; Γ ⊢ tsubst ⟦ x := C ⟧ t ~ subst ⟦ x := C ⟧ B.
 Proof.
-  intros H HC; refine (conv _ _ _ (proj1 (tsubstitution _ _) _ _ H ⟦ x := C ⟧ Δ _) _ eq_refl eq_refl); names; same_form.
+  intros H HC; refine (conv _ _ _ (proj1 (tsubstitution _ _) _ _ H ⟦ x := C ⟧ Δ _) _ eq_refl eq_refl); names; first [assumption|same_form].
 Qed.
 
 (** ** Substituting terms *)
@@ -199,7 +196,7 @@ Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv σ Γ' Hσ; exact (Hσ v A Hv).
   - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x.
-    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; same_form.
+    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
   - intros Δ Γ t u A B _ IHt _ IHu σ Γ' Hσ; cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_TAbs; intros x.
     refine (conv _ _ _ (IH x _ _ (crel_tsub (typesk Δ) (typesk (tcons Δ x A)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ))
@@ -215,18 +212,18 @@ Proof.
   - intros Δ Γ k B _ IH σ Γ' Hσ; apply P_Body, IH, Hσ.
   - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x.
     refine (pconv _ _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl eq_refl);
-      names; same_form.
+      names; first [assumption|same_form].
   - intros Δ Γ fs k As B Hd _ IH σ Γ' Hσ; cbn; apply P_Rcd; [exact Hd|apply IH, Hσ].
 Qed.
 
 (** Instantiating a term variable [x], in a term and in a pattern. *)
 Corollary instantiate {Δ Γ t B} x u A :
   Δ ;; Γ & x ~ A ⊢ t ~ B -> Δ ;; Γ ⊢ u ~ A -> Δ ;; Γ ⊢ subst ⟦ x := u ⟧ t ~ B.
-Proof. intros H Hu; apply (proj1 (substitution _ _) _ _ H); names. Qed.
+Proof. intros H Hu; apply (proj1 (substitution _ _) _ _ H); names; exact Hu. Qed.
 
 Corollary pinstantiate {Δ Γ k As B} x u A :
   pty Δ (Γ & x ~ A) k As B -> Δ ;; Γ ⊢ u ~ A -> pty Δ Γ (subst ⟦ x := u ⟧ k) As B.
-Proof. intros H Hu; apply (proj2 (substitution _ _) _ _ _ H); names. Qed.
+Proof. intros H Hu; apply (proj2 (substitution _ _) _ _ _ H); names; exact Hu. Qed.
 
 (** ** Evaluation *)
 

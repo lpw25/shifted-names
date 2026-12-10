@@ -178,7 +178,7 @@ Proof.
   - exact (HP _ _ _ _ (Hσ v U Hv) (IH _ _ Hσ)).
   - cbn; apply SA_Arrow; [apply IH1|apply IH2]; exact Hσ.
   - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x].
-    refine (sconv _ _ (IH2 x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ' x (subst σ T1)) _) _ _); names; same_form.
+    refine (sconv _ _ (IH2 x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ' x (subst σ T1)) _) _ _); names; first [assumption|same_form].
   - apply SA_RNil, is_rcd_subst, Hs.
   - change (Δ' ⊢ subst σ S <: trcons l (subst σ U) (subst σ R)).
     apply (SA_RCons _ _ _ _ _ (subst σ V)); [apply rlook_subst, Hl|apply IHV, Hσ|].
@@ -232,18 +232,21 @@ Qed.
 Definition nrel (Δ : tctx) (t B : ty 0) : Prop :=
   tren Δ t B \/ (trans_ren B /\ exists w P, t = tyvar w /\ thas Δ w P /\ Δ ⊢ P <: B).
 
-Lemma nrel_wk : twk_stable nrel.
-Proof.
-  intros Δ t A y B [H|[Hs [w [P [-> [Hw HP] ] ] ] ] ]; [left; exact (tren_wk Δ t A y B H)|right].
-  split; [apply trans_ren_wk, Hs|].
-  exists (vshift_free y w), (subst ⟦ \ y as _ ⟧ P); split; [apply sub_tv_rename, apply_var_weaken|].
-  split; [apply thas_shift, Hw|apply sub_weaken, HP].
-Qed.
-
 Lemma nrel_var Δ v A : thas Δ v A -> nrel Δ (tyvar v) A.
 Proof. intros H; left; exists v; split; [reflexivity|exact H]. Qed.
 
-#[local] Instance nrel_kit : TKit nrel := {| tkit_var := nrel_var; tkit_wk := nrel_wk |}.
+(** Along a renaming: a bound's renaming is still one transitivity goes
+    through. *)
+Lemma nrel_ren (r : renaming 0 0) Δ Δ' t A : trel tren (to_adj r) Δ Δ' -> nrel Δ t A -> nrel Δ' (rename r t) (rename r A).
+Proof.
+  intros Hc [H|[Hs [w [P [-> [Hw HP] ] ] ] ] ].
+  - left; rewrite !rename_def; exact (tren_along tren _ _ _ H _ _ Hc).
+  - right; split; [apply trans_ren_rename, Hs|rewrite !rename_def].
+    destruct (Hc w P Hw) as [w' [E Hw'] ].
+    exists w', (subst (to_adj r) P); split; [exact E|split; [exact Hw'|exact (sub_rename HP _ _ Hc)] ].
+Qed.
+
+#[local] Instance nrel_kit : TKit nrel := {| tkit_var := nrel_var; tkit_ren := nrel_ren |}.
 
 Theorem sub_narrow {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel nrel σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
 Proof.
@@ -376,13 +379,10 @@ Proof. apply narrow_last, trans_all. Qed.
 (** The relation for substitutions: an entry goes to a type below its bound. *)
 Definition subk (Δ : tctx) (t B : ty 0) : Prop := Δ ⊢ t <: B.
 
-Lemma subk_wk : twk_stable subk.
-Proof. intros Δ t A y B H; exact (sub_weaken y B H). Qed.
-
 Lemma subk_var Δ v A : thas Δ v A -> subk Δ (tyvar v) A.
 Proof. intros H; exact (SA_Trans_TVar _ _ _ _ H (SA_Refl _ _)). Qed.
 
-#[export] Instance subk_kit : TKit subk := {| tkit_var := subk_var; tkit_wk := subk_wk |}.
+#[export] Instance subk_kit : TKit subk := tkit_of_ren subk subk_var (fun Δ t A H => sub_rename H).
 
 Theorem sub_subst {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel subk σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
 Proof. apply sub_along; [exact _|intros D t B T0 H HB; exact (sub_trans H HB)]. Qed.
@@ -390,4 +390,4 @@ Proof. apply sub_along; [exact _|intros D t B T0 H HB; exact (sub_trans H HB)]. 
 (** Instantiating the last entry [x] with a type [C] below its bound. *)
 Corollary sub_instantiate {Δ x Q S T} C : tcons Δ x Q ⊢ S <: T -> Δ ⊢ C <: Q ->
   Δ ⊢ subst ⟦ x := C ⟧ S <: subst ⟦ x := C ⟧ T.
-Proof. intros H HC; apply (sub_subst H); names. Qed.
+Proof. intros H HC; apply (sub_subst H); names; exact HC. Qed.

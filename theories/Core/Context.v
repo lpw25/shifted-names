@@ -377,59 +377,23 @@ Proof. intros H Hv ->; apply H, Hv. Qed.
 
 End Relations.
 
-(** ** Kits
+(** ** Along substitutions
 
-    What a judgement needs for the relation's lemmas: the variable rule
-    and stability under weakening.  A user registers their judgement's
-    kit as an instance, and [names] then closes relation goals that
-    follow from hypotheses by the kit ([crel_wk_kit], [crel_id_kit]):
-    see [KitComplete.v] for why these are all it needs. *)
-Class Kit {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type} (P : ctx V -> T 0 -> V -> Prop) : Prop := {
-  kit_var : forall Δ v A, has Δ v A -> P Δ (tv 0 v) A;
-  kit_wk : wk_stable P }.
-
-Section Kits.
+    [stable_along J P J']: a judgement [J], substituted along a
+    [P]-substitution, holds in [J'].  With [J' = J] it is the renaming
+    lemma for [J] when [P] is [ren], and the substitution lemma when
+    [P] is [J]'s own typing.  A judgement's kit (in [Renaming.v]) asks
+    for the variable rule and stability along renamings, which the
+    renaming lemma gives; the substitution lemma comes after, and
+    composition after that ([crel_comp]). *)
+Section Along.
 
 Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}.
 
 Local Notation L := (@subst_law T tv Sb).
 
-#[export] Instance ren_kit : Kit (Sb := Sb) (V := V) ren.
-Proof. split; [intros Δ v A H; exists v; split; [reflexivity|exact H]|apply ren_wk]. Qed.
-
-#[local] Transparent out_free.
-
-Lemma crel_wk_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y B :
-  crel P σ Γ Δ -> crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_cons Δ y (B : V)).
-Proof. intros H; rewrite <- out_free_compose; exact (crel_weaken P σ Γ Δ y B kit_wk H). Qed.
-
-Lemma crel_id_kit P {K : Kit (Sb := Sb) P} (Γ : ctx V) : crel P identity Γ Γ.
-Proof. apply crel_id; intros v A H; apply kit_var, H. Qed.
-
-(** Under a binder, by the kit: [σ] lifted past [x] in the source and
-    [y] in the target, the entries' values equal. *)
-Lemma crel_lift_kit P {K : Kit (Sb := Sb) P} σ Γ Δ x y (A B : V) :
-  B = A -> crel P σ Γ Δ -> crel P ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y B).
-Proof. intros ->; apply crel_under; [apply kit_var, has_here|apply kit_wk]. Qed.
-
-(** *** Along substitutions
-
-    [stable_along J P J']: a judgement [J], substituted along a
-    [P]-substitution, holds in [J'].  With [J' = J] it is the renaming
-    lemma for [J] when [P] is [ren], and the substitution lemma when
-    [P] is [J]'s own typing.  A judgement's kit asks only for the
-    variable rule and weakening, so the renaming lemma, which needs no
-    kit but [ren]'s, gives it ([kit_of_ren]); the substitution lemma
-    comes after, and composition after that ([crel_comp]). *)
 Definition stable_along (J : ctx V -> T 0 -> V -> Prop) (P : ctx V -> T 0 -> V -> Prop) (J' : ctx V -> T 0 -> V -> Prop) : Prop :=
   forall Γ t A, J Γ t A -> forall σ Δ, crel P σ Γ Δ -> J' Δ (subst σ t) A.
-
-(** The renaming lemma, with the variable rule, is a kit. *)
-Lemma kit_of_ren P : (forall Δ v A, has Δ v A -> P Δ (tv 0 v) A) -> stable_along P ren P -> Kit (Sb := Sb) P.
-Proof.
-  intros Hv Hr; split; [exact Hv|intros Δ t A y B H; apply (Hr _ _ _ H)].
-  intros v C Hc; apply ren_wk; exists v; split; [reflexivity|exact Hc].
-Qed.
 
 (** A variable's judgement along any substitution is that substitution's. *)
 Lemma ren_along P : stable_along ren P P.
@@ -440,7 +404,23 @@ Theorem crel_comp P Q R σ τ Γ Δ Θ :
   stable_along P Q R -> crel P σ Γ Δ -> crel Q τ Δ Θ -> crel R (compose τ σ) Γ Θ.
 Proof. intros Hs H1 H2 v A Hv; rewrite <- (sl_comp _ _ _ L); exact (Hs _ _ _ (H1 v A Hv) τ Θ H2). Qed.
 
-End Kits.
+(** Weakening is a renaming. *)
+Lemma crel_ren_weaken (Δ : ctx V) y B : crel ren ⟦ \ y as _ ⟧ Δ (ctx_cons Δ y B).
+Proof. intros v A Hv; apply ren_wk; exists v; split; [reflexivity|exact Hv]. Qed.
+
+(** Splitting over an entry is an equivalence. *)
+Theorem crel_cons_iff (P : ctx V -> T 0 -> V -> Prop) σ Γ Δ x A :
+  crel P σ (ctx_cons Γ x A) Δ <->
+  P Δ (subst σ (tv 0 (fvar x 0))) A /\ crel P (compose σ ⟦ \ x as _ ⟧) Γ Δ.
+Proof.
+  split; [|intros [H0 H]; apply crel_cons_intro; assumption].
+  intros H; split; [apply H, has_here|].
+  intros v B Hv; rewrite <- (sub_tv_same σ (compose σ ⟦ \ x as _ ⟧) (vshift_free x v) v)
+    by (symmetry; apply apply_var_compose_weaken).
+  apply H, has_shift, Hv.
+Qed.
+
+End Along.
 
 Notation "σ ∷ Γ ⇒[ P ] Δ" := (crel P σ Γ Δ)
   (at level 70, Γ at next level, P at level 200, Δ at next level, format "σ  ∷  Γ  ⇒[ P ]  Δ").

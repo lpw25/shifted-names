@@ -67,8 +67,8 @@ Proof. intros H <- <-; exact H. Qed.
 
 (** Typing is kept along a [P]-substitution for any judgement [P] with a
     kit whose terms are typed; renaming and the substitution lemma are
-    this proof at [tren] and at typing, renaming first (it gives
-    weakening, so typing is a kit). *)
+    this proof at [tren] and at typing, renaming first (with the
+    variable rule, it is typing's kit). *)
 Theorem typing_along P {K : TKit P} : (forall Δ t A, P Δ t A -> Δ ⊢ t ~ A) -> tstable_along types P types.
 Proof.
   intros HP Γ t A H.
@@ -76,9 +76,9 @@ Proof.
   - exact (HP _ _ _ (Hσ v A Hv)).
   - cbn; constructor.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); cbn; names; same_form.
+    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); cbn; names; first [assumption|same_form].
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); names; same_form.
+    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); names; first [assumption|same_form].
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
     refine (conv _ _ (APP _ _ _ _ _ Ht (IHu _ _ Hσ)) _ _); cbn; names; same_form.
 Qed.
@@ -104,7 +104,7 @@ Proof. apply trel_comp; exact @substitution. Qed.
 Corollary instantiate {Γ t B} x u A :
   tcons Γ x A ⊢ t ~ B -> Γ ⊢ u ~ A -> Γ ⊢ subst ⟦ x := u ⟧ t ~ subst ⟦ x := u ⟧ B.
 Proof.
-  intros H Hu; apply (substitution H); names.
+  intros H Hu; apply (substitution H); names; exact Hu.
 Qed.
 
 Theorem beta_preserve {Γ A b u C} : Γ ⊢ app (lam A b) u ~ C -> Γ ⊢ subst ⟦ · := u ⟧ b ~ C.
