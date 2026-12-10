@@ -1,6 +1,6 @@
 # Contexts: unordered contexts, telescopes, usage vectors (proposal)
 
-Status: steps 1 to 5 of the [plan](#plan) are implemented
+Status: the [plan](#plan) is implemented, steps 1 to 8
 (`Core/VMap.v`, `Core/Tele.v`, `Core/Context.v`, `names` on relation
 goals, STLC on the new contexts; System F's term contexts,
 `Examples/SystemFTyping.v`; a dependent calculus on telescopes,
@@ -11,7 +11,9 @@ theorem ([normal forms](#constructors-and-their-normal-forms),
 [what is done](#what-is-done)). Transport of a context along an
 adjustment was in the proposal and is not in the library: contexts are
 renamed along the renaming type instead ([renamings](#renamings),
-`Core/Renaming.v`). What is not done is still a proposal.
+`Core/Renaming.v`). POPLmark parts 1 and 2 (System F<: with records
+and patterns) are done on telescopes and unordered contexts
+([POPLmark](#poplmark)). What is not done is still a proposal.
 Contexts bind labelled variables only, and there are two structures:
 unordered contexts (no weakening) and telescopes (entries with delayed
 weakenings). Usage vectors follow Wood and Atkey.
@@ -792,6 +794,69 @@ type theory (Atkey 2018) checks types at usage `0`, which in this design
 would be a second judgement on the values of a telescope, with `0 · u`;
 nothing above prevents it.
 
+## POPLmark
+
+Parts 1A, 1B, 2A and 2B of the POPLmark challenge: System F<: with
+records and patterns, `Examples/FSub.v` (syntax, 215 lines),
+`Examples/FSubSub.v` (subtyping, transitivity and narrowing, 358 lines)
+and `Examples/FSubTyping.v` (typing, progress and preservation, 471
+lines). They take 1.6 s, 1.8 s and 3.4 s to check.
+
+The contexts:
+
+- type variables with their bounds in a telescope (`tele (T := ty)`,
+  `thas`), as in POPLmark, since a bound mentions the variables before
+  it;
+- term variables in an unordered context `ctx (ty 0)`, as in
+  `SystemFTyping.v`; going under a type binder weakens its types,
+  `Γ {{ ⟦ \ x as _ ⟧ }}`.
+
+The metatheory is relations on contexts throughout:
+
+| Lemma | Relation |
+|---|---|
+| Subtyping is kept along a substitution | any `P` with a kit, whose images are below what the entry's bound is below (`sub_rel`) |
+| Renaming of type variables | `tren` |
+| Narrowing | `nrel m`: a variable with its bound, or a variable whose bound is below the entry's (of size at most `m`) |
+| Substituting types | `subk`: an entry goes to a type below its bound |
+| Renaming and substituting terms | `ren`, `typesk Δ`, carried under a type binder by `crel_tsub` |
+
+Narrowing in the middle of a telescope is narrowing along a relation
+whose entries are all variables, one of them with a smaller bound, so
+it goes under binders as the others do, and transitivity and narrowing
+are proved together by induction on the size of the middle type
+(`size`, kept by renamings: `size_rename`). Instantiating a type
+variable in typing is the substitution lemma at `⟦ x := C ⟧` with
+`subk`. So nothing substitutes into the middle of a telescope
+([decision 9](#decisions)).
+
+`names` proves every equation between terms, types, adjustments and
+contexts that the proofs need, and every relation goal under a binder:
+42 calls, each followed by `same_form` where it leaves `X = X`. What it
+does not do: the equations of the records' own functions (`rlook`,
+`rdrop`, `mk_rcd`) under substitution are lemmas by induction, and a
+substitution is pushed through a constructor by `cbn`, as in the other
+examples.
+
+Differences from POPLmark's presentation, each said where it is made:
+
+1. No well-formedness premises. Reflexivity is a rule for every type,
+   `SA_Refl`, since without well-formedness there are types at which
+   the lemma would fail (a chain of fields ending in a type variable).
+2. Record types are chains of fields ending in `trnil`; the first field
+   of a label is the one there is, in types (`rlook`) and records
+   (`field`), so no rule needs labels distinct except the record
+   pattern's (matching takes fields by label). `S <: {l : U, R}` when
+   `S` has a field `l` below `U` and `S` is below `R` without its fields
+   `l` (`rdrop`): width, depth and permutation in one rule.
+3. Patterns are linear: `plet t k` matches `t` against `k`, which reads
+   a stack of values, `pvar A k'` binding the top and `prcd ls k'`
+   replacing a record on top by its fields `ls`. A pattern's binders
+   are ordinary binders, one at a time, so binding a pattern is no
+   different from binding a λ. Matching (`pm`) substitutes each value as
+   it is bound, so progress for a `plet` goes by induction on the size
+   of the stack's types (`pm_exists`) rather than on the pattern.
+
 ## Plan
 
 1. `Core/VMap.v`: the unordered structure, canonicity, extensionality,
@@ -828,7 +893,8 @@ nothing above prevents it.
    and `SubstOn`. *Done* ([renamings](#renamings)), with contexts renamed
    along one.
 8. The POPLmark challenge (System F<: with records and patterns) as a
-   larger test of contexts and `names`.
+   larger test of contexts and `names`. *Done*, parts 1A, 1B, 2A and 2B
+   ([POPLmark](#poplmark)).
 
 ## Decisions
 
@@ -852,9 +918,7 @@ nothing above prevents it.
 8. The context normaliser is separate from the adjustment one, which is
    much more complicated than contexts need; they share the decision of
    labels (`Core/LabelDec.v`).
-
-## Questions
-
-- Substituting into the middle of a telescope (`Γ & x ~ A & Θ` to
-  `Γ & Θ [⟦ x := u ⟧]`): to be decided with POPLmark, which is where it
-  would first be needed.
+9. There is no substitution into the middle of a telescope
+   (`Γ & x ~ A & Θ` to `Γ & Θ [⟦ x := u ⟧]`). POPLmark, where it would
+   first be needed, does without: narrowing and type substitution are
+   relations on telescopes ([POPLmark](#poplmark)).

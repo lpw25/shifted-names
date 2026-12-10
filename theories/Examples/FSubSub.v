@@ -15,8 +15,12 @@
     when [S] is a record type: width, depth and permutation together.
     A binder takes every name ([forall x]), as in the other examples.
 
-    The metatheory: renaming (so weakening); and transitivity with
-    narrowing, together, by induction on the size of the middle type.  Narrowing is a relation on telescopes ([TeleRel.v])
+    The metatheory: subtyping is kept along a substitution related to
+    the telescopes by any relation with a kit whose images are below
+    what the entries' bounds are below ([sub_rel]); renaming (so
+    weakening), narrowing and substitution are instances.  Transitivity
+    and narrowing are proved together, by induction on the size of the
+    middle type.  Narrowing is a relation on telescopes ([TeleRel.v])
     whose entries are variables with their bounds or, for the narrowed
     one, a variable whose new bound is below the old: so it goes under
     binders like the others, and no substitution in the middle of a
