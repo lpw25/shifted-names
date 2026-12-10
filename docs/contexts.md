@@ -943,7 +943,7 @@ time + `Qed`, `OCAMLRUNPARAM='s=64M'`.
 | CL | a look-up past n entries of an unordered context | 0.03 + 0.00 s | 0.09 + 0.02 s | 100: 0.19 + 0.02 s |
 | TL | a look-up past n entries of a telescope | 0.08 + 0.03 s | 0.21 + 0.05 s | 100: 0.32 + 0.22 s |
 | RW | a relation goal, `σ` weakened past n entries | 0.09 + 0.02 s | 0.19 + 0.06 s | 100: 0.76 + 0.52 s |
-| UX | usage vectors of n entries, descending = ascending | 0.03 + 0.01 s | 0.17 + 0.03 s | 100: 0.40 + 0.27 s |
+| UX | usage vectors of n entries, descending = ascending | 0.12 + 0.00 s | 0.04 + 0.01 s | 100: 0.17 + 0.03 s |
 | RN | a term renamed along a composition of n renamings | 0.23 + 0.03 s | 0.44 + 0.13 s | 100: 1.6 + 0.51 s |
 | RB | a relation goal, `σ` under n binders | 0.10 + 0.01 s | 0.02 + 0.02 s | 100: 0.05 + 0.11 s |
 
@@ -962,13 +962,17 @@ were found wrong by the families and fixed:
   check, as the adjustment normaliser does. That left the computation
   itself cubic (7.4 + 7.1 s at n = 160): the coefficient conditions
   were taken for every atom, label and number of shifts up to the
-  largest, each counting the label in each monomial. Only the numbers
-  some monomial has are taken now (for the others both coefficients are
-  empty, `cnts_none`): 0.74 + 0.65 s at n = 160. What is left is
-  quadratic with a small constant (2.5 + 2.2 s at n = 320): the sorts
-  are insertion sorts, and duplicates and multiset differences are
-  found by search in lists. Sorted merges would make it n log n, with
-  new proofs of the conditions' exactness.
+  largest, each counting the label in each monomial. Now the sorts
+  are merge sorts and grouping reads runs of a sorted list; a chain of
+  `ucons` is applied in one step (`nconsl`); the canonical form's tails
+  are sorted multiset unions and differences; and the conditions are
+  each coefficient tagged by its key and grouped, their exactness
+  proved again (`conds_suff`, `conds_nec`). UX is n log n: 0.19 + 0.06 s
+  at n = 160, 0.74 + 0.19 s at 640, 2.2 + 0.9 s at 2560. Superlinear
+  still: n monomials of one atom shifted along n different labels give
+  n² conditions (each label's count-0 sum lacks the others), and
+  monomials of one atom with different tails are each expanded to all
+  of them.
 - RN was quadratic, 12.8 + 1.0 s at n = 60: each equation of a renaming
   was a rewrite of the whole goal. Now each closed application is
   normalised from the outside in, in one walk (`rn_norm`), and the
