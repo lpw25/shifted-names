@@ -93,21 +93,18 @@ Proof. lawful. Qed.
 
 (** ** Substitutions *)
 
-Notation rsub R R' := (adj rg R R').
-Notation tsub R N M := (adj (ty R) N M).
-Notation sub R N K K' := (adj (tm R N) K K').
+Abbreviation rsub R R' := (adj rg R R').
+Abbreviation tsub R N M := (adj (ty R) N M).
+Abbreviation sub R N K K' := (adj (tm R N) K K').
 
-Declare Scope rg_scope.
-(** The substitutions, from the syntax's laws: a sort's substitution
-    of its own variables, written
-    [subst a t] ([Subst rg _], [Subst (ty R) _], [Subst (tm R N) _]), and
-    a substitution of another sort's variables in a family, written
-    [subst_on a t] ([SubstOn rg (fun R => ty R N)],
+(** The substitutions, from the syntax's laws: a sort's substitution of
+    its own variables, [subst a t] ([Subst rg _], [Subst (ty R) _],
+    [Subst (tm R N) _]), and a substitution of another sort's variables
+    in a family, [subst_on a t] ([SubstOn rg (fun R => ty R N)],
     [SubstOn rg (fun R => tm R N K)], [SubstOn (ty R) (fun N => tm R N K)]).
-    Each is the form [names] leaves; [cbn] unfolds [subst] to the
-    function along [asub], printed the same way.  Parsing gives the
-    family, its other scopes found from the term; printing tells the
-    families apart by it, as parsed or as [names] writes it. *)
+    Each is the form [names] leaves.  Rocq cannot find the family of a
+    [subst_on] from the term alone, so each has a name giving it:
+    [rsubst_ty r A], [rsubst_tm r t], [tsubst a t]. *)
 
 #[export] Instance rg_subst : Subst rg _ := lawful_subst rg_laws.
 #[export] Instance ty_subst R : Subst (ty R) _ := lawful_subst rg_laws.
@@ -116,130 +113,65 @@ Declare Scope rg_scope.
 #[export] Instance tm_rgsubst N K : SubstOn rg (fun R => tm R N K) := lawful_subst_on rg_laws.
 #[export] Instance tm_tysubst R K : SubstOn (ty R) (fun N => tm R N K) := lawful_subst_on rg_laws.
 
-Notation "A [ a ]" := (@subst (ty _) _ _ _ _ a A)
-  (at level 1, left associativity, only parsing) : rg_scope.
-Notation "ρ ⦃ r ⦄" := (@subst rg _ _ _ _ r ρ)
-  (at level 1, left associativity, only parsing) : rg_scope.
-Notation "A ⦃ r ⦄" := (@subst_on rg _ _ ((fun N R => ty R N) _) _ _ _ r A)
-  (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t [[ a ]]" := (@subst (tm _ _) _ _ _ _ a t)
-  (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t {{ a }}" := (@subst_on (ty _) _ _ ((fun R K N => tm R N K) _ _) _ _ _ a t)
-  (at level 1, left associativity, only parsing) : rg_scope.
-Notation "t ⦃⦃ r ⦄⦄" := (@subst_on rg _ _ ((fun N K R => tm R N K) _ _) _ _ _ r t)
-  (at level 1, left associativity, only parsing) : rg_scope.
-Open Scope rg_scope.
-(** Under binders [cbn] leaves the substitutions lifted, [up g s],
-    printed [⇑ s]; a substitution of a term or type at a type or region
-    in it is narrowed, [narrow s], printed [↓ s] (and the usual way when
-    [s] is the user's: [A {{ a }}], [A ⦃ r ⦄], [ρ ⦃ r ⦄]). *)
-Notation "A [ a ]" := (@subst (ty _) _ _ _ _ a A) (at level 1, left associativity, format "A  [ a ]", only printing).
-Notation "t [[ a ]]" := (@subst (tm _ _) _ _ _ _ a t) (at level 1, left associativity, format "t  [[ a ]]", only printing).
-Notation "ρ ⦃ r ⦄" := (@subst rg _ _ _ _ r ρ) (at level 1, left associativity, format "ρ  ⦃ r ⦄", only printing).
-Notation "A ⦃ r ⦄" := (@subst_on rg _ _ (fun R => ty R _) _ _ _ r A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
-Notation "A ⦃ r ⦄" := (@subst_on rg _ _ ((fun N R => ty R N) _) _ _ _ r A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
-Notation "t {{ a }}" := (@subst_on (ty _) _ _ _ _ _ _ a t) (at level 1, left associativity, format "t  {{ a }}", only printing).
-Notation "t ⦃⦃ r ⦄⦄" := (@subst_on rg _ _ (fun R => tm R _ _) _ _ _ r t) (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
-Notation "t ⦃⦃ r ⦄⦄" := (@subst_on rg _ _ ((fun N K R => tm R N K) _ _) _ _ _ r t) (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
-Notation "A [ s ]" := (kl_ty s A) (at level 1, left associativity, format "A  [ s ]", only printing).
-Notation "t [[ s ]]" := (kl_tm s t) (at level 1, left associativity, format "t  [[ s ]]", only printing).
-Notation "ρ ⦃ s ⦄" := (kl_rg s ρ) (at level 1, left associativity, format "ρ  ⦃ s ⦄", only printing).
-Notation "⇑ s" := (up _ s) (at level 9, s at level 9, format "⇑ s", only printing).
-Notation "⇑ a" := (up _ (asub a)) (at level 9, a at level 9, format "⇑ a", only printing).
-Notation "⇑ a" := (up _ (asub (a : _))) (at level 9, a at level 9, format "⇑ a", only printing).
-Notation "↓ s" := (narrow s) (at level 9, s at level 9, format "↓ s", only printing).
-Notation "{{ a }}" := (gsub (gi := 1) a) (format "{{ a }}", only printing).
-Notation "{{ a }}" := (gsub (gi := 1) (a : _)) (format "{{ a }}", only printing).
-Notation "⦃ r ⦄" := (gsub (gi := 0) r) (format "⦃ r ⦄", only printing).
-Notation "⦃ r ⦄" := (gsub (gi := 0) (r : _)) (format "⦃ r ⦄", only printing).
-Notation "A [ a ]" := (kl_ty (asub a) A) (at level 1, left associativity, format "A  [ a ]", only printing).
-Notation "A [ a ]" := (kl_ty (asub (a : _)) A) (at level 1, left associativity, format "A  [ a ]", only printing).
-Notation "A ⦃ r ⦄" := (kl_ty (gsub (gi := 0) r) A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
-Notation "A ⦃ r ⦄" := (kl_ty (gsub (gi := 0) (r : _)) A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
-Notation "A ⦃ r ⦄" := (kl_ty (narrow (gsub (gi := 0) r)) A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
-Notation "A ⦃ r ⦄" := (kl_ty (narrow (gsub (gi := 0) (r : _))) A) (at level 1, left associativity, format "A  ⦃ r ⦄", only printing).
-Notation "A {{ a }}" := (kl_ty (narrow (gsub (gi := 1) a)) A) (at level 1, left associativity, format "A  {{ a }}", only printing).
-Notation "A {{ a }}" := (kl_ty (narrow (gsub (gi := 1) (a : _))) A) (at level 1, left associativity, format "A  {{ a }}", only printing).
-Notation "ρ ⦃ r ⦄" := (kl_rg (narrow (gsub (gi := 0) r)) ρ) (at level 1, left associativity, format "ρ  ⦃ r ⦄", only printing).
-Notation "ρ ⦃ r ⦄" := (kl_rg (narrow (gsub (gi := 0) (r : _))) ρ) (at level 1, left associativity, format "ρ  ⦃ r ⦄", only printing).
-Notation "t [[ a ]]" := (kl_tm (asub a) t) (at level 1, left associativity, format "t  [[ a ]]", only printing).
-Notation "t [[ a ]]" := (kl_tm (asub (a : _)) t) (at level 1, left associativity, format "t  [[ a ]]", only printing).
-Notation "t {{ a }}" := (kl_tm (gsub (gi := 1) a) t) (at level 1, left associativity, format "t  {{ a }}", only printing).
-Notation "t {{ a }}" := (kl_tm (gsub (gi := 1) (a : _)) t) (at level 1, left associativity, format "t  {{ a }}", only printing).
-Notation "t ⦃⦃ r ⦄⦄" := (kl_tm (gsub (gi := 0) r) t) (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
-Notation "t ⦃⦃ r ⦄⦄" := (kl_tm (gsub (gi := 0) (r : _)) t) (at level 1, left associativity, format "t  ⦃⦃ r ⦄⦄", only printing).
-(** What [cbn] leaves at a variable: the substitution there. *)
-Notation "v .[ s ]" := (var_at s v) (at level 1, left associativity, format "v .[ s ]", only printing).
-Notation "v .[ a ]" := (var_at (asub a) v) (at level 1, left associativity, format "v .[ a ]", only printing).
-Notation "v .[ a ]" := (var_at (asub (a : _)) v) (at level 1, left associativity, format "v .[ a ]", only printing).
+Abbreviation rsubst_ty r A := (@subst_on rg _ _ _ (ty_rgsubst _) _ _ r A).
+Abbreviation rsubst_tm r t := (@subst_on rg _ _ _ (tm_rgsubst _ _) _ _ r t).
+Abbreviation tsubst a t := (@subst_on (ty _) _ _ _ (tm_tysubst _ _) _ _ a t).
 
-(** Payloads mapped by a substitution of another sort: [a <&> ⦃ r ⦄]
-    (types), [a <&> ⦃⦃ r ⦄⦄] and [a <&> {{ b }}] (terms). *)
-Notation "a <&> ⦃ r ⦄" := (@pmap (ty _) (ty _) (fun k u => @subst_on rg _ _ (fun R => ty R k) _ _ _ r u) _ _ a)
-  (at level 50, left associativity, only parsing).
-Notation "a <&> ⦃⦃ r ⦄⦄" := (@pmap (tm _ _) (tm _ _) (fun k u => @subst_on rg _ _ ((fun N K R => tm R N K) _ k) _ _ _ r u) _ _ a)
-  (at level 50, left associativity, only parsing).
-Notation "a <&> {{ b }}" := (@pmap (tm _ _) (tm _ _) (fun k u => @subst_on (ty _) _ _ ((fun R K N => tm R N K) _ k) _ _ _ b u) _ _ a)
-  (at level 50, left associativity, only parsing).
-Notation "a <&> ⦃ r ⦄" := (pmap (fun k u => @subst_on rg _ _ (fun R => ty R _) _ _ _ r u) a) (at level 50, left associativity, format "a  <&>  ⦃ r ⦄", only printing).
-Notation "a <&> ⦃⦃ r ⦄⦄" := (pmap (fun k u => @subst_on rg _ _ (fun R => tm R _ _) _ _ _ r u) a) (at level 50, left associativity, format "a  <&>  ⦃⦃ r ⦄⦄", only printing).
-Notation "a <&> ⦃⦃ r ⦄⦄" := (pmap (fun k u => @subst_on rg _ _ ((fun N K R => tm R N K) _ _) _ _ _ r u) a) (at level 50, left associativity, format "a  <&>  ⦃⦃ r ⦄⦄", only printing).
-Notation "a <&> {{ b }}" := (pmap (fun k u => @subst_on (ty _) _ _ _ _ _ _ b u) a) (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
-Notation "a <&> ⦃ r ⦄" := (pmap (fun k u => kl_ty (gsub (gi := 0) r) u) a) (at level 50, left associativity, format "a  <&>  ⦃ r ⦄", only printing).
-Notation "a <&> ⦃ r ⦄" := (pmap (fun k u => kl_ty (gsub (gi := 0) (r : _)) u) a) (at level 50, left associativity, format "a  <&>  ⦃ r ⦄", only printing).
-Notation "a <&> ⦃⦃ r ⦄⦄" := (pmap (fun k u => kl_tm (gsub (gi := 0) r) u) a) (at level 50, left associativity, format "a  <&>  ⦃⦃ r ⦄⦄", only printing).
-Notation "a <&> ⦃⦃ r ⦄⦄" := (pmap (fun k u => kl_tm (gsub (gi := 0) (r : _)) u) a) (at level 50, left associativity, format "a  <&>  ⦃⦃ r ⦄⦄", only printing).
-Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub (gi := 1) b) u) a) (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
-Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub (gi := 1) (b : _)) u) a) (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
+(** Payloads mapped by a substitution of another sort: types'
+    [pmap_rsubst_ty r a], terms' [pmap_rsubst_tm r a] and
+    [pmap_tsubst b a]. *)
+Abbreviation pmap_rsubst_ty r a := (@pmap (ty _) (ty _) (fun k u => rsubst_ty r u) _ _ a).
+Abbreviation pmap_rsubst_tm r a := (@pmap (tm _ _) (tm _ _) (fun k u => rsubst_tm r u) _ _ a).
+Abbreviation pmap_tsubst b a := (@pmap (tm _ _) (tm _ _) (fun k u => tsubst b u) _ _ a).
 
 (** ** Under binders of the other sorts
 
     Going under a binder of another sort, a substitution's payloads are
     weakened past it: [names] maps them by that sort's substitution
-    by [⟦ \ · as _ ⟧], [a <&> ⦃ ⟦ \ · as _ ⟧ ⦄]. *)
+    by [⟦ \ · as _ ⟧], [pmap_rsubst_ty ⟦ \ · as _ ⟧ a]. *)
 
 (** Regions in types, under a region binder: lifted. *)
 Example rsub_tyrall {R R' N} (r : rsub R R') (A : ty (S R) N) :
-  (tyrall A) ⦃ r ⦄ = tyrall (A ⦃ lift r ⦄).
+  rsubst_ty r (tyrall A) = tyrall (rsubst_ty (lift r) A).
 Proof. cbn; names; same_form. Qed.
 
 (** Types under a region binder: the payloads' regions weakened. *)
 Example tsub_tyrall {R N M} (a : tsub R N M) (A : ty (S R) N) :
-  (tyrall A) [ a ] = tyrall (A [ a <&> ⦃ ⟦ \ · as _ ⟧ ⦄ ]).
-Proof. cbn; names; same_form. Qed.
+  subst a (tyrall A) = tyrall (subst (pmap_rsubst_ty ⟦ \ · as _ ⟧ a) A).
+Proof. cbn_lhs; names; same_form. Qed.
 
 (** Types in terms, under a region binder (a sort the carrier, types,
     keeps): the same. *)
 Example tsub_rlam {R N M K} (a : tsub R N M) (b : tm (S R) N K) :
-  (rlam b) {{ a }} = rlam (b {{ a <&> ⦃ ⟦ \ · as _ ⟧ ⦄ }}).
-Proof. cbn; names; same_form. Qed.
+  tsubst a (rlam b) = rlam (tsubst (pmap_rsubst_ty ⟦ \ · as _ ⟧ a) b).
+Proof. cbn_lhs; names; same_form. Qed.
 
 (** Terms under a region binder, and under a type binder: the payloads
     weakened past it by that sort's substitution. *)
 Example sub_rlam {R N K K'} (a : sub R N K K') (b : tm (S R) N K) :
-  (rlam b) [[ a ]] = rlam (b [[ a <&> ⦃⦃ ⟦ \ · as _ ⟧ ⦄⦄ ]]).
-Proof. cbn; names; same_form. Qed.
+  subst a (rlam b) = rlam (subst (pmap_rsubst_tm ⟦ \ · as _ ⟧ a) b).
+Proof. cbn_lhs; names; same_form. Qed.
 
 Example sub_tlam {R N K K'} (a : sub R N K K') (b : tm R (S N) K) :
-  (tlam b) [[ a ]] = tlam (b [[ a <&> {{ ⟦ \ · as _ ⟧ }} ]]).
-Proof. cbn; names; same_form. Qed.
+  subst a (tlam b) = tlam (subst (pmap_tsubst ⟦ \ · as _ ⟧ a) b).
+Proof. cbn_lhs; names; same_form. Qed.
 
 (** Under both: the payloads mapped past each, in turn. *)
 Example sub_rlam_tlam {R N K K'} (a : sub R N K K') (b : tm (S R) (S N) K) :
-  (rlam (tlam b)) [[ a ]] = rlam (tlam (b [[ a <&> ⦃⦃ ⟦ \ · as _ ⟧ ⦄⦄ <&> {{ ⟦ \ · as _ ⟧ }} ]])).
-Proof. cbn; names; same_form. Qed.
+  subst a (rlam (tlam b)) = rlam (tlam (subst (pmap_tsubst ⟦ \ · as _ ⟧ (pmap_rsubst_tm ⟦ \ · as _ ⟧ a)) b)).
+Proof. cbn_lhs; names; same_form. Qed.
 
 (** Under both, composed. *)
 Example sub_rlam_compose {R N K K' K''} (a1 : sub R N K K') (a2 : sub R N K' K'') (b : tm (S R) (S N) K) :
-  (rlam (tlam b)) [[a1]] [[a2]] = (rlam (tlam b)) [[a1 ⨾ a2]].
+  subst a2 (subst a1 (rlam (tlam b))) = subst (a1 ⨾ a2) (rlam (tlam b)).
 Proof. cbn; names; same_form. Qed.
 
 (** ** Fusing *)
 
 Example sub_fuse {R N K K' K''} (a1 : sub R N K K') (a2 : sub R N K' K'') (t : tm R N K) :
-  t [[a1]] [[a2]] = t [[a1 ⨾ a2]].
+  subst a2 (subst a1 t) = subst (a1 ⨾ a2) t.
 Proof. names; same_form. Qed.
 
 Example rsub_fuse {R R' R'' N K} (r1 : rsub R R') (r2 : rsub R' R'') (t : tm R N K) :
-  t ⦃⦃ r1 ⦄⦄ ⦃⦃ r2 ⦄⦄ = t ⦃⦃ r1 ⨾ r2 ⦄⦄.
+  rsubst_tm r2 (rsubst_tm r1 t) = rsubst_tm (r1 ⨾ r2) t.
 Proof. names; same_form. Qed.

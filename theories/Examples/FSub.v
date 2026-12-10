@@ -18,7 +18,7 @@
     [k'], and [prcd ls k'] replaces the top of the stack, a record, by
     its fields [ls] in order.  When the stack is empty, [k'] is the
     body.  So POPLmark's [let {l = x : A, m = {n = y : B}} = t in b] is
-    [plet t (prcd [l; m] (pvar A (prcd [n] (pvar B b'))))], [b'] being
+    [plet t (prcd [l; m] (pvar A ((subst n prcd) (pvar B b'))))], [b'] being
     [b] with [x] and [y] bound in that order.  The pattern's binders are
     ordinary binders, one at a time. *)
 
@@ -108,65 +108,14 @@ Proof. lawful. Qed.
 
 (** ** Substitutions, as in [SystemF.v] *)
 
-Notation tsub N M := (adj ty N M).
-Notation sub N K K' := (adj (tm N) K K').
+Abbreviation tsub N M := (adj ty N M).
+Abbreviation sub N K K' := (adj (tm N) K K').
 
 #[export] Instance ty_subst : Subst ty _ := lawful_subst fsub_laws.
 #[export] Instance tm_subst K : Subst (tm K) _ := lawful_subst fsub_laws.
 #[export] Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := lawful_subst_on fsub_laws.
-
-Notation "A [ a ]" := (@subst ty _ _ _ _ a A)
-  (at level 1, left associativity, only parsing).
-Notation "t {{ a }}" := (@subst_on ty _ _ ((fun K N => tm N K) _) _ _ _ a t)
-  (at level 1, left associativity, only parsing).
-Notation "t [[ a ]]" := (@subst (tm _) _ _ _ _ a t)
-  (at level 1, left associativity, only parsing).
-Notation "A [ a ]" := (@subst ty _ _ _ _ a A)
-  (at level 1, left associativity, format "A  [ a ]", only printing).
-Notation "t [[ a ]]" := (@subst (tm _) _ _ _ _ a t)
-  (at level 1, left associativity, format "t  [[ a ]]", only printing).
-Notation "t {{ a }}" := (@subst_on _ _ _ _ _ _ _ a t)
-  (at level 1, left associativity, format "t  {{ a }}", only printing).
-Notation "A [ s ]" := (kl_ty s A)
-  (at level 1, left associativity, format "A  [ s ]", only printing).
-Notation "t [[ s ]]" := (kl_tm s t)
-  (at level 1, left associativity, format "t  [[ s ]]", only printing).
-Notation "⇑ s" := (up _ s) (at level 9, s at level 9, format "⇑ s", only printing).
-Notation "⇑ a" := (up _ (asub a)) (at level 9, a at level 9, format "⇑ a", only printing).
-Notation "⇑ a" := (up _ (asub (a : _))) (at level 9, a at level 9, format "⇑ a", only printing).
-Notation "{{ a }}" := (gsub a) (format "{{ a }}", only printing).
-Notation "{{ a }}" := (gsub (a : _)) (format "{{ a }}", only printing).
-Notation "↓ s" := (narrow s) (at level 9, s at level 9, format "↓ s", only printing).
-Notation "A [ a ]" := (kl_ty (asub a) A)
-  (at level 1, left associativity, format "A  [ a ]", only printing).
-Notation "A [ a ]" := (kl_ty (asub (a : _)) A)
-  (at level 1, left associativity, format "A  [ a ]", only printing).
-Notation "A {{ a }}" := (kl_ty (narrow (gsub a)) A)
-  (at level 1, left associativity, format "A  {{ a }}", only printing).
-Notation "A {{ a }}" := (kl_ty (narrow (gsub (a : _))) A)
-  (at level 1, left associativity, format "A  {{ a }}", only printing).
-Notation "t [[ a ]]" := (kl_tm (asub a) t)
-  (at level 1, left associativity, format "t  [[ a ]]", only printing).
-Notation "t [[ a ]]" := (kl_tm (asub (a : _)) t)
-  (at level 1, left associativity, format "t  [[ a ]]", only printing).
-Notation "t {{ a }}" := (kl_tm (gsub a) t)
-  (at level 1, left associativity, format "t  {{ a }}", only printing).
-Notation "t {{ a }}" := (kl_tm (gsub (a : _)) t)
-  (at level 1, left associativity, format "t  {{ a }}", only printing).
-Notation "v .[ s ]" := (var_at s v)
-  (at level 1, left associativity, format "v .[ s ]", only printing).
-Notation "v .[ a ]" := (var_at (asub a) v)
-  (at level 1, left associativity, format "v .[ a ]", only printing).
-Notation "v .[ a ]" := (var_at (asub (a : _)) v)
-  (at level 1, left associativity, format "v .[ a ]", only printing).
-Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => @subst_on ty _ _ (fun N => tm N k) _ _ _ b u) _ _ a)
-  (at level 50, left associativity, only parsing).
-Notation "a <&> {{ b }}" := (pmap (fun k u => subst_on b u) a)
-  (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
-Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub b) u) a)
-  (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
-Notation "a <&> {{ b }}" := (pmap (fun k u => kl_tm (gsub (b : _)) u) a)
-  (at level 50, left associativity, format "a  <&>  {{ b }}", only printing).
+Abbreviation tsubst a t := (@subst_on ty _ _ _ (tm_tysubst _) _ _ a t).
+Abbreviation pmap_tsubst b a := (@pmap (tm _) (tm _) (fun k u => tsubst b u) _ _ a).
 
 (** ** Records *)
 

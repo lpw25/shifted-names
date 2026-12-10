@@ -7,10 +7,10 @@ From ShiftedNames.Core Require Import Adjustment Scoped Syntax Single SingleSubs
 From ShiftedNames.Examples Require Import Lambda.
 Open Scope string_scope.
 
-Definition tsubst {N M} (a : sub N M) (t : tm N) : tm M := t [a].
-Definition topen_f {N} (x : label) (t : tm (S N)) : tm N := t [⟦ · \ x ⟧].
-Definition tclose_f {N} (x : label) (t : tm N) : tm (S N) := t [⟦ x \ · ⟧].
-Definition tinst_f {N} (u : tm N) (t : tm (S N)) : tm N := t [⟦ · := u ⟧].
+Definition tsubst {N M} (a : sub N M) (t : tm N) : tm M := subst a t.
+Definition topen_f {N} (x : label) (t : tm (S N)) : tm N := subst ⟦ · \ x ⟧ t.
+Definition tclose_f {N} (x : label) (t : tm N) : tm (S N) := subst ⟦ x \ · ⟧ t.
+Definition tinst_f {N} (u : tm N) (t : tm (S N)) : tm N := subst ⟦ · := u ⟧ t.
 
 (** Names from numbers. *)
 Fixpoint digits (fuel n : nat) (acc : string) : string :=

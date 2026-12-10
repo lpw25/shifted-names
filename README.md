@@ -66,9 +66,9 @@ condition.
 - `theories/Examples/Lambda.v`: the λ-calculus as a client of the library;
   `STLC.v`: its simply typed version, weakening and the substitution
   lemma; `SystemF.v`: System F's types and terms, with type substitution
-  in both (`t {{ a }}` in terms) and term substitution in terms, under
+  in both (`tsubst a t` in terms) and term substitution in terms, under
   type binders too, and commuting; `SystemFTyping.v`: its typing, with
-  type and term contexts (`Γ {{ ρ }}`), and the type and term
+  type and term contexts (`ctx_subst ρ Γ`), and the type and term
   substitution lemmas; `LambdaPi.v`: a dependent calculus on telescopes; `Linear.v`: a
   linear λ-calculus over any semiring of usages, STLC over the trivial one;
   `Regions.v`: System F with regions

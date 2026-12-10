@@ -25,7 +25,7 @@ Inductive lty : Type := LBase | LFn (r : R) (A B : lty).
 Inductive types (Γ : ctx lty) : use -> tm 0 -> lty -> Prop :=
 | VAR u (v : var 0) A : Γ ∋ v ~ A -> ule u (udelta v) -> Γ ; u ⊢ tvar v ~ A
 | CONST u k : ule u uzero -> Γ ; u ⊢ tconst k ~ LBase
-| LAM u body r A B : (forall x, Γ & x ~ A ; ucons u x r ⊢ body [⟦ · \ x ⟧] ~ B) -> Γ ; u ⊢ tlam body ~ LFn r A B
+| LAM u body r A B : (forall x, Γ & x ~ A ; ucons u x r ⊢ subst ⟦ · \ x ⟧ body ~ B) -> Γ ; u ⊢ tlam body ~ LFn r A B
 | APP u u1 u2 f e r A B : ule u (uadd u1 (uscale r u2)) -> Γ ; u1 ⊢ f ~ LFn r A B -> Γ ; u2 ⊢ e ~ A ->
     Γ ; u ⊢ tapp f e ~ B
 where "Γ ; u ⊢ e ~ A" := (types Γ u e A).
@@ -56,7 +56,7 @@ Hypothesis K : kit P.
 Hypothesis HP : forall Δ w t A, P Δ w t A -> Δ ; w ⊢ t ~ A.
 
 Theorem traverse {Γ u e A} :
-  Γ ; u ⊢ e ~ A -> forall (σ : sub 0 0) Ψ Δ w, env P σ Ψ Γ Δ -> lrel Ψ u w -> Δ ; w ⊢ e [σ] ~ A.
+  Γ ; u ⊢ e ~ A -> forall (σ : sub 0 0) Ψ Δ w, env P σ Ψ Γ Δ -> lrel Ψ u w -> Δ ; w ⊢ subst σ e ~ A.
 Proof.
   induction 1 as [Γ u v A Hv Hu|Γ u k Hu|Γ u body r A B _ IH|Γ u u1 u2 f e r A B Hu _ IHf _ IHe];
     intros σ Ψ Δ w Hσ Hw.
@@ -77,13 +77,13 @@ End Traverse.
 (** ** Renaming and weakening *)
 
 Corollary renaming {Γ u e A} :
-  Γ ; u ⊢ e ~ A -> forall (σ : sub 0 0) Ψ Δ w, env uren σ Ψ Γ Δ -> lrel Ψ u w -> Δ ; w ⊢ e [σ] ~ A.
+  Γ ; u ⊢ e ~ A -> forall (σ : sub 0 0) Ψ Δ w, env uren σ Ψ Γ Δ -> lrel Ψ u w -> Δ ; w ⊢ subst σ e ~ A.
 Proof.
   apply traverse; [apply uren_kit|].
   intros Δ' w' t C [y [-> [Hy Hw]]]; apply VAR; assumption.
 Qed.
 
-Corollary weakening {Γ u e A} y B : Γ ; u ⊢ e ~ A -> Γ & y ~ B ; ucons u y rzero ⊢ e [⟦ \ y as _ ⟧] ~ A.
+Corollary weakening {Γ u e A} y B : Γ ; u ⊢ e ~ A -> Γ & y ~ B ; ucons u y rzero ⊢ subst ⟦ \ y as _ ⟧ e ~ A.
 Proof.
   intros H.
   refine (conv _ (renaming H _ _ _ _ (env_weaken uren identity lid Γ Γ y B uren_kit (env_id uren Γ uren_kit)) _) _).
@@ -102,19 +102,19 @@ Proof.
 Qed.
 
 Corollary substitution {Γ u e A} :
-  Γ ; u ⊢ e ~ A -> forall (σ : sub 0 0) Ψ Δ w, env types σ Ψ Γ Δ -> lrel Ψ u w -> Δ ; w ⊢ e [σ] ~ A.
+  Γ ; u ⊢ e ~ A -> forall (σ : sub 0 0) Ψ Δ w, env types σ Ψ Γ Δ -> lrel Ψ u w -> Δ ; w ⊢ subst σ e ~ A.
 Proof. apply traverse; [apply types_kit|intros; assumption]. Qed.
 
 (** Instantiating [x], used [r], by a term used [p]: [u + r · p]. *)
 Corollary instantiate {Γ u p b e A B} x r :
-  Γ & x ~ A ; ucons u x r ⊢ b ~ B -> Γ ; p ⊢ e ~ A -> Γ ; uadd u (uscale r p) ⊢ b [⟦ x := e ⟧] ~ B.
+  Γ & x ~ A ; ucons u x r ⊢ b ~ B -> Γ ; p ⊢ e ~ A -> Γ ; uadd u (uscale r p) ⊢ subst ⟦ x := e ⟧ b ~ B.
 Proof.
   intros Hb He; apply (substitution Hb _ (lsingle x p) Γ); [exact (env_single types Γ x A p e types_kit He)|names].
 Qed.
 
 (** ** Reduction preserves typing *)
 
-Theorem beta_preserve {Γ u b e B} : Γ ; u ⊢ tapp (tlam b) e ~ B -> Γ ; u ⊢ b [⟦ · := e ⟧] ~ B.
+Theorem beta_preserve {Γ u b e B} : Γ ; u ⊢ tapp (tlam b) e ~ B -> Γ ; u ⊢ subst ⟦ · := e ⟧ b ~ B.
 Proof.
   intros H; inversion H as [| |u' ? ? ? ? Hl|? u1 u2 ? ? r A ? Hu Hl He]; subst.
   inversion Hl as [| |? ? ? ? ? Hb|]; subst.

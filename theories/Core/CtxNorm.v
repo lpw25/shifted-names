@@ -23,7 +23,7 @@
       for variables [x^i] and decided labels, two look-ups are equal for
       every value of the atoms exactly when their results are the same.
 
-    Maps of contexts ([cmap], [Γ {{ ρ }}]) change the type of the values,
+    Maps of contexts ([cmap], [ctx_subst ρ Γ]) change the type of the values,
     so they are pushed into the entries before (by the tactic, with
     [cmap_cons] and the like), not here. *)
 
@@ -910,7 +910,7 @@ with mapc (h : ch) (v : constr) (w : constr) (g : constr) (c : constr) : constr 
   else if is_id_fun g then (c, Some '(cmap_id $c))
   else (Names.app (h.(c_map)) [v; w; eta_fun g; c], None)
 
-(** [c {{ ρ }}], [c] pushed; [f a] the substitution as written. *)
+(** [ctx_subst ρ c], [c] pushed; [f a] the substitution as written. *)
 with substc (h : ch) (f0 : constr) (a0 : constr array) (c : constr) : constr * constr option :=
   let rho := Array.get a0 5 in
   let at_ c' := Names.app f0 (List.append (List.firstn 6 (Array.to_list a0)) [c']) in

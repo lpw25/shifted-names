@@ -56,8 +56,8 @@ Goal forall N M P K (r : renaming M P) (s : renaming N M) (t : tm N K),
 Proof. intros. names; reflexivity. Qed.
 
 Goal forall N K x (t : tm N K) (A : ty N),
-  rename_on (T := fun N => tm N K) (rn_open x) (rename_on (T := fun N => tm N K) (rn_close x) t {{ ⟦ x := A ⟧ }})
-  = t {{ ⟦ x := A ⟧ }}.
+  rename_on (T := fun N => tm N K) (rn_open x) (rename_on (T := fun N => tm N K) (rn_close x) (tsubst ⟦ x := A ⟧ t))
+  = tsubst ⟦ x := A ⟧ t.
 Proof. intros. names; reflexivity. Qed.
 End F.
 

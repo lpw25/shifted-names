@@ -16,7 +16,7 @@ git log.
 - Payloads and their lazy adjustments are invisible to users.
 - No fuel anywhere: not at runtime, not in goals.
 - Adjustments are canonical: equal meaning implies Leibniz equality, so
-  goals only ever contain `t [a]` on canonical adjustments.
+  goals only ever contain `subst a t` on canonical adjustments.
 - Extracted OCaml looks like hand-written code: binary numbers, native
   labels, no runtime validity checks, and costs proportional to the data
   touched.
@@ -57,7 +57,7 @@ Declare the scope as a non-uniform *parameter*
 (`Inductive tm (N : nat) := ... | tlam (b : tm (S N))`), not an index.
 Constructors then store no scope.
 
-Substitution `t [a]` is a notation for `subst a t`, by the sort's
+Substitution `subst a t` is by the sort's
 `Subst` instance, the library's substitution of the sort by an
 adjustment (`lawful_subst`); a sort's substitution in another family is
 `subst_on a t`, by a `SubstOn` instance (`lawful_subst_on`, or
@@ -94,7 +94,7 @@ innermost entry first, and the bound label is written `·`.
   variables, bound and named, are the entry's. `x := u⟨| r ⟩` gives a
   term `u` of any scope `K` the payload `r : adj term K M`, an adjustment
   from `u`'s scope to the entry's, and `u⟨ c ⟩` is `u⟨| ⟦ c ⟧ ⟩`. A
-  payload is applied lazily: `u⟨| r ⟩` means `u [r]`.
+  payload is applied lazily: `u⟨| r ⟩` means `subst r u`.
 - **Slots** are positions in the output context: `slot K` for `K`
   output entries, innermost first. `y as a` binds a name for a position,
   and inputs refer to slots by those names. A slot means its position in
@@ -106,7 +106,7 @@ innermost entry first, and the bound label is written `·`.
   … `x⁹`, `x ^ n`; bound variables as `·`, `·¹`, …
 
 Composition is `⨾`, in diagrammatic order (`a ⨾ b` is `a`, then `b`, so
-`t [a] [b] = t [a ⨾ b]`), and the identity is `⟦⟧`. Concrete context forms
+`subst b (subst a t) = subst (a ⨾ b) t`), and the identity is `⟦⟧`. Concrete context forms
 compute, so closed equations hold by `vm_compute` (`Tests/CoreTests.v`).
 
 ### The `names` tactic (`Core/HNorm.v`, `Core/Names.v`)
@@ -126,12 +126,12 @@ syntax's instances, its substitution law. `names` makes one pass:
 1. rewrites with `names_pre` to a fixpoint: going under a binder lifts
    the adjustment (`kleisli (apply a) (ext_under e) = kleisli (apply (lift
    a)) (ext_shift e)`, and the same for `apply` on a variable);
-2. writes a substitution `t [a]` (and `apply a ext_here v` as `cbn`
+2. writes a substitution `subst a t` (and `apply a ext_here v` as `cbn`
    leaves it) as the core node `csubst L a t`, which carries the syntax's
    law `L` (`Names.SubstLaw`), read from the instances: by conversion,
    read by the normaliser through the syntax's reader (`read_sub`);
-3. normalises (`names_norm`). Chains of nodes `t [a] [b]` first fuse
-   into one, `t [a ⨾ b]` (the law's `sl_comp`, one application per
+3. normalises (`names_norm`). Chains of nodes `subst b (subst a t)` first fuse
+   into one, `subst (a ⨾ b) t` (the law's `sl_comp`, one application per
    chain). The rewrites below are then made together, in one traversal
    of the goal and one proof (`rewrite_many`). For each node not inside
    an adjustment, it converts `a` (`Conv.aconvn`): a term that is a variable `tvar w` with a
@@ -150,13 +150,13 @@ syntax's instances, its substitution law. `names` makes one pass:
    `at_scope` and `share` (anything else is an atom) is rewritten to its
    normal form (`docs/hnorm.md`), shown as context forms. In a node's
    adjustment, each shown entry with a payload `x := u⟨| b ⟩` is rendered
-   as `x := u [b]`, shared definitions included, so that the payloads
+   as `x := subst b u`, shared definitions included, so that the payloads
    the normaliser worked on are substitutions again, which reductions
    outside `names` can work on; a node whose adjustment shows as the
    identity becomes its term (`docs/names.md`);
 4. evaluates `apply_var a v` left in the goal in the same way as a node
    on a variable (for an adjustment of any family, with no law);
-5. writes the nodes back as `t [a]` (`names_post`, Ltac2's `change`): by conversion, as
+5. writes the nodes back as `subst a t` (`names_post`, Ltac2's `change`): by conversion, as
    the law's `sub`, in one traversal and with no proof.
 
 Each step's output needs nothing from the steps before it: step 3 leaves
@@ -169,8 +169,8 @@ normal nodes. A second `names` changes nothing in the examples
 
 The laws `sl_rel` and `sl_res` are about results related by `drel
 (lawbase tvar sub)` (`Conv`): a variable with a payload `W` against
-where `W` sends it, `u [c]` with a payload `W` against `u` with `W ∘ c`,
-and `u` with `c` against `u [c]` with the identity, also inside payloads
+where `W` sends it, `subst c u` with a payload `W` against `u` with `W ∘ c`,
+and `u` with `c` against `subst c u` with the identity, also inside payloads
 (an entry changed after an atom changes the payloads of the atom's
 terms) and in steps. `sl_rel` says adjustments whose results on each
 variable are related give the same substitution; `sl_res` says that

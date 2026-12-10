@@ -48,7 +48,7 @@ Inductive subty (Δ : tctx) : ty 0 -> ty 0 -> Prop :=
 | SA_Trans_TVar v U T : thas Δ v U -> Δ ⊢ U <: T -> Δ ⊢ tyvar v <: T
 | SA_Arrow S1 S2 T1 T2 : Δ ⊢ T1 <: S1 -> Δ ⊢ S2 <: T2 -> Δ ⊢ arr S1 S2 <: arr T1 T2
 | SA_All S1 S2 T1 T2 :
-    Δ ⊢ T1 <: S1 -> (forall x, tcons Δ x T1 ⊢ S2 [⟦ · \ x ⟧] <: T2 [⟦ · \ x ⟧]) -> Δ ⊢ all S1 S2 <: all T1 T2
+    Δ ⊢ T1 <: S1 -> (forall x, tcons Δ x T1 ⊢ subst ⟦ · \ x ⟧ S2 <: subst ⟦ · \ x ⟧ T2) -> Δ ⊢ all S1 S2 <: all T1 T2
 | SA_RNil S : is_rcd S -> Δ ⊢ S <: trnil
 | SA_RCons S l U R V : rlook l S = Some V -> Δ ⊢ V <: U -> Δ ⊢ S <: rdrop l R -> Δ ⊢ S <: trcons l U R
 where "Δ ⊢ S <: T" := (subty Δ S T).
@@ -104,26 +104,26 @@ Qed.
 
 (** ** Types under substitutions and renamings *)
 
-Lemma rlook_subst {N} l (R : ty N) : forall {M} (σ : tsub N M) A, rlook l R = Some A -> rlook l (R [σ]) = Some (A [σ]).
+Lemma rlook_subst {N} l (R : ty N) : forall {M} (σ : tsub N M) A, rlook l R = Some A -> rlook l (subst σ R) = Some (subst σ A).
 Proof.
   induction R as [? v|?|? A' IA B IB|? A' IA B IB|?|? l' A' IA' R IH]; intros M σ A; try discriminate.
-  cbn [rlook]; intros E; change (rlook l (trcons l' (A' [σ]) (R [σ])) = Some (A [σ])); cbn [rlook].
+  cbn [rlook]; intros E; change (rlook l (trcons l' (subst σ A') (subst σ R)) = Some (subst σ A)); cbn [rlook].
   destruct (String.eqb l l'); [injection E as <-; reflexivity|exact (IH _ _ _ E)].
 Qed.
 
-Lemma is_rcd_subst {N} (R : ty N) : forall {M} (σ : tsub N M), is_rcd R -> is_rcd (R [σ]).
+Lemma is_rcd_subst {N} (R : ty N) : forall {M} (σ : tsub N M), is_rcd R -> is_rcd (subst σ R).
 Proof.
   induction R as [? v|?|? A IA B IB|? A IA B IB|?|? l' A IA R IH]; intros M σ; try contradiction; [intros _; exact I|].
   intros H; exact (IH _ σ H).
 Qed.
 
-Lemma rdrop_subst {N} l (R : ty N) : forall {M} (σ : tsub N M), ~ var_tail R -> rdrop l (R [σ]) = (rdrop l R) [σ].
+Lemma rdrop_subst {N} l (R : ty N) : forall {M} (σ : tsub N M), ~ var_tail R -> rdrop l (subst σ R) = subst σ (rdrop l R).
 Proof.
   induction R as [? v|?|? A IA B IB|? A IA B IB|?|? l' A IA R IH]; intros M σ Ht; try reflexivity.
   - contradiction Ht; exact I.
-  - change (rdrop l (trcons l' (A [σ]) (R [σ])) = (rdrop l (trcons l' A R)) [σ]); cbn [rdrop var_tail] in *.
+  - change (rdrop l (trcons l' (subst σ A) (subst σ R)) = subst σ (rdrop l (trcons l' A R))); cbn [rdrop var_tail] in *.
     destruct (String.eqb l l'); [exact (IH _ σ Ht)|].
-    change (trcons l' (A [σ]) (rdrop l (R [σ])) = trcons l' (A [σ]) ((rdrop l R) [σ])); rewrite (IH _ σ Ht); reflexivity.
+    change (trcons l' (subst σ A) (rdrop l (subst σ R)) = trcons l' (subst σ A) (subst σ (rdrop l R))); rewrite (IH _ σ Ht); reflexivity.
 Qed.
 
 (** Renamings pushed through the constructors: [names] reads the
@@ -152,10 +152,10 @@ Proof.
 Qed.
 
 (** Opening a binder with a name, and weakening, keep sizes. *)
-Lemma size_open (B : ty 1) x : size (B [⟦ · \ x ⟧]) = size B.
+Lemma size_open (B : ty 1) x : size (subst ⟦ · \ x ⟧ B) = size B.
 Proof. rewrite <- (size_rename B (rn_open x)); f_equal; names; reflexivity. Qed.
 
-Lemma size_weaken (A : ty 0) y : size (A [⟦ \ y as _ ⟧]) = size A.
+Lemma size_weaken (A : ty 0) y : size (subst ⟦ \ y as _ ⟧ A) = size A.
 Proof. rewrite <- (size_rename A (rn_weaken y)); f_equal; names; reflexivity. Qed.
 
 (** ** Subtyping at record types *)
@@ -201,7 +201,7 @@ Section Rel.
 Context (P : tctx -> ty 0 -> ty 0 -> Prop) {HK : TKit P}.
 Hypothesis HP : forall Δ t B T, P Δ t B -> Δ ⊢ B <: T -> Δ ⊢ t <: T.
 
-Theorem sub_rel {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel P σ Δ Δ' -> Δ' ⊢ S [σ] <: T [σ].
+Theorem sub_rel {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel P σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
 Proof.
   induction 1 as [Δ S|Δ S|Δ v U T Hv _ IH|Δ S1 S2 T1 T2 _ IH1 _ IH2|Δ S1 S2 T1 T2 _ IH1 _ IH2|Δ S Hs
                  |Δ S l U R V Hl HV IHV HR IHR]; intros σ Δ' Hσ.
@@ -210,10 +210,10 @@ Proof.
   - exact (HP _ _ _ _ (Hσ v U Hv) (IH _ _ Hσ)).
   - cbn; apply SA_Arrow; [apply IH1|apply IH2]; exact Hσ.
   - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x].
-    refine (sconv _ _ (IH2 x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ' x (T1 [σ])) _) _ _); names; same_form.
+    refine (sconv _ _ (IH2 x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ' x (subst σ T1)) _) _ _); names; same_form.
   - apply SA_RNil, is_rcd_subst, Hs.
-  - change (Δ' ⊢ S [σ] <: trcons l (U [σ]) (R [σ])).
-    apply (SA_RCons _ _ _ _ _ (V [σ])); [apply rlook_subst, Hl|apply IHV, Hσ|].
+  - change (Δ' ⊢ subst σ S <: trcons l (subst σ U) (subst σ R)).
+    apply (SA_RCons _ _ _ _ _ (subst σ V)); [apply rlook_subst, Hl|apply IHV, Hσ|].
     rewrite rdrop_subst; [apply IHR, Hσ|intros Ht].
     destruct (sub_var_tail HR (var_tail_rdrop l R Ht)) as [ [v ->]| ->]; [discriminate|].
     rewrite rlook_rdrop_same in Hl; discriminate.
@@ -223,10 +223,10 @@ End Rel.
 
 (** ** Renaming *)
 
-Theorem sub_rename {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel tren σ Δ Δ' -> Δ' ⊢ S [σ] <: T [σ].
+Theorem sub_rename {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel tren σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
 Proof. apply sub_rel; [exact _|intros D t B T0 [w [-> Hw] ] HB; exact (SA_Trans_TVar _ _ _ _ Hw HB)]. Qed.
 
-Corollary sub_weaken {Δ S T} y B : Δ ⊢ S <: T -> tcons Δ y B ⊢ S [⟦ \ y as _ ⟧] <: T [⟦ \ y as _ ⟧].
+Corollary sub_weaken {Δ S T} y B : Δ ⊢ S <: T -> tcons Δ y B ⊢ subst ⟦ \ y as _ ⟧ S <: subst ⟦ \ y as _ ⟧ T.
 Proof. intros H; apply (sub_rename H); names. Qed.
 
 (** ** Narrowing and transitivity *)
@@ -244,7 +244,7 @@ Lemma nrel_wk m : twk_stable (nrel m).
 Proof.
   intros Δ t A y B [H|[Hs [w [P [-> [Hw HP] ] ] ] ] ]; [left; exact (tren_wk Δ t A y B H)|right].
   split; [rewrite size_weaken; exact Hs|].
-  exists (vshift_free y w), (P [⟦ \ y as _ ⟧]); split; [apply sub_tv_rename, apply_var_weaken|].
+  exists (vshift_free y w), (subst ⟦ \ y as _ ⟧ P); split; [apply sub_tv_rename, apply_var_weaken|].
   split; [apply thas_shift, Hw|apply sub_weaken, HP].
 Qed.
 
@@ -254,7 +254,7 @@ Proof. intros H; left; exists v; split; [reflexivity|exact H]. Qed.
 #[local] Instance nrel_kit m : TKit (nrel m) := {| tkit_var := nrel_var m; tkit_wk := nrel_wk m |}.
 
 Theorem sub_narrow m (Htr : forall Q, size Q <= m -> trans_at Q) {Δ S T} :
-  Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel (nrel m) σ Δ Δ' -> Δ' ⊢ S [σ] <: T [σ].
+  Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel (nrel m) σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
 Proof.
   apply sub_rel; [exact _|intros D t B T0 [ [w [-> Hw] ]|[Hs [w [P [-> [Hw HP] ] ] ] ] ] HB].
   - exact (SA_Trans_TVar _ _ _ _ Hw HB).
@@ -267,7 +267,7 @@ Lemma narrow_last {Δ x Q P S T} (Htr : forall Q', size Q' <= size Q -> trans_at
 Proof.
   intros H HP; refine (sconv _ _ (sub_narrow (size Q) Htr H identity (tcons Δ x P) _) _ _); [|names; same_form..].
   names; right; split; [rewrite size_weaken; reflexivity|].
-  exists (fvar x 0), (P [⟦ \ x as _ ⟧]); split; [reflexivity|split; [apply thas_here|apply sub_weaken, HP] ].
+  exists (fvar x 0), (subst ⟦ \ x as _ ⟧ P); split; [reflexivity|split; [apply thas_here|apply sub_weaken, HP] ].
 Qed.
 
 (** Inversion on the left. *)
@@ -287,7 +287,7 @@ Qed.
 
 Lemma sub_inv_all {Δ A B T} : Δ ⊢ all A B <: T ->
   T = top \/ exists A' B', T = all A' B' /\ Δ ⊢ A' <: A /\
-                           forall x, tcons Δ x A' ⊢ B [⟦ · \ x ⟧] <: B' [⟦ · \ x ⟧].
+                           forall x, tcons Δ x A' ⊢ subst ⟦ · \ x ⟧ B <: subst ⟦ · \ x ⟧ B'.
 Proof.
   intros H; inversion H; subst; [left; reflexivity|right..|contradiction|discriminate].
   - exists A, B; split; [reflexivity|split; [apply SA_Refl|intros x; apply SA_Refl] ].
@@ -311,7 +311,7 @@ Proof.
     + refine (IHn T2 _ _ _ _ H2 HB); lia.
   - destruct (sub_inv_all HQT) as [->|[A' [B' [-> [HA HB] ] ] ] ]; [apply SA_Top|apply SA_All].
     + refine (IHn T1 _ _ _ _ HA H1); lia.
-    + intros x; refine (IHn (T2 [⟦ · \ x ⟧]) _ _ _ _ (narrow_last _ (H2 x) HA) (HB x)).
+    + intros x; refine (IHn (subst ⟦ · \ x ⟧ T2) _ _ _ _ (narrow_last _ (H2 x) HA) (HB x)).
       * rewrite size_open; lia.
       * intros Q' HQ'; apply IHn; lia.
   - destruct (sub_inv_nil HQT) as [->| ->]; [apply SA_Top|apply SA_RNil, Hs].
@@ -353,10 +353,10 @@ Proof. intros H; exact (SA_Trans_TVar _ _ _ _ H (SA_Refl _ _)). Qed.
 
 #[export] Instance subk_kit : TKit subk := {| tkit_var := subk_var; tkit_wk := subk_wk |}.
 
-Theorem sub_subst {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel subk σ Δ Δ' -> Δ' ⊢ S [σ] <: T [σ].
+Theorem sub_subst {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel subk σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
 Proof. apply sub_rel; [exact _|intros D t B T0 H HB; exact (sub_trans H HB)]. Qed.
 
 (** Instantiating the last entry [x] with a type [C] below its bound. *)
 Corollary sub_instantiate {Δ x Q S T} C : tcons Δ x Q ⊢ S <: T -> Δ ⊢ C <: Q ->
-  Δ ⊢ S [⟦ x := C ⟧] <: T [⟦ x := C ⟧].
+  Δ ⊢ subst ⟦ x := C ⟧ S <: subst ⟦ x := C ⟧ T.
 Proof. intros H HC; apply (sub_subst H); names. Qed.

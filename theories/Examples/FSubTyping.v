@@ -41,12 +41,12 @@ Reserved Notation "Δ ;; Γ ⊢ t ~ A" (at level 70, Γ at next level, t at next
 
 Inductive types (Δ : tctx) (Γ : ctx (ty 0)) : tm 0 0 -> ty 0 -> Prop :=
 | T_Var (v : var 0) A : Γ ∋ v ~ A -> Δ ;; Γ ⊢ tmvar v ~ A
-| T_Abs A b B : (forall x, Δ ;; Γ & x ~ A ⊢ b [[⟦ · \ x ⟧]] ~ B) -> Δ ;; Γ ⊢ abs A b ~ arr A B
+| T_Abs A b B : (forall x, Δ ;; Γ & x ~ A ⊢ subst ⟦ · \ x ⟧ b ~ B) -> Δ ;; Γ ⊢ abs A b ~ arr A B
 | T_App t u A B : Δ ;; Γ ⊢ t ~ arr A B -> Δ ;; Γ ⊢ u ~ A -> Δ ;; Γ ⊢ app t u ~ B
 | T_TAbs A b B :
-    (forall x, tcons Δ x A ;; Γ {{ ⟦ \ x as _ ⟧ }} ⊢ b {{ ⟦ · \ x ⟧ }} ~ B [⟦ · \ x ⟧]) ->
+    (forall x, tcons Δ x A ;; ctx_subst ⟦ \ x as _ ⟧ Γ ⊢ tsubst ⟦ · \ x ⟧ b ~ subst ⟦ · \ x ⟧ B) ->
     Δ ;; Γ ⊢ tabs A b ~ all A B
-| T_TApp t A B C : Δ ;; Γ ⊢ t ~ all A B -> Δ ⊢ C <: A -> Δ ;; Γ ⊢ tapp t C ~ B [⟦ · := C ⟧]
+| T_TApp t A B C : Δ ;; Γ ⊢ t ~ all A B -> Δ ⊢ C <: A -> Δ ;; Γ ⊢ tapp t C ~ subst ⟦ · := C ⟧ B
 | T_RNil : Δ ;; Γ ⊢ rnil ~ trnil
 | T_RCons l t r A R : Δ ;; Γ ⊢ t ~ A -> Δ ;; Γ ⊢ r ~ R -> Δ ;; Γ ⊢ rcons l t r ~ trcons l A R
 | T_Proj t l R A : Δ ;; Γ ⊢ t ~ R -> rlook l R = Some A -> Δ ;; Γ ⊢ proj t l ~ A
@@ -54,7 +54,7 @@ Inductive types (Δ : tctx) (Γ : ctx (ty 0)) : tm 0 0 -> ty 0 -> Prop :=
 | T_Sub t A B : Δ ;; Γ ⊢ t ~ A -> Δ ⊢ A <: B -> Δ ;; Γ ⊢ t ~ B
 with pty (Δ : tctx) (Γ : ctx (ty 0)) : tm 0 0 -> list (ty 0) -> ty 0 -> Prop :=
 | P_Body k B : Δ ;; Γ ⊢ k ~ B -> pty Δ Γ k nil B
-| P_Var A k As B : (forall x, pty Δ (Γ & x ~ A) (k [[⟦ · \ x ⟧]]) As B) -> pty Δ Γ (pvar A k) (A :: As) B
+| P_Var A k As B : (forall x, pty Δ (Γ & x ~ A) (subst ⟦ · \ x ⟧ k) As B) -> pty Δ Γ (pvar A k) (A :: As) B
 | P_Rcd fs k As B :
     NoDup (map fst fs) -> pty Δ Γ k (map snd fs ++ As) B -> pty Δ Γ (prcd (map fst fs) k) (mk_rcd fs :: As) B
 where "Δ ;; Γ ⊢ t ~ A" := (types Δ Γ t A).
@@ -74,16 +74,16 @@ Proof. intros H <- <- <- <-; exact H. Qed.
 
 (** A relation on term contexts carried under a type substitution [w]. *)
 Lemma crel_tsub (P Q : ctx (ty 0) -> tm 0 0 -> ty 0 -> Prop) (σ : sub 0 0 0) Γ Γ' (w : tsub 0 0) :
-  (forall t A, P Γ' t A -> Q (Γ' {{ w }})%ctx (t {{ w }}) (A [w])) ->
-  σ ∷ Γ ⇒[P] Γ' -> (σ <&> {{ w }}) ∷ (Γ {{ w }})%ctx ⇒[Q] (Γ' {{ w }})%ctx.
+  (forall t A, P Γ' t A -> Q (ctx_subst w Γ') (tsubst w t) (subst w A)) ->
+  σ ∷ Γ ⇒[P] Γ' -> pmap_tsubst w σ ∷ (ctx_subst w Γ) ⇒[Q] (ctx_subst w Γ').
 Proof.
-  intros Hf Hσ; refine (crel_cmap (T := tm 0) P Q (subst w) (fun t => t {{ w }}) σ (σ <&> {{ w }}) Γ Γ' Hf _ Hσ).
+  intros Hf Hσ; refine (crel_cmap (T := tm 0) P Q (subst w) (fun t => tsubst w t) σ (pmap_tsubst w σ) Γ Γ' Hf _ Hσ).
   intros v; names; same_form.
 Qed.
 
 Theorem trenaming Δ Γ :
-  (forall t A, Δ ;; Γ ⊢ t ~ A -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[ren] Γ' -> Δ ;; Γ' ⊢ t [[σ]] ~ A) /\
-  (forall k As B, pty Δ Γ k As B -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[ren] Γ' -> pty Δ Γ' (k [[σ]]) As B).
+  (forall t A, Δ ;; Γ ⊢ t ~ A -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[ren] Γ' -> Δ ;; Γ' ⊢ subst σ t ~ A) /\
+  (forall k As B, pty Δ Γ k As B -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[ren] Γ' -> pty Δ Γ' (subst σ k) As B).
 Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv σ Γ' Hσ; destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; apply T_Var, Hw.
@@ -107,7 +107,7 @@ Proof.
 Qed.
 
 (** Weakening by a term variable [y]. *)
-Corollary weakening {Δ Γ t A} y B : Δ ;; Γ ⊢ t ~ A -> Δ ;; Γ & y ~ B ⊢ t [[⟦ \ y as _ ⟧]] ~ A.
+Corollary weakening {Δ Γ t A} y B : Δ ;; Γ ⊢ t ~ A -> Δ ;; Γ & y ~ B ⊢ subst ⟦ \ y as _ ⟧ t ~ A.
 Proof.
   intros H; refine (conv _ _ _ (proj1 (trenaming _ _) _ _ H ⟦ \ y as _ ⟧ (Γ & y ~ B)%ctx _) eq_refl _ eq_refl);
     names; same_form.
@@ -124,9 +124,9 @@ Proof. intros Γ t A y B H; exact (weakening y B H). Qed.
 (** ** Substituting types *)
 
 Definition rsubst (ρ : tsub 0 0) (fs : list (string * ty 0)) : list (string * ty 0) :=
-  map (fun f => (fst f, (snd f) [ρ])) fs.
+  map (fun f => (fst f, subst ρ (snd f))) fs.
 
-Lemma mk_rcd_subst ρ fs : (mk_rcd fs) [ρ] = mk_rcd (rsubst ρ fs).
+Lemma mk_rcd_subst ρ fs : subst ρ (mk_rcd fs) = mk_rcd (rsubst ρ fs).
 Proof.
   induction fs as [|f fs IH]; [reflexivity|].
   unfold rsubst; cbn [map mk_rcd fst snd]; fold (rsubst ρ fs); rewrite <- IH; reflexivity.
@@ -135,41 +135,41 @@ Qed.
 Lemma map_fst_rsubst ρ fs : map fst (rsubst ρ fs) = map fst fs.
 Proof. unfold rsubst; rewrite map_map; reflexivity. Qed.
 
-Lemma map_snd_rsubst ρ fs : map snd (rsubst ρ fs) = map (fun A => A [ρ]) (map snd fs).
+Lemma map_snd_rsubst ρ fs : map snd (rsubst ρ fs) = map (subst ρ) (map snd fs).
 Proof. unfold rsubst; rewrite !map_map; reflexivity. Qed.
 
 Theorem tsubstitution Δ Γ :
   (forall t A, Δ ;; Γ ⊢ t ~ A ->
-     forall (ρ : tsub 0 0) Δ', trel subk ρ Δ Δ' -> Δ' ;; Γ {{ ρ }} ⊢ t {{ ρ }} ~ A [ρ]) /\
+     forall (ρ : tsub 0 0) Δ', trel subk ρ Δ Δ' -> Δ' ;; ctx_subst ρ Γ ⊢ tsubst ρ t ~ subst ρ A) /\
   (forall k As B, pty Δ Γ k As B ->
-     forall (ρ : tsub 0 0) Δ', trel subk ρ Δ Δ' -> pty Δ' (Γ {{ ρ }}) (k {{ ρ }}) (map (fun A => A [ρ]) As) (B [ρ])).
+     forall (ρ : tsub 0 0) Δ', trel subk ρ Δ Δ' -> pty Δ' (ctx_subst ρ Γ) (tsubst ρ k) (map (subst ρ) As) (subst ρ B)).
 Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv ρ Δ' Hρ.
     refine (conv _ _ _ (T_Var _ _ v _ (has_ctx_subst ρ _ _ _ Hv)) eq_refl _ eq_refl); names; same_form.
   - intros Δ Γ A b B _ IH ρ Δ' Hρ.
-    refine (conv _ _ _ (T_Abs _ _ (A [ρ]) (b {{ ρ }}) (B [ρ]) _) eq_refl _ _); [|cbn; names; same_form..].
+    refine (conv _ _ _ (T_Abs _ _ (subst ρ A) (tsubst ρ b) (subst ρ B) _) eq_refl _ _); [|cbn; names; same_form..].
     intros x; refine (conv _ _ _ (IH x ρ Δ' Hρ) _ _ eq_refl); names; same_form.
   - intros Δ Γ t u A B _ IHt _ IHu ρ Δ' Hρ.
-    refine (conv _ _ _ (T_App _ _ _ _ (A [ρ]) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
+    refine (conv _ _ _ (T_App _ _ _ _ (subst ρ A) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
   - intros Δ Γ A b B _ IH ρ Δ' Hρ.
-    refine (conv _ _ _ (T_TAbs _ _ (A [ρ]) (b {{ lift ρ }}) (B [lift ρ]) _) eq_refl _ _); [|cbn; names; same_form..].
-    intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (tcons Δ' x (A [ρ])) _) _ _ _); names; same_form.
+    refine (conv _ _ _ (T_TAbs _ _ (subst ρ A) (tsubst (lift ρ) b) (subst (lift ρ) B) _) eq_refl _ _); [|cbn; names; same_form..].
+    intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (tcons Δ' x (subst ρ A)) _) _ _ _); names; same_form.
   - intros Δ Γ t A B C _ IH HC ρ Δ' Hρ.
-    refine (conv _ _ _ (T_TApp _ _ _ (A [ρ]) (B [lift ρ]) (C [ρ]) _ (sub_subst HC _ _ Hρ)) eq_refl _ _);
+    refine (conv _ _ _ (T_TApp _ _ _ (subst ρ A) (subst (lift ρ) B) (subst ρ C) _ (sub_subst HC _ _ Hρ)) eq_refl _ _);
       [refine (conv _ _ _ (IH _ _ Hρ) eq_refl eq_refl _)|..]; cbn; names; same_form.
   - intros Δ Γ ρ Δ' Hρ; apply T_RNil.
   - intros Δ Γ l t r A R _ IHt _ IHr ρ Δ' Hρ; cbn; apply T_RCons; [apply IHt|apply IHr]; exact Hρ.
-  - intros Δ Γ t l R A _ IH Hl ρ Δ' Hρ; cbn; apply (T_Proj _ _ _ _ (R [ρ])); [apply IH, Hρ|apply rlook_subst, Hl].
-  - intros Δ Γ t k A B _ IHt _ IHk ρ Δ' Hρ; cbn; apply (T_Let _ _ _ _ (A [ρ])); [apply IHt|apply IHk]; exact Hρ.
-  - intros Δ Γ t A B _ IH HB ρ Δ' Hρ; apply (T_Sub _ _ _ (A [ρ])); [apply IH, Hρ|apply (sub_subst HB _ _ Hρ)].
+  - intros Δ Γ t l R A _ IH Hl ρ Δ' Hρ; cbn; apply (T_Proj _ _ _ _ (subst ρ R)); [apply IH, Hρ|apply rlook_subst, Hl].
+  - intros Δ Γ t k A B _ IHt _ IHk ρ Δ' Hρ; cbn; apply (T_Let _ _ _ _ (subst ρ A)); [apply IHt|apply IHk]; exact Hρ.
+  - intros Δ Γ t A B _ IH HB ρ Δ' Hρ; apply (T_Sub _ _ _ (subst ρ A)); [apply IH, Hρ|apply (sub_subst HB _ _ Hρ)].
   - intros Δ Γ k B _ IH ρ Δ' Hρ; apply P_Body, IH, Hρ.
   - intros Δ Γ A k As B _ IH ρ Δ' Hρ.
-    refine (pconv _ _ _ _ (P_Var _ _ (A [ρ]) (k {{ ρ }}) (map (fun A => A [ρ]) As) (B [ρ]) _)
+    refine (pconv _ _ _ _ (P_Var _ _ (subst ρ A) (tsubst ρ k) (map (subst ρ) As) (subst ρ B) _)
               eq_refl _ eq_refl eq_refl); [|cbn; names; same_form].
     intros x; refine (pconv _ _ _ _ (IH x ρ Δ' Hρ) _ _ eq_refl eq_refl); names; same_form.
   - intros Δ Γ fs k As B Hd _ IH ρ Δ' Hρ.
-    refine (pconv _ _ _ _ (P_Rcd _ _ (rsubst ρ fs) (k {{ ρ }}) (map (fun A => A [ρ]) As) (B [ρ]) _ _)
+    refine (pconv _ _ _ _ (P_Rcd _ _ (rsubst ρ fs) (tsubst ρ k) (map (subst ρ) As) (subst ρ B) _ _)
               eq_refl _ _ eq_refl).
     + rewrite map_fst_rsubst; exact Hd.
     + rewrite map_snd_rsubst, <- map_app; apply IH, Hρ.
@@ -179,12 +179,12 @@ Qed.
 
 (** Weakening by a type variable [y]. *)
 Corollary tweakening {Δ Γ t A} y B :
-  Δ ;; Γ ⊢ t ~ A -> tcons Δ y B ;; Γ {{ ⟦ \ y as _ ⟧ }} ⊢ t {{ ⟦ \ y as _ ⟧ }} ~ A [⟦ \ y as _ ⟧].
+  Δ ;; Γ ⊢ t ~ A -> tcons Δ y B ;; ctx_subst ⟦ \ y as _ ⟧ Γ ⊢ tsubst ⟦ \ y as _ ⟧ t ~ subst ⟦ \ y as _ ⟧ A.
 Proof. intros H; apply (proj1 (tsubstitution _ _) _ _ H); names. Qed.
 
 (** Instantiating a type variable [x] with a type [C] below its bound. *)
 Corollary tinstantiate {Δ Γ t B x Q} C :
-  tcons Δ x Q ;; Γ {{ ⟦ \ x as _ ⟧ }} ⊢ t ~ B -> Δ ⊢ C <: Q -> Δ ;; Γ ⊢ t {{ ⟦ x := C ⟧ }} ~ B [⟦ x := C ⟧].
+  tcons Δ x Q ;; ctx_subst ⟦ \ x as _ ⟧ Γ ⊢ t ~ B -> Δ ⊢ C <: Q -> Δ ;; Γ ⊢ tsubst ⟦ x := C ⟧ t ~ subst ⟦ x := C ⟧ B.
 Proof.
   intros H HC; refine (conv _ _ _ (proj1 (tsubstitution _ _) _ _ H ⟦ x := C ⟧ Δ _) _ eq_refl eq_refl); names; same_form.
 Qed.
@@ -192,9 +192,9 @@ Qed.
 (** ** Substituting terms *)
 
 Theorem substitution Δ Γ :
-  (forall t A, Δ ;; Γ ⊢ t ~ A -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[typesk Δ] Γ' -> Δ ;; Γ' ⊢ t [[σ]] ~ A) /\
+  (forall t A, Δ ;; Γ ⊢ t ~ A -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[typesk Δ] Γ' -> Δ ;; Γ' ⊢ subst σ t ~ A) /\
   (forall k As B, pty Δ Γ k As B ->
-     forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[typesk Δ] Γ' -> pty Δ Γ' (k [[σ]]) As B).
+     forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[typesk Δ] Γ' -> pty Δ Γ' (subst σ k) As B).
 Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv σ Γ' Hσ; exact (Hσ v A Hv).
@@ -221,11 +221,11 @@ Qed.
 
 (** Instantiating a term variable [x], in a term and in a pattern. *)
 Corollary instantiate {Δ Γ t B} x u A :
-  Δ ;; Γ & x ~ A ⊢ t ~ B -> Δ ;; Γ ⊢ u ~ A -> Δ ;; Γ ⊢ t [[⟦ x := u ⟧]] ~ B.
+  Δ ;; Γ & x ~ A ⊢ t ~ B -> Δ ;; Γ ⊢ u ~ A -> Δ ;; Γ ⊢ subst ⟦ x := u ⟧ t ~ B.
 Proof. intros H Hu; apply (proj1 (substitution _ _) _ _ H); names. Qed.
 
 Corollary pinstantiate {Δ Γ k As B} x u A :
-  pty Δ (Γ & x ~ A) k As B -> Δ ;; Γ ⊢ u ~ A -> pty Δ Γ (k [[⟦ x := u ⟧]]) As B.
+  pty Δ (Γ & x ~ A) k As B -> Δ ;; Γ ⊢ u ~ A -> pty Δ Γ (subst ⟦ x := u ⟧ k) As B.
 Proof. intros H Hu; apply (proj2 (substitution _ _) _ _ _ H); names. Qed.
 
 (** ** Evaluation *)
@@ -251,14 +251,14 @@ Fixpoint fields (ls : list string) (r : tm 0 0) : option (list (tm 0 0)) :=
 (** Matching a pattern [k] against a stack of values [vs] gives [t]. *)
 Inductive pm : list (tm 0 0) -> tm 0 0 -> tm 0 0 -> Prop :=
 | PM_Nil k : pm nil k k
-| PM_Var v vs A k t : pm vs (k [[⟦ · := v ⟧]]) t -> pm (v :: vs) (pvar A k) t
+| PM_Var v vs A k t : pm vs (subst ⟦ · := v ⟧ k) t -> pm (v :: vs) (pvar A k) t
 | PM_Rcd r vs ls k us t : fields ls r = Some us -> pm (us ++ vs) k t -> pm (r :: vs) (prcd ls k) t.
 
 Inductive step : tm 0 0 -> tm 0 0 -> Prop :=
-| E_AppAbs A b v : value v -> step (app (abs A b) v) (b [[⟦ · := v ⟧]])
+| E_AppAbs A b v : value v -> step (app (abs A b) v) (subst ⟦ · := v ⟧ b)
 | E_App1 t t' u : step t t' -> step (app t u) (app t' u)
 | E_App2 v u u' : value v -> step u u' -> step (app v u) (app v u')
-| E_TAppTAbs A b C : step (tapp (tabs A b) C) (b {{ ⟦ · := C ⟧ }})
+| E_TAppTAbs A b C : step (tapp (tabs A b) C) (tsubst ⟦ · := C ⟧ b)
 | E_TApp t t' C : step t t' -> step (tapp t C) (tapp t' C)
 | E_RCons1 l t t' r : step t t' -> step (rcons l t r) (rcons l t' r)
 | E_RCons2 l v r r' : value v -> step r r' -> step (rcons l v r) (rcons l v r')
@@ -289,7 +289,7 @@ Proof.
 Qed.
 
 Lemma abs_inv {Δ Γ t T A B} : Δ ;; Γ ⊢ t ~ T -> value t -> Δ ⊢ T <: arr A B ->
-  exists S1 b S2, t = abs S1 b /\ Δ ⊢ A <: S1 /\ (forall x, Δ ;; Γ & x ~ S1 ⊢ b [[⟦ · \ x ⟧]] ~ S2) /\ Δ ⊢ S2 <: B.
+  exists S1 b S2, t = abs S1 b /\ Δ ⊢ A <: S1 /\ (forall x, Δ ;; Γ & x ~ S1 ⊢ subst ⟦ · \ x ⟧ b ~ S2) /\ Δ ⊢ S2 <: B.
 Proof.
   intros H; revert A B; induction H as [|Δ Γ S1 b S2 Hb| |Δ Γ S1 b S2 _ _| | |Δ Γ l t r A0 R| | |Δ Γ t T0 T _ IH HT];
     intros X Y Hv HS; try contradiction.
@@ -303,8 +303,8 @@ Qed.
 
 Lemma tabs_inv {Δ Γ t T A B} : Δ ;; Γ ⊢ t ~ T -> value t -> Δ ⊢ T <: all A B ->
   exists S1 b S2, t = tabs S1 b /\ Δ ⊢ A <: S1 /\
-    (forall x, tcons Δ x S1 ;; Γ {{ ⟦ \ x as _ ⟧ }} ⊢ b {{ ⟦ · \ x ⟧ }} ~ S2 [⟦ · \ x ⟧]) /\
-    (forall x, tcons Δ x A ⊢ S2 [⟦ · \ x ⟧] <: B [⟦ · \ x ⟧]).
+    (forall x, tcons Δ x S1 ;; ctx_subst ⟦ \ x as _ ⟧ Γ ⊢ tsubst ⟦ · \ x ⟧ b ~ subst ⟦ · \ x ⟧ S2) /\
+    (forall x, tcons Δ x A ⊢ subst ⟦ · \ x ⟧ S2 <: subst ⟦ · \ x ⟧ B).
 Proof.
   intros H; revert A B; induction H as [|Δ Γ S1 b S2 _| |Δ Γ S1 b S2 Hb| | |Δ Γ l t r A0 R| | |Δ Γ t T0 T _ IH HT];
     intros X Y Hv HS; try contradiction.
@@ -382,7 +382,7 @@ Proof.
     [pose proof (tw_pos A); cbn [sw fold_right] in Hn; lia|].
   inversion Hvs as [|v A' vs' As' [Hv HvA] Hvs']; subst.
   inversion Hk as [|A' k0 As' B' Hk0|fs k0 As' B' Hd Hk0]; subst; cbn [sw fold_right] in Hn; fold (sw As) in Hn.
-  - destruct (IHn As (k0 [[⟦ · := v ⟧]]) vs') as [t Ht];
+  - destruct (IHn As (subst ⟦ · := v ⟧ k0) vs') as [t Ht];
       [pose proof (tw_pos A); lia|refine (pconv _ _ _ _ (pinstantiate "x"%string v _ (Hk0 "x"%string) HvA) _ _ eq_refl eq_refl); names; same_form|exact Hvs'|].
     exists t; apply PM_Var, Ht.
   - destruct (rcd_fields fs HvA Hv (fun l A' Hin => rlook_mk_rcd fs l A' Hd Hin)) as [us [Hus Hall] ].
@@ -419,11 +419,11 @@ Proof.
   - right; destruct (IHt eq_refl) as [Hvt|[t' Hs] ]; [|exists (app t' u); apply E_App1, Hs].
     destruct (IHu eq_refl) as [Hvu|[u' Hs] ]; [|exists (app t u'); apply E_App2; assumption].
     destruct (abs_inv Ht Hvt (SA_Refl _ _)) as [S1 [b [S2 [-> _] ] ] ].
-    exists (b [[⟦ · := u ⟧]]); apply E_AppAbs, Hvu.
+    exists (subst ⟦ · := u ⟧ b); apply E_AppAbs, Hvu.
   - left; exact I.
   - right; destruct (IH eq_refl) as [Hvt|[t' Hs] ]; [|exists (tapp t' C); apply E_TApp, Hs].
     destruct (tabs_inv Ht Hvt (SA_Refl _ _)) as [S1 [b [S2 [-> _] ] ] ].
-    exists (b {{ ⟦ · := C ⟧ }}); apply E_TAppTAbs.
+    exists (tsubst ⟦ · := C ⟧ b); apply E_TAppTAbs.
   - left; exact I.
   - destruct (IHt eq_refl) as [Hvt|[t' Hs] ]; [|right; exists (rcons l t' r); apply E_RCons1, Hs].
     destruct (IHr eq_refl) as [Hvr|[r' Hs] ]; [left; split; assumption|].
@@ -452,7 +452,7 @@ Proof.
   - (* tapp *)
     inversion Hs as [| | |A9 b9 C9|t9 t9' C9 Hs'| | | | | |]; subst.
     + destruct (tabs_inv Ht I (SA_Refl _ _)) as [S1 [b' [S2 [E [HA [Hb HB] ] ] ] ] ]; injection E as -> ->.
-      apply (T_Sub _ _ _ (S2 [⟦ · := C ⟧]) _).
+      apply (T_Sub _ _ _ (subst ⟦ · := C ⟧ S2) _).
       * refine (conv _ _ _ (tinstantiate C (Hb "x"%string) (sub_trans HC HA)) _ _ _); names; same_form.
       * refine (sconv _ _ (sub_instantiate C (HB "x"%string) HC) _ _); names; same_form.
     + apply (T_TApp _ _ _ A); [apply IH, Hs'|exact HC].

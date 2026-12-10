@@ -6,8 +6,8 @@
     are mutually recursive, each passing its substitution to the other:
     the two families have the same sorts, so they have the same
     substitutions.  Their laws are proved together, by the combined
-    induction scheme.  Substitution is [v [a]] on values and
-    [c {{ a }}] on computations. *)
+    induction scheme.  Substitution is [subst a v] on values and
+    [subst_on a c] on computations. *)
 
 From Stdlib Require Import Arith List StrictProp Lia.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap
@@ -115,100 +115,69 @@ Proof. pose proof val_laws; pose proof comp_laws; lawful. Qed.
 
 (** ** Substitutions *)
 
-Notation vsub N M := (adj val N M).
+Abbreviation vsub N M := (adj val N M).
 
-Declare Scope cbpv_scope.
 (** The substitutions, from the syntax's laws: values' own, written
     [subst a v] ([Subst val _]), and values substituted in computations,
     written [subst_on a c] ([SubstOn val comp]; computations no sort's
     own family, their function's laws given).  Each is the form [names]
-    leaves; [cbn] unfolds [subst] to the function along [asub], printed
-    the same way. *)
+    leaves; [cbn] unfolds them to the functions, which [names] writes
+    back. *)
 
 #[export] Instance val_subst : Subst val _ := lawful_subst cbpv_laws.
 #[export] Instance comp_subst : SubstOn val comp := lawful_subst_on_fam cbpv_laws comp_laws.
 
-Notation "v [ a ]" := (@subst val _ _ _ _ a v)
-  (at level 1, left associativity, only parsing) : cbpv_scope.
-Notation "c {{ a }}" := (@subst_on val _ _ comp _ _ _ a c)
-  (at level 1, left associativity, only parsing) : cbpv_scope.
-Open Scope cbpv_scope.
-(** Under binders [cbn] leaves the substitution lifted, [up 0 s],
-    printed [⇑ s]. *)
-Notation "v [ a ]" := (@subst val _ _ _ _ a v) (at level 1, left associativity, format "v  [ a ]", only printing).
-Notation "c {{ a }}" := (@subst_on val _ _ comp _ _ _ a c) (at level 1, left associativity, format "c  {{ a }}", only printing).
-Notation "v [ s ]" := (kl_val s v) (at level 1, left associativity, format "v  [ s ]", only printing).
-Notation "c {{ s }}" := (kl_comp s c) (at level 1, left associativity, format "c  {{ s }}", only printing).
-Notation "⇑ s" := (up 0 s) (at level 9, s at level 9, format "⇑ s", only printing).
-Notation "⇑ a" := (up 0 (asub a)) (at level 9, a at level 9, format "⇑ a", only printing).
-Notation "⇑ a" := (up 0 (asub (a : _))) (at level 9, a at level 9, format "⇑ a", only printing).
-Notation "⇑ a" := (up 0 (gsub a)) (at level 9, a at level 9, format "⇑ a", only printing).
-Notation "⇑ a" := (up 0 (gsub (a : _))) (at level 9, a at level 9, format "⇑ a", only printing).
-Notation "v [ a ]" := (kl_val (asub a) v) (at level 1, left associativity, format "v  [ a ]", only printing).
-Notation "v [ a ]" := (kl_val (asub (a : _)) v) (at level 1, left associativity, format "v  [ a ]", only printing).
-Notation "c {{ a }}" := (kl_comp (gsub a) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
-Notation "c {{ a }}" := (kl_comp (gsub (a : _)) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
-(** What [cbn] leaves at a variable: the substitution there. *)
-Notation "x .[ s ]" := (var_at s x) (at level 1, left associativity, format "x .[ s ]", only printing).
-Notation "x .[ a ]" := (var_at (asub a) x) (at level 1, left associativity, format "x .[ a ]", only printing).
-Notation "x .[ a ]" := (var_at (asub (a : _)) x) (at level 1, left associativity, format "x .[ a ]", only printing).
 
 (** A substitution passed to the other family keeps its own family's
     builder: [kl_comp] along [asub], [kl_val] along [gsub]. *)
-Notation "c {{ a }}" := (kl_comp (asub a) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
-Notation "c {{ a }}" := (kl_comp (asub (a : _)) c) (at level 1, left associativity, format "c  {{ a }}", only printing).
-Notation "v [ a ]" := (kl_val (gsub a) v) (at level 1, left associativity, format "v  [ a ]", only printing).
-Notation "v [ a ]" := (kl_val (gsub (a : _)) v) (at level 1, left associativity, format "v  [ a ]", only printing).
-Notation "x .[ a ]" := (var_at (gsub a) x) (at level 1, left associativity, format "x .[ a ]", only printing).
-Notation "x .[ a ]" := (var_at (gsub (a : _)) x) (at level 1, left associativity, format "x .[ a ]", only printing).
 
 (** ** [names] *)
 
 Example sub_clam {N M} (a : vsub N M) (c : comp (S N)) :
-  (clam c) {{ a }} = clam (c {{ lift a }}).
+  subst_on a (clam c) = clam (subst_on (lift a) c).
 Proof. cbn; names; same_form. Qed.
 
 Example sub_cbind {N M} (a : vsub N M) (c : comp N) (k : comp (S N)) :
-  (cbind c k) {{ a }} = cbind (c {{ a }}) (k {{ lift a }}).
+  subst_on a (cbind c k) = cbind (subst_on a c) (subst_on (lift a) k).
 Proof. cbn; names; same_form. Qed.
 
 Example sub_csplit {N M} (a : vsub N M) (v : val N) (c : comp (S (S N))) :
-  (csplit v c) {{ a }} = csplit (v [a]) (c {{ lift (lift a) }}).
+  subst_on a (csplit v c) = csplit (subst a v) (subst_on (lift (lift a)) c).
 Proof. cbn; names; same_form. Qed.
 
 Example sub_vthunk {N M} (a : vsub N M) (c : comp N) :
-  (vthunk c) [a] = vthunk (c {{ a }}).
+  subst a (vthunk c) = vthunk (subst_on a c).
 Proof. cbn; names; same_form. Qed.
 
 (** A computation under a binder in a value: [cbn] leaves the value's
     substitution lifted, as a substitution of computations. *)
 Example sub_vthunk_clam {N M} (a : vsub N M) (c : comp (S N)) :
-  (vthunk (clam c)) [a] = vthunk (clam (c {{ lift a }})).
+  subst a (vthunk (clam c)) = vthunk (clam (subst_on (lift a) c)).
 Proof. cbn; names; same_form. Qed.
 
 (** A value in a computation in a value: [cbn] leaves the substitution
     passed from family to family as it was built. *)
 Example sub_vthunk_cret {N M} (a : vsub N M) (w : val (S N)) :
-  (vthunk (clam (cret (vthunk (cret w))))) [a] = vthunk (clam (cret (vthunk (cret (w [lift a]))))).
+  subst a (vthunk (clam (cret (vthunk (cret w))))) = vthunk (clam (cret (vthunk (cret (subst (lift a) w))))).
 Proof. cbn; names; same_form. Qed.
 
 Example csub_fuse {N M P} (a : vsub M P) (b : vsub N M) (c : comp N) :
-  c {{ b }} {{ a }} = c {{ b ⨾ a }}.
+  subst_on a (subst_on b c) = subst_on (b ⨾ a) c.
 Proof. names; same_form. Qed.
 
-Theorem copen_close {N} x (c : comp N) : c {{ ⟦ x \ · ⟧ }} {{ ⟦ · \ x ⟧ }} = c.
+Theorem copen_close {N} x (c : comp N) : subst_on ⟦ · \ x ⟧ (subst_on ⟦ x \ · ⟧ c) = c.
 Proof. names; same_form. Qed.
 
 Theorem cinst_subst_lift {N M} (v : val M) (a : vsub N M) (c : comp (S N)) :
-  c {{ lift a }} {{ ⟦ · := v ⟧ }} = c {{ ⟦ · := v | a ⟧ }}.
+  subst_on ⟦ · := v ⟧ (subst_on (lift a) c) = subst_on ⟦ · := v | a ⟧ c.
 Proof. names; same_form. Qed.
 
 (** Payloads are values, substituted as values. *)
 Example csub_mat x y (v w : val 0) (s : vsub 0 0) (c : comp 0) :
-  c {{ ⟦ x := v ⟧ }} {{ ⟦ y := w ⟧ }} {{ s }} = c {{ ⟦ x := (v [⟦ y := w ⟧ ⨾ s]); y := (w [s]) | s ⟧ }}.
+  subst_on s (subst_on ⟦ y := w ⟧ (subst_on ⟦ x := v ⟧ c)) = subst_on ⟦ x := (subst (⟦ y := w ⟧ ⨾ s) v); y := (subst s w) | s ⟧ c.
 Proof. names; same_form. Qed.
 
 (** A value variable substituted, inside a computation. *)
 Example sub_cret_var x (v : val 0) :
-  (cret (vvar (fvar x 0))) {{ ⟦ x := v ⟧ }} = cret v.
+  subst_on ⟦ x := v ⟧ (cret (vvar (fvar x 0))) = cret v.
 Proof. cbn; names; same_form. Qed.

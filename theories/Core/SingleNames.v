@@ -110,7 +110,7 @@ Definition Lawful {n} {sig : list (fam n)} (S : syn sig) : Prop := Laws sig (sy_
     syntax with laws [H], on its own family at the other sorts' scopes
     [Bo] (sort [gi]'s entry is not read): what the user's
     [Instance tm_subst : Subst tm _ := lawful_subst lam_laws]
-    is; the user writes [t [a]] for [subst a t]. *)
+    is. *)
 Definition lawful_subst_ {n} {sig : list (fam n)} {ks cs} (H : Laws sig ks cs) (gi : nat)
     (Ht : Is_true_s (nthb gi (f_mask (fnth sig gi)))) (Bo : vec n)
   : Subst (pterm sig gi Bo) (@SingleNamesLaws.tv n sig gi Ht Bo cs) :=
@@ -123,7 +123,7 @@ Definition lawful_subst_ {n} {sig : list (fam n)} {ks cs} (H : Laws sig ks cs) (
     function's laws are [HG], at [G]'s other scopes [KG] (the entry of
     sort [gi] is not read): what the user's
     [Instance tm_tysubst N : SubstOn ty (fun K => tm K N) := lawful_subst_on sysF_laws]
-    is; the user writes [t {{a}}] for [subst_on a t]. *)
+    is. *)
 Definition lawful_subst_on_ {n} {sig : list (fam n)} {ks cs} (H : Laws sig ks cs) (gi : nat)
     (Ht : Is_true_s (nthb gi (f_mask (fnth sig gi)))) (Bi : vec (cnt (f_mask (fnth sig gi)) n))
     {G : fam n} {kG : klt sig G} (HG : kl_laws sig ks cs G kG) (KG : vec (cnt (f_mask G) n))
@@ -1791,7 +1791,7 @@ Ltac2 is_const (r : Std.reference) (h : constr) : bool :=
 (** [t] a variable of a sort other than the substitution's (its
     constructor among the syntax's, [cs], at another sort): unchanged by
     the substitution but for its scope of the substitution's sort, now
-    [M] ([(tmvar v) {{a}}] is [tmvar v] at [M]), by conversion.  The
+    [M] ([subst_on a (tmvar v)] is [tmvar v] at [M]), by conversion.  The
     constructor's arguments are the family's scopes, in the sorts'
     order, then the variable. *)
 Ltac2 passive_var (g : gs) (t : constr) : constr option :=
@@ -2496,7 +2496,7 @@ Ltac2 new_rstate (multi : bool) (fs : (constr * constr * syn option) option) : r
 (** ** Mapped substitutions
 
     An opaque substitution's payloads substituted twice,
-    [a <&> {{ b }} <&> {{ c }}], are substituted once by the composite
+    [pmap (fun k u => subst_on c u) (pmap (fun k u => subst_on b u) a)], are substituted once by the composite
     ([pmap_fuse]), before the pass (as the user wrote it) and after it
     (as it pushed a substitution in), and the composite normalised; only
     with several sorts, as a substitution on another family needs. *)
@@ -2580,6 +2580,94 @@ Ltac2 pmap_norm () : unit :=
   scan (Control.goal ());
   List.iter (fun b => let _ := Names.show_adj b in ()) (List.rev (acc.(contents))).
 
+(** What [cbn] leaves of [subst a t] where the normaliser has nothing to
+    rewrite (normal already, or in an adjustment's payload): the user's
+    function along [asub] or [gsub], written back as [subst a t] (or
+    [subst_on a t]), which it is by conversion. *)
+Ltac2 refold_subst (st : rstate) : unit :=
+  (* nothing to do unless a function along [asub] or [gsub] is left *)
+  if Bool.neg (if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub)) then () else
+  let cache := Names.new_sub_cache () in
+  let li := Names.lit_inds () in
+  let hit := { contents := false } in
+  (* each function along a substitution read once: [subst … a] for it *)
+  let seen := { contents := [] } in
+  let read c f :=
+    match read_sub st c with
+    | Some v =>
+        if v.(Names.v_repl) then None else
+        let z := Names.node_to_sub cache (v.(Names.v_node)) in
+        if is_subst z then
+          (let (h, a) := Names.split_app z in
+           let k := Array.length a in
+           if Constr.equal (Array.get a (Int.sub k 1)) (Array.get (snd (Names.split_app c)) (Int.sub (Array.length (snd (Names.split_app c))) 1))
+           then Some (Names.app h (Array.to_list (Array.sub a 0 (Int.sub k 1)))) else None)
+        else None
+    | None => None
+    end in
+  let along c :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App _ a =>
+        let k := Array.length a in
+        if Int.lt k 5 then false else
+        (match Constr.Unsafe.kind (Array.get a (Int.sub k 2)) with
+         | Constr.Unsafe.App h _ => if Constr.equal h constr:(@asub) then true else if Constr.equal h constr:(@gsub) then true else Constr.equal h constr:(@up)
+         | _ => false
+         end)
+    | _ => false
+    end in
+  let direct c :=
+    if Bool.neg (along c) then None else
+    match kl_app c with
+    | Some (_, _, _, _, sb, t) =>
+        let (h, a) := Names.split_app sb in
+        if (if Constr.equal h constr:(@asub) then Int.equal (Array.length a) 11
+            else if Constr.equal h constr:(@gsub) then Int.equal (Array.length a) 12 else false)
+        then
+          (if Constr.Unsafe.is_closed c then
+             (let (ch, ca) := Names.split_app c in
+              let f := Names.app ch (Array.to_list (Array.sub ca 0 (Int.sub (Array.length ca) 1))) in
+              let p := match List.find_opt (fun (g, _) => Constr.equal g f) (seen.(contents)) with
+                       | Some (_, p) => p
+                       | None => let p := read c f in seen.(contents) := (f, p) :: seen.(contents); p
+                       end in
+              match p with Some p => Some (Names.app p [t]) | None => None end)
+           else None)
+        else None
+    | None => None
+    end in
+  (* in a substitution, only its adjustment and its term are looked in
+     (its other arguments, the syntax and the instance, are large) *)
+  let rec go d c :=
+    if Names.is_lit li c then c else
+    match direct c with
+    | Some z => hit.(contents) := true; in_subst d z
+    | None =>
+        if is_subst c then in_subst d c else
+        if along c then
+          (let (ch, ca) := Names.split_app c in
+           let k := Array.length ca in
+           Array.set ca (Int.sub k 1) (go d (Array.get ca (Int.sub k 1)));
+           Names.app ch (Array.to_list ca))
+        else Constr.Unsafe.map_with_binders (fun d _ => Int.add d 1) go d c
+    end
+  with in_subst d z :=
+    let (h, a) := Names.split_app z in
+    let k := Array.length a in
+    Array.set a (Int.sub k 2) (go d (Array.get a (Int.sub k 2)));
+    Array.set a (Int.sub k 1) (go d (Array.get a (Int.sub k 1)));
+    Names.app h (Array.to_list a) in
+  let g' := go 0 (Control.goal ()) in
+  (* the goal replaced by [g'], which it is by conversion: checked by the
+     kernel, not by unification *)
+  if hit.(contents) then
+    (let ev := Names.nocast '(_ : $g') in
+     let evid := match Constr.Unsafe.kind ev with Constr.Unsafe.Evar e _ => e | _ => Control.zero Not_found end in
+     Std.exact_no_check ev;
+     Control.new_goal evid)
+  else ().
+
+
 (** ** The tactic
 
     [names], in one pass (see [Names] for the steps): the substitutions
@@ -2605,7 +2693,8 @@ Ltac2 names_pass () : unit :=
   Names.names_apply ();
   Names.names_post ();
   (if single then post () else ());
-  (if pm then (if pmap_fuse () then pmap_norm () else ()) else ()).
+  (if pm then (if pmap_fuse () then pmap_norm () else ()) else ());
+  (if single then refold_subst st else ()).
 
 (** ** Relation goals
 

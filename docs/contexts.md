@@ -28,7 +28,7 @@ flavours:
 |---|---|---|
 | `weakening`, VAR | `Γ =[σ]=> Δ` gives `w` with `σ v = w` and `Δ ∋ w ~ A` | renaming |
 | `weakening`, LAM | `ctx_map_under`: `Γ =[σ]=> Δ → Γ & x ~ A =[⟦ x \| R \ y \| R[σ] ⟧]=> Δ & y ~ A` | renaming |
-| `substitution` | `forall_has Γ (fun v B => Δ ⊢ (tvar v) [σ] ~ B)` | substitution |
+| `substitution` | `forall_has Γ (fun v B => Δ ⊢ subst σ (tvar v) ~ B)` | substitution |
 | `substitution`, LAM | `forall_has_cons`, `has_here`, and the old relation weakened (`ctx_map_weaken`, `ctx_map_id`) plus `vshift_free` rewritten by hand | substitution, under a binder |
 | `weakening1`, `renaming1` | `ctx_map_weaken`, `ctx_map_under` on `ctx_map_id` | renaming |
 | `substitution1` | the relation for `⟦ x := e' ⟧` from `Γ & x ~ B` to `Γ`, built by `forall_has_cons` | substitution |
@@ -53,7 +53,7 @@ The other calculi in view need the same, plus a little:
   going under a type binder maps them by a weakening.
 - **Dependent types**: values mention the variables of the context, so
   the context is a telescope, and a relation carries the values across,
-  `Δ`'s value at `σ v` is `A [σ]`; 2 then also substitutes the binder's
+  `Δ`'s value at `σ v` is `subst σ A`; 2 then also substitutes the binder's
   value.
 - **Linear and graded systems**: the relation also carries usages, as a
   linear map relating the source's usages to the target's (Wood and
@@ -157,7 +157,7 @@ What users write:
 
     ∅, tempty                 the empty context
     Γ & x ~ A, tcons Γ x A    extension by an entry for the label x
-    Γ {{ ρ }}, cmap g Γ       values substituted, or mapped (unordered contexts)
+    ctx_subst ρ Γ, cmap g Γ   values substituted, or mapped (unordered contexts)
     crename r Γ               keys renamed along a renaming (unordered contexts)
 
 and the look-ups `vat Γ v`, `vget Γ x i` and `has Γ v A` (unordered),
@@ -236,12 +236,12 @@ context and `V` its values,
     σ ∷ Γ ⇒[P] Δ   :=   All Γ (fun v A => P Δ ((var v) [σ]) A)
 
 (`crel`, `Core/Context.v`; for a telescope the value is also moved,
-`A [σ]`). As with substitution, the user never sees where `σ` sends a
+`subst σ A`). As with substitution, the user never sees where `σ` sends a
 variable as data (a renaming or a term with its payload): only the
-term `(var v) [σ]`, which `names` computes. The syntax's variables and
+term `subst σ (var v)`, which `names` computes. The syntax's variables and
 substitution, with their laws, come from the sort's `Subst T tv`
 instance (`Core/NamesLaws.v`), found from the term family `T`: the
-instance `t [a]` (which is `subst a t`) is written with, from the
+instance `subst a t` is written with, from the
 syntax's laws, which the user proves once:
 
     (* Lambda *)
@@ -257,7 +257,7 @@ syntax's laws, which the user proves once:
 The instance is the library's substitution of that sort
 (`lawful_subst_`: the syntax's laws, the sort, the other sorts' scopes)
 with the user's variable constructor (`@tvar`, `@tmvar K`). Goals
-therefore read `(tvar v) [σ]`, `names` leaves its
+therefore read `subst σ (tvar v)`, `names` leaves its
 results as `subst`, and rewriting with hypotheses from the relation
 matches the user's own terms.
 
@@ -271,7 +271,7 @@ The library proves, for any `P` (`Core/Context.v`):
 | lemma | needs of `P` |
 |---|---|
 | `crel_id`: `⟦⟧ ∷ Γ ⇒[P] Γ` | `P Γ (var v) A` when `Γ ∋ v ~ A` |
-| `crel_under`: `σ ∷ Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ ∷ Γ & x ~ A ⇒[P] Δ & y ~ A` | `P (Δ & y ~ A) (var y) A`, and `P` stable under weakening (`wk_stable`: `P Δ t A → P (Δ & y ~ B) (t [⟦ \ y as _ ⟧]) A`) |
+| `crel_under`: `σ ∷ Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ ∷ Γ & x ~ A ⇒[P] Δ & y ~ A` | `P (Δ & y ~ A) (var y) A`, and `P` stable under weakening (`wk_stable`: `P Δ t A → P (Δ & y ~ B) (subst ⟦ \ y as _ ⟧ t) A`) |
 | `crel_weaken`: `σ ∷ Γ ⇒[P] Δ → ⟦ \| R \ y as _ \| R[σ] ⟧ ∷ Γ ⇒[P] Δ & y ~ B` | stable under weakening |
 | `crel_single`: `P Γ u A → ⟦ x := u ⟧ ∷ Γ & x ~ A ⇒[P] Γ` | the variable case |
 | composition | `P` stable under the relation (the substitution lemma itself): not in the library |
@@ -285,7 +285,7 @@ above.
 
 Telescopes read values the same way: `tval Γ x i` is the entry's value
 as a term of the whole telescope, its payload substituted through the
-syntax's laws (`tval_here`: `tval (Γ & x ~ A) x 0 = Some (A [⟦ \ x as _ ⟧])`,
+syntax's laws (`tval_here`: `tval (Γ & x ~ A) x 0 = Some (subst ⟦ \ x as _ ⟧ A)`,
 `tval_there`, `tval_other`, `tval_empty`), which `names` makes
 ([above](#constructors-and-their-normal-forms)).
 
@@ -302,7 +302,7 @@ the library's. `names` then closes a relation goal `σ ∷ Γ ⇒[P] Δ`:
   the identity so weakened when `Δ` extends `Γ` (`crel_wk_kit`,
   `crel_id_kit`);
 - otherwise, with `Γ` built by `&`, by splitting it (`crel_cons_entry`):
-  one goal per entry, `P Δ ((var x) [σ]) A`, closed by an assumption,
+  one goal per entry, `P Δ (subst σ (var x)) A`, closed by an assumption,
   the kit's variable rule (a look-up `names` makes), or a hypothesis at
   the entry's variable (`crel_at`); and one for the rest,
   `⟦ \ x as _ ⟧ ⨾ σ ∷ Γ' ⇒[P] Δ`, closed as above after the pass.
@@ -345,48 +345,44 @@ traversing every term.
 
 **Maps of a substitution's payloads.** A relation goal under a type
 binder maps a term substitution's payloads by a type substitution,
-`σ <&> {{ w }}` (`pmap`, `Core/GPMap.v`). `names` fuses two such maps,
-`σ <&> {{ a }} <&> {{ b }}` to `σ <&> {{ b ⨾ a }}` (`pmap_fuse`, with
+`pmap_tsubst w σ` (`pmap`, `Core/GPMap.v`). `names` fuses two such maps,
+`pmap_tsubst b (pmap_tsubst a σ)` to `pmap_tsubst (a ⨾ b) σ` (`pmap_fuse`, with
 `subst_on_comp`; the proof built from the two functions, not found by
 unification), before its pass (as the user wrote it) and after it (as
 it pushed a type substitution into a term substitution), and normalises
 the composite. Its pass reads a type substitution inside a term
-substitution through the term's own substitution, so `(t [σ]) {{ w }}`
-is `(t {{ w }}) [σ <&> {{ w }}]` (`SingleNames`). This needs a syntax
+substitution through the term's own substitution, so `tsubst w (subst σ t)`
+is `subst (pmap_tsubst w σ) (tsubst w t)` (`SingleNames`). This needs a syntax
 with several sorts, and `names` only looks for maps there.
 
 ### System F: term contexts
 
 A term context's values are types, which mention the type variables, so
-a type substitution `ρ` maps them: `Γ {{ ρ }}` (`ctx_subst`,
+a type substitution `ρ` maps them: `ctx_subst ρ Γ` (`ctx_subst`,
 `Core/Context.v`) is `cmap (subst ρ) Γ`, the keys unchanged, for any
 sort with a `Subst` instance. `cmap g Γ` maps the values of any context;
 its lemmas are the look-up (`has_cmap`, `has_cmap_inv`, `All_cmap`),
 `cmap_empty`, `cmap_cons`, `cmap_id`, `cmap_cmap` and `cmap_ext`, and for
-`{{ }}` the instances `ctx_subst_cons`, `ctx_subst_id` and
-`ctx_subst_comp` (`Γ {{ τ }} {{ ρ }} = Γ {{ τ ⨾ ρ }}`). The notation is in
-`ctx_scope`, which is bound to `vmap`: an argument of context type reads
-`{{ }}` as `ctx_subst`, and every other position keeps System F's own
-`t {{ a }}`. So the example does not open `ctx_scope`; a context outside
-an argument position is written `(…)%ctx`.
+`ctx_subst` the instances `ctx_subst_cons`, `ctx_subst_id` and
+`ctx_subst_comp` (`ctx_subst ρ (ctx_subst τ Γ) = ctx_subst (τ ⨾ ρ) Γ`).
 
 `Examples/SystemFTyping.v` has two contexts, `Δ : ctx unit` for type
 variables and `Γ : ctx (ty 0)`, and opens a type binder with any name,
 weakening `Γ`'s types past it:
 
-    TLAM : (∀ x, Δ & x ~ tt ;; Γ {{ ⟦ \ x as _ ⟧ }} ⊢ b {{ ⟦ · \ x ⟧ }} ~ B [⟦ · \ x ⟧])
+    TLAM : (∀ x, Δ & x ~ tt ;; ctx_subst ⟦ \ x as _ ⟧ Γ ⊢ tsubst ⟦ · \ x ⟧ b ~ subst ⟦ · \ x ⟧ B)
            → Δ ;; Γ ⊢ tlam b ~ tyall B
 
 The type substitution lemma is stated with the relation on type
 contexts, `wfk Δ A _ := wf Δ A` as the judgement:
 
-    ρ ∷ Δ ⇒[wfk] Δ' → Δ ;; Γ ⊢ t ~ A → Δ' ;; Γ {{ ρ }} ⊢ t {{ ρ }} ~ A [ρ]
+    ρ ∷ Δ ⇒[wfk] Δ' → Δ ;; Γ ⊢ t ~ A → Δ' ;; ctx_subst ρ Γ ⊢ tsubst ρ t ~ subst ρ A
 
 The proof is the STLC one: `names` for the relation under the type
 binder (with `wfk`'s kit) and for every equation between terms, types,
 adjustments and contexts. Its corollaries are weakening
-by a type variable, instantiation (`Δ & x ~ tt ;; Γ {{ ⟦ \ x as _ ⟧ }} ⊢ t ~ B`
-and `wf Δ A` give `Δ ;; Γ ⊢ t {{ ⟦ x := A ⟧ }} ~ B [⟦ x := A ⟧]`, with
+by a type variable, instantiation (`Δ & x ~ tt ;; ctx_subst ⟦ \ x as _ ⟧ Γ ⊢ t ~ B`
+and `wf Δ A` give `Δ ;; Γ ⊢ tsubst ⟦ x := A ⟧ t ~ subst ⟦ x := A ⟧ B`, with
 `names` splitting the relation goal), one name sufficing for `TLAM`,
 and preservation of types by the type β-rule. `wf` has the same two
 steps as STLC's typing (renaming, then substitution).
@@ -396,10 +392,10 @@ variables (`typesk Δ`). Under a type binder the relation is carried
 across the type weakening, the contexts' values and the substitution's
 payloads alike (`crel_tsub`, from `crel_cmap`):
 
-    (∀ t A, P Γ' t A → Q (Γ' {{ w }}) (t {{ w }}) (A [w])) →
-    σ ∷ Γ ⇒[P] Γ' → σ <&> {{ w }} ∷ Γ {{ w }} ⇒[Q] Γ' {{ w }}
+    (∀ t A, P Γ' t A → Q (ctx_subst w Γ') (tsubst w t) (subst w A)) →
+    σ ∷ Γ ⇒[P] Γ' → pmap_tsubst w σ ∷ ctx_subst w Γ ⇒[Q] ctx_subst w Γ'
 
-its equation (`σ`'s variables mapped are `σ <&> {{ w }}`'s) shown by
+its equation (`σ`'s variables mapped are `pmap_tsubst w σ`'s) shown by
 `names`. Then weakening by a term variable, the substitution lemma
 (type weakening, `tweakening`, as `crel_tsub`'s premise), instantiation
 and the β-rule, each case `names; same_form` as in STLC.
@@ -414,14 +410,14 @@ moved too:
 with `thas Γ v A` the look-up (`tval`: the entry's payload, its delayed
 weakening applied, as a term of the whole telescope), and the same
 lemmas as for unordered contexts: `trel_id`, `trel_weaken`, `trel_under`
-(the binder's value substituted, `Γ & x ~ A` to `Δ & y ~ A [σ]`),
+(the binder's value substituted, `Γ & x ~ A` to `Δ & y ~ subst σ A`),
 `trel_single`, and the renaming instances (`tren`). Their proofs take an
 entry apart (`thas_cons_cases`: the new entry, its value weakened past
 itself, or an older one weakened past it) and need one adjustment
 equation each, which `names` shows.
 
 `Examples/LambdaPi.v` is a λΠ-calculus with `star : star`, its rules
-opening binders as STLC does (`tcons Γ x A ⊢ B [⟦ · \ x ⟧] ~ star`), and
+opening binders as STLC does (`tcons Γ x A ⊢ subst ⟦ · \ x ⟧ B ~ star`), and
 `APP` substituting the argument into the codomain. Renaming, weakening,
 the substitution lemma, instantiation and the β-rule are the STLC proofs
 with `trel` (the typing judgement's kit a `TKit` instance), every
@@ -451,7 +447,7 @@ these senses:
   context extension, a substitution for the first entries and a term
   for the last whose type is the last value under that substitution: an
   iterated dependent pair. Once `σ` is given as data, every component's
-  type is known (`A [σ]` uses `σ` on the entries outside `v`, which are
+  type is known (`subst σ A` uses `σ` on the entries outside `v`, which are
   all there), so the iterated pair is a product again: `⇒[P]`, with `P`
   the typing judgement, is exactly the well-typed substitutions. That is
   why the data (an adjustment) and the property (`All`) are kept apart.
@@ -697,7 +693,7 @@ The library proves, for a kit:
 | lemma | from |
 |---|---|
 | identity: `⟦⟧ ; lid : Γ ⇒[P] Γ` | `vr`, `psh` |
-| under: `σ ; Ψ : Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ ; lunder x y Ψ : Γ & x ~ A ⇒[P] Δ & y ~ A [σ]` | `vr` for `y`, `wk` for the rest (Lemma 6.11) |
+| under: `σ ; Ψ : Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ ; lunder x y Ψ : Γ & x ~ A ⇒[P] Δ & y ~ subst σ A` | `vr` for `y`, `wk` for the rest (Lemma 6.11) |
 | weaken: `σ ; Ψ : Γ ⇒[P] Δ → σ ⨾ ⟦ \ y ⟧ ; Ψ ⨾ lren ⟦ \ y ⟧ : Γ ⇒[P] Δ & y ~ B` | `wk` |
 | singleton: `Γ ; p ⊢ e ~ A → ⟦ x := e ⟧ ; lsingle x p : Γ & x ~ A ⇒[⊢] Γ` | `vr`, `psh` |
 | split, scale, zero | the linear-map laws |
@@ -809,7 +805,7 @@ The contexts:
   it;
 - term variables in an unordered context `ctx (ty 0)`, as in
   `SystemFTyping.v`; going under a type binder weakens its types,
-  `Γ {{ ⟦ \ x as _ ⟧ }}`.
+  `ctx_subst ⟦ \ x as _ ⟧ Γ`.
 
 The metatheory is relations on contexts throughout:
 
@@ -907,7 +903,7 @@ computing a renaming's adjustment and its proof in one recursive pass.
    exchange, `names in H`, and completeness. *Done*
    ([normal forms](#constructors-and-their-normal-forms)). Transport
    of a context is not in the library.
-4. System F typing (`{{ ρ }}` on term contexts), and a small dependent
+4. System F typing (`ctx_subst ρ` on term contexts), and a small dependent
    calculus on telescopes. *Done* (`Examples/SystemFTyping.v`,
    [System F](#system-f-term-contexts); `Core/TeleRel.v`,
    `Examples/LambdaPi.v`, [telescopes](#a-dependent-calculus-telescopes)).
@@ -956,6 +952,6 @@ computing a renaming's adjustment and its proof in one recursive pass.
    much more complicated than contexts need; they share the decision of
    labels (`Core/LabelDec.v`).
 9. There is no substitution into the middle of a telescope
-   (`Γ & x ~ A & Θ` to `Γ & Θ [⟦ x := u ⟧]`). POPLmark, where it would
+   (`Γ & x ~ A & Θ` to `Γ & subst ⟦ x := u ⟧ Θ`). POPLmark, where it would
    first be needed, does without: narrowing and type substitution are
    relations on telescopes ([POPLmark](#poplmark)).

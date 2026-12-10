@@ -68,12 +68,12 @@ goal, and its output needs nothing from the steps before it.
      the root: the adjustment lifted past the sort's own binders, its
      payloads weakened past the others', shown as those sorts'
      substitutions by a shift mapped over it, one map a sort
-     (`a <&> {{ ⟦ \ · as _ ⟧ }}`). The emptying lemma's proof comes with
+     (`pmap_tsubst ⟦ \ · as _ ⟧ a`). The emptying lemma's proof comes with
      the node.
    - for a syntax of several sorts, the reader reads the whole stack of
      substitutions at a subterm, sorted by the commuting laws: a
      substitution of one sort outside one of another is pushed inside,
-     its payloads mapped (`t [[a]] {{b}} = t {{b}} [[ a <&> {{ b }} ]]`),
+     its payloads mapped (`tsubst b (subst a t) = subst (pmap_tsubst b a) (tsubst b t)`),
      or the two swapped when neither's payloads have the other's sort
      (see `docs/sorts.md`). The normaliser is given the stack level by
      level, with one proof for the top, in which each stack its steps
@@ -89,8 +89,8 @@ goal, and its output needs nothing from the steps before it.
    an adjustment, and every other adjustment that is not inside one.
    Nodes on variables go first. A shared adjustment is handled once.
 
-   Each chain of nodes `t [a₁] … [aₙ]` is read as one node
-   `t [a₁ ⨾ … ⨾ aₙ]`, with one application of `fch_fuse` per chain (the
+   Each chain of nodes `subst aₙ (… (subst a₁ t))` is read as one node
+   `subst (a₁ ⨾ … ⨾ aₙ) t`, with one application of `fch_fuse` per chain (the
    chain is data, `fchain`; the law's `sl_comp` proves the fusion);
    a chain of another family's nodes by `ffch_fuse` (`fl_comp`).
 
@@ -109,7 +109,7 @@ goal, and its output needs nothing from the steps before it.
       come from the context.
    2. **Convert** (`Conv.aconvn`). This acts on the terms *inside* `a`,
       the values of its entries:
-      - a term that is a substitution, `x := u [c]`, becomes `u` with `c`
+      - a term that is a substitution, `x := subst c u`, becomes `u` with `c`
         in its payload;
       - a term that is a variable, `x := tvar w`, becomes a look-up of
         `w` through its payload.
@@ -130,7 +130,7 @@ goal, and its output needs nothing from the steps before it.
       A node whose adjustment shows as the identity becomes its term
       (`sl_id`).
    5. **Materialise while rendering.** Each entry the display shows with
-      a payload, `x := u⟨| r ⟩`, is rendered as `x := u [r]`, in the
+      a payload, `x := u⟨| r ⟩`, is rendered as `x := subst r u`, in the
       syntax's own substitution, in the shared definitions and payloads
       too; a shared definition stays one. The results of 3.3 are rendered
       the same way. See "What could be simpler", section 1.
@@ -155,7 +155,7 @@ goal, and its output needs nothing from the steps before it.
 4. **`names_apply`.** This handles `apply_var a v` left in the goal, for
    an adjustment of any family, with no law. It uses the same
    `hlook_show` as step 3.3.
-5. **`names_post`.** The nodes go back to `t [a]`. This needs no lemma:
+5. **`names_post`.** The nodes go back to `subst a t`. This needs no lemma:
    `csubst L a t` is the law's `sub` at `a t` by conversion. It is
    Ltac2's `change` with the pattern of a node, each match replaced by
    the body of `sub` (read once, by unfolding the constant `sub` on its
@@ -168,7 +168,7 @@ goal, and its output needs nothing from the steps before it.
    the notations print. When the sort has a `Subst` instance for that
    substitution, or the family a `SubstOn` instance, the body is its
    `subst` or `subst_on` instead (`Names.sub_render`, which `SingleNames`
-   sets), so results read `t [a]` and `t {{a}}` as the user's notations
+   sets), so results read `subst a t` and `tsubst a t` as the user's notations
    elaborate them. What step 3
    rewrites to it already builds this way. A
    materialised term under a shared definition's binder is in the
@@ -176,7 +176,7 @@ goal, and its output needs nothing from the steps before it.
    second `names` sees the same goal.
 
 **Nested substitutions, in two positions.** Step 3 handles both:
-- a substitution applied to the *result* of another, `t [a] [b]`, the
+- a substitution applied to the *result* of another, `subst b (subst a t)`, the
   node's own term being a node, is fused first (`fch_fuse`, from the
   law's `sl_comp`);
 - substitutions used as *values inside* an adjustment, as in
@@ -185,8 +185,8 @@ goal, and its output needs nothing from the steps before it.
 Fusing used to be a rewrite in step 1 (`subst_compose`), one
 `autorewrite` step per node, each traversing the goal: quadratic on a
 chain. The two are the same law, at the node and at a single variable:
-- the per-variable form of `t [a] [b] = t [a ⨾ b]` is `nbase`, which says
-  `u [c]` with payload `W` is `u` with payload `W ∘ c`;
+- the per-variable form of `subst b (subst a t) = subst (a ⨾ b) t` is `nbase`, which says
+  `subst c u` with payload `W` is `u` with payload `W ∘ c`;
 - step 3.2 applies `nbase` with `W` the entry's payload.
 
 **What the kernel checks.** Each rewrite's proof is built directly, as a
@@ -252,14 +252,14 @@ a Gallina term, can also produce it as *data*: `MatShow.madj`, a mirror
 of the context forms, with a case for anything left as it is (an atom, a
 shared variable). The data has two meanings:
 - `mden`, the adjustment as shown, with `x := u⟨| r ⟩`;
-- `mmat`, the same with each such entry as `x := u [r]` (the law's
+- `mmat`, the same with each such entry as `x := subst r u` (the law's
   `sub`), except where something is applied after it: the side of `⨾`
   applied first, the tail of a context form with outputs, and a short
   form with a lift.
 
 One theorem, proved once, relates the two meanings variable by variable
 (`MatShow.mat_rel`). The goal gets the second meaning, built by Ltac2
-(`dconv`, which writes `u [r]` in the syntax's own form). The proof
+(`dconv`, which writes `subst r u` in the syntax's own form). The proof
 applies the theorem once to the root and once to each shared definition
 (`def_rel`). The kernel checks each application by computing the two
 meanings of the data.
@@ -287,7 +287,7 @@ appendix A):
   lemma took its subterms explicitly, so the proof restated the old and
   new adjustments about eleven times (their A.2 and A.3).
 - Materialising in step 3 against the raw denotation `aedenB`. A raw
-  adjustment cannot express `u [r]`, because `sub` needs a scoped
+  adjustment cannot express `subst r u`, because `sub` needs a scoped
   adjustment, so each materialised term had to be a new entry in the
   term environment with its own fact. Sharing those by `let` made
   checking quadratic: the kernel substitutes into a `let` body's type once
@@ -379,7 +379,7 @@ same display, and `names; reflexivity` closes the goal.
 ### 2. Substitutions on opaque terms (argued)
 
 **The fragment.** Terms built from opaque term atoms `u : T K` (each with
-its scope), literal variables, and substitution `t [a]`, with
+its scope), literal variables, and substitution `subst a t`, with
 adjustments as in level 1.
 
 **The claim.** For two nodes on the same atom or on literal variables,
@@ -392,7 +392,7 @@ that algebra validates exactly the equations that hold in every syntax.
   payload. A substitution into a term composes payloads; that is the
   base `nbase`. A substitution into a variable is the look-up; that is
   `vbase` and `sl_var`.
-- So `u [a] = u [b]` holds exactly when `a` and `b` agree on each
+- So `subst a u = subst b u` holds exactly when `a` and `b` agree on each
   variable of `u`'s scope, with results compared hereditarily: a variable
   as a variable, an atom with a payload as the atom with an equal
   payload.
@@ -432,24 +432,24 @@ induction on words. It is not done.
   - *Workaround.* The user case-splits with `label_compare_spec x y`,
     which adds `x = y`, `label_lt x y` or `label_lt y x` to the context,
     and `names` then decides each case. (Many equations that look as if
-    they need this do not. For example, `t [⟦ x \ y ⟧] [⟦ y \ x ⟧] = t`
+    they need this do not. For example, `subst ⟦ y \ x ⟧ (subst ⟦ x \ y ⟧ t) = t`
     and opening a binder as `y` and then renaming `y` to `x` both go
     through without a split, and `STLC.v` no longer case-splits.)
   - *Possible fix.* Do the case split inside `names`. That is at most
     three cases per pair of unordered labels that matter, so exponential
     in the number of such pairs.
 - **Variables that are not written out.**
-  - *Example.* `(tvar v) [⟦ x := u ⟧]` for `v : var N` a variable of the
+  - *Example.* `subst ⟦ x := u ⟧ (tvar v)` for `v : var N` a variable of the
     context. The result depends on whether `v` is `x`, which is not
     known.
   - *What happens.* The node is treated like a node on an opaque term:
     its adjustment is normalised, but the node is not evaluated. So
-    `(tvar v) [a] = (tvar v) [b]` is decided when `a` and `b` have the
+    `subst a (tvar v) = subst b (tvar v)` is decided when `a` and `b` have the
     same normal form. It is not decided when they agree only on the one
     variable `v`.
 - **Substitutions under a binder that uses the bound variable.**
-  - *Example.* `map (fun z => t [⟦ x := tvar z ⟧]) l`. The node
-    `t [⟦ x := tvar z ⟧]` mentions the bound `z`.
+  - *Example.* `map (fun z => subst ⟦ x := tvar z ⟧ t) l`. The node
+    `subst ⟦ x := tvar z ⟧ t` mentions the bound `z`.
   - *Why.* A rewrite cannot abstract a subterm that mentions a bound
     variable, so `names` only takes closed nodes. A node under a binder
     that does not mention the binder is fine.
@@ -517,7 +517,7 @@ ed1d49f is the version before the normaliser read substitutions itself
 reader, both columns from one paired run (best of three).
 
 On a syntax of several sorts, FC (System F: `M` under n pairs
-`((· [[aᵢ]]) {{bᵢ}})`, each type substitution commuted inside the term
+`tsubst bᵢ (subst aᵢ ·)`, each type substitution commuted inside the term
 substitutions before it) was read by passes over the goal until 5861970,
 and is now read by the reader, which sorts the stack itself:
 

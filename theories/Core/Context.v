@@ -332,8 +332,8 @@ Qed.
 (** *** Along a map of the values
 
     A relation carried across a map [g] of the contexts' values (System
-    F's [Γ {{ ρ }}] under a type binder), with a map [f] of the terms
-    ([t {{ ρ }}]) taking [P]'s judgements to [Q]'s, and an adjustment
+    F's [ctx_subst ρ Γ] under a type binder), with a map [f] of the terms
+    ([subst_on ρ t]) taking [P]'s judgements to [Q]'s, and an adjustment
     [σ'] whose variables are [σ]'s under [f] (the payloads mapped):
     the last premise is an equation [names] shows. *)
 Theorem crel_cmap {W} P (Q : ctx W -> T 0 -> W -> Prop) (g : V -> W) (f : T 0 -> T 0) σ σ' Γ Δ :
@@ -415,15 +415,13 @@ Notation "σ ∷ Γ ⇒[ P ] Δ" := (crel P σ Γ Δ)
 
     A context whose values are terms of a sort with a [Subst] instance
     (System F's term contexts, of types) is substituted value by value:
-    [Γ {{ ρ }}], keys unchanged. *)
+    [ctx_subst ρ Γ], keys unchanged. *)
 
 Definition ctx_subst {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {N M}
   (ρ : adj T N M) (Γ : ctx (T N)) : ctx (T M) := cmap (subst ρ) Γ.
 
 #[global] Arguments ctx_subst : simpl never.
 
-Notation "Γ {{ ρ }}" := (ctx_subst ρ Γ)
-  (at level 1, left associativity, format "Γ  {{ ρ }}") : ctx_scope.
 
 Section CtxSubst.
 
@@ -431,25 +429,25 @@ Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv}.
 
 Local Notation L := (@subst_law T tv Sb).
 
-Lemma has_ctx_subst {N M K} (ρ : adj T N M) Γ (v : var K) A : has Γ v A -> has (Γ {{ ρ }}) v (subst ρ A).
+Lemma has_ctx_subst {N M K} (ρ : adj T N M) Γ (v : var K) A : has Γ v A -> has (ctx_subst ρ Γ) v (subst ρ A).
 Proof. apply has_cmap. Qed.
 
-Lemma ctx_subst_empty {N M} (ρ : adj T N M) : (∅ {{ ρ }} = ∅)%ctx.
+Lemma ctx_subst_empty {N M} (ρ : adj T N M) : (ctx_subst ρ ∅ = ∅)%ctx.
 Proof. apply cmap_empty. Qed.
 
-Lemma ctx_subst_cons {N M} (ρ : adj T N M) Γ x A : ((Γ & x ~ A) {{ ρ }} = Γ {{ ρ }} & x ~ subst ρ A)%ctx.
+Lemma ctx_subst_cons {N M} (ρ : adj T N M) Γ x A : (ctx_subst ρ (Γ & x ~ A) = ctx_subst ρ Γ & x ~ subst ρ A)%ctx.
 Proof. apply cmap_cons. Qed.
 
-Lemma ctx_subst_id {N} (Γ : ctx (T N)) : (Γ {{ identity }} = Γ)%ctx.
+Lemma ctx_subst_id {N} (Γ : ctx (T N)) : (ctx_subst identity Γ = Γ)%ctx.
 Proof. unfold ctx_subst; rewrite <- (cmap_id Γ) at 2; apply cmap_ext, (sl_id _ _ _ L). Qed.
 
-Lemma ctx_subst_comp {N M P} (ρ : adj T M P) (τ : adj T N M) Γ : (Γ {{ τ }} {{ ρ }} = Γ {{ compose ρ τ }})%ctx.
+Lemma ctx_subst_comp {N M P} (ρ : adj T M P) (τ : adj T N M) Γ : (ctx_subst ρ (ctx_subst τ Γ) = ctx_subst (compose ρ τ) Γ)%ctx.
 Proof. unfold ctx_subst; rewrite cmap_cmap; apply cmap_ext, (sl_comp _ _ _ L). Qed.
 
 (** Two substitutions that agree on every value present: the equation
     on values is what [names] shows. *)
 Lemma ctx_subst_ext {N M} (ρ : adj T N M) (g : T N -> T M) (Γ : ctx (T N)) :
-  (forall A, subst ρ A = g A) -> (Γ {{ ρ }} = cmap g Γ)%ctx.
+  (forall A, subst ρ A = g A) -> (ctx_subst ρ Γ = cmap g Γ)%ctx.
 Proof. apply cmap_ext. Qed.
 
 End CtxSubst.

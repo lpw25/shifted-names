@@ -29,5 +29,5 @@ From ShiftedNames.Core Require Import Names SingleNames.
 From ShiftedNames.Examples Require Import Lambda.
 
 Example tval_lam (A B : tm 0) :
-  tval (tcons (tcons tempty "x" A) "y" B) "x" 0 = Some (A [⟦ \ "x" as _ ⟧] [⟦ \ "y" as _ ⟧]).
+  tval (tcons (tcons tempty "x" A) "y" B) "x" 0 = Some (subst ⟦ \ "y" as _ ⟧ (subst ⟦ \ "x" as _ ⟧ A)).
 Proof. rewrite tval_other, tval_here by discriminate; reflexivity. Qed.

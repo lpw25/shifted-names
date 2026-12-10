@@ -26,3 +26,16 @@ Ltac2 same_form_tac () : unit :=
 Ltac2 Notation "same_form" := same_form_tac ().
 
 Ltac same_form := ltac2:(same_form_tac ()).
+
+(** [cbn] on the left of an equation [l = r] alone: a test states [r] in
+    the form [names] leaves, which [cbn] would unfold where [names] does
+    not read it back (under the binders of a payload map). *)
+Ltac2 cbn_lhs_tac () : unit :=
+  Control.enter (fun () =>
+  lazy_match! goal with
+  | [ |- ?l = ?r ] => let l' := Std.eval_cbn RedFlags.all l in change ($l' = $r)
+  end).
+
+Ltac2 Notation "cbn_lhs" := cbn_lhs_tac ().
+
+Ltac cbn_lhs := ltac2:(cbn_lhs_tac ()).

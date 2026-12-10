@@ -40,9 +40,8 @@ Record SubstLaw (term : nat -> Type) (tv : forall K, var K -> term K) (sub : for
     sub M P a (sub N M b t) = sub N P (compose a b) t }.
 
 (** A sort's substitution, as the user declares it: its terms [T], its
-    variables [tv], its substitution [subst] and their laws.  The user
-    writes [t [a]] for [subst a t]; the context library finds the
-    instance from [T]. *)
+    variables [tv], its substitution [subst a t] and their laws; the
+    context library finds the instance from [T]. *)
 Class Subst (T : nat -> Type) (tv : forall K, var K -> T K) := {
   subst : forall {N M}, adj T N M -> T N -> T M;
   subst_law : SubstLaw T tv (@subst) }.
@@ -132,7 +131,7 @@ Record FamLaw {term tv sub} (L : SubstLaw term tv sub) (T : nat -> Type)
 (** Substitution of one sort's variables in another family, as the user
     declares it: [A]'s substitutions (by its [Subst] instance) acting on
     [T]'s terms, and their laws (types substituted in terms, values in
-    computations).  The user writes [t {{a}}] for [subst_on a t]. *)
+    computations). *)
 Class SubstOn (A : nat -> Type) {tvA : forall K, var K -> A K} {SA : Subst A tvA} (T : nat -> Type) := {
   subst_on : forall {N M}, adj A N M -> T N -> T M;
   subst_on_law : FamLaw (@subst_law A tvA SA) T (@subst_on) }.

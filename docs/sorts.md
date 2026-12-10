@@ -106,24 +106,23 @@ instance is the library's substitution of that sort (`lawful_subst_`,
 That reading runs once, at the declaration; a use of the instance is a
 use of a constant, its type the user's as declared.
 
-The notations are short: `A [a]` is `subst a A`, `t {{ a }}` is
-`subst_on a t`, and `a <&> {{ b }}` maps `b` over `a`'s payloads (`a`,
-then `b` on its payloads, in sequence as `⨾` and postfix substitution
-read). Parsing gives the family `T` of `subst_on` when its varying
-index is not its last, with the other indices outside the binder
-(`(fun K N => tm N K) _`): an index written inside it (`fun N => tm N _`)
-could be taken for the varying one's variable when the two are equal.
+There are no notations: substitution is written `subst a A` and
+`subst a t`, and a substitution of another sort's variables
+`subst_on a t`. Rocq cannot find the family `T` of a `subst_on` from the
+term when its varying index is not its last: from `t : tm N K` it takes
+`tm N`, the term scope varying. So the example names `subst_on` at its
+family, through the instance, whose type gives the family with the
+other indices outside the binder, and the map of a substitution's
+payloads by one (`a`, then `b` on its payloads):
 
 ```coq
-Notation "A [ a ]" := (@subst ty _ _ _ _ a A).
-Notation "t [[ a ]]" := (@subst (tm _) _ _ _ _ a t).
-Notation "t {{ a }}" := (@subst_on ty _ _ ((fun K N => tm N K) _) _ _ _ a t).
-Notation "a <&> {{ b }}" := (@pmap (tm _) (tm _) (fun k u => @subst_on ty _ _ (fun N => tm N k) _ _ _ b u) _ _ a).
+Abbreviation tsubst a t := (@subst_on ty _ _ _ (tm_tysubst _) _ _ a t).
+Abbreviation pmap_tsubst b a := (@pmap (tm _) (tm _) (fun k u => tsubst b u) _ _ a).
 ```
 
-Printing-only versions read the same forms, and what `cbn` leaves (the
-user's function along `asub` and `gsub`) prints the same way:
-`(tlam b) [[a]] = tlam (b [[ a <&> {{ ⟦ \ · as _ ⟧ }} ]])`. The user's
+What `cbn` leaves of a substitution (the user's function along `asub`
+and `gsub`) `names` writes back as `subst a t`:
+`subst a (tlam b) = tlam (subst (pmap_tsubst ⟦ \ · as _ ⟧ a) b)`. The user's
 functions state their result at the scopes' first component
 (`ty (first L)`), so a substitution needs no cast on its result.
 
@@ -282,7 +281,7 @@ millisecond a copy. They are written once, in the syntax's definition
    `asub_empty`, the weakening shown as a map a sort, by its
    substitution by a shift: under a region binder and a type binder, a
    term substitution's payloads are
-   `a <&> ⦃⦃ ⟦ \ · as _ ⟧ ⦄⦄ <&> {{ ⟦ \ · as _ ⟧ }}`. The binders crossed
+   `pmap_tsubst ⟦ \ · as _ ⟧ (pmap_rsubst_tm ⟦ \ · as _ ⟧ a)`. The binders crossed
    are read from the scopes, which `cbn` leaves written out.
 2. **Commuting.** A substitution of `gj` outside one of `gi`, when `gj`'s
    payloads have no `gi`, goes inside, `a`'s payloads mapped by `b`
@@ -296,7 +295,7 @@ millisecond a copy. They are written once, in the syntax's definition
    `subst_law` on the sort's own family, of `gfam_law` on another. A
    variable, or `narrow f` with nothing crossed, is a
    node by conversion too, with no rewrite. A variable of a passive sort
-   under its constructor, `(tmvar v) {{a}}`, is the variable itself at
+   under its constructor, `tsubst a (tmvar v)`, is the variable itself at
    the new scope (the constructor read off the syntax's tuple), also by
    conversion. A function over a substitution built at another family
    with the same sorts (`kl_comp` over `cbn`'s `up 0 (asub … val_s)`,
@@ -344,16 +343,10 @@ fused map by `pmap_pmap`.
 are explicit, so what `cbn` leaves reads `kl (asub a) t` and
 `kl_tm (gsub a) t` at subterms it cannot go into, `kl (up 0 (asub a)) b`
 under binders, `kl_ty (narrow (gsub a)) A` for a family inside (what
-`on` leaves), and `var_at (asub a) v` at a variable. A user's printing
-notations over these show them in the syntax's own symbols, the same
-ones as the substitutions as written: `Lambda.v` has `t [a]`, `⇑ a` for
-`up 0 (asub a)`, and `v .[a]`, so `cbn` turns `(tlam b) [a]` into
-`tlam (b [⇑a])`; `SystemF.v` and `Regions.v` add `↓ s` for `narrow s`
-and `{{ a }}` for `gsub a` under binders (`t' [[⇑⇑{{a}}]]`); `CBPV.v`
-adds each function along the other family's builder (`kl_comp` along
-`asub`, `kl_val` along `gsub`), so a substitution passed between the
-families prints the same at any depth (`vthunk (clam (cret (vthunk
-(cret w [⇑a])))))`).
+`on` leaves), and `var_at (asub a) v` at a variable. `names` writes each back as
+`subst a t` (or `subst_on a t`) where it has nothing else to do, by
+conversion (`refold_subst`); so `cbn; names` turns `subst a (tlam b)`
+into `tlam (subst ⟦ · | a ⟧ b)`.
 
 `cbn` stops at a variable's substitution, the
 user's `at_var` (`var_at f v`): computing which sorts `f` acts
