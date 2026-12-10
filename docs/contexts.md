@@ -813,15 +813,24 @@ The metatheory is relations on contexts throughout:
 |---|---|
 | Subtyping is kept along a substitution | any `P` with a kit, whose images are below what the entry's bound is below (`sub_rel`) |
 | Renaming of type variables | `tren` |
-| Narrowing | `nrel m`: a variable with its bound, or a variable whose bound is below the entry's (of size at most `m`) |
+| Narrowing | `nrel`: a variable with its bound, or a variable whose bound is below the entry's (one transitivity goes through) |
 | Substituting types | `subk`: an entry goes to a type below its bound |
 | Renaming and substituting terms | `ren`, `typesk Δ`, carried under a type binder by `crel_tsub` |
 
 Narrowing in the middle of a telescope is narrowing along a relation
 whose entries are all variables, one of them with a smaller bound, so
-it goes under binders as the others do, and transitivity and narrowing
-are proved together by induction on the size of the middle type
-(`size`, kept by renamings: `size_rename`). Instantiating a type
+it goes under binders as the others do. Transitivity and narrowing are
+proved together by induction on the middle type, as in Autosubst's
+solution: the property carried is transitivity through every renaming
+of the type (`trans_ren`), since a quantifier's body is opened with a
+name (a renaming) and narrowing weakens the narrowed bound (another).
+The induction gives transitivity through a type's parts (`parts_ok`):
+an arrow's and a quantifier's components, and a record's fields along
+its chain. Transitivity through the type itself is then by induction on
+the derivation into it (`trans_parts`); going down a record the middle
+type becomes `rdrop l R`, whose parts are `R`'s, and the fields reached
+by `rlook` are parts too. So there are no sizes and no arithmetic.
+Autosubst's solution covers 1A and 2A, without records. Instantiating a type
 variable in typing is the substitution lemma at `⟦ x := C ⟧` with
 `subk`. So nothing substitutes into the middle of a telescope
 ([decision 9](#decisions)).
@@ -850,8 +859,10 @@ Differences from POPLmark's presentation, each said where it is made:
    replacing a record on top by its fields `ls`. A pattern's binders
    are ordinary binders, one at a time, so binding a pattern is no
    different from binding a λ. Matching (`pm`) substitutes each value as
-   it is bound, so progress for a `plet` goes by induction on the size
-   of the stack's types (`pm_exists`) rather than on the pattern.
+   it is bound, so progress for a `plet` (`pm_exists`) goes by
+   induction on the pattern's typing under any substitution of its
+   free names: a bound variable is opened with a name, and the
+   substitution puts the value for it.
 
 ## Scaling
 

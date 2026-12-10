@@ -17,10 +17,10 @@
     types along the relation [subk] of [FSubSub.v] (an entry goes to a
     type below its bound), for terms and patterns together; inversion
     of values; then progress and preservation.  Progress for a [plet]
-    goes by induction on the size of the stack's types, as the pattern
-    shrinks only after a substitution. *)
+    goes by induction on the pattern's typing, under a substitution of
+    its free names: matching substitutes each value as it is bound. *)
 
-From Stdlib Require Import Arith List StrictProp Lia String.
+From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
   Context Single SingleSubst SingleNames TeleRel Renaming.
 From ShiftedNames.Core Require TeleNorm.
@@ -356,38 +356,25 @@ Qed.
 
 (** ** Matching *)
 
-(** The size of the types on a stack: a pattern takes one of them apart. *)
-Fixpoint tw (A : ty 0) : nat :=
-  match A with
-  | trcons _ A R => S (tw A + tw R)
-  | _ => 1
-  end.
+Lemma pmconv {vs k t} k' : pm vs k t -> k = k' -> pm vs k' t.
+Proof. intros H <-; exact H. Qed.
 
-Definition sw (As : list (ty 0)) : nat := fold_right (fun A n => tw A + n) 0 As.
-
-Lemma tw_pos A : 0 < tw A.
-Proof. destruct A; cbn [tw]; lia. Qed.
-
-Lemma sw_app As As' : sw (As ++ As') = sw As + sw As'.
-Proof. induction As as [|A As IH]; cbn [List.app sw fold_right]; [reflexivity|]; unfold sw in *; rewrite IH; lia. Qed.
-
-Lemma sw_mk_rcd fs : sw (map snd fs) < tw (mk_rcd fs).
-Proof. induction fs as [|f fs IH]; cbn [map mk_rcd tw]; unfold sw in *; cbn [fold_right]; lia. Qed.
-
-Lemma pm_exists {Δ Γ B} n : forall As k vs, sw As <= n -> pty Δ Γ k As B ->
-  Forall2 (fun v A => value v /\ Δ ;; Γ ⊢ v ~ A) vs As -> exists t, pm vs k t.
+(** Values of a pattern's types have a match: by induction on the
+    pattern's typing, under any substitution [σ] of its free names.  A
+    variable of the pattern is opened with a name, for which the
+    substitution then puts the value.  The values are typed in a context
+    [Γv] of their own. *)
+Lemma pm_exists {Δ Γv Γ0 k0 As0 B0} : pty Δ Γ0 k0 As0 B0 -> forall (σ : sub 0 0 0) vs,
+  Forall2 (fun v A => value v /\ Δ ;; Γv ⊢ v ~ A) vs As0 -> exists t, pm vs (subst σ k0) t.
 Proof.
-  induction n as [|n IHn]; intros [|A As] k vs Hn Hk Hvs;
-    try (inversion Hvs; subst; exists k; constructor);
-    [pose proof (tw_pos A); cbn [sw fold_right] in Hn; lia|].
-  inversion Hvs as [|v A' vs' As' [Hv HvA] Hvs']; subst.
-  inversion Hk as [|A' k0 As' B' Hk0|fs k0 As' B' Hd Hk0]; subst; cbn [sw fold_right] in Hn; fold (sw As) in Hn.
-  - destruct (IHn As (subst ⟦ · := v ⟧ k0) vs') as [t Ht];
-      [pose proof (tw_pos A); lia|refine (pconv _ _ _ _ (pinstantiate "x"%string v _ (Hk0 "x"%string) HvA) _ _ eq_refl eq_refl); names; same_form|exact Hvs'|].
-    exists t; apply PM_Var, Ht.
-  - destruct (rcd_fields fs HvA Hv (fun l A' Hin => rlook_mk_rcd fs l A' Hd Hin)) as [us [Hus Hall] ].
-    destruct (IHn (map snd fs ++ As) k0 (us ++ vs')) as [t Ht];
-      [rewrite sw_app; pose proof (sw_mk_rcd fs); lia|exact Hk0|apply Forall2_app; assumption|].
+  intros H; induction H as [Δ Γ k B _|Δ Γ A k As B _ IH|Δ Γ fs k As B Hd _ IH]; intros σ vs Hvs.
+  - inversion Hvs; subst; exists (subst σ k); constructor.
+  - inversion Hvs as [|v A' vs' As' [Hv HvA] Hvs']; subst.
+    destruct ((fun x : string => IH x ⟦ x := v | σ ⟧ vs' Hvs') "x"%string) as [t Ht]; exists t.
+    cbn; apply PM_Var; refine (pmconv _ Ht _); names; same_form.
+  - inversion Hvs as [|r A' vs' As' [Hv HvA] Hvs']; subst.
+    destruct (rcd_fields fs HvA Hv (fun l A' Hin => rlook_mk_rcd fs l A' Hd Hin)) as [us [Hus Hall] ].
+    destruct (IH σ (us ++ vs')) as [t Ht]; [apply Forall2_app; assumption|].
     exists t; exact (PM_Rcd _ _ _ _ _ _ Hus Ht).
 Qed.
 
@@ -431,9 +418,8 @@ Proof.
   - right; destruct (IH eq_refl) as [Hvt|[t' Hs] ]; [|exists (proj t' l); apply E_Proj, Hs].
     destruct (rcd_field Ht Hvt Hl) as [u [Hu _] ]; exists u; apply E_ProjRcd; assumption.
   - right; destruct (IH eq_refl) as [Hvt|[t' Hs] ]; [|exists (plet t' k); apply E_Let, Hs].
-    destruct (pm_exists (sw (A :: nil)) (A :: nil) k (t :: nil) (le_n _) Hk (Forall2_cons _ _ (conj Hvt Ht) (Forall2_nil _)))
-      as [t' Hm].
-    exists t'; apply E_LetV; assumption.
+    destruct (pm_exists Hk identity (t :: nil) (Forall2_cons _ _ (conj Hvt Ht) (Forall2_nil _))) as [t' Hm].
+    exists t'; apply E_LetV; [exact Hvt|refine (pmconv _ Hm _); names; reflexivity].
   - exact (IH eq_refl).
 Qed.
 

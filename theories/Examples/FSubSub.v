@@ -19,16 +19,20 @@
     the telescopes by any relation with a kit whose images are below
     what the entries' bounds are below ([sub_rel]); renaming (so
     weakening), narrowing and substitution are instances.  Transitivity
-    and narrowing are proved together, by induction on the size of the
-    middle type.  Narrowing is a relation on telescopes ([TeleRel.v])
-    whose entries are variables with their bounds or, for the narrowed
-    one, a variable whose new bound is below the old: so it goes under
-    binders like the others, and no substitution in the middle of a
-    telescope is needed.  Sizes of types are kept by renamings
-    ([Renaming.v]): the induction goes under a binder by opening it with
-    a name, a renaming. *)
+    and narrowing are proved together, by induction on the middle type,
+    the property carried being transitivity through every renaming of
+    it ([trans_ren], as in Autosubst's solution): a quantifier's body is
+    opened with a name, a renaming, and narrowing weakens the narrowed
+    bound, another.  The induction gives transitivity through a type's
+    parts ([parts_ok]), with which transitivity through the type is shown
+    by induction on the derivation into it; records need their fields'
+    parts, along the chain ([rdrop] keeps them).  Narrowing is a
+    relation on telescopes ([TeleRel.v]) whose entries are variables with
+    their bounds or, for the narrowed one, a variable whose new bound is
+    below the old: so it goes under binders like the others, and no
+    substitution in the middle of a telescope is needed. *)
 
-From Stdlib Require Import Arith List StrictProp Lia String.
+From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
   Context Single SingleSubst SingleNames TeleRel Renaming.
 From ShiftedNames.Core Require TeleNorm.
@@ -83,24 +87,6 @@ Proof.
   cbn [rdrop var_tail]; intros H; destruct (String.eqb l l0); [exact (IH H)|exact (IH H)].
 Qed.
 
-Lemma size_rdrop {N} l (R : ty N) : size (rdrop l R) <= size R.
-Proof.
-  induction R as [? v|?|? A IA B IB|? A IA B IB|?|? l0 A IA R IH]; cbn [rdrop size]; try lia.
-  destruct (String.eqb l l0); cbn [size]; lia.
-Qed.
-
-Lemma rlook_size {N} l (R : ty N) A : rlook l R = Some A -> size A < size R.
-Proof.
-  induction R as [? v|?|? A' IA B IB|? A' IA B IB|?|? l' A' IA' R IH]; try discriminate.
-  cbn [rlook size]; destruct (String.eqb l l'); [intros [=<-]; lia|intros E; specialize (IH _ E); lia].
-Qed.
-
-Lemma size_rdrop_lt {N} l (R : ty N) A : rlook l R = Some A -> size (rdrop l R) < size R.
-Proof.
-  induction R as [? v|?|? A' IA B IB|? A' IA B IB|?|? l' A' IA' R IH]; try discriminate.
-  cbn [rlook rdrop size]; pose proof (size_rdrop l R).
-  destruct (String.eqb l l'); [lia|intros E; specialize (IH _ E); cbn [size]; lia].
-Qed.
 
 (** ** Types under substitutions and renamings *)
 
@@ -126,6 +112,7 @@ Proof.
     change (trcons l' (subst σ A) (rdrop l (subst σ R)) = trcons l' (subst σ A) (subst σ (rdrop l R))); rewrite (IH _ σ Ht); reflexivity.
 Qed.
 
+
 (** Renamings pushed through the constructors: [names] reads the
     renaming, [cbn] goes through the constructor. *)
 Lemma ren_tyvar {N M} (r : renaming N M) v : rename r (tyvar v) = tyvar (rn_var r v).
@@ -140,23 +127,6 @@ Proof. names; cbn; names; reflexivity. Qed.
 Lemma ren_trcons {N M} (r : renaming N M) l (A R : ty N) : rename r (trcons l A R) = trcons l (rename r A) (rename r R).
 Proof. names; cbn; names; reflexivity. Qed.
 
-Theorem size_rename {N} (A : ty N) : forall {M} (r : renaming N M), size (rename r A) = size A.
-Proof.
-  induction A as [? v|?|? A IHA B IHB|? A IHA B IHB|?|? l A IHA R IHR]; intros M r.
-  - rewrite ren_tyvar; reflexivity.
-  - names; reflexivity.
-  - rewrite ren_arr; cbn [size]; rewrite IHA, IHB; reflexivity.
-  - rewrite ren_all; cbn [size]; rewrite IHA, IHB; reflexivity.
-  - names; reflexivity.
-  - rewrite ren_trcons; cbn [size]; rewrite IHA, IHR; reflexivity.
-Qed.
-
-(** Opening a binder with a name, and weakening, keep sizes. *)
-Lemma size_open (B : ty 1) x : size (subst ⟦ · \ x ⟧ B) = size B.
-Proof. rewrite <- (size_rename B (rn_open x)); f_equal; names; reflexivity. Qed.
-
-Lemma size_weaken (A : ty 0) y : size (subst ⟦ \ y as _ ⟧ A) = size A.
-Proof. rewrite <- (size_rename A (rn_weaken y)); f_equal; names; reflexivity. Qed.
 
 (** ** Subtyping at record types *)
 
@@ -234,39 +204,63 @@ Proof. intros H; apply (sub_rename H); names. Qed.
 (** Transitivity through [Q]. *)
 Definition trans_at (Q : ty 0) : Prop := forall Δ S T, Δ ⊢ S <: Q -> Δ ⊢ Q <: T -> Δ ⊢ S <: T.
 
-(** The narrowing relation: an entry goes to a variable with its bound
-    ([tren]), or to a variable whose bound is below the entry's, which is
-    of size at most [m]. *)
-Definition nrel (m : nat) (Δ : tctx) (t B : ty 0) : Prop :=
-  tren Δ t B \/ (size B <= m /\ exists w P, t = tyvar w /\ thas Δ w P /\ Δ ⊢ P <: B).
+(** Transitivity through every renaming of [B]: what the induction on
+    types carries, so that it goes under a binder (opened with a name, a
+    renaming) and past the weakenings of narrowing. *)
+Definition trans_ren {N} (B : ty N) : Prop := forall r : renaming N 0, trans_at (rename r B).
 
-Lemma nrel_wk m : twk_stable (nrel m).
+Lemma trans_ren_at (Q : ty 0) : trans_ren Q -> trans_at Q.
+Proof. intros H; assert (E : rename rn_id Q = Q) by (names; reflexivity); rewrite <- E; apply H. Qed.
+
+Lemma trans_ren_rename {N M} (B : ty N) (s : renaming N M) : trans_ren B -> trans_ren (rename s B).
+Proof.
+  intros H r; assert (E : rename r (rename s B) = rename (rn_compose r s) B) by (names; reflexivity).
+  rewrite E; apply H.
+Qed.
+
+Lemma trans_ren_wk (A : ty 0) y : trans_ren A -> trans_ren (subst ⟦ \ y as _ ⟧ A).
+Proof.
+  intros H; assert (E : subst ⟦ \ y as _ ⟧ A = rename (rn_weaken y) A) by (names; reflexivity).
+  rewrite E; apply trans_ren_rename, H.
+Qed.
+
+Lemma trans_ren_open (B : ty 1) x : trans_ren B -> trans_ren (subst ⟦ · \ x ⟧ B).
+Proof.
+  intros H; assert (E : subst ⟦ · \ x ⟧ B = rename (rn_open x) B) by (names; reflexivity).
+  rewrite E; apply trans_ren_rename, H.
+Qed.
+
+(** The narrowing relation: an entry goes to a variable with its bound
+    ([tren]), or to a variable whose bound is below the entry's, through
+    which transitivity holds. *)
+Definition nrel (Δ : tctx) (t B : ty 0) : Prop :=
+  tren Δ t B \/ (trans_ren B /\ exists w P, t = tyvar w /\ thas Δ w P /\ Δ ⊢ P <: B).
+
+Lemma nrel_wk : twk_stable nrel.
 Proof.
   intros Δ t A y B [H|[Hs [w [P [-> [Hw HP] ] ] ] ] ]; [left; exact (tren_wk Δ t A y B H)|right].
-  split; [rewrite size_weaken; exact Hs|].
+  split; [apply trans_ren_wk, Hs|].
   exists (vshift_free y w), (subst ⟦ \ y as _ ⟧ P); split; [apply sub_tv_rename, apply_var_weaken|].
   split; [apply thas_shift, Hw|apply sub_weaken, HP].
 Qed.
 
-Lemma nrel_var m Δ v A : thas Δ v A -> nrel m Δ (tyvar v) A.
+Lemma nrel_var Δ v A : thas Δ v A -> nrel Δ (tyvar v) A.
 Proof. intros H; left; exists v; split; [reflexivity|exact H]. Qed.
 
-#[local] Instance nrel_kit m : TKit (nrel m) := {| tkit_var := nrel_var m; tkit_wk := nrel_wk m |}.
+#[local] Instance nrel_kit : TKit nrel := {| tkit_var := nrel_var; tkit_wk := nrel_wk |}.
 
-Theorem sub_narrow m (Htr : forall Q, size Q <= m -> trans_at Q) {Δ S T} :
-  Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel (nrel m) σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
+Theorem sub_narrow {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel nrel σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
 Proof.
   apply sub_rel; [exact _|intros D t B T0 [ [w [-> Hw] ]|[Hs [w [P [-> [Hw HP] ] ] ] ] ] HB].
   - exact (SA_Trans_TVar _ _ _ _ Hw HB).
-  - exact (SA_Trans_TVar _ _ _ _ Hw (Htr _ Hs _ _ _ HP HB)).
+  - exact (SA_Trans_TVar _ _ _ _ Hw (trans_ren_at _ Hs _ _ _ HP HB)).
 Qed.
 
 (** Narrowing the last entry, through a [Q] transitivity goes through. *)
-Lemma narrow_last {Δ x Q P S T} (Htr : forall Q', size Q' <= size Q -> trans_at Q') :
-  tcons Δ x Q ⊢ S <: T -> Δ ⊢ P <: Q -> tcons Δ x P ⊢ S <: T.
+Lemma narrow_last {Δ x Q P S T} : trans_ren Q -> tcons Δ x Q ⊢ S <: T -> Δ ⊢ P <: Q -> tcons Δ x P ⊢ S <: T.
 Proof.
-  intros H HP; refine (sconv _ _ (sub_narrow (size Q) Htr H identity (tcons Δ x P) _) _ _); [|names; same_form..].
-  names; right; split; [rewrite size_weaken; reflexivity|].
+  intros HQ H HP; refine (sconv _ _ (sub_narrow H identity (tcons Δ x P) _) _ _); [|names; same_form..].
+  names; right; split; [apply trans_ren_wk, HQ|].
   exists (fvar x 0), (subst ⟦ \ x as _ ⟧ P); split; [reflexivity|split; [apply thas_here|apply sub_weaken, HP] ].
 Qed.
 
@@ -294,51 +288,92 @@ Proof.
   - eexists _, _; split; [reflexivity|split; eassumption].
 Qed.
 
-Lemma size_pos {N} (A : ty N) : 0 < size A.
-Proof. destruct A; cbn [size]; lia. Qed.
+(** What transitivity through [Q] needs of [Q]: transitivity through the
+    parts of an arrow or a quantifier, and through the fields along a
+    record's chain, under every renaming. *)
+Fixpoint parts_ok {N} (Q : ty N) : Prop :=
+  match Q with
+  | arr A B => trans_ren A /\ trans_ren B
+  | all A B => trans_ren A /\ trans_ren B
+  | trcons _ U R => trans_ren U /\ parts_ok R
+  | _ => True
+  end.
 
-Theorem sub_trans_n n : forall Q, size Q <= n -> trans_at Q.
+Lemma parts_rdrop {N} l (R : ty N) : parts_ok R -> parts_ok (rdrop l R).
 Proof.
-  induction n as [|n IHn]; intros Q Hn; [pose proof (size_pos Q); lia|].
-  intros Δ S T HSQ; revert Hn T.
+  induction R as [? v|?|? A _ B _|? A _ B _|?|? l' U _ R IH]; cbn [rdrop parts_ok]; try tauto.
+  destruct (String.eqb l l'); cbn [parts_ok]; tauto.
+Qed.
+
+Lemma parts_rlook {N} l (R : ty N) V : parts_ok R -> rlook l R = Some V -> trans_ren V.
+Proof.
+  induction R as [? v|?|? A _ B _|? A _ B _|?|? l' U _ R IH]; cbn [rlook parts_ok]; intros HR HL; try discriminate HL.
+  destruct HR as [HU HR]; destruct (String.eqb l l'); [injection HL as <-; exact HU|exact (IH V HR HL)].
+Qed.
+
+(** Transitivity, by induction on the derivation into [Q]; the
+    derivations out of [Q] are taken apart, and transitivity through
+    [Q]'s parts is what [parts_ok] gives.  Going down a record's chain
+    the middle type becomes [rdrop l R], whose parts are [R]'s. *)
+Theorem trans_parts (Q : ty 0) : parts_ok Q -> trans_at Q.
+Proof.
+  intros HQ Δ S T HSQ; revert HQ T.
   induction HSQ as [Δ S|Δ S|Δ v U Q Hv _ IH|Δ S1 S2 T1 T2 H1 _ H2 _|Δ S1 S2 T1 T2 H1 _ H2 _|Δ S Hs
-                   |Δ S l U R V Hl HV _ HR IHR]; intros Hn T HQT; cbn [size] in Hn.
+                   |Δ S l U R V Hl HV _ HR IHR]; intros HQ T HQT; cbn [parts_ok] in HQ.
   - rewrite (sub_inv_top HQT); apply SA_Top.
   - exact HQT.
-  - exact (SA_Trans_TVar _ _ _ _ Hv (IH Hn T HQT)).
-  - destruct (sub_inv_arr HQT) as [->|[A' [B' [-> [HA HB] ] ] ] ]; [apply SA_Top|apply SA_Arrow].
-    + refine (IHn T1 _ _ _ _ HA H1); lia.
-    + refine (IHn T2 _ _ _ _ H2 HB); lia.
-  - destruct (sub_inv_all HQT) as [->|[A' [B' [-> [HA HB] ] ] ] ]; [apply SA_Top|apply SA_All].
-    + refine (IHn T1 _ _ _ _ HA H1); lia.
-    + intros x; refine (IHn (subst ⟦ · \ x ⟧ T2) _ _ _ _ (narrow_last _ (H2 x) HA) (HB x)).
-      * rewrite size_open; lia.
-      * intros Q' HQ'; apply IHn; lia.
+  - exact (SA_Trans_TVar _ _ _ _ Hv (IH HQ T HQT)).
+  - destruct HQ as [HT1 HT2].
+    destruct (sub_inv_arr HQT) as [->|[A' [B' [-> [HA HB] ] ] ] ]; [apply SA_Top|apply SA_Arrow].
+    + exact (trans_ren_at _ HT1 _ _ _ HA H1).
+    + exact (trans_ren_at _ HT2 _ _ _ H2 HB).
+  - destruct HQ as [HT1 HT2].
+    destruct (sub_inv_all HQT) as [->|[A' [B' [-> [HA HB] ] ] ] ]; [apply SA_Top|apply SA_All].
+    + exact (trans_ren_at _ HT1 _ _ _ HA H1).
+    + intros x; exact (trans_ren_at _ (trans_ren_open _ x HT2) _ _ _ (narrow_last HT1 (H2 x) HA) (HB x)).
   - destruct (sub_inv_nil HQT) as [->| ->]; [apply SA_Top|apply SA_RNil, Hs].
-  - assert (Hsz : size (rdrop l R) <= n) by (pose proof (size_rdrop l R); lia).
-    revert Hl HV HR IHR Hn Hsz; remember (trcons l U R) as Q eqn:EQ in HQT.
+  - destruct HQ as [HU HPR]; pose proof (parts_rdrop l R HPR) as Hd.
+    revert Hl HV HR IHR Hd; remember (trcons l U R) as Q eqn:EQ in HQT.
     induction HQT as [Δ' Q'|Δ' Q'|Δ' v U' T' _ _ _|Δ' S1 S2 T1 T2|Δ' S1 S2 T1 T2|Δ' Q' Hs
-                     |Δ' Q' l' U' R' V' Hl' HV' _ HR' IHR']; intros Hl HV HR IHR Hn Hsz; subst;
+                     |Δ' Q' l' U' R' V' Hl' HV' _ HR' IHR']; intros Hl HV HR IHR Hd; subst;
       try discriminate.
     + apply SA_Top.
     + exact (SA_RCons _ _ _ _ _ _ Hl HV HR).
-    + apply IHR; [lia|apply SA_RNil, is_rcd_rdrop, Hs].
-    + specialize (IHR' eq_refl Hl HV HR IHR Hn Hsz).
+    + apply IHR; [exact Hd|apply SA_RNil, is_rcd_rdrop, Hs].
+    + specialize (IHR' eq_refl Hl HV HR IHR Hd).
       cbn [rlook] in Hl'; revert Hl'; destruct (String.eqb_spec l' l) as [->|Hne]; intros Hl'.
       * injection Hl' as <-.
-        apply (SA_RCons _ _ _ _ _ V Hl); [refine (IHn U _ _ _ _ HV HV'); lia|exact IHR'].
+        apply (SA_RCons _ _ _ _ _ V Hl); [exact (trans_ren_at _ HU _ _ _ HV HV')|exact IHR'].
       * change (rlook l' R = Some V') in Hl'.
         destruct (sub_rlook HR l' V') as [ [w ->]|[W [HW HWV] ] ];
           [rewrite rlook_rdrop; apply String.eqb_neq in Hne; rewrite Hne; exact Hl'|discriminate|].
         apply (SA_RCons _ _ _ _ _ W HW); [|exact IHR'].
-        refine (IHn V' _ _ _ _ HWV HV'); pose proof (rlook_size _ _ _ Hl'); lia.
+        exact (trans_ren_at _ (parts_rlook l' R V' HPR Hl') _ _ _ HWV HV').
 Qed.
 
+(** Every renaming of every type has its parts: by induction on the
+    type, a quantifier's body under the lifted renaming. *)
+Theorem parts_rename {N} (B : ty N) : forall r : renaming N 0, parts_ok (rename r B).
+Proof.
+  assert (Ht : forall {N} (B : ty N), (forall r : renaming N 0, parts_ok (rename r B)) -> trans_ren B)
+    by (intros ? ? H r; apply trans_parts, H).
+  induction B as [? v|?|? A IHA B IHB|? A IHA B IHB|?|? l A IHA R IHR]; intros r.
+  - rewrite ren_tyvar; exact I.
+  - exact I.
+  - rewrite ren_arr; split; apply trans_ren_rename, Ht; assumption.
+  - rewrite ren_all; split; apply trans_ren_rename, Ht; assumption.
+  - exact I.
+  - rewrite ren_trcons; split; [apply trans_ren_rename, Ht, IHA|apply IHR].
+Qed.
+
+Theorem trans_all {N} (B : ty N) : trans_ren B.
+Proof. intros r; apply trans_parts, parts_rename. Qed.
+
 Theorem sub_trans {Δ S Q T} : Δ ⊢ S <: Q -> Δ ⊢ Q <: T -> Δ ⊢ S <: T.
-Proof. exact (sub_trans_n (size Q) Q (le_n _) Δ S T). Qed.
+Proof. exact (trans_ren_at Q (trans_all Q) Δ S T). Qed.
 
 Theorem sub_narrowing {Δ x Q P S T} : tcons Δ x Q ⊢ S <: T -> Δ ⊢ P <: Q -> tcons Δ x P ⊢ S <: T.
-Proof. apply narrow_last; intros Q' _; exact (sub_trans_n (size Q') Q' (le_n _)). Qed.
+Proof. apply narrow_last, trans_all. Qed.
 
 (** ** Substitution *)
 

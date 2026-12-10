@@ -155,10 +155,3 @@ Fixpoint field {N K} (l : string) (r : tm N K) : option (tm N K) :=
   | _ => None
   end.
 
-(** The size of a type, which renamings keep. *)
-Fixpoint size {N} (A : ty N) : nat :=
-  match A with
-  | tyvar _ | top | trnil => 1
-  | arr A B | all A B => S (size A + size B)
-  | trcons _ A R => S (size A + size R)
-  end.
