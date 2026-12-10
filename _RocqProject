@@ -58,6 +58,7 @@ theories/Core/SingleEmpty.v
 theories/Core/SingleNames.v
 theories/Core/UsageNorm.v
 theories/Core/TeleRel.v
+theories/Core/KitComplete.v
 theories/Core/TeleNorm.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
@@ -78,3 +79,4 @@ theories/Tests/TeleTests.v
 theories/Tests/UsageTests.v
 theories/Tests/CtxTests.v
 theories/Tests/TeleNormTests.v
+theories/Tests/RelTests.v

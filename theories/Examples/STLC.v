@@ -36,19 +36,23 @@ Proof.
   - destruct (Hσ v A Hv) as [w [-> Hw]]; constructor; exact Hw.
   - constructor.
   - cbn; constructor; intros x.
-    apply (conv _ (IH x _ _ (ren_under σ Γ Δ x x A Hσ))); names; same_form.
+    refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; same_form.
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
 Qed.
 
 Corollary weakening1 {Γ e A} x B : Γ ⊢ e ~ A -> Γ & x ~ B ⊢ e [⟦ \ x as _ ⟧] ~ A.
 Proof.
-  intros H; apply (conv _ (weakening H _ _ (ren_weaken _ _ _ x B (ren_id Γ)))); names; same_form.
+  intros H; refine (conv _ (weakening H ⟦ \ x as _ ⟧ (Γ & x ~ B) _) _); names; same_form.
 Qed.
 
 (** ** The substitution lemma *)
 
 Lemma types_wk : wk_stable types.
 Proof. intros Δ t A y B H; exact (weakening1 y B H). Qed.
+
+(** The judgement's kit: [names] then closes relation goals that follow
+    from the hypotheses by the variable rule and weakening. *)
+#[local] Instance types_kit : Kit types := {| kit_var := VAR; kit_wk := types_wk |}.
 
 Theorem substitution {Γ e A} :
   Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, σ ∷ Γ ⇒[types] Δ -> Δ ⊢ e [σ] ~ A.
@@ -57,8 +61,7 @@ Proof.
   - apply Hσ, Hv.
   - constructor.
   - cbn; constructor; intros x.
-    refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); [|names; same_form].
-    apply crel_under; [apply VAR; names|apply types_wk|exact Hσ].
+    refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; same_form.
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
 Qed.
 
@@ -66,7 +69,7 @@ Qed.
 
 Corollary renaming1 {Γ e A} x y B : Γ & x ~ B ⊢ e ~ A -> Γ & y ~ B ⊢ e [⟦ x \ y ⟧] ~ A.
 Proof.
-  intros H; apply (conv _ (weakening H _ _ (ren_under _ _ _ x y B (ren_id Γ)))); names; same_form.
+  intros H; refine (conv _ (weakening H ⟦ x \ y ⟧ (Γ & y ~ B) _) _); names; same_form.
 Qed.
 
 Corollary renaming1' {Γ e A} x y B : Γ & y ~ B ⊢ e [⟦ x \ y ⟧] ~ A -> Γ & x ~ B ⊢ e ~ A.
@@ -78,8 +81,6 @@ Qed.
 Corollary substitution1 {Γ e e' A} x B : Γ & x ~ B ⊢ e ~ A -> Γ ⊢ e' ~ B -> Γ ⊢ e [⟦ x := e' ⟧] ~ A.
 Proof.
   intros He He'; apply (substitution He); names.
-  - exact He'.
-  - intros v C Hv; apply VAR, Hv.
 Qed.
 
 (** A binder can be typed by opening with one chosen name. *)

@@ -126,4 +126,50 @@ Proof.
     rewrite apply_var_in_free_shift; apply apply_var_identity.
 Qed.
 
+(** *** Splitting over entries, for [names] *)
+
+Theorem trel_cons_entry P σ Γ Δ x A :
+  entry (P Δ (subst σ (tv 0 (fvar x 0))) (subst σ (subst ⟦ \ x as _ ⟧ A))) ->
+  trel P (compose σ ⟦ \ x as _ ⟧) Γ Δ -> trel P σ (tcons Γ x A) Δ.
+Proof.
+  intros H0 H v B Hv.
+  destruct (thas_cons_cases _ _ _ _ _ Hv) as [[-> ->]|[v' [B' [-> [Hv' ->]]]]]; [exact H0|].
+  rewrite (sub_tv_same _ (compose σ ⟦ \ x as _ ⟧) _ v') by (symmetry; apply apply_var_compose_weaken).
+  rewrite (sl_comp _ _ _ L); apply H, Hv'.
+Qed.
+
+Theorem trel_empty P σ Δ : trel P σ tempty Δ.
+Proof.
+  intros [[[x|] i] Hw] A Hv; unfold thas in Hv; cbn [var_raw] in Hv; [rewrite tval_empty in Hv; discriminate|contradiction].
+Qed.
+
+Lemma trel_eq P σ σ' Γ Δ : σ = σ' -> trel P σ' Γ Δ -> trel P σ Γ Δ.
+Proof. intros ->; exact (fun H => H). Qed.
+
 End TeleRel.
+
+(** ** Kits for telescopes
+
+    As for unordered contexts ([Context.Kit]): the variable rule and
+    stability under weakening. *)
+Class TKit {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} (P : tele (T := T) -> T 0 -> T 0 -> Prop) : Prop := {
+  tkit_var : forall Δ v A, thas Δ v A -> P Δ (tv 0 v) A;
+  tkit_wk : twk_stable P }.
+
+Section TKits.
+
+Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv}.
+
+#[export] Instance tren_kit : TKit (Sb := Sb) tren.
+Proof. split; [intros Δ v A H; exists v; split; [reflexivity|exact H]|apply tren_wk]. Qed.
+
+#[local] Transparent out_free.
+
+Lemma trel_wk_kit P {K : TKit (Sb := Sb) P} σ Γ Δ y B :
+  trel P σ Γ Δ -> trel P (compose ⟦ \ y as _ ⟧ σ) Γ (tcons Δ y B).
+Proof. intros H; rewrite <- out_free_compose; exact (trel_weaken P σ Γ Δ y B tkit_wk H). Qed.
+
+Lemma trel_id_kit P {K : TKit (Sb := Sb) P} Γ : trel P identity Γ Γ.
+Proof. apply trel_id; intros v A H; apply tkit_var, H. Qed.
+
+End TKits.

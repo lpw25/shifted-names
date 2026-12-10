@@ -42,14 +42,16 @@ Proof.
   - destruct (Hρ v tt Hv) as [w [-> Hw] ]; constructor; exact Hw.
   - cbn; constructor; [apply IHA|apply IHB]; exact Hρ.
   - cbn; constructor; intros x.
-    apply (wconv _ (IH x _ _ (ren_under ρ Δ Δ' x x tt Hρ))); names; same_form.
+    refine (wconv _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _); names; same_form.
 Qed.
 
 Lemma wfk_wk : wk_stable wfk.
-Proof. intros Δ A [] y [] H; exact (wf_ren H _ _ (ren_weaken _ _ _ y tt (ren_id Δ))). Qed.
+Proof. intros Δ A [] y [] H; refine (wf_ren H ⟦ \ y as _ ⟧ (Δ & y ~ tt)%ctx _); names. Qed.
 
 Lemma wfk_var Δ (v : var 0) k : Δ ∋ v ~ k -> wfk Δ (tyvar v) k.
 Proof. destruct k; apply WVAR. Qed.
+
+#[local] Instance wfk_kit : Kit wfk := {| kit_var := wfk_var; kit_wk := wfk_wk |}.
 
 Theorem wf_subst {Δ A} : wf Δ A -> forall (ρ : tsub 0 0) Δ', ρ ∷ Δ ⇒[wfk] Δ' -> wf Δ' (A [ρ]).
 Proof.
@@ -57,8 +59,7 @@ Proof.
   - exact (Hρ v tt Hv).
   - cbn; constructor; [apply IHA|apply IHB]; exact Hρ.
   - cbn; constructor; intros x.
-    refine (wconv _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _); [|names; same_form].
-    apply crel_under; [apply WVAR; names|apply wfk_wk|exact Hρ].
+    refine (wconv _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _); names; same_form.
 Qed.
 
 (** ** Typing *)
@@ -92,11 +93,7 @@ Proof.
     intros x; refine (conv _ _ _ (IH x ρ Δ' Hρ) _ _ eq_refl); names; same_form.
   - refine (conv _ _ _ (APP _ _ _ _ (A [ρ]) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
   - refine (conv _ _ _ (TLAM _ _ (b {{ lift ρ }}) (B [lift ρ]) _) eq_refl _ _); [|cbn; names; same_form..].
-    intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _ _ _).
-    + apply crel_under; [apply WVAR; names|apply wfk_wk|exact Hρ].
-    + names; same_form.
-    + names; same_form.
-    + names; same_form.
+    intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _ _ _); names; same_form.
   - refine (conv _ _ _ (TAPP _ _ _ _ (A [ρ]) (IH _ _ Hρ) (wf_subst HA _ _ Hρ)) eq_refl _ _);
       cbn; names; same_form.
 Qed.
@@ -107,20 +104,14 @@ Qed.
 Corollary tweakening {Δ Γ t A} y :
   Δ ;; Γ ⊢ t ~ A -> Δ & y ~ tt ;; Γ {{ ⟦ \ y as _ ⟧ }} ⊢ t {{ ⟦ \ y as _ ⟧ }} ~ A [⟦ \ y as _ ⟧].
 Proof.
-  intros H; refine (conv _ _ _ (tsubstitution H ⟦ | R \ y as _ | R[⟦⟧] ⟧ (Δ & y ~ tt)%ctx _) _ _ _).
-  - apply crel_weaken; [apply wfk_wk|apply crel_id; intros v k Hv; apply wfk_var, Hv].
-  - names; same_form.
-  - names; same_form.
-  - names; same_form.
+  intros H; refine (conv _ _ _ (tsubstitution H ⟦ \ y as _ ⟧ (Δ & y ~ tt)%ctx _) _ _ _); names; same_form.
 Qed.
 
 (** Instantiating a type variable [x]. *)
 Corollary tinstantiate {Δ Γ t B} x A :
   Δ & x ~ tt ;; Γ {{ ⟦ \ x as _ ⟧ }} ⊢ t ~ B -> wf Δ A -> Δ ;; Γ ⊢ t {{ ⟦ x := A ⟧ }} ~ B [⟦ x := A ⟧].
 Proof.
-  intros H HA; refine (conv _ _ _ (tsubstitution H ⟦ x := A ⟧ Δ _) _ eq_refl eq_refl).
-  - names; [exact HA|intros v k Hv; apply wfk_var, Hv].
-  - names; same_form.
+  intros H HA; refine (conv _ _ _ (tsubstitution H ⟦ x := A ⟧ Δ _) _ eq_refl eq_refl); names; same_form.
 Qed.
 
 (** A type binder can be typed by opening with one chosen name. *)
@@ -128,11 +119,7 @@ Lemma TLAM' x {Δ Γ b B} :
   Δ & x ~ tt ;; Γ {{ ⟦ \ x as _ ⟧ }} ⊢ b {{ ⟦ · \ x ⟧ }} ~ B [⟦ · \ x ⟧] -> Δ ;; Γ ⊢ tlam b ~ tyall B.
 Proof.
   intros H; apply TLAM; intros y.
-  refine (conv _ _ _ (tsubstitution H ⟦ x | R \ y | R[⟦⟧] ⟧ (Δ & y ~ tt)%ctx _) _ _ _).
-  - apply (crel_impl ren); [apply ren_under, ren_id|intros C [] [w [-> Hw] ]; apply WVAR, Hw].
-  - names; same_form.
-  - names; same_form.
-  - names; same_form.
+  refine (conv _ _ _ (tsubstitution H ⟦ x \ y ⟧ (Δ & y ~ tt)%ctx _) _ _ _); names; same_form.
 Qed.
 
 (** The type β-rule preserves types. *)
@@ -165,7 +152,7 @@ Proof.
     intros σ Γ' Hσ.
   - destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; constructor; exact Hw.
   - cbn; constructor; [exact HA|intros x].
-    refine (conv _ _ _ (IH x _ _ (ren_under σ Γ Γ' x x A Hσ)) eq_refl _ eq_refl); names; same_form.
+    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; same_form.
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
     refine (conv _ _ _ (IH x _ _ (crel_tsub ren ren σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl);
@@ -176,12 +163,13 @@ Qed.
 (** Weakening by a term variable [y]. *)
 Corollary weakening {Δ Γ t A} y B : Δ ;; Γ ⊢ t ~ A -> Δ ;; Γ & y ~ B ⊢ t [[⟦ \ y as _ ⟧]] ~ A.
 Proof.
-  intros H; refine (conv _ _ _ (trenaming H _ _ (ren_weaken _ _ _ y B (ren_id Γ))) eq_refl _ eq_refl).
-  names; same_form.
+  intros H; refine (conv _ _ _ (trenaming H ⟦ \ y as _ ⟧ (Γ & y ~ B)%ctx _) eq_refl _ eq_refl); names; same_form.
 Qed.
 
 Lemma typesk_wk Δ : wk_stable (typesk Δ).
 Proof. intros Γ t A y B H; exact (weakening y B H). Qed.
+
+#[local] Instance typesk_kit Δ : Kit (typesk Δ) := {| kit_var := VAR Δ; kit_wk := typesk_wk Δ |}.
 
 (** ** The substitution lemma *)
 
@@ -192,9 +180,7 @@ Proof.
     intros σ Γ' Hσ.
   - exact (Hσ v A Hv).
   - cbn; constructor; [exact HA|intros x].
-    refine (conv _ _ _ (IH x _ _ (crel_under (T := tm 0) (typesk Δ) σ Γ Γ' x x A _ (typesk_wk Δ) Hσ)) eq_refl _ eq_refl).
-    + apply VAR; names.
-    + names; same_form.
+    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; same_form.
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
     refine (conv _ _ _ (IH x _ _ (crel_tsub (typesk Δ) (typesk (Δ & x ~ tt)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl).
@@ -207,7 +193,7 @@ Qed.
 Corollary instantiate {Δ Γ t B} x u A :
   Δ ;; Γ & x ~ A ⊢ t ~ B -> Δ ;; Γ ⊢ u ~ A -> Δ ;; Γ ⊢ t [[⟦ x := u ⟧]] ~ B.
 Proof.
-  intros H Hu; apply (substitution H); names; [exact Hu|intros v C Hv; apply VAR, Hv].
+  intros H Hu; apply (substitution H); names.
 Qed.
 
 (** The β-rule preserves types. *)

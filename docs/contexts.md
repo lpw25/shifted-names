@@ -285,18 +285,48 @@ syntax's laws (`tval_here`: `tval (Γ & x ~ A) x 0 = Some (A [⟦ \ x as _ ⟧])
 `tval_there`, `tval_other`, `tval_empty`), which `names` makes
 ([above](#constructors-and-their-normal-forms)).
 
-**Reducing relation goals.** `names` splits `σ ∷ Γ ⇒[P] Δ` when `Γ` is
-built by `&` (`crel_cons_intro`): one goal per entry,
-`P Δ ((var x) [σ]) A`, and one for the rest,
-`⟦ \ x as _ ⟧ ⨾ σ ∷ Γ' ⇒[P] Δ`; `∅` closes. Its usual pass then computes
-the substituted variables and normalises the adjustments, and a goal
-left with the rest is closed by a hypothesis or, when the adjustment is
-the identity, becomes the variable case (`crel_id`). So
-`⟦ x := e ⟧ ∷ Γ & x ~ B ⇒[types] Γ` becomes `Γ ⊢ e ~ B` and
-`∀ v A, Γ ∋ v ~ A → Γ ⊢ tvar v ~ A`, and STLC's `substitution1` is
-`apply (substitution He); names` with `exact He'` and the variable rule.
-The lemmas above stay lemmas (`crel_under` in the LAM cases); `names`
-does not apply them, since they leave the user's side conditions.
+**Reducing relation goals.** A user registers their judgement's kit
+once, as an instance: `Kit P` (`Core/Context.v`) is the variable rule
+(`Δ ∋ v ~ A → P Δ (var v) A`) and stability under weakening
+(`wk_stable P`), and `TKit P` (`Core/TeleRel.v`) the same for
+telescopes; the renaming judgements' kits (`ren_kit`, `tren_kit`) are
+the library's. `names` then closes a relation goal `σ ∷ Γ ⇒[P] Δ`:
+
+- by a hypothesis `τ ∷ Γ ⇒[P] Δ₀` with `Δ` extending `Δ₀` by entries on
+  `y₁ … yₙ` and `σ = τ ⨾ ⟦ \ y₁ ⟧ ⨾ … ⨾ ⟦ \ yₙ ⟧` (an equation `names`
+  shows, or sees at once when its pass has left `σ` in that form), or by
+  the identity so weakened when `Δ` extends `Γ` (`crel_wk_kit`,
+  `crel_id_kit`);
+- otherwise, with `Γ` built by `&`, by splitting it (`crel_cons_entry`):
+  one goal per entry, `P Δ ((var x) [σ]) A`, closed by an assumption,
+  the kit's variable rule (a look-up `names` makes), or a hypothesis at
+  the entry's variable (`crel_at`); and one for the rest,
+  `⟦ \ x as _ ⟧ ⨾ σ ∷ Γ' ⇒[P] Δ`, closed as above after the pass.
+
+What does not follow is left: an entry whose term is not a variable or
+a hypothesis' (a singleton's term, `P Γ u A`, unless it is an
+assumption), or a rest with no matching hypothesis. Without a kit,
+`names` uses the hypotheses as they are and leaves the identity's
+variable case (`crel_id`). So going under a binder, weakening, renaming
+and a singleton substitution are each `names`: STLC's LAM case is
+`refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; same_form`,
+and `substitution1` is `apply (substitution He); names`.
+
+The kit is complete (`Core/KitComplete.v`): what follows from the
+hypotheses by the variable rule and weakening, in every judgement with
+a kit, is exactly what holds in the least such judgement `P0`, where
+`P0 Δ t A` holds when `t` is a variable of `Δ` at `A`, or a hypothesis'
+image of one of its source's variables weakened past entries of the
+target (`kit_complete`, `tkit_complete`). Those are look-ups and
+equations of adjustments, which `names` decides, so no other law of
+the judgement could be used; splitting over entries loses nothing
+(`crel_cons_iff`). `names` follows `P0` except at a context atom, where
+it needs one hypothesis to cover the whole atom.
+
+Usage environments (`env`, `Core/Usage.v`) carry a linear map as well
+as the adjustment, and splitting one over an entry would need the map's
+restriction to the entry; they keep their lemmas (`env_under` and the
+like, one line with the kit).
 
 **Context expressions.** Before its pass, `names` puts the contexts
 and look-ups of the goal in normal form
@@ -348,9 +378,9 @@ contexts, `wfk Δ A _ := wf Δ A` as the judgement:
 
     ρ ∷ Δ ⇒[wfk] Δ' → Δ ;; Γ ⊢ t ~ A → Δ' ;; Γ {{ ρ }} ⊢ t {{ ρ }} ~ A [ρ]
 
-The proof is the STLC one: `crel_under` under the type binder, and
-`names` for every equation between terms, types, adjustments and
-contexts. Its corollaries are weakening
+The proof is the STLC one: `names` for the relation under the type
+binder (with `wfk`'s kit) and for every equation between terms, types,
+adjustments and contexts. Its corollaries are weakening
 by a type variable, instantiation (`Δ & x ~ tt ;; Γ {{ ⟦ \ x as _ ⟧ }} ⊢ t ~ B`
 and `wf Δ A` give `Δ ;; Γ ⊢ t {{ ⟦ x := A ⟧ }} ~ B [⟦ x := A ⟧]`, with
 `names` splitting the relation goal), one name sufficing for `TLAM`,
@@ -390,7 +420,8 @@ equation each, which `names` shows.
 opening binders as STLC does (`tcons Γ x A ⊢ B [⟦ · \ x ⟧] ~ star`), and
 `APP` substituting the argument into the codomain. Renaming, weakening,
 the substitution lemma, instantiation and the β-rule are the STLC proofs
-with `trel`, every equation `names; same_form`. Context well-formedness
+with `trel` (the typing judgement's kit a `TKit` instance), every
+relation goal `names` and every equation `names; same_form`. Context well-formedness
 (`⊢ Γ`), which would need the ordered fold `AllT`, is not stated: the
 lemmas do not need it.
 
@@ -739,6 +770,9 @@ nothing above prevents it.
    example is over any `R`.
 6. Relation goals with kits: `names` moving a relation under a binder
    and the like, with completeness with respect to the initial model.
+   *Done* for unordered contexts and telescopes
+   ([reducing relation goals](#the-relation)); usage environments keep
+   their lemmas.
 7. A renaming type (injective renamings: identity, weakening, opening,
    closing, `x \ y`, lift, composition), with its own support in
    `names`, conversion to an adjustment, and application through `Subst`

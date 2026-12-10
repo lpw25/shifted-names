@@ -443,3 +443,30 @@ Ltac2 tele_hyp (id : ident) : unit :=
 
 #[global] Ltac2 Set SingleNames.names_pre_hook as prev := fun () => prev (); Control.enter (fun () => tele_goal (); Control.enter tele_pass).
 #[global] Ltac2 Set SingleNames.names_hyp_hook as prev := fun id => prev id; Control.enter (fun () => tele_hyp id).
+
+(** *** Relation goals on telescopes
+
+    [trel] as a kind of relation for [names] ([SingleNames.relk]): split
+    over [tcons] ([trel_cons_entry]), closed from hypotheses and the
+    identity weakened past entries with the judgement's kit ([TKit]). *)
+Ltac2 trel_kind () : SingleNames.relk := {
+  SingleNames.r_rel := constr:(@trel); SingleNames.r_n := 7; SingleNames.r_p := 3;
+  SingleNames.r_cons := constr:(@tcons); SingleNames.r_empty := constr:(@tempty);
+  SingleNames.r_split := (fun () => apply trel_cons_entry);
+  SingleNames.r_nil := (fun () => apply trel_empty);
+  SingleNames.r_kit := (fun a => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
+                                 '(@TKit $tT $tv $sb $p));
+  SingleNames.r_eq := (fun a t' => let (tT, tv, sb, p, sg, g, d) :=
+                         (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5, Array.get a 6) in
+                       '(@trel_eq $tT $tv $sb $p $sg $t' $g $d _ _));
+  SingleNames.r_wk := (fun a kt => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
+                                   '(@trel_wk_kit $tT $tv $sb $p $kt _ _ _ _ _ _));
+  SingleNames.r_id := (fun a kt => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
+                                   '(@trel_id_kit $tT $tv $sb $p $kt _));
+  SingleNames.r_noid := (fun () => apply trel_id);
+  SingleNames.r_ekit := (fun p => '(TKit $p));
+  SingleNames.r_at := None;
+  SingleNames.r_evar := (fun p kt => '(@tkit_var _ _ _ $p $kt _ _ _ _))
+}.
+
+#[global] Ltac2 Set SingleNames.rel_kinds as prev := fun () => trel_kind () :: prev ().

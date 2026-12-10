@@ -91,20 +91,22 @@ Proof.
   - destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; constructor; exact Hw.
   - cbn; constructor.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x _ _ (tren_under σ Γ Δ x x A Hσ)) _ _); cbn; names; same_form.
+    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); cbn; names; same_form.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x _ _ (tren_under σ Γ Δ x x A Hσ)) _ _); names; same_form.
+    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); names; same_form.
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
     refine (conv _ _ (APP _ _ _ _ _ Ht (IHu _ _ Hσ)) _ _); cbn; names; same_form.
 Qed.
 
 Corollary weakening {Γ t A} y B : Γ ⊢ t ~ A -> tcons Γ y B ⊢ t [⟦ \ y as _ ⟧] ~ A [⟦ \ y as _ ⟧].
 Proof.
-  intros H; refine (conv _ _ (renaming H _ _ (tren_weaken _ _ _ y B (tren_id Γ))) _ _); names; same_form.
+  intros H; refine (conv _ _ (renaming H ⟦ \ y as _ ⟧ (tcons Γ y B) _) _ _); names; same_form.
 Qed.
 
 Lemma types_wk : twk_stable types.
 Proof. intros Δ t A y B H; exact (weakening y B H). Qed.
+
+#[local] Instance types_kit : TKit types := {| tkit_var := VAR; tkit_wk := types_wk |}.
 
 Theorem substitution {Γ t A} :
   Γ ⊢ t ~ A -> forall (σ : sub 0 0) Δ, trel types σ Γ Δ -> Δ ⊢ t [σ] ~ A [σ].
@@ -113,9 +115,9 @@ Proof.
   - exact (Hσ v A Hv).
   - cbn; constructor.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x _ _ (trel_under types σ Γ Δ x x A _ types_wk Hσ)) _ _); [apply VAR; names|cbn; names; same_form..].
+    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); cbn; names; same_form.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x _ _ (trel_under types σ Γ Δ x x A _ types_wk Hσ)) _ _); [apply VAR; names|names; same_form..].
+    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); names; same_form.
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
     refine (conv _ _ (APP _ _ _ _ _ Ht (IHu _ _ Hσ)) _ _); cbn; names; same_form.
 Qed.
@@ -123,7 +125,7 @@ Qed.
 Corollary instantiate {Γ t B} x u A :
   tcons Γ x A ⊢ t ~ B -> Γ ⊢ u ~ A -> Γ ⊢ t [⟦ x := u ⟧] ~ B [⟦ x := u ⟧].
 Proof.
-  intros H Hu; apply (substitution H), trel_single; [exact Hu|intros v C Hv; apply VAR, Hv].
+  intros H Hu; apply (substitution H); names.
 Qed.
 
 Theorem beta_preserve {Γ A b u C} : Γ ⊢ app (lam A b) u ~ C -> Γ ⊢ b [⟦ · := u ⟧] ~ C.

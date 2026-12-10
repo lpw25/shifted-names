@@ -359,7 +359,54 @@ Qed.
 Theorem crel_empty P σ Δ : crel (Sb := Sb) P σ ctx_empty Δ.
 Proof. apply All_empty. Qed.
 
+(** The goal for an entry, marked so that [names] knows it after its
+    pass; [crel_cons_intro] with the mark. *)
+Definition entry (Q : Prop) : Prop := Q.
+
+Theorem crel_cons_entry P σ Γ Δ x A :
+  entry (P Δ (subst σ (tv 0 (fvar x 0))) A) -> crel (Sb := Sb) P (compose σ ⟦ \ x as _ ⟧) Γ Δ ->
+  crel (Sb := Sb) P σ (ctx_cons Γ x A) Δ.
+Proof. apply crel_cons_intro. Qed.
+
+Lemma crel_eq P σ σ' Γ Δ : σ = σ' -> crel (Sb := Sb) P σ' Γ Δ -> crel (Sb := Sb) P σ Γ Δ.
+Proof. intros ->; exact (fun H => H). Qed.
+
+(** An entry from a relation at its variable. *)
+Lemma crel_at P σ Γ Δ v A t : crel (Sb := Sb) P σ Γ Δ -> has Γ v A -> t = subst σ (tv 0 v) -> P Δ t A.
+Proof. intros H Hv ->; apply H, Hv. Qed.
+
 End Relations.
+
+(** ** Kits
+
+    What a judgement needs for the relation's lemmas: the variable rule
+    and stability under weakening.  A user registers their judgement's
+    kit as an instance, and [names] then closes relation goals that
+    follow from hypotheses by the kit ([crel_wk_kit], [crel_id_kit]):
+    see [KitComplete.v] for why these are all it needs. *)
+Class Kit {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type} (P : ctx V -> T 0 -> V -> Prop) : Prop := {
+  kit_var : forall Δ v A, has Δ v A -> P Δ (tv 0 v) A;
+  kit_wk : wk_stable P }.
+
+Section Kits.
+
+Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}.
+
+Local Notation L := (@subst_law T tv Sb).
+
+#[export] Instance ren_kit : Kit (Sb := Sb) (V := V) ren.
+Proof. split; [intros Δ v A H; exists v; split; [reflexivity|exact H]|apply ren_wk]. Qed.
+
+#[local] Transparent out_free.
+
+Lemma crel_wk_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y B :
+  crel P σ Γ Δ -> crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_cons Δ y (B : V)).
+Proof. intros H; rewrite <- out_free_compose; exact (crel_weaken P σ Γ Δ y B kit_wk H). Qed.
+
+Lemma crel_id_kit P {K : Kit (Sb := Sb) P} (Γ : ctx V) : crel P identity Γ Γ.
+Proof. apply crel_id; intros v A H; apply kit_var, H. Qed.
+
+End Kits.
 
 Notation "σ ∷ Γ ⇒[ P ] Δ" := (crel P σ Γ Δ)
   (at level 70, Γ at next level, P at level 200, Δ at next level, format "σ  ∷  Γ  ⇒[ P ]  Δ").
