@@ -2644,6 +2644,12 @@ Ltac2 rec ctx_post () : unit :=
     which load them pay for them. *)
 Ltac2 mutable names_hook : unit -> unit := fun () => ().
 
+(** Passes run before the main one, and on [H] after [names in H], set by
+    the same libraries (e.g. [TeleNorm], for look-ups in telescopes); one
+    that sets them runs the earlier value too. *)
+Ltac2 mutable names_pre_hook : unit -> unit := fun () => ().
+Ltac2 mutable names_hyp_hook : ident -> unit := fun _ => ().
+
 (** [names] commits to what it does: a failure after it does not backtrack
     into it. *)
 Ltac2 names_tac () : unit :=
@@ -2651,6 +2657,7 @@ Ltac2 names_tac () : unit :=
     names_rel (); Control.enter (fun () =>
       let c := CtxNorm.ctx_pass () in
       CtxNorm.has_goal ();
+      Control.enter names_pre_hook;
       Control.enter (fun () =>
       names_pass ();
       (if c then ctx_post () else ());
@@ -2674,7 +2681,8 @@ Ltac2 names_in (id : ident) : unit :=
       Std.intros false [Std.IntroNaming (Std.IntroIdentifier id)];
       Std.change None (fun _ => g) { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences };
       Std.clear [p];
-      CtxNorm.has_hyp id)).
+      CtxNorm.has_hyp id;
+      Control.enter (fun () => names_hyp_hook id))).
 
 Ltac2 Notation "names" "in" id(ident) := names_in id.
 

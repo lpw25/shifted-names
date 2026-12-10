@@ -1065,9 +1065,9 @@ Ltac2 cand_of (h : ch) (x : constr) : cand option :=
 
 (** The candidates where contexts are: arguments of propositions, along
     connectives, quantifiers and implications, not inside terms. *)
-Ltac2 collect (h : ch) (g : constr) : cand list :=
+Ltac2 collect_with (cand_of : constr -> 'a option) (key : 'a -> constr) (g : constr) : 'a list :=
   let acc := { contents := [] } in
-  let add k := if List.exist (fun k' => Constr.equal (k'.(orig)) (k.(orig))) (acc.(contents)) then ()
+  let add k := if List.exist (fun k' => Constr.equal (key k') (key k)) (acc.(contents)) then ()
                else acc.(contents) := k :: acc.(contents) in
   let rec if_prop x :=
     (* a defined or assumed proposition ([crel …], [P Γ]): by its type, when closed *)
@@ -1080,7 +1080,7 @@ Ltac2 collect (h : ch) (g : constr) : cand list :=
     | _ => ()
     end
   with arg x :=
-    match (if Constr.Unsafe.is_closed x then cand_of h x else None) with
+    match (if Constr.Unsafe.is_closed x then cand_of x else None) with
     | Some k => add k
     | None =>
         match Constr.Unsafe.kind x with
@@ -1098,6 +1098,8 @@ Ltac2 collect (h : ch) (g : constr) : cand list :=
     end in
   prop g;
   List.rev (acc.(contents)).
+
+Ltac2 collect (h : ch) (g : constr) : cand list := collect_with (cand_of h) (fun k => k.(orig)) g.
 
 (** *** Normalising *)
 

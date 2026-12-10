@@ -12,6 +12,7 @@
 From Stdlib Require Import Arith List Lia Bool StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
   Single SingleLaws SingleSubst SingleNamesLaws SingleNames TeleRel.
+From ShiftedNames.Core Require TeleNorm.
 From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
 
@@ -112,9 +113,9 @@ Proof.
   - exact (Hσ v A Hv).
   - cbn; constructor.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x _ _ (trel_under types σ Γ Δ x x A _ types_wk Hσ)) _ _); [apply VAR, thas_here|cbn; names; same_form..].
+    refine (conv _ _ (IH x _ _ (trel_under types σ Γ Δ x x A _ types_wk Hσ)) _ _); [apply VAR; names|cbn; names; same_form..].
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x _ _ (trel_under types σ Γ Δ x x A _ types_wk Hσ)) _ _); [apply VAR, thas_here|names; same_form..].
+    refine (conv _ _ (IH x _ _ (trel_under types σ Γ Δ x x A _ types_wk Hσ)) _ _); [apply VAR; names|names; same_form..].
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
     refine (conv _ _ (APP _ _ _ _ _ Ht (IHu _ _ Hσ)) _ _); cbn; names; same_form.
 Qed.

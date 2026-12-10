@@ -1,17 +1,18 @@
 # Contexts: unordered contexts, telescopes, usage vectors (proposal)
 
-Status: steps 1 and 2 of the [plan](#plan) are implemented
+Status: steps 1 to 5 of the [plan](#plan) are implemented
 (`Core/VMap.v`, `Core/Tele.v`, `Core/Context.v`, `names` on relation
-goals, STLC on the new contexts); step 3 for the values' substitution
-`Γ {{ ρ }}` and for maps of a substitution's payloads (the transport
-`σ ▹ Γ` normal form is not done: no example needs it); and step 4: System F
-(`Γ {{ ρ }}`, `Examples/SystemFTyping.v`, types and terms) and a
-dependent calculus on telescopes (`Core/TeleRel.v`,
-`Examples/LambdaPi.v`); and step 5 but for `names` on vector
-expressions (`Core/Usage.v`, `Examples/Linear.v`; see
-[what is done](#what-is-done)). What is not done is still a proposal. Contexts bind
-labelled variables only, and there are two structures: unordered
-contexts (no weakening) and telescopes (entries with delayed
+goals, STLC on the new contexts; System F's term contexts,
+`Examples/SystemFTyping.v`; a dependent calculus on telescopes,
+`Core/TeleRel.v`, `Examples/LambdaPi.v`; usage vectors, `Core/Usage.v`,
+`Examples/Linear.v`), and `names` normalises context expressions,
+look-ups of every form, and usage vectors, each with a completeness
+theorem ([normal forms](#constructors-and-their-normal-forms),
+[what is done](#what-is-done)). Transport of a context along an
+adjustment was in the proposal and is not in the library: a
+renaming type is planned instead. What is not done is still a proposal.
+Contexts bind labelled variables only, and there are two structures:
+unordered contexts (no weakening) and telescopes (entries with delayed
 weakenings). Usage vectors follow Wood and Atkey.
 
 ## How contexts are used
@@ -97,15 +98,13 @@ structure.
 - **Operations**: `vget`, `vcons` (extension, O(|key|)), `vput`/`vupd`
   (replacing a label's entries, O(n) in them), `vmapf` and `vzip` (maps
   and pointwise combinations, for usage vectors), `vsupport` (the
-  variables with values), `vrename` (transport along a renaming of
+  variables with values), `vrename` (the keys renamed by a function on
   variables, its laws under injectivity on the support).
 - **Unordered contexts**: `ctx V := vmap (option V)` (default `None`). A
   context binds labelled variables only, never bound ones, and a binder is gone
   under by opening it with a label (see [Binders](#binders)). Domains may
-  have gaps: `⟦ \ x ⟧ ▹ Γ` (`Γ` with its `x`s renamed one up) has nothing
-  at `x⁰`, so a label's entries need not start at index 0 or be
-  contiguous. The normal form below needs such contexts (`Γ & x ~ A` is
-  the entry `x ~ A` over `⟦ \ x ⟧ ▹ Γ`).
+  have gaps (`vput`, `vrename`), so a label's entries need not start at
+  index 0 or be contiguous.
 - **Usage vectors**: `use := vmap R` (default `0`), for `R` a partially
   ordered semiring with decidable equality (see
   [Usage vectors](#usage-vectors)). A context and a usage vector are
@@ -132,23 +131,15 @@ structure.
   `vmap`: O(|key| + log n)) and returns its payload with that shift
   composed onto `ρ`, still delayed: `u⟨ρ ⨾ ⟦ \ inner ⟧⟩`, which `names`
   normalises when a goal needs the value.
-- **Adjustments act on payloads only.** Transporting a telescope along
-  `σ` (`ttrans`, `Core/Tele.v`) moves each entry to its variable's image
-  under `σ` (dropping it when `σ` substitutes it by a term) and composes
-  `σ` onto its payload; no value is touched. The key structure is
-  rebuilt, O(n) in the entries, and the entries' counts restart. A
-  pending adjustment kept at the root would make transport O(1), but a
-  look-up through it has to find which entry `σ` sends to the variable
-  asked for, an inverse of `σ` the library does not compute; transport
-  is rare next to look-up and extension, so it pays the O(n). A
-  singleton substitution `⟦ x := u ⟧` on `Γ & x ~ A & Θ` drops the entry
-  and leaves `Θ`'s payloads with `⟦ x := u ⟧` composed on. Outer entries
-  are unaffected because their delayed weakening past `x` comes first.
+- **Adjustments act on payloads only.** No operation of the library
+  moves a telescope's keys along an adjustment; the relation
+  ([below](#a-dependent-calculus-telescopes)) carries values across
+  through look-ups instead.
 - **Invariant.** A telescope carries a boolean check (its proof in
   `SProp`) that its counts are keyed, 0 by default and at the bound
   label, and that every entry's counts are below them; the shift for an
   entry is then exactly the number of entries added after it, per
-  label. The check is never run: extension and transport build its proof
+  label. The check is never run: extension builds its proof
   from the previous one.
 - **Equality** is on the nose, as for adjustments: same entries in the same
   order with the same payload data. Two payloads with the same value up
@@ -157,47 +148,81 @@ structure.
   adjustments (the relation below), which compare values through look-ups
   and `names`.
 
-## Constructors, and their normal form
+## Constructors, and their normal forms
 
-What users write, and what `names` keeps open terms in, for both kinds:
+What users write:
 
-    ∅                         the empty context
-    Γ & x ~ A                 extension by an entry for the label x
-    σ ▹ Γ                     transport along an adjustment σ of the keys' sort:
-                              a variable σ renames moves (its value under σ),
-                              one σ substitutes by a term leaves the context
-                              (and, in a telescope, is substituted into the
-                              entries inside it)
-    Γ {{ ρ }}                 values substituted by an adjustment of another
-                              sort (System F's term contexts)
+    ∅, tempty                 the empty context
+    Γ & x ~ A, tcons Γ x A    extension by an entry for the label x
+    Γ {{ ρ }}, cmap g Γ       values substituted, or mapped (unordered contexts)
 
-with `u & x ~ q`, `u + w`, `q · u`, `0`, `δ v` and `σ ▹ u` (transport
-along a renaming, collisions adding) for usage vectors.
+and the look-ups `vat Γ v`, `vget Γ x i` and `has Γ v A` (unordered),
+`tval Γ x i` and `thas Γ v A` (telescopes). There is no transport of a
+context along an adjustment: it only makes sense for adjustments
+injective on the context's entries, and the uses for it (renaming a
+context) are left to a renaming type ([plan](#plan)).
 
-Every expression built from these over atoms (context variables `Γ`,
-which are never expanded) normalises to a finite list of entries over one
-transported atom,
+`names` normalises all of these, labels decided by the goal's facts as
+for adjustments (`Core/LabelDec.v`, shared with `Core/UsageNorm.v`), the
+table of labels and the proof of the facts built once for a goal. Each
+normal form is reached by computation (one reflective lemma and
+`vm_compute`), read back, and rewritten in one step.
 
-    ⟪ y ~ B; x ~ A | σ ▹ Γ ⟫        innermost first, as context forms are
+**Unordered contexts** (`Core/CtxNorm.v`). Maps are pushed into the
+entries first (`cmap_cons`, `ctx_subst_cons`, `cmap_empty`,
+`ctx_subst_empty`), fused at an atom (`cmap_cmap`, `ctx_subst_comp`) and
+dropped when they are the identity (`cmap_id`, and `ctx_subst_id` after
+the pass), with the proof built from those lemmas. What is left is a base
+(an atom or `∅`) with entries. Entries on labels decided distinct
+commute (`ctx_cons_comm`), so the normal form keeps the entries sorted
+by the order the facts give their labels, the greatest outermost; this
+works for concrete labels and for label variables the context orders
+(`label_lt x y`). Entries on one label keep their order, and an entry
+whose label is not decided against its neighbour stays where it is.
 
-with `σ` an adjustment in its normal form (`docs/hnorm.md`), and the
-entries the values at the variables `σ`'s image leaves free. For an
-unordered context the entries are a set (`names` lists them in a fixed
-order); for a telescope they are in the telescope's order, each value in
-the scope of the entries outside it, and `σ ▹ Γ` is outside them all. The
-rules:
+- `cnorm_sound`: the normal form is the same context.
+- `cnorm_complete`: for two context expressions all of whose labels are
+  decided, if they are equal for every type of values and every value of
+  their atoms, their normal forms are the same. The free model has
+  values `nat + N`: entry `k` has `inl k`, and atom `n` is a context with
+  one entry `inr n` at a label fresh for the goal.
 
-- `Γ & x ~ A` is `⟪ x ~ A | ⟦ \ x as _ ⟧ ▹ Γ ⟫`;
-- transport composes, `σ ▹ (τ ▹ Γ) = (τ ⨾ σ) ▹ Γ`, and moves each entry to
-  its image under `σ` (or drops it, when `σ` substitutes it), its value
-  under `σ`;
-- maps of values fuse and go through entries and transports.
+**Look-ups in unordered contexts.** A variable is put in normal form, a
+run of shifts `vshift_free y` on `x^i` or on a variable atom, a shift by
+a label decided against `x` going into the index. The look-up removes an
+entry on `y` for each shift by `y` (one is found past entries decided
+distinct), then follows `x^i` down the entries: to the value, to nothing
+(at `∅`), or stuck at an undecided label or at the base, as a look-up in
+what is left. `names` makes the look-ups of the goal; a look-up
+`has Γ v A` that is the goal becomes `B = A`, `False`, or a `has` in
+less, and `names in H` does the same to a hypothesis (`B = A`, the goal
+closed, or a `has` in less).
 
-The transport laws need `σ` to be injective on the context's variables
-(no two entries meet); every adjustment in the examples is (weakening,
-renaming, opening, closing, lifting, singleton substitution).
-Contraction, which is not, is stated through the relation instead
-(decision 7).
+- `clook_sound`.
+- `clook_complete`: for variables `x^i` and decided labels, two
+  look-ups are equal for every value of the atoms exactly when their
+  results are the same. The free model gives each atom a value at every
+  label of the goal and every index below a bound, which records the
+  atom, the label and the index.
+
+**Look-ups in telescopes** (`Core/TeleNorm.v`, which installs itself in
+`names` when loaded, as `Core/UsageNorm.v` does). A telescope has no
+exchange, so it is its own normal form. A look-up, `tval Γ x i` or
+`thas Γ v A`, follows the variable from the outermost entry inwards:
+past an entry on a label decided distinct (`tval_other`), into the index
+for one on its own label (`tval_there`), and past the entry that a
+shift by its label skips, each step weakening the result past the entry;
+it ends at the value (`tval_here`), at nothing, or stuck. So
+`thas (tcons (tcons Γ x A) y B) (fvar x 0) C` becomes
+`subst ⟦ \ y as _ ⟧ (subst ⟦ \ x as _ ⟧ A) = C`, which the pass then
+normalises; stuck, the goal is `option_map (subst ⟦ \ y as _ ⟧) (…) = Some C`.
+
+- `tlook_sound`.
+- `tlook_progress`: for `x^i` and decided labels, the look-up is stuck
+  only at a telescope atom, so no law of telescopes applies to what is
+  left. This is weaker than the completeness of the others: the values
+  are terms of the user's syntax, whose free model the library does not
+  have.
 
 ## The relation
 
@@ -245,7 +270,6 @@ The library proves, for any `P` (`Core/Context.v`):
 | `crel_under`: `σ ∷ Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ ∷ Γ & x ~ A ⇒[P] Δ & y ~ A` | `P (Δ & y ~ A) (var y) A`, and `P` stable under weakening (`wk_stable`: `P Δ t A → P (Δ & y ~ B) (t [⟦ \ y as _ ⟧]) A`) |
 | `crel_weaken`: `σ ∷ Γ ⇒[P] Δ → ⟦ \| R \ y as _ \| R[σ] ⟧ ∷ Γ ⇒[P] Δ & y ~ B` | stable under weakening |
 | `crel_single`: `P Γ u A → ⟦ x := u ⟧ ∷ Γ & x ~ A ⇒[P] Γ` | the variable case |
-| `incl_ctrans`: for `σ` renaming `Γ`'s entries injectively, `σ ▹ Γ ⊆ Δ ↔ σ ∷ Γ ⇒[ren] Δ` | — |
 | composition | `P` stable under the relation (the substitution lemma itself): not in the library |
 
 with `ren_id`, `ren_under`, `ren_weaken` the renaming instances.
@@ -258,11 +282,8 @@ above.
 Telescopes read values the same way: `tval Γ x i` is the entry's value
 as a term of the whole telescope, its payload substituted through the
 syntax's laws (`tval_here`: `tval (Γ & x ~ A) x 0 = Some (A [⟦ \ x as _ ⟧])`,
-`tval_there`, `tval_other`, `tval_ttrans`). The side conditions of
-transport (`σ` renames `x⁽ⁱ⁾` to `y⁽ʲ⁾`, injectivity) are still stated on
-where `σ` sends a variable (`apply_var σ v = Rename w`), since transport
-drops entries `σ` substitutes by a term even when the term is a
-variable; `names` evaluates them.
+`tval_there`, `tval_other`, `tval_empty`), which `names` makes
+([above](#constructors-and-their-normal-forms)).
 
 **Reducing relation goals.** `names` splits `σ ∷ Γ ⇒[P] Δ` when `Γ` is
 built by `&` (`crel_cons_intro`): one goal per entry,
@@ -277,15 +298,16 @@ the identity, becomes the variable case (`crel_id`). So
 The lemmas above stay lemmas (`crel_under` in the LAM cases); `names`
 does not apply them, since they leave the user's side conditions.
 
-**Context expressions.** Before its pass, `names` pushes a values'
-substitution through the entries (`ctx_subst_cons`, `ctx_subst_empty`)
-and fuses two at an atom (`ctx_subst_comp`), so that one is left at each
-context atom with its adjustment normalised by the pass; after it, an
-identity there goes (`ctx_subst_id`). An equation between contexts built
-from `∅`, `&` and `{{ }}` over the same atoms is then one between the same
-forms (`same_form`). It looks for `{{ }}` where contexts are (an
-argument of a proposition, along its `&`s, under connectives and
-quantifiers), not inside terms, which would mean traversing every term.
+**Context expressions.** Before its pass, `names` puts the contexts
+and look-ups of the goal in normal form
+([above](#constructors-and-their-normal-forms)), so that one values'
+substitution is left at each context atom with its adjustment
+normalised by the pass; after it, an identity there goes
+(`ctx_subst_id`). An equation between contexts equal in general is then
+one between the same forms (`same_form`). It looks for contexts where
+they are (an argument of a proposition, along its `&`s, under
+connectives and quantifiers), not inside terms, which would mean
+traversing every term.
 
 **Maps of a substitution's payloads.** A relation goal under a type
 binder maps a term substitution's payloads by a type substitution,
@@ -525,8 +547,8 @@ one-element semiring.
 
 **Vectors.** `use := vmap R` (default `0`, so finite support, keyed
 by labels only, like contexts), with `0`, `u + w`, `r · u`, `δ v`,
-`u & x ~ q`, the pointwise `≤`, and transport along a renaming
-`σ ▹ u`, which adds the usages of variables sent to the same place.
+`u & x ~ q`, the pointwise `≤`, and the image of a vector along a
+renaming, which adds the usages of variables sent to the same place.
 Every vector over `Γ & x` is `u & x ~ q` for exactly one `u` and `q`
 (`q` is its value at `x`, `u` the rest unshifted), which is how vectors
 are taken apart.
@@ -562,7 +584,7 @@ proofs of relatedness are built and taken apart by those statements:
 | map | `Ψ u w` | theirs |
 |---|---|---|
 | `lid` | `w ≤ u` | `I` |
-| `lren σ` (`σ` a renaming) | `w ≤ σ ▹ u` | `I_{f×id}`, Lemma 6.5 |
+| `lren σ` (`σ` a renaming) | `w ≤` the image of `u` along `σ` | `I_{f×id}`, Lemma 6.5 |
 | `Ψ ⨾ Φ` | `∃ v, Ψ u v ∧ Φ v w` | `ΨΦ` |
 | `lunder x y Ψ` | on `u & x ~ q` and `w & y ~ q'`: `Ψ u w ∧ q' ≤ q` | `(Ψ 0; 0 I)`, Lemma 6.11 |
 | `lsingle x p` | on `u & x ~ q`: `w ≤ u + q · p` | `(I; P)`, Corollary 6.10 |
@@ -664,7 +686,7 @@ kit (`uren`), and `env_id`, `env_under`, `env_weaken` (with
 
 Differences from the proposal above:
 
-- **No transport of vectors** (`σ ▹ u`) and no `lren σ`: a renaming's
+- **No image of vectors along a renaming** and no `lren σ`: a renaming's
   environment carries any linear map, and the ones the lemmas build
   (`lid`, `lunder`, `lcomp … (lwk y)`) are enough for weakening and
   renaming under binders. Contraction would need `lren`.
@@ -693,17 +715,16 @@ nothing above prevents it.
 ## Plan
 
 1. `Core/VMap.v`: the unordered structure, canonicity, extensionality,
-   look-up, extension, transport (injective case), maps; unordered
-   contexts and usage vectors on it. `Core/Tele.v`: telescopes, entries
-   as payloads, delayed weakenings by count snapshots, look-up,
-   extension, transport (injective case). *Done.*
+   look-up, extension, maps; unordered contexts and usage vectors on it.
+   `Core/Tele.v`: telescopes, entries as payloads, delayed weakenings by
+   count snapshots, look-up, extension. *Done.*
 2. `All` (unordered, at `Prop`) as the primitive; the relation, `⊆` and
    their lemmas from it (`Core/Context.v`, rewritten); `names` on
    relation goals; STLC on the new contexts. *Done.*
-3. `names`: normal forms of context expressions (the display
-   `⟪ … | σ ▹ Γ ⟫`, look-ups in them). *Done for `{{ }}` and maps of
-   payloads* ([above](#the-relation)); transport `σ ▹ Γ` is not (its
-   laws carry injectivity side conditions, and no example uses it).
+3. `names`: normal forms of context expressions and look-ups, with
+   exchange, `names in H`, and completeness. *Done*
+   ([normal forms](#constructors-and-their-normal-forms)). Transport
+   of a context is not in the library.
 4. System F typing (`{{ ρ }}` on term contexts), and a small dependent
    calculus on telescopes. *Done* (`Examples/SystemFTyping.v`,
    [System F](#system-f-term-contexts); `Core/TeleRel.v`,
@@ -716,6 +737,14 @@ nothing above prevents it.
    lemma, and the same proof over the trivial semiring as the check that
    nothing is lost for STLC. *Done* ([what is done](#what-is-done)); the
    example is over any `R`.
+6. Relation goals with kits: `names` moving a relation under a binder
+   and the like, with completeness with respect to the initial model.
+7. A renaming type (injective renamings: identity, weakening, opening,
+   closing, `x \ y`, lift, composition), with its own support in
+   `names`, conversion to an adjustment, and application through `Subst`
+   and `SubstOn`.
+8. The POPLmark challenge (System F<: with records and patterns) as a
+   larger test of contexts and `names`.
 
 ## Decisions
 
@@ -731,21 +760,17 @@ nothing above prevents it.
    not contexts; they would be adjustments to closed terms, possibly
    later.
 6. Gaps in domains are allowed: a context is a finite map with `option`
-   entries, so `⟦ \ x ⟧ ▹ Γ` (nothing at `x⁰`) is a context, transport is
-   total, and the normal form's tail `σ ▹ Γ` is itself a context.
+   entries.
 7. Contraction is stated only through the relation (`⟦ x¹ := x⁰ ⟧ :
-   Γ & x ~ A & x ~ A ⇒[ren] Γ & x ~ A`). Transport is used only along
-   adjustments injective on the context's entries (weakening, renaming,
-   opening, closing, lifting, singleton substitution), and its laws
-   carry that side condition; there is no collision rule for contexts.
+   Γ & x ~ A & x ~ A ⇒[ren] Γ & x ~ A`). There is no transport of a
+   context along an adjustment; renamings of contexts will have their
+   own type.
+8. The context normaliser is separate from the adjustment one, which is
+   much more complicated than contexts need; they share the decision of
+   labels (`Core/LabelDec.v`).
 
 ## Questions
 
-- Transport `σ ▹ Γ` in `names`'s normal forms (step 3's rest): its laws
-  need injectivity side conditions; should `names` discharge them, or
-  leave them as goals?
-- `names` on usage vectors: the reflective normal form above, or the
-  vector lemmas left to users?
-
-Next: the POPLmark challenge (System F<: with records and patterns) as a
-larger test of contexts and `names`.
+- Substituting into the middle of a telescope (`Γ & x ~ A & Θ` to
+  `Γ & Θ [⟦ x := u ⟧]`): to be decided with POPLmark, which is where it
+  would first be needed.
