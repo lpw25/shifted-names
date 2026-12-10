@@ -39,3 +39,6 @@ Makefile.rocq.conf
 # Python
 __pycache__/
 proto/comprehension/coq/
+
+# agent worktrees
+.claude/worktrees/
