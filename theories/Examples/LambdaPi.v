@@ -65,11 +65,15 @@ where "Γ ⊢ t ~ A" := (types Γ t A).
 Lemma conv {Γ t A} t' A' : Γ ⊢ t ~ A -> t = t' -> A = A' -> Γ ⊢ t' ~ A'.
 Proof. intros H <- <-; exact H. Qed.
 
-Theorem renaming {Γ t A} :
-  Γ ⊢ t ~ A -> forall (σ : sub 0 0) Δ, trel tren σ Γ Δ -> Δ ⊢ subst σ t ~ subst σ A.
+(** Typing is kept along a [P]-substitution for any judgement [P] with a
+    kit whose terms are typed; renaming and the substitution lemma are
+    this proof at [tren] and at typing, renaming first (it gives
+    weakening, so typing is a kit). *)
+Theorem typing_along P {K : TKit P} : (forall Δ t A, P Δ t A -> Δ ⊢ t ~ A) -> tstable_along types P types.
 Proof.
-  induction 1 as [Γ v A Hv|Γ|Γ A B _ IHA _ IH|Γ A b B _ IHA _ IH|Γ t u A B _ IHt _ IHu]; intros σ Δ Hσ.
-  - destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; constructor; exact Hw.
+  intros HP Γ t A H.
+  induction H as [Γ v A Hv|Γ|Γ A B _ IHA _ IH|Γ A b B _ IHA _ IH|Γ t u A B _ IHt _ IHu]; intros σ Δ Hσ.
+  - exact (HP _ _ _ (Hσ v A Hv)).
   - cbn; constructor.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
     refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); cbn; names; same_form.
@@ -78,30 +82,24 @@ Proof.
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
     refine (conv _ _ (APP _ _ _ _ _ Ht (IHu _ _ Hσ)) _ _); cbn; names; same_form.
 Qed.
+
+Theorem renaming {Γ t A} :
+  Γ ⊢ t ~ A -> forall (σ : sub 0 0) Δ, trel tren σ Γ Δ -> Δ ⊢ subst σ t ~ subst σ A.
+Proof. apply typing_along; [exact _|intros D t' B [w [-> Hw] ]; constructor; exact Hw]. Qed.
 
 Corollary weakening {Γ t A} y B : Γ ⊢ t ~ A -> tcons Γ y B ⊢ subst ⟦ \ y as _ ⟧ t ~ subst ⟦ \ y as _ ⟧ A.
 Proof.
   intros H; refine (conv _ _ (renaming H ⟦ \ y as _ ⟧ (tcons Γ y B) _) _ _); names; same_form.
 Qed.
 
-Lemma types_wk : twk_stable types.
-Proof. intros Δ t A y B H; exact (weakening y B H). Qed.
-
-#[local] Instance types_kit : TKit types := {| tkit_var := VAR; tkit_wk := types_wk |}.
+#[local] Instance types_kit : TKit types := tkit_of_ren types VAR (@renaming).
 
 Theorem substitution {Γ t A} :
   Γ ⊢ t ~ A -> forall (σ : sub 0 0) Δ, trel types σ Γ Δ -> Δ ⊢ subst σ t ~ subst σ A.
-Proof.
-  induction 1 as [Γ v A Hv|Γ|Γ A B _ IHA _ IH|Γ A b B _ IHA _ IH|Γ t u A B _ IHt _ IHu]; intros σ Δ Hσ.
-  - exact (Hσ v A Hv).
-  - cbn; constructor.
-  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); cbn; names; same_form.
-  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); names; same_form.
-  - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
-    refine (conv _ _ (APP _ _ _ _ _ Ht (IHu _ _ Hσ)) _ _); cbn; names; same_form.
-Qed.
+Proof. apply typing_along; [exact _|exact (fun _ _ _ H => H)]. Qed.
+
+Corollary substitution_comp σ τ Γ Δ Θ : trel types σ Γ Δ -> trel types τ Δ Θ -> trel types (compose τ σ) Γ Θ.
+Proof. apply trel_comp; exact @substitution. Qed.
 
 Corollary instantiate {Γ t B} x u A :
   tcons Γ x A ⊢ t ~ B -> Γ ⊢ u ~ A -> Γ ⊢ subst ⟦ x := u ⟧ t ~ subst ⟦ x := u ⟧ B.

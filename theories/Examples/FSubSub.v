@@ -17,7 +17,7 @@
 
     The metatheory: subtyping is kept along a substitution related to
     the telescopes by any relation with a kit whose images are below
-    what the entries' bounds are below ([sub_rel]); renaming (so
+    what the entries' bounds are below ([sub_along]); renaming (so
     weakening), narrowing and substitution are instances.  Transitivity
     and narrowing are proved together, by induction on the middle type,
     the property carried being transitivity through every renaming of
@@ -163,16 +163,14 @@ Qed.
 
 (** ** Subtyping along a relation *)
 
-(** Subtyping is kept by a substitution [σ] related to the contexts by a
-    relation [P] with a kit, provided an entry's image is below whatever
-    the entry's bound is below.  Renaming, narrowing and substitution are
-    instances. *)
-Section Rel.
-Context (P : tctx -> ty 0 -> ty 0 -> Prop) {HK : TKit P}.
-Hypothesis HP : forall Δ t B T, P Δ t B -> Δ ⊢ B <: T -> Δ ⊢ t <: T.
-
-Theorem sub_rel {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel P σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
+(** Subtyping is kept along a [P]-substitution for any judgement [P]
+    with a kit whose terms satisfy subtyping's variable rule: an entry's
+    image is below whatever the entry's bound is below.  Renaming,
+    narrowing and substitution are this proof at three judgements. *)
+Theorem sub_along (P : tctx -> ty 0 -> ty 0 -> Prop) {HK : TKit P} :
+  (forall Δ t B T, P Δ t B -> Δ ⊢ B <: T -> Δ ⊢ t <: T) -> tstable_along subty P subty.
 Proof.
+  intros HP; red.
   induction 1 as [Δ S|Δ S|Δ v U T Hv _ IH|Δ S1 S2 T1 T2 _ IH1 _ IH2|Δ S1 S2 T1 T2 _ IH1 _ IH2|Δ S Hs
                  |Δ S l U R V Hl HV IHV HR IHR]; intros σ Δ' Hσ.
   - cbn; apply SA_Top.
@@ -189,12 +187,10 @@ Proof.
     rewrite rlook_rdrop_same in Hl; discriminate.
 Qed.
 
-End Rel.
-
 (** ** Renaming *)
 
 Theorem sub_rename {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel tren σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
-Proof. apply sub_rel; [exact _|intros D t B T0 [w [-> Hw] ] HB; exact (SA_Trans_TVar _ _ _ _ Hw HB)]. Qed.
+Proof. apply sub_along; [exact _|intros D t B T0 [w [-> Hw] ] HB; exact (SA_Trans_TVar _ _ _ _ Hw HB)]. Qed.
 
 Corollary sub_weaken {Δ S T} y B : Δ ⊢ S <: T -> tcons Δ y B ⊢ subst ⟦ \ y as _ ⟧ S <: subst ⟦ \ y as _ ⟧ T.
 Proof. intros H; apply (sub_rename H); names. Qed.
@@ -251,7 +247,7 @@ Proof. intros H; left; exists v; split; [reflexivity|exact H]. Qed.
 
 Theorem sub_narrow {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel nrel σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
 Proof.
-  apply sub_rel; [exact _|intros D t B T0 [ [w [-> Hw] ]|[Hs [w [P [-> [Hw HP] ] ] ] ] ] HB].
+  apply sub_along; [exact _|intros D t B T0 [ [w [-> Hw] ]|[Hs [w [P [-> [Hw HP] ] ] ] ] ] HB].
   - exact (SA_Trans_TVar _ _ _ _ Hw HB).
   - exact (SA_Trans_TVar _ _ _ _ Hw (trans_ren_at _ Hs _ _ _ HP HB)).
 Qed.
@@ -389,7 +385,7 @@ Proof. intros H; exact (SA_Trans_TVar _ _ _ _ H (SA_Refl _ _)). Qed.
 #[export] Instance subk_kit : TKit subk := {| tkit_var := subk_var; tkit_wk := subk_wk |}.
 
 Theorem sub_subst {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel subk σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
-Proof. apply sub_rel; [exact _|intros D t B T0 H HB; exact (sub_trans H HB)]. Qed.
+Proof. apply sub_along; [exact _|intros D t B T0 H HB; exact (sub_trans H HB)]. Qed.
 
 (** Instantiating the last entry [x] with a type [C] below its bound. *)
 Corollary sub_instantiate {Δ x Q S T} C : tcons Δ x Q ⊢ S <: T -> Δ ⊢ C <: Q ->

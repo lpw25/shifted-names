@@ -412,6 +412,34 @@ Lemma crel_lift_kit P {K : Kit (Sb := Sb) P} σ Γ Δ x y (A B : V) :
   B = A -> crel P σ Γ Δ -> crel P ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y B).
 Proof. intros ->; apply crel_under; [apply kit_var, has_here|apply kit_wk]. Qed.
 
+(** *** Along substitutions
+
+    [stable_along J P J']: a judgement [J], substituted along a
+    [P]-substitution, holds in [J'].  With [J' = J] it is the renaming
+    lemma for [J] when [P] is [ren], and the substitution lemma when
+    [P] is [J]'s own typing.  A judgement's kit asks only for the
+    variable rule and weakening, so the renaming lemma, which needs no
+    kit but [ren]'s, gives it ([kit_of_ren]); the substitution lemma
+    comes after, and composition after that ([crel_comp]). *)
+Definition stable_along (J : ctx V -> T 0 -> V -> Prop) (P : ctx V -> T 0 -> V -> Prop) (J' : ctx V -> T 0 -> V -> Prop) : Prop :=
+  forall Γ t A, J Γ t A -> forall σ Δ, crel P σ Γ Δ -> J' Δ (subst σ t) A.
+
+(** The renaming lemma, with the variable rule, is a kit. *)
+Lemma kit_of_ren P : (forall Δ v A, has Δ v A -> P Δ (tv 0 v) A) -> stable_along P ren P -> Kit (Sb := Sb) P.
+Proof.
+  intros Hv Hr; split; [exact Hv|intros Δ t A y B H; apply (Hr _ _ _ H)].
+  intros v C Hc; apply ren_wk; exists v; split; [reflexivity|exact Hc].
+Qed.
+
+(** A variable's judgement along any substitution is that substitution's. *)
+Lemma ren_along P : stable_along ren P P.
+Proof. intros Γ t A [w [-> Hw]] σ Δ H; apply H, Hw. Qed.
+
+(** Composition: [σ] then [τ], given [P]'s judgements along [Q]-substitutions. *)
+Theorem crel_comp P Q R σ τ Γ Δ Θ :
+  stable_along P Q R -> crel P σ Γ Δ -> crel Q τ Δ Θ -> crel R (compose τ σ) Γ Θ.
+Proof. intros Hs H1 H2 v A Hv; rewrite <- (sl_comp _ _ _ L); exact (Hs _ _ _ (H1 v A Hv) τ Θ H2). Qed.
+
 End Kits.
 
 Notation "σ ∷ Γ ⇒[ P ] Δ" := (crel P σ Γ Δ)

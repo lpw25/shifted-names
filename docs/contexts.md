@@ -261,27 +261,89 @@ therefore read `subst σ (tvar v)`, `names` leaves its
 results as `subst`, and rewriting with hypotheses from the relation
 matches the user's own terms.
 
-Two judgements cover the uses:
+### Relations as substitutions
 
-- renaming (`ren`): `P Δ t A := ∃ w, t = var w ∧ Δ ∋ w ~ A`;
-- the user's typing itself: `P := types`, `σ ∷ Γ ⇒[types] Δ`.
+**What `P` is.** `P Δ t A` is a judgement on a term `t` over the
+context `Δ` at a value `A`: a family of sets of terms, `P(Δ, A)`, one
+for each context and value. A context entry `x ~ A` binds a variable
+standing for a `P`-term at `A`; `σ ∷ Γ ⇒[P] Δ` says that `σ` sends each
+variable of `Γ` to a `P`-term over `Δ` at the entry's value. In the
+terms of a category with families, or of Kaposi and Xie's
+second-order generalised algebraic theories (SOGATs), `P` is the sort
+of terms that the entries bind variables of, and `σ ∷ Γ ⇒[P] Δ` is a
+context morphism `Δ → Γ`, a substitution whose components are `P`'s
+terms. In a SOGAT `P` is intrinsic (`Tm Γ A`); here it is any
+judgement on a raw syntax, and the adjustment `σ` is the data, the
+relation its typing. The instances in the examples:
 
-The library proves, for any `P` (`Core/Context.v`):
+| `P Δ t A` | a `P`-substitution is | file |
+|---|---|---|
+| `ren`: `t` is a variable of `Δ` at `A` | a renaming | library |
+| typing, `Δ ⊢ t ~ A` | a typed substitution | STLC, LambdaPi |
+| well-formedness, `wf Δ t` (`A : unit`) | a type substitution | SystemFTyping |
+| a renaming, or `t` a variable whose bound is below `A` (`nrel`) | a narrowing | FSubSub |
+| subtyping, `Δ ⊢ t <: A` | a substitution of types within their bounds | FSubSub |
 
-| lemma | needs of `P` |
-|---|---|
-| `crel_id`: `⟦⟧ ∷ Γ ⇒[P] Γ` | `P Γ (var v) A` when `Γ ∋ v ~ A` |
-| `crel_under`: `σ ∷ Γ ⇒[P] Δ → ⟦ x \| R \ y \| R[σ] ⟧ ∷ Γ & x ~ A ⇒[P] Δ & y ~ A` | `P (Δ & y ~ A) (var y) A`, and `P` stable under weakening (`wk_stable`: `P Δ t A → P (Δ & y ~ B) (subst ⟦ \ y as _ ⟧ t) A`) |
-| `crel_weaken`: `σ ∷ Γ ⇒[P] Δ → ⟦ \| R \ y as _ \| R[σ] ⟧ ∷ Γ ⇒[P] Δ & y ~ B` | stable under weakening |
-| `crel_single`: `P Γ u A → ⟦ x := u ⟧ ∷ Γ & x ~ A ⇒[P] Γ` | the variable case |
-| composition | `P` stable under the relation (the substitution lemma itself): not in the library |
+**The operations.** The library has, for every `P`, the operations of a
+substitution in a category with families, with what each needs of `P`:
 
-with `ren_id`, `ren_under`, `ren_weaken` the renaming instances.
-"Stable under weakening" for the renaming judgement is generic
-(`ren_wk`); for typing it is the user's weakening lemma, proved first
-with the renaming judgement (STLC's `types_wk` is `weakening1`). That is
-the usual two-step metatheory, and the library's part of it is the table
-above.
+| operation | lemma | needs of `P` |
+|---|---|---|
+| empty `ε : Δ → ∅` | `crel_empty` | nothing |
+| pairing `⟨σ, t⟩`, and its inverse (`Δ → Γ & x ~ A` is a `σ : Δ → Γ` and a `P`-term at `A`) | `crel_cons_iff`, `crel_cons_intro` | nothing |
+| identity | `crel_id_kit` (`crel_id`) | the variable rule |
+| weakening `p` | `crel_wk_kit` (`crel_weaken`) | weakening |
+| lifting `σ⁺` under a binder, `x` to `y` | `crel_lift_kit` (`crel_under`) | the variable rule and weakening |
+| a single substitution `⟨id, u⟩` | `crel_single` | the variable rule, and `P Γ u A` |
+| composition `σ ⨾ τ` | `crel_comp` | `P`'s terms along `Q`-substitutions (`stable_along P Q R`) |
+| along a map of the values | `crel_cmap` | `P`'s terms mapped are `Q`'s |
+
+The variable rule and weakening are the kit, `Kit P`: what Allais et
+al. call `VarLike` and Fiore and Szamozvancev a pointed
+□-coalgebra (their laws hold trivially for a `Prop`-valued `P`). The
+identity, weakening, lifting and single substitutions are what Kaposi
+and Xie's single-substitution calculus has; pairing and composition
+are the parallel calculus' rest.
+
+**Stable along substitutions.** `stable_along J P J'` says that a
+judgement `J`, substituted along a `P`-substitution, holds in `J'`:
+
+    stable_along J P J'  :=  ∀ Γ t A, J Γ t A → ∀ σ Δ, σ ∷ Γ ⇒[P] Δ → J' Δ (subst σ t) A
+
+With `J' = J` it is `J`'s renaming lemma when `P` is `ren`, and its
+substitution lemma when `P` is `J`'s typing. The kit does *not* ask
+that `P` be stable along `P`-substitutions: for typing that is the
+substitution lemma itself, which is what the kit is for. None of the
+frameworks above assumes it either: each asks for variables and
+renaming, and closure under substitution is a theorem. The order is:
+
+1. `ren` is a kit (`ren_kit`), with no lemma about the judgement.
+2. One proof by induction on the judgement, for any `P` with a kit
+   whose terms satisfy the judgement's variable rule (STLC's
+   `typing_along`, FSubSub's `sub_along`, SystemFTyping's `wf_along`):
+
+       typing_along P {Kit P} : (∀ Δ t A, P Δ t A → Δ ⊢ t ~ A) → stable_along types P types
+
+   Its variable case is the premise; under a binder the relation goal
+   is `σ⁺ ∷ Γ & x ~ A ⇒[P] Δ & x ~ A`, which `names` closes by lifting
+   with `P`'s kit; every other case only passes `σ` on. (This is Allais
+   et al.'s generic traversal, and Bocquet, Kaposi and Sattler's
+   `var•`.)
+3. At `ren`, its variable case is the variable rule: the renaming
+   lemma. That gives weakening, so typing is a kit (`kit_of_ren`).
+4. At typing, its variable case is trivial: the substitution lemma.
+5. Typed substitutions compose (`crel_comp` with the substitution
+   lemma; STLC's `substitution_comp`), and a renaming followed by any
+   `P`-substitution is one (`ren_along`).
+
+So asking for stability would be circular, and leaving it out costs
+nothing: renaming and substitution are one proof. FSubSub gets
+renaming, narrowing and substitution from `sub_along` at three
+judgements. The term judgements of System F and F<: keep two proofs,
+as their judgement changes with the type context under a type binder
+(`crel_tsub`'s premise is a renaming of the type context for one,
+type weakening for the other); one proof would need `P` to be a family
+over type contexts with that transport.
 
 Telescopes read values the same way: `tval Γ x i` is the entry's value
 as a term of the whole telescope, its payload substituted through the
@@ -296,6 +358,9 @@ once, as an instance: `Kit P` (`Core/Context.v`) is the variable rule
 telescopes; the renaming judgements' kits (`ren_kit`, `tren_kit`) are
 the library's. `names` then closes a relation goal `σ ∷ Γ ⇒[P] Δ`:
 
+- with `σ` lifted past binders that both contexts extend, by lifting
+  (`crel_lift_kit`, all the binders in one step), leaving the
+  relation below them;
 - by a hypothesis `τ ∷ Γ ⇒[P] Δ₀` with `Δ` extending `Δ₀` by entries on
   `y₁ … yₙ` and `σ = τ ⨾ ⟦ \ y₁ ⟧ ⨾ … ⨾ ⟦ \ yₙ ⟧` (an equation `names`
   shows, or sees at once when its pass has left `σ` in that form), or by
@@ -384,8 +449,9 @@ adjustments and contexts. Its corollaries are weakening
 by a type variable, instantiation (`Δ & x ~ tt ;; ctx_subst ⟦ \ x as _ ⟧ Γ ⊢ t ~ B`
 and `wf Δ A` give `Δ ;; Γ ⊢ tsubst ⟦ x := A ⟧ t ~ subst ⟦ x := A ⟧ B`, with
 `names` splitting the relation goal), one name sufficing for `TLAM`,
-and preservation of types by the type β-rule. `wf` has the same two
-steps as STLC's typing (renaming, then substitution).
+and preservation of types by the type β-rule. `wf` is kept along
+substitutions by one proof, `wf_along`, at `ren` and then at `wfk`, as
+STLC's typing is.
 
 Term renaming and substitution follow, for the judgement at fixed type
 variables (`typesk Δ`). Under a type binder the relation is carried
@@ -411,7 +477,7 @@ with `thas Γ v A` the look-up (`tval`: the entry's payload, its delayed
 weakening applied, as a term of the whole telescope), and the same
 lemmas as for unordered contexts: `trel_id`, `trel_weaken`, `trel_under`
 (the binder's value substituted, `Γ & x ~ A` to `Δ & y ~ subst σ A`),
-`trel_single`, and the renaming instances (`tren`). Their proofs take an
+`trel_single`, `trel_lift_kit`, `trel_comp`, and the renaming instances (`tren`). Their proofs take an
 entry apart (`thas_cons_cases`: the new entry, its value weakened past
 itself, or an older one weakened past it) and need one adjustment
 equation each, which `names` shows.
@@ -420,7 +486,8 @@ equation each, which `names` shows.
 opening binders as STLC does (`tcons Γ x A ⊢ subst ⟦ · \ x ⟧ B ~ star`), and
 `APP` substituting the argument into the codomain. Renaming, weakening,
 the substitution lemma, instantiation and the β-rule are the STLC proofs
-with `trel` (the typing judgement's kit a `TKit` instance), every
+with `trel` (`typing_along` at `tren` and at typing, `tstable_along`,
+`tkit_of_ren`, `trel_comp`), every
 relation goal `names` and every equation `names; same_form`. Context well-formedness
 (`⊢ Γ`), which would need the ordered fold `AllT`, is not stated: the
 lemmas do not need it.
@@ -811,7 +878,7 @@ The metatheory is relations on contexts throughout:
 
 | Lemma | Relation |
 |---|---|
-| Subtyping is kept along a substitution | any `P` with a kit, whose images are below what the entry's bound is below (`sub_rel`) |
+| Subtyping is kept along a substitution | any `P` with a kit, whose images are below what the entry's bound is below (`sub_along`) |
 | Renaming of type variables | `tren` |
 | Narrowing | `nrel`: a variable with its bound, or a variable whose bound is below the entry's (one transitivity goes through) |
 | Substituting types | `subk`: an entry goes to a type below its bound |

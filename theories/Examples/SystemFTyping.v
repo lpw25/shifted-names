@@ -36,31 +36,32 @@ Definition wfk (Δ : ctx unit) (A : ty 0) (_ : unit) : Prop := wf Δ A.
 Lemma wconv {Δ} A {A'} : wf Δ A -> A = A' -> wf Δ A'.
 Proof. intros H <-; exact H. Qed.
 
-Theorem wf_ren {Δ A} : wf Δ A -> forall (ρ : tsub 0 0) Δ', ρ ∷ Δ ⇒[ren] Δ' -> wf Δ' (subst ρ A).
-Proof.
-  induction 1 as [Δ v Hv|Δ A B _ IHA _ IHB|Δ B _ IH]; intros ρ Δ' Hρ.
-  - destruct (Hρ v tt Hv) as [w [-> Hw] ]; constructor; exact Hw.
-  - cbn; constructor; [apply IHA|apply IHB]; exact Hρ.
-  - cbn; constructor; intros x.
-    refine (wconv _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _); names; same_form.
-Qed.
-
-Lemma wfk_wk : wk_stable wfk.
-Proof. intros Δ A [] y [] H; refine (wf_ren H ⟦ \ y as _ ⟧ (Δ & y ~ tt)%ctx _); names. Qed.
-
 Lemma wfk_var Δ (v : var 0) k : Δ ∋ v ~ k -> wfk Δ (tyvar v) k.
 Proof. destruct k; apply WVAR. Qed.
 
-#[local] Instance wfk_kit : Kit wfk := {| kit_var := wfk_var; kit_wk := wfk_wk |}.
-
-Theorem wf_subst {Δ A} : wf Δ A -> forall (ρ : tsub 0 0) Δ', ρ ∷ Δ ⇒[wfk] Δ' -> wf Δ' (subst ρ A).
+(** Well-formedness is kept along a [P]-substitution for any judgement
+    [P] with a kit whose terms are well formed: at [ren] (giving
+    weakening, so [wfk] is a kit), then at [wfk]. *)
+Theorem wf_along (P : ctx unit -> ty 0 -> unit -> Prop) {K : Kit P} :
+  (forall Δ A k, P Δ A k -> wfk Δ A k) -> stable_along wfk P wfk.
 Proof.
-  induction 1 as [Δ v Hv|Δ A B _ IHA _ IHB|Δ B _ IH]; intros ρ Δ' Hρ.
-  - exact (Hρ v tt Hv).
+  intros HP Δ0 A0 [] H; induction H as [Δ v Hv|Δ A B _ IHA _ IHB|Δ B _ IH]; intros ρ Δ' Hρ.
+  - exact (HP _ _ _ (Hρ v tt Hv)).
   - cbn; constructor; [apply IHA|apply IHB]; exact Hρ.
   - cbn; constructor; intros x.
     refine (wconv _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _); names; same_form.
 Qed.
+
+Lemma wfk_ren : stable_along wfk ren wfk.
+Proof. apply wf_along; [exact _|intros D B k [w [-> Hw] ]; apply wfk_var, Hw]. Qed.
+
+Theorem wf_ren {Δ A} : wf Δ A -> forall (ρ : tsub 0 0) Δ', ρ ∷ Δ ⇒[ren] Δ' -> wf Δ' (subst ρ A).
+Proof. exact (wfk_ren Δ A tt). Qed.
+
+#[local] Instance wfk_kit : Kit wfk := kit_of_ren wfk wfk_var wfk_ren.
+
+Theorem wf_subst {Δ A} : wf Δ A -> forall (ρ : tsub 0 0) Δ', ρ ∷ Δ ⇒[wfk] Δ' -> wf Δ' (subst ρ A).
+Proof. exact (wf_along wfk (fun _ _ _ H => H) Δ A tt). Qed.
 
 (** ** Typing *)
 

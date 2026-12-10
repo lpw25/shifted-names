@@ -178,4 +178,25 @@ Lemma trel_lift_kit P {K : TKit (Sb := Sb) P} σ Γ Δ x y A B :
   B = subst σ A -> trel P σ Γ Δ -> trel P ⟦ x | Γ \ y | Γ[σ] ⟧ (tcons Γ x A) (tcons Δ y B).
 Proof. intros ->; apply trel_under; [apply tkit_var, thas_here|apply tkit_wk]. Qed.
 
+(** *** Along substitutions: as for unordered contexts
+    ([Context.stable_along]), the value moved too. *)
+Definition tstable_along (J P J' : tele -> T 0 -> T 0 -> Prop) : Prop :=
+  forall Γ t A, J Γ t A -> forall σ Δ, trel P σ Γ Δ -> J' Δ (subst σ t) (subst σ A).
+
+Lemma tkit_of_ren P : (forall Δ v A, thas Δ v A -> P Δ (tv 0 v) A) -> tstable_along P tren P -> TKit (Sb := Sb) P.
+Proof.
+  intros Hv Hr; split; [exact Hv|intros Δ t A y B H; apply (Hr _ _ _ H)].
+  intros v C Hc; apply tren_wk; exists v; split; [reflexivity|exact Hc].
+Qed.
+
+Lemma tren_along P : tstable_along tren P P.
+Proof. intros Γ t A [w [-> Hw]] σ Δ H; apply H, Hw. Qed.
+
+Theorem trel_comp P Q R σ τ Γ Δ Θ :
+  tstable_along P Q R -> trel P σ Γ Δ -> trel Q τ Δ Θ -> trel R (compose τ σ) Γ Θ.
+Proof.
+  intros Hs H1 H2 v A Hv; rewrite <- !(sl_comp _ _ _ (@subst_law T tv Sb)).
+  exact (Hs _ _ _ (H1 v A Hv) τ Θ H2).
+Qed.
+
 End TKits.

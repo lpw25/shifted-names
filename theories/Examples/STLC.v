@@ -27,43 +27,44 @@ where "Γ ⊢ e ~ A" := (types Γ e A).
 Lemma conv {Γ} e {e' A} : Γ ⊢ e ~ A -> e = e' -> Γ ⊢ e' ~ A.
 Proof. intros H <-; exact H. Qed.
 
-(** ** Weakening, along any renaming of contexts *)
+(** ** Typing along substitutions
 
-Theorem weakening {Γ e A} :
-  Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, σ ∷ Γ ⇒[ren] Δ -> Δ ⊢ subst σ e ~ A.
+    Typing is kept along a [P]-substitution for any judgement [P] with a
+    kit whose terms are typed (typing's variable rule, for [P]'s
+    terms).  Renaming and the substitution lemma are this one proof at
+    two judgements, renaming first: it gives weakening, so typing is a
+    kit, and then the substitution lemma is this proof again. *)
+Theorem typing_along P {K : Kit P} : (forall Δ t A, P Δ t A -> Δ ⊢ t ~ A) -> stable_along types P types.
 Proof.
-  induction 1 as [Γ v A Hv|Γ k|Γ body A B _ IH|Γ f e A B _ IHf _ IHe]; intros σ Δ Hσ.
-  - destruct (Hσ v A Hv) as [w [-> Hw]]; constructor; exact Hw.
+  intros HP Γ e A H; induction H as [Γ v A Hv|Γ k|Γ body A B _ IH|Γ f e A B _ IHf _ IHe]; intros σ Δ Hσ.
+  - apply HP, Hσ, Hv.
   - constructor.
   - cbn; constructor; intros x.
     refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; same_form.
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
 Qed.
+
+Theorem weakening {Γ e A} :
+  Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, σ ∷ Γ ⇒[ren] Δ -> Δ ⊢ subst σ e ~ A.
+Proof. apply typing_along; [exact _|intros D t B [w [-> Hw]]; constructor; exact Hw]. Qed.
 
 Corollary weakening1 {Γ e A} x B : Γ ⊢ e ~ A -> Γ & x ~ B ⊢ subst ⟦ \ x as _ ⟧ e ~ A.
 Proof.
   intros H; refine (conv _ (weakening H ⟦ \ x as _ ⟧ (Γ & x ~ B) _) _); names; same_form.
 Qed.
 
-(** ** The substitution lemma *)
-
-Lemma types_wk : wk_stable types.
-Proof. intros Δ t A y B H; exact (weakening1 y B H). Qed.
-
 (** The judgement's kit: [names] then closes relation goals that follow
     from the hypotheses by the variable rule and weakening. *)
-#[local] Instance types_kit : Kit types := {| kit_var := VAR; kit_wk := types_wk |}.
+#[local] Instance types_kit : Kit types := kit_of_ren types VAR (@weakening).
 
 Theorem substitution {Γ e A} :
   Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, σ ∷ Γ ⇒[types] Δ -> Δ ⊢ subst σ e ~ A.
-Proof.
-  induction 1 as [Γ v A Hv|Γ k|Γ body A B _ IH|Γ f e A B _ IHf _ IHe]; intros σ Δ Hσ.
-  - apply Hσ, Hv.
-  - constructor.
-  - cbn; constructor; intros x.
-    refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; same_form.
-  - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
-Qed.
+Proof. apply typing_along; [exact _|exact (fun _ _ _ H => H)]. Qed.
+
+(** Typed substitutions compose. *)
+Corollary substitution_comp σ τ Γ Δ Θ :
+  σ ∷ Γ ⇒[types] Δ -> τ ∷ Δ ⇒[types] Θ -> compose τ σ ∷ Γ ⇒[types] Θ.
+Proof. apply crel_comp; exact @substitution. Qed.
 
 (** ** Corollaries *)
 
