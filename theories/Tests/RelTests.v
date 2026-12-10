@@ -79,5 +79,5 @@ Abort.
 End T.
 
 (** The renaming judgement's kit is the library's. *)
-Goal forall (Γ Δ : ctx nat) (σ : sub 0 0) x A, σ ∷ Γ ⇒[ren] Δ -> ⟦ x | R \ x | R[σ] ⟧ ∷ Γ & x ~ A ⇒[ren] (Δ & x ~ A)%ctx.
+Goal forall (Γ Δ : ctx nat) (σ : sub 0 0) x A, σ ∷ Γ ⇒[is_var] Δ -> ⟦ x | R \ x | R[σ] ⟧ ∷ Γ & x ~ A ⇒[is_var] (Δ & x ~ A)%ctx.
 Proof. intros. names. assumption. Qed.

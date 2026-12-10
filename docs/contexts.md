@@ -278,7 +278,7 @@ relation its typing. The instances in the examples:
 
 | `P Δ t A` | a `P`-substitution is | file |
 |---|---|---|
-| `ren`: `t` is a variable of `Δ` at `A` | a renaming | library |
+| `is_var`: `t` is a variable of `Δ` at `A` | a renaming | library |
 | typing, `Δ ⊢ t ~ A` | a typed substitution | STLC, LambdaPi |
 | well-formedness, `wf Δ t` (`A : unit`) | a type substitution | SystemFTyping |
 | a renaming, or `t` a variable whose bound is below `A` (`nrel`) | a narrowing | FSubSub |
@@ -304,12 +304,12 @@ and Fiore and Szamozvancev a pointed □-coalgebra (their laws hold
 trivially for a `Prop`-valued `P`). The renamings are the library's
 (`renaming`: an adjustment with a left inverse, so injective), and a
 renaming `r` carries `P Δ t A` to `P Δ' (rename r t) A` when it sends
-`Δ`'s entries to `Δ'`'s (`r ∷ Δ ⇒[ren] Δ'`). Weakening is one renaming
+`Δ`'s entries to `Δ'`'s (`r ∷ Δ ⇒[is_var] Δ'`). Weakening is one renaming
 (`kit_wk`). The kit is over renamings rather than weakenings as the rest
 of the library is, and because some judgements are stable along
-renamings but not along all `ren`-substitutions: FSubSub's narrowing
+renamings but not along all `is_var`-substitutions: FSubSub's narrowing
 relation carries `trans_ren B`, transitivity through every renaming of
-`B` (`trans_ren_rename`), and a `ren`-substitution may merge variables,
+`B` (`trans_ren_rename`), and a `is_var`-substitution may merge variables,
 which a renaming does not. The
 identity, weakening, lifting and single substitutions are what Kaposi
 and Xie's single-substitution calculus has; pairing and composition
@@ -320,14 +320,14 @@ judgement `J`, substituted along a `P`-substitution, holds in `J'`:
 
     stable_along J P J'  :=  ∀ Γ t A, J Γ t A → ∀ σ Δ, σ ∷ Γ ⇒[P] Δ → J' Δ (subst σ t) A
 
-With `J' = J` it is `J`'s renaming lemma when `P` is `ren`, and its
+With `J' = J` it is `J`'s renaming lemma when `P` is `is_var`, and its
 substitution lemma when `P` is `J`'s typing. The kit does *not* ask
 that `P` be stable along `P`-substitutions: for typing that is the
 substitution lemma itself, which is what the kit is for. None of the
 frameworks above assumes it either: each asks for variables and
 renaming, and closure under substitution is a theorem. The order is:
 
-1. `ren` is a kit (`ren_kit`), with no lemma about the judgement.
+1. `is_var` is a kit (`is_var_kit`), with no lemma about the judgement.
 2. One proof by induction on the judgement, for any `P` with a kit
    whose terms satisfy the judgement's variable rule (STLC's
    `typing_along`, FSubSub's `sub_along`, SystemFTyping's `wf_along`):
@@ -340,12 +340,12 @@ renaming, and closure under substitution is a theorem. The order is:
    case only passes `σ` on. (This is Allais
    et al.'s generic traversal, and Bocquet, Kaposi and Sattler's
    `var•`.)
-3. At `ren`, its variable case is the variable rule: the renaming
+3. At `is_var`, its variable case is the variable rule: the renaming
    lemma. So typing is a kit (`kit_of_ren`).
 4. At typing, its variable case is trivial: the substitution lemma.
 5. Typed substitutions compose (`crel_comp` with the substitution
    lemma; STLC's `substitution_comp`), and a renaming followed by any
-   `P`-substitution is one (`ren_along`).
+   `P`-substitution is one (`is_var_along`).
 
 So asking for stability would be circular, and leaving it out costs
 nothing: renaming and substitution are one proof. FSubSub gets
@@ -365,7 +365,7 @@ syntax's laws (`tval_here`: `tval (Γ & x ~ A) x 0 = Some (subst ⟦ \ x as _ �
 **Reducing relation goals.** A user registers their judgement's kit
 once, as an instance: `Kit P` (`Core/Renaming.v`) and `TKit P`
 (`Core/TeleRel.v`, for telescopes, the value renamed too); the renaming
-judgements' kits (`ren_kit`, `tren_kit`) are the library's. `names`
+judgements' kits (`is_var_kit`, `tis_var_kit`) are the library's. `names`
 rewrites a relation goal `σ ∷ Γ ⇒[P] Δ`; it does not solve it. What it
 leaves is closed by tactics that know nothing of `P`: `assumption`,
 `exact H`. The steps:
@@ -468,7 +468,7 @@ by a type variable, instantiation (`Δ & x ~ tt ;; ctx_subst ⟦ \ x as _ ⟧ Γ
 and `wf Δ A` give `Δ ;; Γ ⊢ tsubst ⟦ x := A ⟧ t ~ subst ⟦ x := A ⟧ B`, with
 `names` splitting the relation goal), one name sufficing for `TLAM`,
 and preservation of types by the type β-rule. `wf` is kept along
-substitutions by one proof, `wf_along`, at `ren` and then at `wfk`, as
+substitutions by one proof, `wf_along`, at `is_var` and then at `wfk`, as
 STLC's typing is.
 
 Term renaming and substitution follow, for the judgement at fixed type
@@ -495,7 +495,7 @@ with `thas Γ v A` the look-up (`tval`: the entry's payload, its delayed
 weakening applied, as a term of the whole telescope), and the same
 lemmas as for unordered contexts: `trel_id`, `trel_weaken`, `trel_under`
 (the binder's value substituted, `Γ & x ~ A` to `Δ & y ~ subst σ A`),
-`trel_single`, `trel_lift_kit`, `trel_comp`, and the renaming instances (`tren`). Their proofs take an
+`trel_single`, `trel_lift_kit`, `trel_comp`, and the renaming instances (`tis_var`). Their proofs take an
 entry apart (`thas_cons_cases`: the new entry, its value weakened past
 itself, or an older one weakened past it) and need one adjustment
 equation each, which `names` shows.
@@ -504,7 +504,7 @@ equation each, which `names` shows.
 opening binders as STLC does (`tcons Γ x A ⊢ subst ⟦ · \ x ⟧ B ~ star`), and
 `APP` substituting the argument into the codomain. Renaming, weakening,
 the substitution lemma, instantiation and the β-rule are the STLC proofs
-with `trel` (`typing_along` at `tren` and at typing, `tstable_along`,
+with `trel` (`typing_along` at `tis_var` and at typing, `tstable_along`,
 `tkit_of_ren`, `trel_comp`), every
 relation goal `names` and every equation `names; same_form`. Context well-formedness
 (`⊢ Γ`), which would need the ordered fold `AllT`, is not stated: the
@@ -844,7 +844,7 @@ the one-element semiring; vectors (`use`, `uzero`, `uadd`, `uscale`,
 pointwise order and identities; relational linear maps (`lin`) with
 `lid`, `lunder`, `lsingle`, `lwk y` (weakening by `y` used `0`) and
 composition `lcomp`; environments (`env`) and kits (`kit`), the renaming
-kit (`uren`), and `env_id`, `env_under`, `env_weaken` (with
+kit (`uis_var`), and `env_id`, `env_under`, `env_weaken` (with
 `lcomp Ψ (lwk y)`) and `env_single`.
 
 Differences from the proposal above:
@@ -864,7 +864,7 @@ Differences from the proposal above:
 `Examples/Linear.v` is the linear λ-calculus over any `R` (`LFn r A B`,
 the argument used `r`, `APP` with `u ≤ u₁ + r · u₂`). Its traversal is
 proved once for any judgement with a kit (`traverse`), and gives
-renaming (`uren`) and the substitution lemma (`types`, its kit from
+renaming (`uis_var`) and the substitution lemma (`types`, its kit from
 subusaging, the variable rule and weakening); then instantiation
 (`u + r · p`) and the β-rule. Over the one-element semiring it is STLC:
 `linear_iff_stlc` relates its typing to `Examples/STLC.v`'s through the
@@ -897,10 +897,10 @@ The metatheory is relations on contexts throughout:
 | Lemma | Relation |
 |---|---|
 | Subtyping is kept along a substitution | any `P` with a kit, whose images are below what the entry's bound is below (`sub_along`) |
-| Renaming of type variables | `tren` |
+| Renaming of type variables | `tis_var` |
 | Narrowing | `nrel`: a variable with its bound, or a variable whose bound is below the entry's (one transitivity goes through) |
 | Substituting types | `subk`: an entry goes to a type below its bound |
-| Renaming and substituting terms | `ren`, `typesk Δ`, carried under a type binder by `crel_tsub` |
+| Renaming and substituting terms | `is_var`, `typesk Δ`, carried under a type binder by `crel_tsub` |
 
 Narrowing in the middle of a telescope is narrowing along a relation
 whose entries are all variables, one of them with a smaller bound, so
@@ -1077,7 +1077,7 @@ were found wrong by the families and fixed:
 6. Gaps in domains are allowed: a context is a finite map with `option`
    entries.
 7. Contraction is stated only through the relation (`⟦ x¹ := x⁰ ⟧ :
-   Γ & x ~ A & x ~ A ⇒[ren] Γ & x ~ A`). There is no transport of a
+   Γ & x ~ A & x ~ A ⇒[is_var] Γ & x ~ A`). There is no transport of a
    context along an adjustment; contexts are renamed along a renaming
    (`crename`).
 8. The context normaliser is separate from the adjustment one, which is

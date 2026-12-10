@@ -40,7 +40,7 @@ Lemma wfk_var Δ (v : var 0) k : Δ ∋ v ~ k -> wfk Δ (tyvar v) k.
 Proof. destruct k; apply WVAR. Qed.
 
 (** Well-formedness is kept along a [P]-substitution for any judgement
-    [P] with a kit whose terms are well formed: at [ren] (the
+    [P] with a kit whose terms are well formed: at [is_var] (the
     renaming lemma, so [wfk] has a kit), then at [wfk]. *)
 Theorem wf_along (P : ctx unit -> ty 0 -> unit -> Prop) {K : Kit P} :
   (forall Δ A k, P Δ A k -> wfk Δ A k) -> stable_along wfk P wfk.
@@ -52,10 +52,10 @@ Proof.
     refine (wconv _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _); names; first [assumption|same_form].
 Qed.
 
-Lemma wfk_ren : stable_along wfk ren wfk.
+Lemma wfk_ren : stable_along wfk is_var wfk.
 Proof. apply wf_along; [exact _|intros D B k [w [-> Hw] ]; apply wfk_var, Hw]. Qed.
 
-Theorem wf_ren {Δ A} : wf Δ A -> forall (ρ : tsub 0 0) Δ', ρ ∷ Δ ⇒[ren] Δ' -> wf Δ' (subst ρ A).
+Theorem wf_ren {Δ A} : wf Δ A -> forall (ρ : tsub 0 0) Δ', ρ ∷ Δ ⇒[is_var] Δ' -> wf Δ' (subst ρ A).
 Proof. exact (wfk_ren Δ A tt). Qed.
 
 #[local] Instance wfk_kit : Kit wfk := kit_of_ren wfk wfk_var wfk_ren.
@@ -147,7 +147,7 @@ Proof.
 Qed.
 
 Theorem trenaming {Δ Γ t A} :
-  Δ ;; Γ ⊢ t ~ A -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[ren] Γ' -> Δ ;; Γ' ⊢ subst σ t ~ A.
+  Δ ;; Γ ⊢ t ~ A -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[is_var] Γ' -> Δ ;; Γ' ⊢ subst σ t ~ A.
 Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B HA _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ b B _ IH|Δ Γ t B A _ IH HA];
     intros σ Γ' Hσ.
@@ -156,7 +156,7 @@ Proof.
     refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
-    refine (conv _ _ _ (IH x _ _ (crel_tsub ren ren σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl);
+    refine (conv _ _ _ (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl);
       [intros t A [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu]|names; same_form].
   - cbn; constructor; [apply IH, Hσ|exact HA].
 Qed.

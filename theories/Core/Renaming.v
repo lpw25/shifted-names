@@ -1,8 +1,8 @@
 (** * Renamings
 
-    [renaming N M] is the type of injective renamings from [N] bound
-    variables to [M]: adjustments that send every variable to a variable,
-    and no two to the same one.  They are built from
+    [renaming N M] is the type of renamings from [N] bound variables to
+    [M]: adjustments that send every variable to a variable.  Two may go
+    to the same one: contraction is a renaming.  They are built from
 
     - the identity [rn_id];
     - weakening by a name [rn_weaken x], [⟦ \ x as _ ⟧], and by the bound
@@ -10,114 +10,70 @@
     - opening [rn_open x], [⟦ · \ x ⟧], and closing [rn_close x],
       [⟦ x \ · ⟧];
     - renaming one name to another [rn_rename x y], [⟦ x \ y ⟧];
+    - contracting a name into a variable [rn_contract x w], [⟦ x as w ⟧]
+      (with [w = x⁰], the inverse of weakening by [x]);
     - going under a binder, bound or named: [rn_lift r], [⟦ · | r ⟧], and
       [rn_lift_free x r], [⟦ x | r ⟧];
     - and composition [rn_compose r s], [r] after [s].
 
-    Contraction ([⟦ x as y ⟧]) is not one, nor is a substitution.
+    A substitution is not one.
 
-    A renaming is an adjustment over the family with no terms ([noterm])
-    with a left inverse, kept in [SProp]: two renamings are equal when
-    their adjustments are ([rn_ext]).  [to_adj] makes one an adjustment of
-    any family, and [rename] and [rename_on] apply one through the
-    family's [Subst] and [SubstOn] instances.  Injectivity: [rn_var r v]
-    is where [r] sends [v] ([apply_var_to_adj]), and [rn_var_inj].
-    [crename r Γ] renames the keys of a context ([has_crename]).
+    A renaming is an adjustment over the family with no terms ([noterm]),
+    whose every entry is therefore a variable; two renamings are equal
+    when their adjustments are ([rn_ext]).  [to_adj] makes one an
+    adjustment of any family, and [rename] and [rename_on] apply one
+    through the family's [Subst] and [SubstOn] instances.  [rn_var r v]
+    is where [r] sends [v] ([apply_var_to_adj]).
+
+    [r ∷ Γ ⇒ Δ]: [r] sends each entry of [Γ] to an entry of [Δ] with the
+    same value.  It is the relation [⇒[ is_var ]] at the adjustment of
+    [r], over the family of variables alone ([vtm]), so that it names no
+    family of terms.
 
     [names] reads renamings by their equations ([rn_adj_*] and
-    [to_adj_*]), as the adjustments they stand for, an equation between
-    renamings as one between their adjustments, and a look-up in a
-    renamed context at a renamed variable as one in the context.  A
-    renaming that is not built from the operations above is an atom. *)
+    [to_adj_*]), as the adjustments they stand for, and an equation
+    between renamings as one between their adjustments.  A renaming that
+    is not built from the operations above is an atom. *)
 
 From Stdlib Require Import String StrictProp List Bool Arith.
+From ShiftedNames.Core Require Import Syntax Single SingleLaws SingleSubst SingleNamesLaws.
 From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed GPMap NamesLaws VMap Context SingleNames.
+Import ListNotations.
 
 (** The family with no terms. *)
 Definition noterm (K : nat) : Type := Empty_set.
 
-Record renaming (N M : nat) : Type := mk_renaming {
-  rn_adj : adj noterm N M;
-  rn_inv : Squash {b : adj noterm M N | compose b rn_adj = identity} }.
+Record renaming (N M : nat) : Type := mk_renaming { rn_adj : adj noterm N M }.
 
-Arguments mk_renaming {N M} _ _.
+Arguments mk_renaming {N M} _.
 Arguments rn_adj {N M} _.
-Arguments rn_inv {N M} _.
 
 Theorem rn_ext {N M} (r s : renaming N M) : rn_adj r = rn_adj s -> r = s.
 Proof. destruct r, s; cbn [rn_adj]; intros ->; reflexivity. Qed.
 
 (** ** The operations *)
 
-Section Inverses.
 
-Context {N M K : nat}.
+Definition rn_id {N} : renaming N N := mk_renaming identity.
 
-Lemma inv_id : compose (@identity noterm N) identity = identity.
-Proof. names; reflexivity. Qed.
+Definition rn_weaken {N} (x : label) : renaming N N := mk_renaming ⟦ \ x as _ ⟧.
 
-Lemma inv_weaken x : compose (⟦ x as (fvar x 0) ⟧ : adj noterm N N) ⟦ \ x as _ ⟧ = identity.
-Proof. names; reflexivity. Qed.
+Definition rn_weaken_bound {N} : renaming N (S N) := mk_renaming ⟦ \ · as _ ⟧.
 
-Lemma inv_weaken_bound : compose (⟦ · as vdummy ⟧ : adj noterm (S N) N) ⟦ \ · as _ ⟧ = identity.
-Proof. names; reflexivity. Qed.
+Definition rn_open {N} (x : label) : renaming (S N) N := mk_renaming ⟦ · \ x ⟧.
 
-Lemma inv_open x : compose (⟦ x \ · ⟧ : adj noterm N (S N)) ⟦ · \ x ⟧ = identity.
-Proof. names; reflexivity. Qed.
+Definition rn_close {N} (x : label) : renaming N (S N) := mk_renaming ⟦ x \ · ⟧.
 
-Lemma inv_close x : compose (⟦ · \ x ⟧ : adj noterm (S N) N) ⟦ x \ · ⟧ = identity.
-Proof. names; reflexivity. Qed.
+Definition rn_rename {N} (x y : label) : renaming N N := mk_renaming ⟦ x \ y ⟧.
 
-Lemma inv_rename x y : compose (⟦ y \ x ⟧ : adj noterm N N) ⟦ x \ y ⟧ = identity.
-Proof. names; reflexivity. Qed.
+Definition rn_contract {N} (x : label) (w : var N) : renaming N N := mk_renaming ⟦ x as w ⟧.
 
-Lemma inv_lift (a : adj noterm N M) b : compose b a = identity -> compose ⟦ · | b ⟧ ⟦ · | a ⟧ = identity.
-Proof. intros H; rewrite lift_compose, H; apply lift_identity. Qed.
+Definition rn_lift {N M} (r : renaming N M) : renaming (S N) (S M) := mk_renaming ⟦ · | rn_adj r ⟧.
 
-Lemma lift_free_identity x : ⟦ x | @identity noterm N ⟧ = identity.
-Proof. names; reflexivity. Qed.
-
-Lemma inv_lift_free x (a : adj noterm N M) b : compose b a = identity -> compose ⟦ x | b ⟧ ⟦ x | a ⟧ = identity.
-Proof. intros H; rewrite lift_free_compose, H; apply lift_free_identity. Qed.
-
-Lemma inv_compose (a : adj noterm M K) (b : adj noterm N M) a' b' :
-  compose a' a = identity -> compose b' b = identity -> compose (compose b' a') (compose a b) = identity.
-Proof.
-  intros Ha Hb; rewrite compose_assoc, <- (compose_assoc b' a' a), Ha, compose_identity_r; exact Hb.
-Qed.
-
-End Inverses.
-
-Definition rn_id {N} : renaming N N := mk_renaming identity (squash (exist _ identity inv_id)).
-
-Definition rn_weaken {N} (x : label) : renaming N N :=
-  mk_renaming ⟦ \ x as _ ⟧ (squash (exist _ _ (inv_weaken x))).
-
-Definition rn_weaken_bound {N} : renaming N (S N) :=
-  mk_renaming ⟦ \ · as _ ⟧ (squash (exist _ _ inv_weaken_bound)).
-
-Definition rn_open {N} (x : label) : renaming (S N) N :=
-  mk_renaming ⟦ · \ x ⟧ (squash (exist _ _ (inv_open x))).
-
-Definition rn_close {N} (x : label) : renaming N (S N) :=
-  mk_renaming ⟦ x \ · ⟧ (squash (exist _ _ (inv_close x))).
-
-Definition rn_rename {N} (x y : label) : renaming N N :=
-  mk_renaming ⟦ x \ y ⟧ (squash (exist _ _ (inv_rename x y))).
-
-Definition rn_lift {N M} (r : renaming N M) : renaming (S N) (S M) :=
-  mk_renaming ⟦ · | rn_adj r ⟧
-    (match rn_inv r with squash (exist _ b H) => squash (exist _ ⟦ · | b ⟧ (inv_lift _ _ H)) end).
-
-Definition rn_lift_free {N M} (x : label) (r : renaming N M) : renaming N M :=
-  mk_renaming ⟦ x | rn_adj r ⟧
-    (match rn_inv r with squash (exist _ b H) => squash (exist _ ⟦ x | b ⟧ (inv_lift_free x _ _ H)) end).
+Definition rn_lift_free {N M} (x : label) (r : renaming N M) : renaming N M := mk_renaming ⟦ x | rn_adj r ⟧.
 
 Definition rn_compose {N M K} (r : renaming M K) (s : renaming N M) : renaming N K :=
-  mk_renaming (compose (rn_adj r) (rn_adj s))
-    (match rn_inv r, rn_inv s with
-     | squash (exist _ a' Ha), squash (exist _ b' Hb) => squash (exist _ _ (inv_compose _ _ _ _ Ha Hb))
-     end).
+  mk_renaming (compose (rn_adj r) (rn_adj s)).
 
 (** Their adjustments. *)
 Lemma rn_adj_id {N} : rn_adj (@rn_id N) = identity.
@@ -132,6 +88,9 @@ Lemma rn_adj_close {N} x : rn_adj (@rn_close N x) = ⟦ x \ · ⟧.
 Proof. reflexivity. Qed.
 Lemma rn_adj_rename {N} x y : rn_adj (@rn_rename N x y) = ⟦ x \ y ⟧.
 Proof. reflexivity. Qed.
+Lemma rn_adj_contract {N} x w : rn_adj (@rn_contract N x w) = ⟦ x as w ⟧.
+Proof. reflexivity. Qed.
+
 Lemma rn_adj_lift {N M} (r : renaming N M) : rn_adj (rn_lift r) = ⟦ · | rn_adj r ⟧.
 Proof. reflexivity. Qed.
 Lemma rn_adj_lift_free {N M} x (r : renaming N M) : rn_adj (rn_lift_free x r) = ⟦ x | rn_adj r ⟧.
@@ -140,7 +99,7 @@ Lemma rn_adj_compose {N M K} (r : renaming M K) (s : renaming N M) :
   rn_adj (rn_compose r s) = compose (rn_adj r) (rn_adj s).
 Proof. reflexivity. Qed.
 
-(** ** Injectivity *)
+(** ** Where a variable goes *)
 
 Definition rn_var {N M} (r : renaming N M) (v : var N) : var M :=
   match apply_var (rn_adj r) v with Rename w => w | Bind u _ => match u with end end.
@@ -149,21 +108,6 @@ Lemma apply_rn_var {N M} (r : renaming N M) (v : var N) : apply (rn_adj r) v = i
 Proof.
   rewrite <- to_target_apply_var; unfold rn_var.
   destruct (apply_var (rn_adj r) v) as [w|K u ρ]; [reflexivity|destruct u].
-Qed.
-
-Theorem rn_var_inj {N M} (r : renaming N M) (v w : var N) : rn_var r v = rn_var r w -> v = w.
-Proof.
-  intros E; destruct (rvar_eqb_spec (var_raw v) (var_raw w)) as [Ev|Ne]; [apply var_eq, Ev|].
-  enough sEmpty as [].
-  destruct (rn_inv r) as [[b Hb]].
-  assert (Hv : forall u, apply (compose b (rn_adj r)) u = inl (var_raw u)).
-  { intros u; rewrite Hb; apply rapply_identity. }
-  pose proof (Hv v) as H1; pose proof (Hv w) as H2.
-  assert (Ec : adj_raw (compose b (rn_adj r)) = rcompose (adj_raw b) (adj_raw (rn_adj r))) by reflexivity.
-  unfold apply in H1, H2; rewrite Ec, rapply_compose in H1, H2.
-  pose proof (apply_rn_var r v) as Av; pose proof (apply_rn_var r w) as Aw; unfold apply in Av, Aw.
-  rewrite Av in H1; rewrite Aw in H2; rewrite E in H1; rewrite H1 in H2.
-  injection H2 as H2; destruct (Ne H2).
 Qed.
 
 (** ** As adjustments of any family *)
@@ -227,6 +171,9 @@ Proof. apply adj_eq; reflexivity. Qed.
 Lemma form_rename x y : (⟦ x \ y ⟧ : adj T N N) = in_free x (Rename (fvar y 0)) (out_free y identity).
 Proof. apply adj_eq; reflexivity. Qed.
 
+Lemma form_contract x (w : var N) : (⟦ x as w ⟧ : adj T N N) = in_free x (Rename w) identity.
+Proof. apply adj_eq; reflexivity. Qed.
+
 End Forms.
 
 Section ToAdj.
@@ -234,7 +181,7 @@ Section ToAdj.
 Context {T : nat -> Type}.
 
 Local Ltac prim :=
-  rewrite ?form_weaken, ?form_weaken_bound, ?form_open, ?form_close, ?form_rename,
+  rewrite ?form_weaken, ?form_weaken_bound, ?form_open, ?form_close, ?form_rename, ?form_contract,
     ?pmap_in_free, ?pmap_in_bound, ?pmap_out_free, ?pmap_out_bound, (pmap_identity (@noterm_elim T)); reflexivity.
 
 Lemma to_adj_id {N} : to_adj (T := T) (@rn_id N) = identity.
@@ -254,6 +201,9 @@ Proof. unfold to_adj; rewrite rn_adj_close; prim. Qed.
 
 Lemma to_adj_rename {N} x y : to_adj (T := T) (@rn_rename N x y) = ⟦ x \ y ⟧.
 Proof. unfold to_adj; rewrite rn_adj_rename; prim. Qed.
+
+Lemma to_adj_contract {N} x w : to_adj (T := T) (@rn_contract N x w) = ⟦ x as w ⟧.
+Proof. unfold to_adj; rewrite rn_adj_contract; prim. Qed.
 
 Lemma to_adj_lift {N M} (r : renaming N M) : to_adj (T := T) (rn_lift r) = ⟦ · | to_adj r ⟧.
 Proof. unfold to_adj; rewrite rn_adj_lift; apply pmap_lift. Qed.
@@ -289,91 +239,50 @@ Qed.
 
 #[global] Opaque to_adj rename rename_on.
 
-(** ** Renaming a context
+(** ** Renamings between contexts
 
-    [crename r Γ] has at [r v] what [Γ] has at [v]: the keys of [Γ]
-    moved along the renaming [r], which is injective, so no two entries
-    meet. *)
+    The family of variables alone, a syntax of the library's: what
+    [r ∷ Γ ⇒ Δ] is a relation over, so that it names no family of
+    terms. *)
+Inductive vtm (N : nat) : Type := vvar (v : var N).
 
-Section CRename.
+Arguments vvar {N} v.
 
-Context {V : Type}.
+Definition vtm_s : fam 1 := Fam [0] vtm.
+Definition vtm_sig : syntax 1 := [vtm_s].
 
-(** Where [r] sends the named variable [x⁽ⁱ⁾]: a named variable, as a
-    renaming into no bound variables has no other. *)
-Definition rn_at (r : renaming 0 0) (x : label) (i : nat) : option (label * nat) :=
-  match var_raw (rn_var r (fvar x i)) with mk_rvar (Some y) j => Some (y, j) | mk_rvar None _ => None end.
+Definition vkl [g K L] (f : sub vtm_sig 0 g K L) (t : vtm @ K) : vtm (first L) :=
+  match t with vvar v => at_var 0 f vvar v end.
 
-Definition crename (r : renaming 0 0) (Γ : ctx V) : ctx V := vrename (rn_at r) Γ.
+Definition vtmS := Syn vtm_sig vkl (@vvar).
 
-Lemma var0_free (w : var 0) : exists y j, var_raw w = mk_rvar (Some y) j.
-Proof. destruct w as [[[y|] j] Hw]; [exists y, j; reflexivity|destruct Hw]. Qed.
+Lemma vtm_laws : Lawful vtmS.
+Proof. lawful. Qed.
 
-Lemma rn_at_var r x i y j : rn_at r x i = Some (y, j) <-> var_raw (rn_var r (fvar x i)) = mk_rvar (Some y) j.
+#[export] Instance vtm_subst : Subst vtm _ := lawful_subst vtm_laws.
+
+(** [r] sends each entry of [Γ] to an entry of [Δ] with the same value. *)
+Notation "r ∷ Γ ⇒ Δ" :=
+  (@crel vtm (@vvar) vtm_subst _ (@is_var vtm (@vvar) vtm_subst _) (to_adj r) Γ Δ)
+  (at level 70, Γ at next level, Δ at next level, format "r  ∷  Γ  ⇒  Δ").
+
+(** That is, [Γ]'s entries are [Δ]'s where [r] sends them. *)
+Lemma crel_renaming_iff {V} (r : renaming 0 0) (Γ Δ : ctx V) :
+  r ∷ Γ ⇒ Δ <-> forall v A, has Γ v A -> has Δ (rn_var r v) A.
 Proof.
-  unfold rn_at; destruct (var_raw (rn_var r (fvar x i))) as [[y'|] j']; split; intros H; try discriminate.
-  - injection H as -> ->; reflexivity.
-  - injection H as -> ->; reflexivity.
-Qed.
-
-Lemma rn_at_inj r (Γ : ctx V) : vinj (rn_at r) Γ.
-Proof.
-  intros x1 i1 x2 i2 [y j] _ _ E1 E2; apply rn_at_var in E1, E2.
-  assert (E : rn_var r (fvar x1 i1) = rn_var r (fvar x2 i2)) by (apply var_eq; congruence).
-  apply rn_var_inj, (f_equal var_raw) in E; cbn [var_raw fvar] in E; injection E as -> ->; split; reflexivity.
-Qed.
-
-Theorem has_crename r (Γ : ctx V) (v : var 0) A : has (crename r Γ) (rn_var r v) A <-> has Γ v A.
-Proof.
-  destruct (var0_free v) as [x [i Ev]].
-  replace v with (@fvar 0 x i) by (apply var_eq; exact (eq_sym Ev)).
-  destruct (var0_free (rn_var r (fvar x i))) as [y [j Ew]].
-  unfold has, vat, crename; rewrite Ew; cbn [var_raw fvar].
   split.
-  - intros H; rewrite (vget_vrename _ _ (rn_at_inj r Γ)) in H.
-    destruct (find _ _) as [[[x' i'] a]|] eqn:Ef; [|discriminate].
-    apply find_some in Ef as [Hin Hf]; apply In_vsupport in Hin as [Ea Ha].
-    destruct (rn_at r x' i') as [[y' j']|] eqn:Er; [|discriminate].
-    apply andb_true_iff in Hf as [Hy Hj]; apply String.eqb_eq in Hy; apply Nat.eqb_eq in Hj; subst y' j'.
-    apply rn_at_var in Er.
-    assert (E : rn_var r (fvar x' i') = rn_var r (fvar x i)) by (apply var_eq; congruence).
-    apply rn_var_inj, (f_equal var_raw) in E; cbn [var_raw fvar] in E; injection E as -> ->; congruence.
-  - intros H; rewrite (vget_vrename_hit _ _ (rn_at_inj r Γ) x i y j); [exact H|rewrite H; discriminate|].
-    apply rn_at_var, Ew.
+  - intros H v A Hv; destruct (H v A Hv) as [w [E Hw]].
+    rewrite <- rename_def, rename_var in E; injection E as ->; exact Hw.
+  - intros H v A Hv; exists (rn_var r v); split; [rewrite <- rename_def; apply rename_var|exact (H v A Hv)].
 Qed.
 
-Theorem has_crename_inv r (Γ : ctx V) (w : var 0) A : has (crename r Γ) w A -> exists v, w = rn_var r v /\ has Γ v A.
+(** Over any family, a renaming between contexts is one of [is_var]. *)
+Lemma crel_renaming_is_var {T tv} {Sb : Subst T tv} {V} (r : renaming 0 0) (Γ Δ : ctx V) :
+  r ∷ Γ ⇒ Δ -> crel (Sb := Sb) is_var (to_adj r) Γ Δ.
 Proof.
-  destruct (var0_free w) as [y [j Ew]].
-  unfold has, vat, crename; rewrite Ew; intros H.
-  rewrite (vget_vrename _ _ (rn_at_inj r Γ)) in H.
-  destruct (find _ _) as [[[x i] a]|] eqn:Ef; [|discriminate].
-  apply find_some in Ef as [Hin Hf]; apply In_vsupport in Hin as [Ea Ha].
-  destruct (rn_at r x i) as [[y' j']|] eqn:Er; [|discriminate].
-  apply andb_true_iff in Hf as [Hy Hj]; apply String.eqb_eq in Hy; apply Nat.eqb_eq in Hj; subst y' j'.
-  apply rn_at_var in Er; exists (fvar x i); split; [apply var_eq; congruence|].
-  unfold has, vat; cbn [var_raw fvar]; congruence.
+  intros H v A Hv; exists (rn_var r v); split; [rewrite <- rename_def; apply rename_var|].
+  exact (proj1 (crel_renaming_iff r Γ Δ) H v A Hv).
 Qed.
-
-Lemma vat_crename r (Γ : ctx V) (v : var 0) : vat (crename r Γ) (rn_var r v) = vat Γ v.
-Proof.
-  pose proof (has_crename r Γ v) as H; unfold has in H.
-  destruct (vat Γ v) as [A|] eqn:E1; [apply H; reflexivity|].
-  destruct (vat (crename r Γ) (rn_var r v)) as [B|] eqn:E2; [|reflexivity].
-  discriminate (proj1 (H B) eq_refl).
-Qed.
-
-(** The equation [names] reads a look-up in a renamed context by. *)
-Lemma has_crename_eq r (Γ : ctx V) (v : var 0) A : has (crename r Γ) (rn_var r v) A = has Γ v A.
-Proof. unfold has; rewrite vat_crename; reflexivity. Qed.
-
-(** The renaming relates a context to its renaming. *)
-Theorem crel_crename {T tv} {Sb : Subst T tv} r (Γ : ctx V) : crel ren (to_adj (T := T) r) Γ (crename r Γ).
-Proof.
-  intros v A H; exists (rn_var r v); split; [exact (rename_var r v)|apply has_crename, H].
-Qed.
-
-End CRename.
 
 (** ** Kits
 
@@ -387,23 +296,23 @@ End CRename.
     judgement's kit as an instance. *)
 Class Kit {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type} (P : ctx V -> T 0 -> V -> Prop) : Prop := {
   kit_var : forall Δ v A, has Δ v A -> P Δ (tv 0 v) A;
-  kit_ren : forall (r : renaming 0 0) Δ Δ' t A, crel ren (to_adj r) Δ Δ' -> P Δ t A -> P Δ' (rename r t) A }.
+  kit_ren : forall (r : renaming 0 0) Δ Δ' t A, r ∷ Δ ⇒ Δ' -> P Δ t A -> P Δ' (rename r t) A }.
 
 Section Kits.
 
 Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}.
 
 (** The renaming lemma, with the variable rule, is a kit. *)
-Definition kit_of_ren P (Hv : forall Δ v A, has Δ v A -> P Δ (tv 0 v) A) (Hr : stable_along P ren P) : Kit (Sb := Sb) (V := V) P :=
-  {| kit_var := Hv; kit_ren := fun r Δ Δ' t A Hc H => Hr Δ t A H (to_adj r) Δ' Hc |}.
+Definition kit_of_ren P (Hv : forall Δ v A, has Δ v A -> P Δ (tv 0 v) A) (Hr : stable_along P is_var P) : Kit (Sb := Sb) (V := V) P :=
+  {| kit_var := Hv; kit_ren := fun r Δ Δ' t A Hc H => Hr Δ t A H (to_adj r) Δ' (crel_renaming_is_var r Δ Δ' Hc) |}.
 
-#[export] Instance ren_kit : Kit (Sb := Sb) (V := V) ren.
-Proof. apply kit_of_ren; [intros Δ v A H; exists v; split; [reflexivity|exact H]|apply ren_along]. Defined.
+#[export] Instance is_var_kit : Kit (Sb := Sb) (V := V) is_var.
+Proof. apply kit_of_ren; [intros Δ v A H; exists v; split; [reflexivity|exact H]|apply is_var_along]. Defined.
 
 Lemma kit_wk P {K : Kit (Sb := Sb) P} : wk_stable (V := V) P.
 Proof.
   intros Δ t A y B H.
-  assert (Hc : crel ren (to_adj (T := T) (rn_weaken y)) Δ (ctx_cons Δ y B)) by (rewrite to_adj_weaken; apply crel_ren_weaken).
+  assert (Hc : rn_weaken y ∷ Δ ⇒ ctx_cons Δ y B) by (rewrite to_adj_weaken; apply crel_is_var_weaken).
   pose proof (kit_ren (rn_weaken y) Δ (ctx_cons Δ y B) t A Hc H) as H'.
   rewrite rename_def, to_adj_weaken in H'; exact H'.
 Qed.
@@ -434,8 +343,7 @@ End Kits.
     Before anything else, [names] rewrites each application of a renaming
     by its equation, from the outside in: [rename r t] and [rename_on r t]
     to substitutions by [to_adj r], [to_adj] and [rn_adj] of an
-    operation to the adjustment it stands for, and [has (crename r Γ)
-    (rn_var r v) A] to [has Γ v A] ([vat] alike).  An equation between
+    operation to the adjustment it stands for.  An equation between
     renamings becomes one between their adjustments ([rn_ext]).  Only
     goals that mention renamings pay for more than a look. *)
 
@@ -452,39 +360,19 @@ Ltac2 rn_ops () : (constr * constr * constr) list := [
   (constr:(@rn_rename), constr:(@rn_adj_rename), constr:(@to_adj_rename));
   (constr:(@rn_lift), constr:(@rn_adj_lift), constr:(@to_adj_lift));
   (constr:(@rn_lift_free), constr:(@rn_adj_lift_free), constr:(@to_adj_lift_free));
-  (constr:(@rn_compose), constr:(@rn_adj_compose), constr:(@to_adj_compose)) ].
+  (constr:(@rn_compose), constr:(@rn_adj_compose), constr:(@to_adj_compose));
+  (constr:(@rn_contract), constr:(@rn_adj_contract), constr:(@to_adj_contract)) ].
 
 Ltac2 rn_app (f : constr) (a : constr array) : constr := Constr.Unsafe.make (Constr.Unsafe.App f a).
 
 (** The heads [names] looks for. *)
 Ltac2 Type rn_heads := { h_rename : constr; h_rename_on : constr; h_rn_adj : constr; h_to_adj : constr;
-                         h_has : constr; h_vat : constr; h_crename : constr; h_rn_var : constr;
                          h_ops : (constr * constr * constr) list }.
 
 Ltac2 rn_heads () : rn_heads :=
   { h_rename := constr:(@rename); h_rename_on := constr:(@rename_on);
     h_rn_adj := constr:(@rn_adj); h_to_adj := constr:(@to_adj);
-    h_has := constr:(@has); h_vat := constr:(@vat); h_crename := constr:(@crename); h_rn_var := constr:(@rn_var);
     h_ops := rn_ops () }.
-
-(** [Γ] and [v] a renamed context and a variable sent by the same
-    renaming: the values' type, the renaming, the context and the
-    variable. *)
-Ltac2 rn_crename (h : rn_heads) (view : constr -> constr) (g : constr) (v : constr) : (constr * constr * constr * constr) option :=
-  match Constr.Unsafe.kind (view g), Constr.Unsafe.kind (view v) with
-  | Constr.Unsafe.App fg ag, Constr.Unsafe.App fv av =>
-      if Constr.equal fg (h.(h_crename)) then
-        if Constr.equal fv (h.(h_rn_var)) then
-          if Int.equal (Array.length ag) 3 then
-            if Int.equal (Array.length av) 4 then
-              if Constr.equal (Array.get ag 1) (Array.get av 2) then Some (Array.get ag 0, Array.get ag 1, Array.get ag 2, Array.get av 3)
-              else None
-            else None
-          else None
-        else None
-      else None
-  | _, _ => None
-  end.
 
 (** The equation for [f a], when it is an application of a renaming that
     [names] reads.  An operation's equation takes its arguments, after
@@ -494,22 +382,6 @@ Ltac2 rn_eqn (h : rn_heads) (view : constr -> constr) (f : constr) (a : constr a
   let n := Array.length a in
   if Constr.equal f (h.(h_rename)) then (if Int.equal n 7 then Some (rn_app constr:(@rename_def) a) else None)
   else if Constr.equal f (h.(h_rename_on)) then (if Int.equal n 9 then Some (rn_app constr:(@rename_on_def) a) else None)
-  else if Constr.equal f (h.(h_has)) then
-    (* [@has V 0 (crename r Γ) (rn_var r v) A] *)
-    (if Int.equal n 5 then
-       match rn_crename h view (Array.get a 2) (Array.get a 3) with
-       | Some (tV, r, g, v) => Some (rn_app constr:(@has_crename_eq) (Array.of_list [tV; r; g; v; Array.get a 4]))
-       | None => None
-       end
-     else None)
-  else if Constr.equal f (h.(h_vat)) then
-    (* [@vat (option V) _ 0 (crename r Γ) (rn_var r v)] *)
-    (if Int.equal n 5 then
-       match rn_crename h view (Array.get a 3) (Array.get a 4) with
-       | Some (tV, r, g, v) => Some (rn_app constr:(@vat_crename) (Array.of_list [tV; r; g; v]))
-       | None => None
-       end
-     else None)
   else
     let op (r : constr) (pick : constr * constr * constr -> constr) (pre : constr array) :=
       match Constr.Unsafe.kind (view r) with
@@ -706,7 +578,7 @@ Ltac2 rec rn_hc (st : rn_share) (h : rn_heads) (li : inductive list) (c : constr
       let any := { contents := false } in
       let a' := Array.map (fun x => let (y, b) := rn_hc st h li x in (if b then any.(contents) := true else ()); y) a in
       let mine := if List.exist (Constr.equal f)
-                       [h.(h_rename); h.(h_rename_on); h.(h_rn_adj); h.(h_to_adj); h.(h_has); h.(h_vat); h.(h_crename); h.(h_rn_var)]
+                       [h.(h_rename); h.(h_rename_on); h.(h_rn_adj); h.(h_to_adj)]
                   then true else List.exist (fun (o, _, _) => Constr.equal o f) (h.(h_ops)) in
       if if any.(contents) then true else mine then (rn_bind st (rn_app f a'), true) else (c, false)
   | _ => (c, false)
@@ -862,8 +734,7 @@ Ltac2 rn_mentions () : bool :=
   if SingleNames.occurs pat:(@rename) constr:(@rename) then true
   else if SingleNames.occurs pat:(@rename_on) constr:(@rename_on) then true
   else if SingleNames.occurs pat:(@to_adj) constr:(@to_adj) then true
-  else if SingleNames.occurs pat:(@rn_adj) constr:(@rn_adj) then true
-  else SingleNames.occurs pat:(@crename) constr:(@crename).
+  else SingleNames.occurs pat:(@rn_adj) constr:(@rn_adj).
 
 (** What one pass leaves (under binders, or where its rewrite would not
     do): one at a time. *)

@@ -189,7 +189,7 @@ Qed.
 
 (** ** Renaming *)
 
-Theorem sub_rename {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel tren σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
+Theorem sub_rename {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel tis_var σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
 Proof. apply sub_along; [exact _|intros D t B T0 [w [-> Hw] ] HB; exact (SA_Trans_TVar _ _ _ _ Hw HB)]. Qed.
 
 Corollary sub_weaken {Δ S T} y B : Δ ⊢ S <: T -> tcons Δ y B ⊢ subst ⟦ \ y as _ ⟧ S <: subst ⟦ \ y as _ ⟧ T.
@@ -227,20 +227,20 @@ Proof.
 Qed.
 
 (** The narrowing relation: an entry goes to a variable with its bound
-    ([tren]), or to a variable whose bound is below the entry's, through
+    ([tis_var]), or to a variable whose bound is below the entry's, through
     which transitivity holds. *)
 Definition nrel (Δ : tctx) (t B : ty 0) : Prop :=
-  tren Δ t B \/ (trans_ren B /\ exists w P, t = tyvar w /\ thas Δ w P /\ Δ ⊢ P <: B).
+  tis_var Δ t B \/ (trans_ren B /\ exists w P, t = tyvar w /\ thas Δ w P /\ Δ ⊢ P <: B).
 
 Lemma nrel_var Δ v A : thas Δ v A -> nrel Δ (tyvar v) A.
 Proof. intros H; left; exists v; split; [reflexivity|exact H]. Qed.
 
 (** Along a renaming: a bound's renaming is still one transitivity goes
     through. *)
-Lemma nrel_ren (r : renaming 0 0) Δ Δ' t A : trel tren (to_adj r) Δ Δ' -> nrel Δ t A -> nrel Δ' (rename r t) (rename r A).
+Lemma nrel_ren (r : renaming 0 0) Δ Δ' t A : trel tis_var (to_adj r) Δ Δ' -> nrel Δ t A -> nrel Δ' (rename r t) (rename r A).
 Proof.
   intros Hc [H|[Hs [w [P [-> [Hw HP] ] ] ] ] ].
-  - left; rewrite !rename_def; exact (tren_along tren _ _ _ H _ _ Hc).
+  - left; rewrite !rename_def; exact (tis_var_along tis_var _ _ _ H _ _ Hc).
   - right; split; [apply trans_ren_rename, Hs|rewrite !rename_def].
     destruct (Hc w P Hw) as [w' [E Hw'] ].
     exists w', (subst (to_adj r) P); split; [exact E|split; [exact Hw'|exact (sub_rename HP _ _ Hc)] ].

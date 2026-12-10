@@ -10,7 +10,7 @@
     relation between contexts is an instance: [σ ∷ Γ ⇒[ P ] Δ] says that
     every variable of [Γ] goes, under the adjustment [σ], to something
     [P] accepts against [Δ] at its value: a variable of [Δ] with the same
-    value ([ren]), or a term of the user's judgement.  The lemmas below
+    value ([is_var]), or a term of the user's judgement.  The lemmas below
     hold for any [P]: the identity, going under a binder, weakening, a
     singleton substitution, and transport along injective renamings. *)
 
@@ -246,7 +246,7 @@ Definition crel {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv
   All Γ (fun v A => P Δ (subst σ (tv 0 v)) A).
 
 (** The renaming judgement: a variable of [Δ] with the value. *)
-Definition ren {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type} (Δ : ctx V) (t : T 0) (A : V) : Prop :=
+Definition is_var {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type} (Δ : ctx V) (t : T 0) (A : V) : Prop :=
   exists w, t = tv 0 w /\ has Δ w A.
 
 (** [P] is stable under weakening by an entry. *)
@@ -272,7 +272,7 @@ Proof. intros E; rewrite (sl_var _ _ _ L); unfold Indexed.eval; rewrite E; refle
 Lemma sub_tv_bind {N M K} (a : adj T N M) v (u : T K) ρ : apply_var a v = Bind u ρ -> subst a (tv N v) = subst ρ u.
 Proof. intros E; rewrite (sl_var _ _ _ L); unfold Indexed.eval; rewrite E; reflexivity. Qed.
 
-Lemma ren_wk : wk_stable (Sb := Sb) (V := V) ren.
+Lemma is_var_wk : wk_stable (Sb := Sb) (V := V) is_var.
 Proof.
   intros Δ t A y B [w [-> Hw]]; exists (vshift_free y w); split; [|apply has_shift, Hw].
   apply sub_tv_rename, apply_var_weaken.
@@ -287,7 +287,7 @@ Proof. intros H1 H2; apply (All_impl _ _ _ H1); intros v A; apply H2. Qed.
 Theorem crel_id P Γ : (forall v A, has Γ v A -> P Γ (tv 0 v) A) -> crel (Sb := Sb) P identity Γ Γ.
 Proof. intros H v A Hv; rewrite (sl_id _ _ _ L); apply H, Hv. Qed.
 
-Corollary ren_id Γ : crel (Sb := Sb) ren identity Γ Γ.
+Corollary is_var_id Γ : crel (Sb := Sb) is_var identity Γ Γ.
 Proof. apply crel_id; intros v A H; exists v; split; [reflexivity|exact H]. Qed.
 
 (** Weakening the target by a new innermost [y]. *)
@@ -310,13 +310,13 @@ Proof.
     rewrite out_free_compose, <- (sl_comp _ _ _ L); apply Hw, H, Hv.
 Qed.
 
-Corollary ren_under σ Γ Δ x y A :
-  crel (Sb := Sb) ren σ Γ Δ -> crel (Sb := Sb) ren ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y A).
-Proof. apply crel_under; [exists (fvar y 0); split; [reflexivity|apply has_here]|apply ren_wk]. Qed.
+Corollary is_var_under σ Γ Δ x y A :
+  crel (Sb := Sb) is_var σ Γ Δ -> crel (Sb := Sb) is_var ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y A).
+Proof. apply crel_under; [exists (fvar y 0); split; [reflexivity|apply has_here]|apply is_var_wk]. Qed.
 
-Corollary ren_weaken σ Γ Δ y B :
-  crel (Sb := Sb) ren σ Γ Δ -> crel (Sb := Sb) ren ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (ctx_cons Δ y B).
-Proof. apply crel_weaken, ren_wk. Qed.
+Corollary is_var_weaken σ Γ Δ y B :
+  crel (Sb := Sb) is_var σ Γ Δ -> crel (Sb := Sb) is_var ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (ctx_cons Δ y B).
+Proof. apply crel_weaken, is_var_wk. Qed.
 
 (** A singleton substitution. *)
 Theorem crel_single P Γ x A (u : T 0) :
@@ -381,7 +381,7 @@ End Relations.
 
     [stable_along J P J']: a judgement [J], substituted along a
     [P]-substitution, holds in [J'].  With [J' = J] it is the renaming
-    lemma for [J] when [P] is [ren], and the substitution lemma when
+    lemma for [J] when [P] is [is_var], and the substitution lemma when
     [P] is [J]'s own typing.  A judgement's kit (in [Renaming.v]) asks
     for the variable rule and stability along renamings, which the
     renaming lemma gives; the substitution lemma comes after, and
@@ -396,7 +396,7 @@ Definition stable_along (J : ctx V -> T 0 -> V -> Prop) (P : ctx V -> T 0 -> V -
   forall Γ t A, J Γ t A -> forall σ Δ, crel P σ Γ Δ -> J' Δ (subst σ t) A.
 
 (** A variable's judgement along any substitution is that substitution's. *)
-Lemma ren_along P : stable_along ren P P.
+Lemma is_var_along P : stable_along is_var P P.
 Proof. intros Γ t A [w [-> Hw]] σ Δ H; apply H, Hw. Qed.
 
 (** Composition: [σ] then [τ], given [P]'s judgements along [Q]-substitutions. *)
@@ -405,8 +405,8 @@ Theorem crel_comp P Q R σ τ Γ Δ Θ :
 Proof. intros Hs H1 H2 v A Hv; rewrite <- (sl_comp _ _ _ L); exact (Hs _ _ _ (H1 v A Hv) τ Θ H2). Qed.
 
 (** Weakening is a renaming. *)
-Lemma crel_ren_weaken (Δ : ctx V) y B : crel ren ⟦ \ y as _ ⟧ Δ (ctx_cons Δ y B).
-Proof. intros v A Hv; apply ren_wk; exists v; split; [reflexivity|exact Hv]. Qed.
+Lemma crel_is_var_weaken (Δ : ctx V) y B : crel is_var ⟦ \ y as _ ⟧ Δ (ctx_cons Δ y B).
+Proof. intros v A Hv; apply is_var_wk; exists v; split; [reflexivity|exact Hv]. Qed.
 
 (** Splitting over an entry is an equivalence. *)
 Theorem crel_cons_iff (P : ctx V -> T 0 -> V -> Prop) σ Γ Δ x A :

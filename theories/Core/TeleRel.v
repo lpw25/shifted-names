@@ -58,14 +58,14 @@ Qed.
 Definition trel (P : tele -> T 0 -> T 0 -> Prop) σ Γ Δ : Prop :=
   forall v A, thas Γ v A -> P Δ (subst σ (tv 0 v)) (subst σ A).
 
-Definition tren Δ (t : T 0) A : Prop := exists w, t = tv 0 w /\ thas Δ w A.
+Definition tis_var Δ (t : T 0) A : Prop := exists w, t = tv 0 w /\ thas Δ w A.
 
 Definition twk_stable (P : tele -> T 0 -> T 0 -> Prop) : Prop :=
   forall Δ t A y B, P Δ t A -> P (tcons Δ y B) (subst ⟦ \ y as _ ⟧ t) (subst ⟦ \ y as _ ⟧ A).
 
 #[local] Transparent identity out_free in_free cform cform_id.
 
-Lemma tren_wk : twk_stable tren.
+Lemma tis_var_wk : twk_stable tis_var.
 Proof.
   intros Δ t A y B [w [-> Hw]]; exists (vshift_free y w); split; [|apply thas_shift, Hw].
   apply sub_tv_rename, apply_var_weaken.
@@ -77,7 +77,7 @@ Proof. intros H1 H2 v A Hv; apply H2, H1, Hv. Qed.
 Theorem trel_id P Γ : (forall v A, thas Γ v A -> P Γ (tv 0 v) A) -> trel P identity Γ Γ.
 Proof. intros H v A Hv; rewrite !(sl_id _ _ _ L); apply H, Hv. Qed.
 
-Corollary tren_id Γ : trel tren identity Γ Γ.
+Corollary tis_var_id Γ : trel tis_var identity Γ Γ.
 Proof. apply trel_id; intros v A H; exists v; split; [reflexivity|exact H]. Qed.
 
 Theorem trel_weaken P σ Γ Δ y B :
@@ -103,13 +103,13 @@ Proof.
     rewrite out_free_compose, <- (sl_comp _ _ _ L); apply Hw, H, Hv'.
 Qed.
 
-Corollary tren_under σ Γ Δ x y A :
-  trel tren σ Γ Δ -> trel tren ⟦ x | Γ \ y | Γ[σ] ⟧ (tcons Γ x A) (tcons Δ y (subst σ A)).
-Proof. apply trel_under; [exists (fvar y 0); split; [reflexivity|apply thas_here]|apply tren_wk]. Qed.
+Corollary tis_var_under σ Γ Δ x y A :
+  trel tis_var σ Γ Δ -> trel tis_var ⟦ x | Γ \ y | Γ[σ] ⟧ (tcons Γ x A) (tcons Δ y (subst σ A)).
+Proof. apply trel_under; [exists (fvar y 0); split; [reflexivity|apply thas_here]|apply tis_var_wk]. Qed.
 
-Corollary tren_weaken σ Γ Δ y B :
-  trel tren σ Γ Δ -> trel tren ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (tcons Δ y B).
-Proof. apply trel_weaken, tren_wk. Qed.
+Corollary tis_var_weaken σ Γ Δ y B :
+  trel tis_var σ Γ Δ -> trel tis_var ⟦ | Γ \ y as _ | Γ[σ] ⟧ Γ (tcons Δ y B).
+Proof. apply trel_weaken, tis_var_wk. Qed.
 
 Theorem trel_single P Γ x A (u : T 0) :
   P Γ u A -> (forall v B, thas Γ v B -> P Γ (tv 0 v) B) -> trel P ⟦ x := u ⟧ (tcons Γ x A) Γ.
@@ -154,7 +154,7 @@ End TeleRel.
     stability along renamings, the value renamed too. *)
 Class TKit {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} (P : tele (T := T) -> T 0 -> T 0 -> Prop) : Prop := {
   tkit_var : forall Δ v A, thas Δ v A -> P Δ (tv 0 v) A;
-  tkit_ren : forall (r : renaming 0 0) Δ Δ' t A, trel tren (to_adj r) Δ Δ' -> P Δ t A -> P Δ' (rename r t) (rename r A) }.
+  tkit_ren : forall (r : renaming 0 0) Δ Δ' t A, trel tis_var (to_adj r) Δ Δ' -> P Δ t A -> P Δ' (rename r t) (rename r A) }.
 
 Section TKits.
 
@@ -165,7 +165,7 @@ Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv}.
 Definition tstable_along (J P J' : tele -> T 0 -> T 0 -> Prop) : Prop :=
   forall Γ t A, J Γ t A -> forall σ Δ, trel P σ Γ Δ -> J' Δ (subst σ t) (subst σ A).
 
-Lemma tren_along P : tstable_along tren P P.
+Lemma tis_var_along P : tstable_along tis_var P P.
 Proof. intros Γ t A [w [-> Hw]] σ Δ H; apply H, Hw. Qed.
 
 Theorem trel_comp P Q R σ τ Γ Δ Θ :
@@ -176,20 +176,20 @@ Proof.
 Qed.
 
 (** The renaming lemma, with the variable rule, is a kit. *)
-Definition tkit_of_ren P (Hv : forall Δ v A, thas Δ v A -> P Δ (tv 0 v) A) (Hr : tstable_along P tren P) : TKit (Sb := Sb) P :=
+Definition tkit_of_ren P (Hv : forall Δ v A, thas Δ v A -> P Δ (tv 0 v) A) (Hr : tstable_along P tis_var P) : TKit (Sb := Sb) P :=
   {| tkit_var := Hv; tkit_ren := fun r Δ Δ' t A Hc H => Hr Δ t A H (to_adj r) Δ' Hc |}.
 
-#[export] Instance tren_kit : TKit (Sb := Sb) tren.
-Proof. apply tkit_of_ren; [intros Δ v A H; exists v; split; [reflexivity|exact H]|apply tren_along]. Defined.
+#[export] Instance tis_var_kit : TKit (Sb := Sb) tis_var.
+Proof. apply tkit_of_ren; [intros Δ v A H; exists v; split; [reflexivity|exact H]|apply tis_var_along]. Defined.
 
 (** Weakening is a renaming. *)
-Lemma trel_ren_weaken (Δ : tele) y B : trel tren ⟦ \ y as _ ⟧ Δ (tcons Δ y B).
-Proof. intros v A Hv; apply tren_wk; exists v; split; [reflexivity|exact Hv]. Qed.
+Lemma trel_is_var_weaken (Δ : tele) y B : trel tis_var ⟦ \ y as _ ⟧ Δ (tcons Δ y B).
+Proof. intros v A Hv; apply tis_var_wk; exists v; split; [reflexivity|exact Hv]. Qed.
 
 Lemma tkit_wk P {K : TKit (Sb := Sb) P} : twk_stable P.
 Proof.
   intros Δ t A y B H.
-  assert (Hc : trel tren (to_adj (T := T) (rn_weaken y)) Δ (tcons Δ y B)) by (rewrite to_adj_weaken; apply trel_ren_weaken).
+  assert (Hc : trel tis_var (to_adj (T := T) (rn_weaken y)) Δ (tcons Δ y B)) by (rewrite to_adj_weaken; apply trel_is_var_weaken).
   pose proof (tkit_ren (rn_weaken y) Δ (tcons Δ y B) t A Hc H) as H'.
   rewrite !rename_def, to_adj_weaken in H'; exact H'.
 Qed.

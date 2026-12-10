@@ -82,8 +82,8 @@ Proof.
 Qed.
 
 Theorem trenaming Δ Γ :
-  (forall t A, Δ ;; Γ ⊢ t ~ A -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[ren] Γ' -> Δ ;; Γ' ⊢ subst σ t ~ A) /\
-  (forall k As B, pty Δ Γ k As B -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[ren] Γ' -> pty Δ Γ' (subst σ k) As B).
+  (forall t A, Δ ;; Γ ⊢ t ~ A -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[is_var] Γ' -> Δ ;; Γ' ⊢ subst σ t ~ A) /\
+  (forall k As B, pty Δ Γ k As B -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[is_var] Γ' -> pty Δ Γ' (subst σ k) As B).
 Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv σ Γ' Hσ; destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; apply T_Var, Hw.
@@ -91,7 +91,7 @@ Proof.
     refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
   - intros Δ Γ t u A B _ IHt _ IHu σ Γ' Hσ; cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_TAbs; intros x.
-    refine (conv _ _ _ (IH x _ _ (crel_tsub ren ren σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl);
+    refine (conv _ _ _ (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl);
       [intros t A' [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu]|names; same_form].
   - intros Δ Γ t A B C _ IH HC σ Γ' Hσ; cbn; apply (T_TApp _ _ _ A); [apply IH, Hσ|exact HC].
   - intros Δ Γ σ Γ' Hσ; apply T_RNil.

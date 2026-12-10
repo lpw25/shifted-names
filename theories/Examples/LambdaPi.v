@@ -67,7 +67,7 @@ Proof. intros H <- <-; exact H. Qed.
 
 (** Typing is kept along a [P]-substitution for any judgement [P] with a
     kit whose terms are typed; renaming and the substitution lemma are
-    this proof at [tren] and at typing, renaming first (with the
+    this proof at [tis_var] and at typing, renaming first (with the
     variable rule, it is typing's kit). *)
 Theorem typing_along P {K : TKit P} : (forall Δ t A, P Δ t A -> Δ ⊢ t ~ A) -> tstable_along types P types.
 Proof.
@@ -84,7 +84,7 @@ Proof.
 Qed.
 
 Theorem renaming {Γ t A} :
-  Γ ⊢ t ~ A -> forall (σ : sub 0 0) Δ, trel tren σ Γ Δ -> Δ ⊢ subst σ t ~ subst σ A.
+  Γ ⊢ t ~ A -> forall (σ : sub 0 0) Δ, trel tis_var σ Γ Δ -> Δ ⊢ subst σ t ~ subst σ A.
 Proof. apply typing_along; [exact _|intros D t' B [w [-> Hw] ]; constructor; exact Hw]. Qed.
 
 Corollary weakening {Γ t A} y B : Γ ⊢ t ~ A -> tcons Γ y B ⊢ subst ⟦ \ y as _ ⟧ t ~ subst ⟦ \ y as _ ⟧ A.

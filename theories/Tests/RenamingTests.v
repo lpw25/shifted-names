@@ -61,17 +61,25 @@ Goal forall N K x (t : tm N K) (A : ty N),
 Proof. intros. names; reflexivity. Qed.
 End F.
 
-(** Renamed contexts. *)
+(** Renamings between contexts: [r ∷ Γ ⇒ Δ]. *)
 Module C.
 From ShiftedNames.Core Require Import VMap Context.
-Import Lambda.
 
-Goal forall {V} (Γ : ctx V) (r : renaming 0 0) v A, has Γ v A -> has (crename r Γ) (rn_var r v) A.
-Proof. intros V Γ r v A H. names. exact H. Qed.
+Goal forall {V} (Γ : ctx V) y B, rn_weaken y ∷ Γ ⇒ (Γ & y ~ B)%ctx.
+Proof. intros. names. Qed.
 
-Goal forall {V} (Γ : ctx V) (r : renaming 0 0) x A, vat (crename r (Γ & x ~ A)%ctx) (rn_var r (fvar x 0)) = Some A.
-Proof. intros. names. reflexivity. Qed.
+(** Contraction is a renaming. *)
+Goal forall {V} (Γ : ctx V) x y (A : V), rn_contract y (fvar x 0) ∷ (Γ & x ~ A & y ~ A)%ctx ⇒ (Γ & x ~ A)%ctx.
+Proof. intros. names. Qed.
 
-Goal forall {V} (Γ : ctx V) (r : renaming 0 0), crel (T := tm) ren (to_adj r) Γ (crename r Γ).
-Proof. intros. apply crel_crename. Qed.
+(** The inverse of weakening. *)
+Goal forall {V} (Γ : ctx V) y (B : V), rn_contract y (fvar y 0) ∷ (Γ & y ~ B & y ~ B)%ctx ⇒ (Γ & y ~ B)%ctx.
+Proof. intros. names. Qed.
+
+Goal forall {V} (Γ Δ : ctx V) (r : renaming 0 0) v A, r ∷ Γ ⇒ Δ -> has Γ v A -> has Δ (rn_var r v) A.
+Proof. intros V Γ Δ r v A H. apply crel_renaming_iff, H. Qed.
 End C.
+
+(** Contraction. *)
+Goal forall N x, rn_compose (rn_contract x (fvar x 0)) (rn_weaken x) = @rn_id N.
+Proof. intros. names; reflexivity. Qed.

@@ -77,16 +77,16 @@ End Traverse.
 (** ** Renaming and weakening *)
 
 Corollary renaming {Γ u e A} :
-  Γ ; u ⊢ e ~ A -> forall (σ : sub 0 0) Ψ Δ w, env uren σ Ψ Γ Δ -> lrel Ψ u w -> Δ ; w ⊢ subst σ e ~ A.
+  Γ ; u ⊢ e ~ A -> forall (σ : sub 0 0) Ψ Δ w, env uis_var σ Ψ Γ Δ -> lrel Ψ u w -> Δ ; w ⊢ subst σ e ~ A.
 Proof.
-  apply traverse; [apply uren_kit|].
+  apply traverse; [apply uis_var_kit|].
   intros Δ' w' t C [y [-> [Hy Hw]]]; apply VAR; assumption.
 Qed.
 
 Corollary weakening {Γ u e A} y B : Γ ; u ⊢ e ~ A -> Γ & y ~ B ; ucons u y rzero ⊢ subst ⟦ \ y as _ ⟧ e ~ A.
 Proof.
   intros H.
-  refine (conv _ (renaming H _ _ _ _ (env_weaken uren identity lid Γ Γ y B uren_kit (env_id uren Γ uren_kit)) _) _).
+  refine (conv _ (renaming H _ _ _ _ (env_weaken uis_var identity lid Γ Γ y B uis_var_kit (env_id uis_var Γ uis_var_kit)) _) _).
   - exists u; split; [apply ule_refl|apply ule_refl].
   - names; same_form.
 Qed.

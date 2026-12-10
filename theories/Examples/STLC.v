@@ -45,7 +45,7 @@ Proof.
 Qed.
 
 Theorem weakening {Γ e A} :
-  Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, σ ∷ Γ ⇒[ren] Δ -> Δ ⊢ subst σ e ~ A.
+  Γ ⊢ e ~ A -> forall (σ : sub 0 0) Δ, σ ∷ Γ ⇒[is_var] Δ -> Δ ⊢ subst σ e ~ A.
 Proof. apply typing_along; [exact _|intros D t B [w [-> Hw]]; constructor; exact Hw]. Qed.
 
 Corollary weakening1 {Γ e A} x B : Γ ⊢ e ~ A -> Γ & x ~ B ⊢ subst ⟦ \ x as _ ⟧ e ~ A.

@@ -405,7 +405,7 @@ End Linear.
 (** The renaming judgement: a variable of [Δ] with the value, used at
     most once.  (The syntax's [Subst] is an argument, so that its
     variables [tv] are found from [T].) *)
-Definition uren {R : Type} {RS : PoSemiring R} {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}
+Definition uis_var {R : Type} {RS : PoSemiring R} {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}
     (Δ : ctx V) (r : use) (t : T 0) (A : V) : Prop :=
   exists y, t = tv 0 y /\ has Δ y A /\ ule r (udelta y).
 
@@ -427,7 +427,7 @@ Record kit (P : ctx V -> use -> T 0 -> V -> Prop) : Prop := {
   k_vr : forall Δ v A, has Δ v A -> P Δ (udelta v) (tv 0 v) A;
   k_wk : forall Δ w t A y B, P Δ w t A -> P (ctx_cons Δ y B) (ucons w y rzero) (subst ⟦ \ y as _ ⟧ t) A }.
 
-Lemma uren_kit : kit uren.
+Lemma uis_var_kit : kit uis_var.
 Proof.
   constructor.
   - intros Δ w w' t A Hw [y [-> [Hy Hr]]]; exists y; split; [reflexivity|split; [exact Hy|eapply ule_trans; eassumption]].
