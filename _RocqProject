@@ -19,6 +19,7 @@ theories/Core/Laws.v
 theories/Core/Scoped.v
 theories/Core/Indexed.v
 theories/Core/Normalise.v
+theories/Core/LabelDec.v
 theories/Core/HNorm.v
 theories/Core/CNorm.v
 theories/Core/CRange.v
@@ -40,6 +41,7 @@ theories/Core/Names.v
 theories/Core/VMap.v
 theories/Core/Tele.v
 theories/Core/Context.v
+theories/Core/CtxNorm.v
 theories/Core/Usage.v
 theories/Core/Syntax.v
 theories/Core/GApply.v

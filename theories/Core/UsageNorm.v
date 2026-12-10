@@ -24,7 +24,7 @@
     coefficient conditions are left as goals unless both sides are the
     same). *)
 From Stdlib Require Import List String Bool NArith Arith Lia Permutation.
-From ShiftedNames.Core Require Import Strict Label Var Indexed VMap Normalise Usage.
+From ShiftedNames.Core Require Import Strict Label Var Indexed VMap Normalise LabelDec Usage.
 Import ListNotations.
 
 (** ** Pointwise facts about vectors *)
@@ -155,17 +155,6 @@ Definition nf : Type := (list mono * list ent)%type.
     Sums of words in the scalar atoms (multiplication need not commute),
     the words sorted. *)
 
-Definition lexp_cmp (a b : lexp) : comparison :=
-  match a, b with
-  | LNone, LNone => Eq
-  | LNone, _ => Lt
-  | _, LNone => Gt
-  | LCon s, LCon t => lab_cmp s t
-  | LCon _, LAtom _ => Lt
-  | LAtom _, LCon _ => Gt
-  | LAtom n, LAtom m => N.compare n m
-  end.
-
 Definition batom_cmp (a b : batom) : comparison :=
   match a, b with
   | BV n, BV m => N.compare n m
@@ -281,12 +270,6 @@ Section Norm.
 
 Variable F : order.
 
-Definition ldec (a b : lexp) : option bool :=
-  match a, b with
-  | LNone, _ | _, LNone => None
-  | _, _ => match lcmp F a b with Some Eq => Some true | Some _ => Some false | None => None end
-  end.
-
 Fixpoint omap {A B} (f : A -> option B) (l : list A) : option (list B) :=
   match l with
   | [] => Some []
@@ -312,7 +295,7 @@ Fixpoint kremove (y : lexp) (κ : list lexp) : option (option (list lexp)) :=
   match κ with
   | [] => Some None
   | x :: κ' =>
-      match ldec y x with
+      match ldec F y x with
       | Some true => Some (Some κ')
       | Some false => match kremove y κ' with Some (Some r) => Some (Some (x :: r)) | Some None => Some None | None => None end
       | None => None
@@ -322,13 +305,13 @@ Fixpoint kremove (y : lexp) (κ : list lexp) : option (option (list lexp)) :=
 Fixpoint kmem (y : lexp) (κ : list lexp) : option bool :=
   match κ with
   | [] => Some false
-  | x :: κ' => match ldec y x with Some true => Some true | Some false => kmem y κ' | None => None end
+  | x :: κ' => match ldec F y x with Some true => Some true | Some false => kmem y κ' | None => None end
   end.
 
 Fixpoint kcount (y : lexp) (κ : list lexp) : option nat :=
   match κ with
   | [] => Some 0
-  | x :: κ' => match ldec y x, kcount y κ' with Some b, Some n => Some (if b then S n else n) | _, _ => None end
+  | x :: κ' => match ldec F y x, kcount y κ' with Some b, Some n => Some (if b then S n else n) | _, _ => None end
   end.
 
 (** *** The operations on normal forms *)
@@ -340,7 +323,7 @@ Definition nscale (p : poly) (N : nf) : nf :=
    map (fun e => Ent (ex e) (ei e) (pmul p (ec e))) (snd N)).
 
 Definition ent_shift (y : lexp) (e : ent) : option ent :=
-  match ldec y (ex e) with
+  match ldec F y (ex e) with
   | Some true => Some (Ent (ex e) (S (ei e)) (ec e))
   | Some false => Some e
   | None => None
@@ -360,7 +343,7 @@ Definition mono_tail (y : lexp) (m : mono) : option mono :=
   end.
 
 Definition ent_tail (y : lexp) (e : ent) : option (option ent) :=
-  match ldec y (ex e) with
+  match ldec F y (ex e) with
   | Some true => match ei e with 0 => Some None | S i => Some (Some (Ent (ex e) i (ec e))) end
   | Some false => Some (Some e)
   | None => None
@@ -380,7 +363,7 @@ Definition mono_head (y : lexp) (m : mono) : option poly :=
   end.
 
 Definition ent_head (y : lexp) (e : ent) : option poly :=
-  match ldec y (ex e) with
+  match ldec F y (ex e) with
   | Some true => Some (match ei e with 0 => ec e | S _ => [] end)
   | Some false => Some []
   | None => None
@@ -526,9 +509,6 @@ Qed.
 Definition conds (N1 N2 : nf) : list (poly * poly) :=
   dedup pair_eqb (filter (fun '(p, q) => negb (poly_eqb p q)) (all_conds N1 N2)).
 
-Definition is_some {A} (o : option A) : bool := match o with Some _ => true | None => false end.
-
-Definition decided (l : list lexp) : bool := forallb (fun a => forallb (fun b => is_some (ldec a b)) l) l.
 
 (** The canonical forms of two vectors, their atoms made independent. *)
 Definition vcanon (e1 e2 : vexp) : option (nf * nf) :=
@@ -536,7 +516,7 @@ Definition vcanon (e1 e2 : vexp) : option (nf * nf) :=
   | Some N1, Some N2 =>
       let ts := taus (fst N1 ++ fst N2) in
       match canon ts N1, canon ts N2 with
-      | Some C1, Some C2 => if decided (nlabels C1 ++ nlabels C2) then Some (C1, C2) else None
+      | Some C1, Some C2 => if decided F (nlabels C1 ++ nlabels C2) then Some (C1, C2) else None
       | _, _ => None
       end
   | _, _ => None
@@ -561,7 +541,7 @@ Section Den.
 Context {R : Type} {RS : PoSemiring R} {RL : PoSemiringLaws R}.
 Variables (le : list label) (ve : list (@use R RS)) (xe : list (var 0)) (se : list R).
 
-Definition lab (x : lexp) : label := match lden le x with Some s => s | None => EmptyString end.
+Local Abbreviation lab := (LabelDec.lab le).
 
 Fixpoint xden (v : xexp) : var 0 :=
   match v with
@@ -688,34 +668,10 @@ Proof. rewrite <- !uadd_assoc, (uadd_comm b); reflexivity. Qed.
 Variable F : order.
 Hypothesis HF : facts_ok le F.
 
-Lemma ldec_spec a b c : ldec F a b = Some c -> String.eqb (lab a) (lab b) = c.
-Proof.
-  intros H.
-  assert (Hn : a <> LNone /\ b <> LNone /\ exists d, lcmp F a b = Some d /\ c = match d with Eq => true | _ => false end).
-  { unfold ldec in H; destruct a, b; try discriminate; destruct (lcmp F _ _) as [d|]; try discriminate;
-      (split; [discriminate|split; [discriminate|exists d; split; [reflexivity|destruct d; injection H as <-; reflexivity]]]). }
-  destruct Hn as [Ha [Hb [d [E ->]]]].
-  destruct d.
-  - apply (lcmp_sound le F HF) in E; cbn in E; subst; apply String.eqb_refl.
-  - apply (lcmp_neq le F HF) in E; [|discriminate]; apply String.eqb_neq; unfold lab; intros Hl; apply E.
-    destruct a; [contradiction| |]; destruct b; try contradiction; cbn [lden] in *; congruence.
-  - apply (lcmp_neq le F HF) in E; [|discriminate]; apply String.eqb_neq; unfold lab; intros Hl; apply E.
-    destruct a; [contradiction| |]; destruct b; try contradiction; cbn [lden] in *; congruence.
-Qed.
-
-(** Two labels decided equal are the same expression. *)
-Lemma ldec_true a b : ldec F a b = Some true -> a = b.
-Proof.
-  unfold ldec; intros H.
-  destruct a as [|s|n], b as [|t|m]; try discriminate; destruct (lcmp F _ _) as [[]|] eqn:E; try discriminate;
-    apply (lcmp_sound le F HF) in E; exact E.
-Qed.
-
-Lemma ldec_neq a b : ldec F a b = Some false -> lab a <> lab b.
-Proof. intros H; apply ldec_spec in H; apply String.eqb_neq, H. Qed.
-
-Lemma ldec_eq a b : ldec F a b = Some true -> lab a = lab b.
-Proof. intros H; apply ldec_spec in H; apply String.eqb_eq, H. Qed.
+Local Abbreviation ldec_spec := (LabelDec.ldec_spec le F HF).
+Local Abbreviation ldec_true := (LabelDec.ldec_true le F HF).
+Local Abbreviation ldec_neq := (LabelDec.ldec_neq le F HF).
+Local Abbreviation ldec_eq := (LabelDec.ldec_eq le F HF).
 
 (** *** Shifts and tails *)
 
@@ -1136,20 +1092,6 @@ Proof. unfold nmaxi; induction (snd N) as [|e' l IH]; cbn; [intros []|intros [<-
 Lemma nmaxk_le N m : In m (fst N) -> List.length (mk m) <= nmaxk N.
 Proof. unfold nmaxk; induction (fst N) as [|m' l IH]; cbn; [intros []|intros [<-|H]; [lia|specialize (IH H); lia]]. Qed.
 
-Lemma string_length_app s t : String.length (s ++ t) = String.length s + String.length t.
-Proof. induction s as [|a s IH]; cbn; [reflexivity|rewrite IH; reflexivity]. Qed.
-
-Lemma fresh_label (l : list label) : exists z, ~ In z l.
-Proof.
-  assert (Hpos : forall k, 0 < String.length (fold_right String.append "x"%string k)).
-  { induction k as [|t k IH]; cbn [fold_right]; [cbn; lia|rewrite string_length_app; lia]. }
-  assert (H : forall s, In s l -> String.length s < String.length (fold_right String.append "x"%string l)).
-  { induction l as [|t l IH]; cbn [In fold_right]; [intros _ []|intros s [<-|Hs]; rewrite string_length_app].
-    - specialize (Hpos l); lia.
-    - specialize (IH s Hs); lia. }
-  exists (fold_right String.append "x"%string l); intros Hin; specialize (H _ Hin); lia.
-Qed.
-
 (** *** Exactness
 
     For two canonical forms whose labels are decided, the coefficient
@@ -1173,14 +1115,7 @@ Let A := dedup batom_eqb (natoms N1 ++ natoms N2).
 Let ns := seq 0 (S (Nat.max (nmaxk N1) (nmaxk N2))).
 
 Lemma lab_eqb_syn a b : In a L -> In b L -> String.eqb (lab a) (lab b) = lexp_eqb a b.
-Proof.
-  intros Ha Hb; unfold decided in Hd; rewrite forallb_forall in Hd.
-  specialize (Hd a Ha); rewrite forallb_forall in Hd; specialize (Hd b Hb).
-  destruct (ldec F a b) as [c|] eqn:E; [|discriminate]; rewrite (ldec_spec _ _ _ E).
-  destruct c; [apply ldec_true in E; subst; symmetry; apply lexp_eqb_eq; reflexivity|].
-  destruct (lexp_eqb a b) eqn:E2; [|reflexivity]; apply lexp_eqb_eq in E2; subst.
-  apply ldec_spec in E; rewrite String.eqb_refl in E; discriminate.
-Qed.
+Proof. apply (lab_eqb_decided le F HF L), Hd. Qed.
 
 Lemma in_M y : In y M <-> In y L.
 Proof. apply dedup_in, lexp_eqb_eq. Qed.
