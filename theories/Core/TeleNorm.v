@@ -473,6 +473,9 @@ Ltac2 trel_kind () : SingleNames.relk := {
                                    '(@trel_wk_kit $tT $tv $sb $p $kt _ _ _ _ _ _));
   SingleNames.r_id := (fun a kt => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
                                    '(@trel_id_kit $tT $tv $sb $p $kt _));
+  SingleNames.r_lift := (fun a kt => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
+                                     '(@trel_lift_kit $tT $tv $sb $p $kt));
+  SingleNames.r_lift_eq := (fun sg aa bb => '($bb = subst $sg $aa));
   SingleNames.r_noid := (fun () => apply trel_id);
   SingleNames.r_ekit := (fun p => '(TKit $p));
   SingleNames.r_at := None;

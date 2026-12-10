@@ -406,6 +406,12 @@ Proof. intros H; rewrite <- out_free_compose; exact (crel_weaken P σ Γ Δ y B 
 Lemma crel_id_kit P {K : Kit (Sb := Sb) P} (Γ : ctx V) : crel P identity Γ Γ.
 Proof. apply crel_id; intros v A H; apply kit_var, H. Qed.
 
+(** Under a binder, by the kit: [σ] lifted past [x] in the source and
+    [y] in the target, the entries' values equal. *)
+Lemma crel_lift_kit P {K : Kit (Sb := Sb) P} σ Γ Δ x y (A B : V) :
+  B = A -> crel P σ Γ Δ -> crel P ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y B).
+Proof. intros ->; apply crel_under; [apply kit_var, has_here|apply kit_wk]. Qed.
+
 End Kits.
 
 Notation "σ ∷ Γ ⇒[ P ] Δ" := (crel P σ Γ Δ)

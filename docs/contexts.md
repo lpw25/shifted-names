@@ -878,9 +878,9 @@ time + `Qed`, `OCAMLRUNPARAM='s=64M'`.
 | RW | a relation goal, `σ` weakened past n entries | 0.09 + 0.02 s | 0.19 + 0.06 s | 100: 0.76 + 0.52 s |
 | UX | usage vectors of n entries, descending = ascending | 0.03 + 0.01 s | 0.17 + 0.03 s | 100: 0.40 + 0.27 s |
 | RN | a term renamed along a composition of n renamings | 0.23 + 0.03 s | 0.44 + 0.13 s | 100: 1.6 + 0.51 s |
-| RB | a relation goal, `σ` under n binders | 0.87 + 0.11 s | 4.8 + 0.73 s | 60: 16.3 + 3.2 s |
+| RB | a relation goal, `σ` under n binders | 0.10 + 0.01 s | 0.02 + 0.02 s | 100: 0.05 + 0.11 s |
 
-(Times under about 0.2 s are mostly start-up and noise.)  Three of these
+(Times under about 0.2 s are mostly start-up and noise.)  Four of these
 were found wrong by the families and fixed:
 
 - TL was exponential at `Qed` (0.16, 0.58, 3.5, 21 s for n = 4 to 7):
@@ -912,14 +912,19 @@ were found wrong by the families and fixed:
   `Constr.type` would check the arguments again at every level. RN is
   now linear (0.85 + 0.23 s at n = 60, 3.7 + 1.6 s at n = 240).
 
-RB is quadratic, with a large constant: the relation is split one entry
-at a time, each split leaving a goal for the rest whose adjustment,
-`⟦ \ x as _ ⟧ ⨾ σ`, is normalised afresh, and each entry's goal computes
-the substituted variable through the whole of `σ`. Goals in the examples
-have one or two binders, where it takes tens of milliseconds. Taking a
-lifted `σ` against an extended context in one step, as the substitution
-extension of a category with families does, would make it linear; that
-is part of the proposed redesign of relations.
+- RB was quadratic with a large constant (0.87 + 0.11 s at n = 10, 16.3
+  + 3.2 s at n = 60): the relation was split one entry at a time, each
+  split leaving a goal for the rest whose adjustment, `⟦ \ x as _ ⟧ ⨾ σ`,
+  was normalised afresh, and each entry's goal computed the substituted
+  variable through the whole of `σ`. Now a lifted `σ` against two
+  extended contexts is taken in one step (`crel_lift_kit`,
+  `trel_lift_kit`), the extension of a substitution in a category with
+  families ([relations](#relations-as-substitutions)). The steps under
+  all the binders are made as one term from the goal's own parts, with
+  no unification, and the contexts and adjustments each step names are
+  shared by `let`s. The tactic is linear (0.13 s at n = 480, 0.26 s at
+  n = 960); `Qed` is somewhat worse (1.0 s at 480, 3.5 s at 960), as the
+  kernel types a `let` by putting its value in the type of its body.
 
 ## Plan
 

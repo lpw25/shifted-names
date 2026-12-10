@@ -172,4 +172,10 @@ Proof. intros H; rewrite <- out_free_compose; exact (trel_weaken P σ Γ Δ y B 
 Lemma trel_id_kit P {K : TKit (Sb := Sb) P} Γ : trel P identity Γ Γ.
 Proof. apply trel_id; intros v A H; apply tkit_var, H. Qed.
 
+(** Under a binder, by the kit: the target's value the source's
+    substituted. *)
+Lemma trel_lift_kit P {K : TKit (Sb := Sb) P} σ Γ Δ x y A B :
+  B = subst σ A -> trel P σ Γ Δ -> trel P ⟦ x | Γ \ y | Γ[σ] ⟧ (tcons Γ x A) (tcons Δ y B).
+Proof. intros ->; apply trel_under; [apply tkit_var, thas_here|apply tkit_wk]. Qed.
+
 End TKits.

@@ -2752,6 +2752,8 @@ Ltac2 Type relk := {
   r_eq : constr array -> constr -> constr;      (* [σ = τ'], and at [τ'] *)
   r_wk : constr array -> constr -> constr;      (* past an entry, by the kit *)
   r_id : constr array -> constr -> constr;      (* the identity, by the kit *)
+  r_lift : constr array -> constr -> constr;    (* under a binder, by the kit: applied to [σ' Γ Δ x y A B] *)
+  r_lift_eq : constr -> constr -> constr -> constr; (* its entries' equation, from [σ' A B] *)
   r_noid : unit -> unit;                        (* the identity's variable case *)
   r_ekit : constr -> constr;                    (* an entry's kit class, from [P] *)
   r_at : (constr array -> constr -> constr -> constr -> constr -> constr) option;
@@ -2851,6 +2853,9 @@ Ltac2 crel_kind () : relk := {
                        '(@Context.crel_wk_kit $tT $tv $sb $v $p $kt _ _ _ _ _ _));
   r_id := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
                        '(@Context.crel_id_kit $tT $tv $sb $v $p $kt _));
+  r_lift := (fun a kt => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
+                         '(@Context.crel_lift_kit $tT $tv $sb $v $p $kt));
+  r_lift_eq := (fun _ aa bb => '($bb = $aa));
   r_noid := (fun () => apply Context.crel_id);
   r_ekit := (fun p => '(Context.Kit $p));
   r_at := Some (fun ha sg d v t =>
@@ -2868,13 +2873,125 @@ Ltac2 rec kind_of (ks : relk list) (g : constr) : (relk * constr array) option :
   | k :: ks => match rel_args k g with Some a => Some (k, a) | None => kind_of ks g end
   end.
 
+(** [σ'] when [σ] is [σ'] lifted past a binder from [x] to [y]:
+    [⟦ x | Γ \ y | Γ[σ'] ⟧]. *)
+Ltac2 lift_of (sg : constr) (x : constr) (y : constr) : constr option :=
+  let (f, a) := Names.split_app sg in
+  if (if Constr.equal f constr:(@cform) then Int.equal (Array.length a) 9 else false) then
+    match Constr.Unsafe.kind (Array.get a 7) with
+    | Constr.Unsafe.Lambda _ b =>
+        let (g, ba) := Names.split_app b in
+        if (if Constr.equal g constr:(@OPosF) then Constr.equal (Array.get ba (Int.sub (Array.length ba) 1)) y else false) then
+          let (e, ea) := Names.split_app (Array.get ba (Int.sub (Array.length ba) 2)) in
+          if Constr.equal e constr:(@OEndT) then
+            let (c, ca) := Names.split_app (Array.get ea (Int.sub (Array.length ea) 1)) in
+            if (if Constr.equal c constr:(@cent) then Constr.equal (Array.get ca (Int.sub (Array.length ca) 1)) x else false)
+            then Some (Array.get a 8) else None
+          else None
+        else None
+    | _ => None
+    end
+  else None.
+
+(** A new goal [ty], as an evar. *)
+Ltac2 goal_ev (ty : constr) : constr * evar :=
+  let ev := Names.nocast '(_ : $ty) in
+  match Constr.Unsafe.kind ev with Constr.Unsafe.Evar e _ => (ev, e) | _ => Control.zero Not_found end.
+
+(** Under binders, by the kit, while [σ] is lifted past them and both
+    contexts are extended: the entries' values equal (by the pass, unless
+    they are the same), and the relation left at the [σ'] under them.
+
+    The chain of steps is built from the goal's own parts, as one term,
+    and not checked here (by unification each step would compare the
+    contexts); the kernel checks it. Each step names the contexts and
+    the adjustment below it, which hold the levels below, so those are
+    shared by [let]s, one level each, and the term is linear. *)
+Ltac2 lift_step (k : relk) (a : constr array) : unit :=
+  let pi := k.(r_p) in
+  (* the levels, outermost first: [(c, o, x, y, A, B)] for [σ] =
+     [cform c.. o σ'], [Γ & x ~ A], [Δ & y ~ B] *)
+  let rec walk sg g d acc :=
+    let (fg, ga) := Names.split_app g in
+    let (fd, da) := Names.split_app d in
+    let stop () := (sg, g, d, acc) in
+    if (if Constr.equal fg (k.(r_cons)) then Constr.equal fd (k.(r_cons)) else false) then
+      let (x, y) := (Array.get ga 2, Array.get da 2) in
+      match lift_of sg x y with
+      | Some sg' =>
+          let (_, sa) := Names.split_app sg in
+          walk sg' (Array.get ga 1) (Array.get da 1)
+            ((sa, Array.get ga 0, Array.get da 0, x, y, Array.get ga 3, Array.get da 3, sg') :: acc)
+      | None => stop ()
+      end
+    else stop () in
+  let (s0, g0, d0, lv) := walk (Array.get a (Int.add pi 1)) (Array.get a (Int.add pi 2)) (Array.get a (Int.add pi 3)) [] in
+  (* [lv]: innermost first *)
+  let lv := Array.of_list lv in
+  let n := Array.length lv in
+  if Int.equal n 0 then fail0 () else
+  match instance (k.(r_kit) a) with
+  | None => fail0 ()
+  | Some kt =>
+      let pre := k.(r_lift) a kt in
+      let rel i := Constr.Unsafe.make (Constr.Unsafe.Rel i) in
+      let mk_s sa r := (let sa := Array.copy sa in Array.set sa 8 r; Names.app constr:(@cform) (Array.to_list sa)) in
+      let mk_c v r x aa := Names.app (k.(r_cons)) [v; r; x; aa] in
+      (* the residual goal, and the equations not by reflexivity *)
+      let a' := Array.copy a in
+      Array.set a' (Int.add pi 1) s0; Array.set a' (Int.add pi 2) g0; Array.set a' (Int.add pi 3) d0;
+      let (h, hid) := goal_ev (Names.app (k.(r_rel)) (Array.to_list a')) in
+      let eqs := { contents := [] } in
+      let eqp := Array.init n (fun j =>
+        let (_, _, _, _, _, aa, bb, sg') := Array.get lv j in
+        let ety := k.(r_lift_eq) sg' aa bb in
+        let (_, ea) := Names.split_app ety in
+        if Constr.equal (Array.get ea 1) (Array.get ea 2) then
+          Names.app constr:(@eq_refl) [Array.get ea 0; Array.get ea 1]
+        else (let (e, eid) := goal_ev ety in eqs.(contents) := eid :: eqs.(contents); e)) in
+      (* [let]s for levels [1 .. n-1] (level [j] is below step [j]),
+         [s], [Γ], [Δ] each; inside them the level [j] (from 1) is at
+         [Rel (dp - 3 (j - 1))], and so on, at depth [dp] *)
+      let ty_s := Constr.type s0 in
+      let ty_g := Constr.type g0 in
+      let ty_d := Constr.type d0 in
+      let dp := Int.mul 3 (Int.sub n 1) in
+      let at_ j off := if Int.equal j 0 then None else Some (rel (Int.sub (Int.sub dp (Int.mul 3 (Int.sub j 1))) off)) in
+      let get j off c0 := match at_ j off with Some r => r | None => c0 end in
+      let rec body j p :=
+        if Int.equal j n then p else
+        let (_, _, _, x, y, aa, bb, _) := Array.get lv j in
+        body (Int.add j 1)
+          (Names.app pre [get j 0 s0; get j 1 g0; get j 2 d0; x; y; aa; bb; Array.get eqp j; p]) in
+      let rec lets j :=
+        if Int.equal j n then body 0 h else
+        if Int.equal j 0 then lets 1 else
+        let (sa, gv, dv, x, y, aa, bb, _) := Array.get lv (Int.sub j 1) in
+        let prev d c0 := if Int.equal j 1 then c0 else rel d in
+        let bs := Constr.Binder.make None ty_s in
+        let bg := Constr.Binder.make None ty_g in
+        let bd := Constr.Binder.make None ty_d in
+        Constr.Unsafe.make (Constr.Unsafe.LetIn bs (mk_s sa (prev 3 s0))
+          (Constr.Unsafe.make (Constr.Unsafe.LetIn bg (mk_c gv (prev 3 g0) x aa)
+            (Constr.Unsafe.make (Constr.Unsafe.LetIn bd (mk_c dv (prev 3 d0) y bb) (lets (Int.add j 1))))))) in
+      Std.exact_no_check (lets 0);
+      let eqs := List.rev (eqs.(contents)) in
+      List.iter Control.new_goal eqs; Control.new_goal hid;
+      match eqs with
+      | [] => ()
+      | _ => Control.focus 1 (List.length eqs) (fun () =>
+               Control.enter (fun () => solves (fun () => names_pass (); Control.enter eq_same)))
+      end
+  end.
+
 Ltac2 rec names_rel () : unit :=
   match kind_of (rel_kinds ()) (Control.goal ()) with
   | Some (k, a) =>
       Control.plus (fun () => first_of (closers k a)) (fun _ =>
         let (f, ga) := Names.split_app (Array.get a (Int.add (k.(r_p)) 2)) in
         if (if Constr.equal f (k.(r_cons)) then Int.equal (Array.length ga) 4 else false) then
-          (k.(r_split) (); Control.enter names_rel)
+          Control.plus (fun () => lift_step k a; Control.enter names_rel)
+            (fun _ => k.(r_split) (); Control.enter names_rel)
         else if Constr.equal f (k.(r_empty)) then k.(r_nil) ()
         else ())
   | None => ()
