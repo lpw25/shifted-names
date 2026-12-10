@@ -187,15 +187,23 @@ Proof.
   intros H; exact (IH (is_rcd_rdrop l R H)).
 Qed.
 
-(** ** Renaming *)
+(** ** Subtyping along a relation *)
 
-Theorem sub_rename {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel tren σ Δ Δ' -> Δ' ⊢ S [σ] <: T [σ].
+(** Subtyping is kept by a substitution [σ] related to the contexts by a
+    relation [P] with a kit, provided an entry's image is below whatever
+    the entry's bound is below.  Renaming, narrowing and substitution are
+    instances. *)
+Section Rel.
+Context (P : tctx -> ty 0 -> ty 0 -> Prop) {HK : TKit P}.
+Hypothesis HP : forall Δ t B T, P Δ t B -> Δ ⊢ B <: T -> Δ ⊢ t <: T.
+
+Theorem sub_rel {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel P σ Δ Δ' -> Δ' ⊢ S [σ] <: T [σ].
 Proof.
   induction 1 as [Δ S|Δ S|Δ v U T Hv _ IH|Δ S1 S2 T1 T2 _ IH1 _ IH2|Δ S1 S2 T1 T2 _ IH1 _ IH2|Δ S Hs
                  |Δ S l U R V Hl HV IHV HR IHR]; intros σ Δ' Hσ.
   - cbn; apply SA_Top.
   - apply SA_Refl.
-  - destruct (Hσ v U Hv) as [w [E Hw] ]; rewrite E; exact (SA_Trans_TVar _ _ _ _ Hw (IH _ _ Hσ)).
+  - exact (HP _ _ _ _ (Hσ v U Hv) (IH _ _ Hσ)).
   - cbn; apply SA_Arrow; [apply IH1|apply IH2]; exact Hσ.
   - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x].
     refine (sconv _ _ (IH2 x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ' x (T1 [σ])) _) _ _); names; same_form.
@@ -206,6 +214,13 @@ Proof.
     destruct (sub_var_tail HR (var_tail_rdrop l R Ht)) as [ [v ->]| ->]; [discriminate|].
     rewrite rlook_rdrop_same in Hl; discriminate.
 Qed.
+
+End Rel.
+
+(** ** Renaming *)
+
+Theorem sub_rename {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel tren σ Δ Δ' -> Δ' ⊢ S [σ] <: T [σ].
+Proof. apply sub_rel; [exact _|intros D t B T0 [w [-> Hw] ] HB; exact (SA_Trans_TVar _ _ _ _ Hw HB)]. Qed.
 
 Corollary sub_weaken {Δ S T} y B : Δ ⊢ S <: T -> tcons Δ y B ⊢ S [⟦ \ y as _ ⟧] <: T [⟦ \ y as _ ⟧].
 Proof. intros H; apply (sub_rename H); names. Qed.
@@ -237,22 +252,9 @@ Proof. intros H; left; exists v; split; [reflexivity|exact H]. Qed.
 Theorem sub_narrow m (Htr : forall Q, size Q <= m -> trans_at Q) {Δ S T} :
   Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel (nrel m) σ Δ Δ' -> Δ' ⊢ S [σ] <: T [σ].
 Proof.
-  induction 1 as [Δ S|Δ S|Δ v U T Hv _ IH|Δ S1 S2 T1 T2 _ IH1 _ IH2|Δ S1 S2 T1 T2 _ IH1 _ IH2|Δ S Hs
-                 |Δ S l U R V Hl HV IHV HR IHR]; intros σ Δ' Hσ.
-  - cbn; apply SA_Top.
-  - apply SA_Refl.
-  - destruct (Hσ v U Hv) as [ [w [E Hw] ]|[Hs [w [P [E [Hw HP] ] ] ] ] ]; rewrite E.
-    + exact (SA_Trans_TVar _ _ _ _ Hw (IH _ _ Hσ)).
-    + exact (SA_Trans_TVar _ _ _ _ Hw (Htr _ Hs _ _ _ HP (IH _ _ Hσ))).
-  - cbn; apply SA_Arrow; [apply IH1|apply IH2]; exact Hσ.
-  - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x].
-    refine (sconv _ _ (IH2 x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ' x (T1 [σ])) _) _ _); names; same_form.
-  - apply SA_RNil, is_rcd_subst, Hs.
-  - change (Δ' ⊢ S [σ] <: trcons l (U [σ]) (R [σ])).
-    apply (SA_RCons _ _ _ _ _ (V [σ])); [apply rlook_subst, Hl|apply IHV, Hσ|].
-    rewrite rdrop_subst; [apply IHR, Hσ|intros Ht].
-    destruct (sub_var_tail HR (var_tail_rdrop l R Ht)) as [ [v ->]| ->]; [discriminate|].
-    rewrite rlook_rdrop_same in Hl; discriminate.
+  apply sub_rel; [exact _|intros D t B T0 [ [w [-> Hw] ]|[Hs [w [P [-> [Hw HP] ] ] ] ] ] HB].
+  - exact (SA_Trans_TVar _ _ _ _ Hw HB).
+  - exact (SA_Trans_TVar _ _ _ _ Hw (Htr _ Hs _ _ _ HP HB)).
 Qed.
 
 (** Narrowing the last entry, through a [Q] transitivity goes through. *)
@@ -333,3 +335,24 @@ Proof. exact (sub_trans_n (size Q) Q (le_n _) Δ S T). Qed.
 
 Theorem sub_narrowing {Δ x Q P S T} : tcons Δ x Q ⊢ S <: T -> Δ ⊢ P <: Q -> tcons Δ x P ⊢ S <: T.
 Proof. apply narrow_last; intros Q' _; exact (sub_trans_n (size Q') Q' (le_n _)). Qed.
+
+(** ** Substitution *)
+
+(** The relation for substitutions: an entry goes to a type below its bound. *)
+Definition subk (Δ : tctx) (t B : ty 0) : Prop := Δ ⊢ t <: B.
+
+Lemma subk_wk : twk_stable subk.
+Proof. intros Δ t A y B H; exact (sub_weaken y B H). Qed.
+
+Lemma subk_var Δ v A : thas Δ v A -> subk Δ (tyvar v) A.
+Proof. intros H; exact (SA_Trans_TVar _ _ _ _ H (SA_Refl _ _)). Qed.
+
+#[export] Instance subk_kit : TKit subk := {| tkit_var := subk_var; tkit_wk := subk_wk |}.
+
+Theorem sub_subst {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel subk σ Δ Δ' -> Δ' ⊢ S [σ] <: T [σ].
+Proof. apply sub_rel; [exact _|intros D t B T0 H HB; exact (sub_trans H HB)]. Qed.
+
+(** Instantiating the last entry [x] with a type [C] below its bound. *)
+Corollary sub_instantiate {Δ x Q S T} C : tcons Δ x Q ⊢ S <: T -> Δ ⊢ C <: Q ->
+  Δ ⊢ S [⟦ x := C ⟧] <: T [⟦ x := C ⟧].
+Proof. intros H HC; apply (sub_subst H); names. Qed.
