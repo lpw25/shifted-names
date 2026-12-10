@@ -23,7 +23,7 @@
     normalised as polynomials in non-commuting atoms (sound; the
     coefficient conditions are left as goals unless both sides are the
     same). *)
-From Stdlib Require Import List String Bool NArith Arith Lia Permutation.
+From Stdlib Require Import List String Bool NArith Arith Lia Permutation Sorted.
 From ShiftedNames.Core Require Import Strict Label Var Indexed VMap Normalise LabelDec Usage.
 Import ListNotations.
 
@@ -182,27 +182,369 @@ Fixpoint w_cmp (w v : word) : comparison :=
 
 Definition le_of {A} (cmp : A -> A -> comparison) (a b : A) : bool := match cmp a b with Gt => false | _ => true end.
 
-Fixpoint insert_by {A} (leb : A -> A -> bool) (x : A) (l : list A) : list A :=
-  match l with
-  | [] => [x]
-  | y :: l' => if leb x y then x :: l else y :: insert_by leb x l'
+(** *** Sorting and grouping
+
+    What the normaliser compares many things with many others for (the
+    words of a polynomial, the labels of a monomial, the coefficients of
+    two forms) it sorts and then reads in runs: a merge sort, and the runs
+    of equal keys of a sorted list. *)
+
+Section MSort.
+
+Context {A : Type} (leb : A -> A -> bool).
+
+Fixpoint merge (l1 : list A) : list A -> list A :=
+  match l1 with
+  | [] => fun l2 => l2
+  | x :: l1' =>
+      fix merge_aux (l2 : list A) : list A :=
+        match l2 with
+        | [] => l1
+        | y :: l2' => if leb x y then x :: merge l1' l2 else y :: merge_aux l2'
+        end
   end.
 
-Definition sort_by {A} (leb : A -> A -> bool) (l : list A) : list A := fold_right (insert_by leb) [] l.
+(** A stack of sorted runs, the [k]th of [2^k] elements or absent, the
+    latest first. *)
+Fixpoint mpush (s : list (option (list A))) (l : list A) : list (option (list A)) :=
+  match s with
+  | [] => [Some l]
+  | None :: s' => Some l :: s'
+  | Some l' :: s' => None :: mpush s' (merge l' l)
+  end.
 
-Lemma insert_by_perm {A} leb (x : A) l : Permutation (insert_by leb x l) (x :: l).
+Fixpoint mflush (acc : list A) (s : list (option (list A))) : list A :=
+  match s with
+  | [] => acc
+  | None :: s' => mflush acc s'
+  | Some l :: s' => mflush (merge l acc) s'
+  end.
+
+Fixpoint msort_go (s : list (option (list A))) (l : list A) : list A :=
+  match l with [] => mflush [] s | x :: l' => msort_go (mpush s [x]) l' end.
+
+Definition msort (l : list A) : list A := msort_go [] l.
+
+Fixpoint sflat (s : list (option (list A))) : list A :=
+  match s with [] => [] | None :: s' => sflat s' | Some l :: s' => sflat s' ++ l end.
+
+Lemma merge_cons x l1 y l2 :
+  merge (x :: l1) (y :: l2) = if leb x y then x :: merge l1 (y :: l2) else y :: merge (x :: l1) l2.
+Proof. reflexivity. Qed.
+
+Lemma merge_nil_r l : merge l [] = l.
+Proof. destruct l; reflexivity. Qed.
+
+Lemma merge_perm l1 l2 : Permutation (merge l1 l2) (l1 ++ l2).
 Proof.
-  induction l as [|y l IH]; cbn; [reflexivity|].
-  destruct (leb x y); [reflexivity|]; rewrite IH; apply perm_swap.
+  revert l2; induction l1 as [|x l1 IH1]; intros l2; [reflexivity|].
+  induction l2 as [|y l2 IH2]; [rewrite merge_nil_r, app_nil_r; reflexivity|].
+  rewrite merge_cons; destruct (leb x y); cbn [app].
+  - constructor; apply IH1.
+  - apply perm_trans with (y :: x :: l1 ++ l2); [constructor; exact IH2|].
+    apply perm_trans with (x :: y :: l1 ++ l2); [apply perm_swap|constructor; apply Permutation_middle].
 Qed.
 
-Lemma sort_by_perm {A} leb (l : list A) : Permutation (sort_by leb l) l.
-Proof. induction l as [|x l IH]; cbn; [reflexivity|]; rewrite insert_by_perm, IH; reflexivity. Qed.
+Lemma mpush_perm s l : Permutation (sflat (mpush s l)) (sflat s ++ l).
+Proof.
+  revert l; induction s as [|[l'|] s IH]; intros l; cbn [mpush sflat]; [reflexivity| |reflexivity].
+  rewrite IH, merge_perm, app_assoc; reflexivity.
+Qed.
 
-Definition psort : poly -> poly := sort_by (le_of w_cmp).
+Lemma mflush_perm s acc : Permutation (mflush acc s) (sflat s ++ acc).
+Proof.
+  revert acc; induction s as [|[l|] s IH]; intros acc; cbn [mflush sflat]; [reflexivity| |apply IH].
+  rewrite IH, merge_perm, app_assoc; reflexivity.
+Qed.
+
+Lemma msort_go_perm s l : Permutation (msort_go s l) (sflat s ++ l).
+Proof.
+  revert s; induction l as [|x l IH]; intros s; cbn [msort_go].
+  - rewrite mflush_perm, !app_nil_r; reflexivity.
+  - rewrite IH, mpush_perm, <- app_assoc; reflexivity.
+Qed.
+
+Lemma msort_perm l : Permutation (msort l) l.
+Proof. unfold msort; rewrite msort_go_perm; reflexivity. Qed.
+
+(** Sorted, when [leb] is total. *)
+Hypothesis leb_total : forall a b, leb a b = false -> leb b a = true.
+
+Local Abbreviation LE := (fun x y => leb x y = true).
+
+Lemma merge_hd a l1 l2 : HdRel LE a l1 -> HdRel LE a l2 -> HdRel LE a (merge l1 l2).
+Proof.
+  destruct l1 as [|x l1], l2 as [|y l2]; intros H1 H2; [exact H2|exact H2|exact H1|].
+  rewrite merge_cons; destruct (leb x y); constructor; [inversion H1|inversion H2]; assumption.
+Qed.
+
+Lemma merge_sorted l1 l2 : Sorted LE l1 -> Sorted LE l2 -> Sorted LE (merge l1 l2).
+Proof.
+  revert l2; induction l1 as [|x l1 IH1]; intros l2 S1 S2; [exact S2|].
+  induction l2 as [|y l2 IH2]; [exact S1|].
+  rewrite merge_cons; destruct (leb x y) eqn:E.
+  - apply Sorted_inv in S1 as [S1 H1]; constructor; [apply IH1; assumption|apply merge_hd; [exact H1|constructor; exact E]].
+  - apply Sorted_inv in S2 as [S2' H2]; constructor; [apply IH2; exact S2'|].
+    apply merge_hd; [constructor; apply leb_total, E|exact H2].
+Qed.
+
+Definition ssorted (s : list (option (list A))) : Prop :=
+  Forall (fun o => match o with Some l => Sorted LE l | None => True end) s.
+
+Lemma mpush_sorted s l : ssorted s -> Sorted LE l -> ssorted (mpush s l).
+Proof.
+  revert l; induction s as [|[l'|] s IH]; intros l Hs Hl; cbn [mpush]; [repeat constructor; exact Hl| |];
+    inversion Hs as [|? ? Ho Hs']; subst.
+  - constructor; [exact I|apply IH; [exact Hs'|apply merge_sorted; assumption]].
+  - constructor; [exact Hl|exact Hs'].
+Qed.
+
+Lemma mflush_sorted s acc : ssorted s -> Sorted LE acc -> Sorted LE (mflush acc s).
+Proof.
+  revert acc; induction s as [|[l|] s IH]; intros acc Hs Ha; cbn [mflush]; [exact Ha| |];
+    inversion Hs as [|? ? Ho Hs']; subst; apply IH; try assumption.
+  apply merge_sorted; assumption.
+Qed.
+
+Lemma msort_sorted l : Sorted LE (msort l).
+Proof.
+  unfold msort; assert (H : ssorted []) by constructor; revert H; generalize (@nil (option (list A))).
+  induction l as [|x l IH]; intros s Hs; cbn [msort_go]; [apply mflush_sorted; [exact Hs|constructor]|].
+  apply IH, mpush_sorted; [exact Hs|repeat constructor].
+Qed.
+
+End MSort.
+
+Lemma Permutation_filter' {X} (f : X -> bool) l l' : Permutation l l' -> Permutation (filter f l) (filter f l').
+Proof.
+  induction 1 as [|x l l' _ IH|x y l|l l' l'' _ IH1 _ IH2]; cbn [filter].
+  - constructor.
+  - destruct (f x); [constructor|]; exact IH.
+  - destruct (f x), (f y); first [apply perm_swap|reflexivity].
+  - etransitivity; eassumption.
+Qed.
+
+Lemma filter_none {X} (p : X -> bool) l : (forall x, In x l -> p x = false) -> filter p l = [].
+Proof.
+  induction l as [|x l IH]; cbn [filter In]; intros H; [reflexivity|].
+  rewrite H by (left; reflexivity); apply IH; intros y Hy; apply H; right; exact Hy.
+Qed.
+
+Lemma filter_all {X} (p : X -> bool) l : (forall x, In x l -> p x = true) -> filter p l = l.
+Proof.
+  induction l as [|x l IH]; cbn [filter In]; intros H; [reflexivity|].
+  rewrite H by (left; reflexivity); f_equal; apply IH; intros y Hy; apply H; right; exact Hy.
+Qed.
+
+(** A comparison that is a strict total order, equality its [Eq]. *)
+Definition cmp_ok {K} (cmp : K -> K -> comparison) : Prop :=
+  (forall a b, cmp a b = Eq -> a = b) /\ (forall a b, cmp b a = CompOpp (cmp a b)) /\
+  (forall a b c, cmp a b = Lt -> cmp b c = Lt -> cmp a c = Lt).
+
+Definition keqb {K} (cmp : K -> K -> comparison) (a b : K) : bool := match cmp a b with Eq => true | _ => false end.
+
+Section Group.
+
+Context {A K : Type} (kcmp : K -> K -> comparison) (key : A -> K).
+
+(** The runs of equal keys, each with its key. *)
+Fixpoint runs (l : list A) : list (K * list A) :=
+  match l with
+  | [] => []
+  | x :: l' =>
+      match runs l' with
+      | (k, g) :: r => if keqb kcmp (key x) k then (k, x :: g) :: r else (key x, [x]) :: (k, g) :: r
+      | [] => [(key x, [x])]
+      end
+  end.
+
+(** The elements of [l] grouped by key, the keys in increasing order. *)
+Definition kgroup (l : list A) : list (K * list A) := runs (msort (fun x y => le_of kcmp (key x) (key y)) l).
+
+Hypothesis Hk : cmp_ok kcmp.
+
+Lemma kcmp_refl a : kcmp a a = Eq.
+Proof. destruct Hk as [_ [S _]]; pose proof (S a a) as E; destruct (kcmp a a); [reflexivity|discriminate|discriminate]. Qed.
+
+Lemma keqb_iff a b : keqb kcmp a b = true <-> a = b.
+Proof.
+  unfold keqb; split; [|intros <-; rewrite kcmp_refl; reflexivity].
+  destruct (kcmp a b) eqn:E; try discriminate; intros _; apply (proj1 Hk), E.
+Qed.
+
+Lemma runs_cons x l : runs (x :: l) =
+  match runs l with
+  | (k, g) :: r => if keqb kcmp (key x) k then (k, x :: g) :: r else (key x, [x]) :: (k, g) :: r
+  | [] => [(key x, [x])]
+  end.
+Proof. reflexivity. Qed.
+
+Lemma runs_concat l : List.concat (map snd (runs l)) = l.
+Proof.
+  induction l as [|x l IH]; [reflexivity|]; rewrite runs_cons.
+  destruct (runs l) as [|[k g] r]; cbn in IH |- *; [subst; reflexivity|].
+  destruct (keqb kcmp (key x) k); cbn; rewrite IH; reflexivity.
+Qed.
+
+Lemma runs_key l k g x : In (k, g) (runs l) -> In x g -> key x = k.
+Proof.
+  revert k g; induction l as [|y l IH]; intros k g; [intros []|]; rewrite runs_cons.
+  destruct (runs l) as [|[k' g'] r] eqn:E.
+  - intros [Eq|[]]; injection Eq as <- <-; intros [<-|[]]; reflexivity.
+  - destruct (keqb kcmp (key y) k') eqn:Ek.
+    + intros [Eq|Hr]; [injection Eq as <- <-; intros [<-|Hx]; [apply keqb_iff, Ek|apply (IH k' g'); [left|]; auto]|].
+      intros Hx; apply (IH k g); [right|]; assumption.
+    + intros [Eq|Hr]; [injection Eq as <- <-; intros [<-|[]]; reflexivity|apply IH, Hr].
+Qed.
+
+Lemma runs_nonempty l k g : In (k, g) (runs l) -> g <> [].
+Proof.
+  revert k g; induction l as [|y l IH]; intros k g; [intros []|]; rewrite runs_cons.
+  destruct (runs l) as [|[k' g'] r] eqn:E; [intros [Eq|[]]; injection Eq as <- <-; discriminate|].
+  destruct (keqb kcmp (key y) k').
+  - intros [Eq|Hr]; [injection Eq as <- <-; discriminate|apply (IH k g); right; exact Hr].
+  - intros [Eq|[Eq|Hr]]; [injection Eq as <- <-; discriminate|injection Eq as <- <-|apply (IH k g); right; exact Hr].
+    apply (IH k' g'); left; reflexivity.
+Qed.
+
+Lemma runs_hd x l : exists g r, runs (x :: l) = (key x, g) :: r.
+Proof.
+  rewrite runs_cons; destruct (runs l) as [|[k g] r]; [eauto|].
+  destruct (keqb kcmp (key x) k) eqn:E; [|eauto].
+  apply keqb_iff in E; rewrite <- E; eauto.
+Qed.
+
+Lemma runs_sorted l : Sorted (fun x y => le_of kcmp (key x) (key y) = true) l ->
+  Sorted (fun p q => kcmp (fst p) (fst q) = Lt) (runs l).
+Proof.
+  induction 1 as [|x l Hl IH Hd]; [constructor|].
+  destruct l as [|y l']; [repeat constructor|].
+  rewrite runs_cons; destruct (runs_hd y l') as [g [r E]]; rewrite E in IH |- *.
+  inversion Hd as [|? ? Hxy]; subst.
+  destruct (keqb kcmp (key x) (key y)) eqn:Ek.
+  - apply Sorted_inv in IH as [IH1 IH2]; constructor; [exact IH1|].
+    destruct r as [|p r]; constructor; inversion IH2; assumption.
+  - constructor; [exact IH|constructor; cbn [fst]].
+    unfold le_of in Hxy; unfold keqb in Ek; destruct (kcmp (key x) (key y)); congruence.
+Qed.
+
+Lemma runs_nodup l : Sorted (fun x y => le_of kcmp (key x) (key y) = true) l -> NoDup (map fst (runs l)).
+Proof.
+  intros H; apply runs_sorted in H.
+  apply (Sorted_StronglySorted (fun p q t => proj2 (proj2 Hk) (fst p) (fst q) (fst t))) in H.
+  induction H as [|p r _ IH Hf]; cbn [map]; constructor; [|exact IH].
+  intros Hin; apply in_map_iff in Hin as [q [Eq Hq]]; rewrite Forall_forall in Hf; specialize (Hf q Hq).
+  rewrite Eq, kcmp_refl in Hf; discriminate.
+Qed.
+
+Lemma kle_total x y : le_of kcmp (key x) (key y) = false -> le_of kcmp (key y) (key x) = true.
+Proof.
+  unfold le_of; rewrite (proj1 (proj2 Hk) (key x) (key y)); destruct (kcmp (key x) (key y)); cbn; congruence.
+Qed.
+
+Lemma kgroup_concat l : Permutation (List.concat (map snd (kgroup l))) l.
+Proof. unfold kgroup; rewrite runs_concat; apply msort_perm. Qed.
+
+Lemma kgroup_nodup l : NoDup (map fst (kgroup l)).
+Proof. apply runs_nodup, msort_sorted, kle_total. Qed.
+
+Lemma kgroup_key l k g x : In (k, g) (kgroup l) -> In x g -> key x = k.
+Proof. apply runs_key. Qed.
+
+Lemma kgroup_nonempty l k g : In (k, g) (kgroup l) -> exists x, In x g.
+Proof. intros H; apply runs_nonempty in H; destruct g as [|x g]; [contradiction|exists x; left; reflexivity]. Qed.
+
+Lemma kgroup_mem l k g x : In (k, g) (kgroup l) -> In x g -> In x l.
+Proof.
+  intros H1 H2; apply (Permutation_in _ (kgroup_concat l)), in_concat; exists g; split; [|exact H2].
+  apply in_map_iff; exists (k, g); split; [reflexivity|exact H1].
+Qed.
+
+Lemma kgroup_in l x : In x l -> exists g, In (key x, g) (kgroup l) /\ In x g.
+Proof.
+  intros H; apply (Permutation_in _ (Permutation_sym (kgroup_concat l))), in_concat in H as [g [Hg Hx]].
+  apply in_map_iff in Hg as [[k g'] [Eq Hkg]]; cbn [snd] in Eq; subst g'.
+  rewrite (kgroup_key l k g x Hkg Hx); exists g; split; assumption.
+Qed.
+
+Lemma kgroup_keys l k : In k (map fst (kgroup l)) <-> exists x, In x l /\ key x = k.
+Proof.
+  split.
+  - intros H; apply in_map_iff in H as [[k' g] [Eq Hkg]]; cbn [fst] in Eq; subst k'.
+    destruct (kgroup_nonempty l k g Hkg) as [x Hx]; exists x; split; [apply (kgroup_mem l k g x Hkg Hx)|apply (kgroup_key l k g x Hkg Hx)].
+  - intros [x [Hx <-]]; destruct (kgroup_in l x Hx) as [g [Hg _]]; apply in_map_iff; exists (key x, g); split; [reflexivity|exact Hg].
+Qed.
+
+Lemma filter_groups (R : list (K * list A)) k g :
+  NoDup (map fst R) -> (forall k' g' x, In (k', g') R -> In x g' -> key x = k') -> In (k, g) R ->
+  filter (fun x => keqb kcmp (key x) k) (List.concat (map snd R)) = g.
+Proof.
+  induction R as [|[k1 g1] R IH]; [intros _ _ []|]; intros Hn HR Hin; cbn [map List.concat snd fst] in *; rewrite filter_app.
+  inversion Hn as [|? ? Hk1 Hn']; subst.
+  destruct Hin as [Eq|Hin].
+  - injection Eq as <- <-; rewrite filter_all, filter_none; [apply app_nil_r| |].
+    + intros x Hx; apply in_concat in Hx as [g' [Hg' Hx]]; apply in_map_iff in Hg' as [[k' g''] [<- Hkg]].
+      rewrite (HR k' g'' x (or_intror Hkg) Hx); destruct (keqb kcmp k' k1) eqn:E; [|reflexivity].
+      apply keqb_iff in E; subst; exfalso; apply Hk1, in_map_iff; exists (k1, g''); split; [reflexivity|exact Hkg].
+    + intros x Hx; rewrite (HR k1 g1 x (or_introl eq_refl) Hx); apply keqb_iff; reflexivity.
+  - rewrite (filter_none _ g1), (IH Hn' (fun k' g' x H => HR k' g' x (or_intror H)) Hin); [reflexivity|].
+    intros x Hx; rewrite (HR k1 g1 x (or_introl eq_refl) Hx); destruct (keqb kcmp k1 k) eqn:E; [|reflexivity].
+    apply keqb_iff in E; subst; exfalso; apply Hk1, in_map_iff; exists (k, g); split; [reflexivity|exact Hin].
+Qed.
+
+(** A group is the elements of its key. *)
+Lemma kgroup_filter l k g : In (k, g) (kgroup l) -> Permutation g (filter (fun x => keqb kcmp (key x) k) l).
+Proof.
+  intros H; rewrite <- (filter_groups (kgroup l) k g (kgroup_nodup l) (kgroup_key l) H) at 1.
+  apply Permutation_filter', kgroup_concat.
+Qed.
+
+End Group.
+
+Lemma lexp_cmp_ok : cmp_ok lexp_cmp.
+Proof. split; [exact lexp_cmp_eq|split; [exact lexp_cmp_sym|exact lexp_cmp_trans]]. Qed.
+
+Lemma nat_cmp_ok : cmp_ok Nat.compare.
+Proof.
+  split; [exact Nat.compare_eq|split; [intros a b; apply Nat.compare_antisym|]].
+  intros a b c; rewrite !Nat.compare_lt_iff; lia.
+Qed.
+
+Lemma N_cmp_ok : cmp_ok N.compare.
+Proof.
+  split; [exact N.compare_eq|split; [intros a b; apply N.compare_antisym|]].
+  intros a b c; rewrite !N.compare_lt_iff; lia.
+Qed.
+
+Lemma batom_cmp_ok : cmp_ok batom_cmp.
+Proof.
+  split; [|split].
+  - intros [n|n] [m|m]; cbn; try discriminate; intros H; apply N.compare_eq in H; subst; reflexivity.
+  - intros [n|n] [m|m]; cbn; try reflexivity; apply N.compare_antisym.
+  - intros [n|n] [m|m] [k|k]; cbn; try discriminate; try reflexivity; rewrite !N.compare_lt_iff; lia.
+Qed.
+
+Definition prod_cmp {X Y} (cx : X -> X -> comparison) (cy : Y -> Y -> comparison) (p q : X * Y) : comparison :=
+  match cx (fst p) (fst q) with Eq => cy (snd p) (snd q) | c => c end.
+
+Lemma prod_cmp_ok {X Y} (cx : X -> X -> comparison) (cy : Y -> Y -> comparison) :
+  cmp_ok cx -> cmp_ok cy -> cmp_ok (prod_cmp cx cy).
+Proof.
+  intros [Ex [Sx Tx]] [Ey [Sy Ty]]; unfold prod_cmp; split; [|split].
+  - intros [a1 a2] [b1 b2]; cbn [fst snd]; destruct (cx a1 b1) eqn:E; try discriminate.
+    intros H; rewrite (Ex _ _ E), (Ey _ _ H); reflexivity.
+  - intros [a1 a2] [b1 b2]; cbn [fst snd]; rewrite (Sx a1 b1), (Sy a2 b2); destruct (cx a1 b1); reflexivity.
+  - intros [a1 a2] [b1 b2] [c1 c2]; cbn [fst snd].
+    destruct (cx a1 b1) eqn:E1; [apply Ex in E1; subst b1| |discriminate]; intros H1.
+    + destruct (cx a1 c1); [eapply Ty; eassumption|reflexivity|discriminate].
+    + destruct (cx b1 c1) eqn:E2; [apply Ex in E2; subst c1; rewrite E1; reflexivity| |discriminate].
+      rewrite (Tx _ _ _ E1 E2); reflexivity.
+Qed.
+
+Definition psort : poly -> poly := msort (le_of w_cmp).
 Definition padd (p q : poly) : poly := psort (p ++ q).
 Definition pmul (p q : poly) : poly := psort (flat_map (fun w => map (fun v => w ++ v) q) p).
-Definition psum (l : list poly) : poly := fold_right padd [] l.
+Definition psum (l : list poly) : poly := psort (List.concat l).
 
 (** Equality, decided. *)
 Definition batom_eqb (a b : batom) : bool :=
@@ -382,15 +724,102 @@ Fixpoint xnorm (v : xexp) : option nf :=
   | XS y v => match xnorm v with Some N => ncons N y [] | None => None end
   end.
 
-Fixpoint vnorm (e : vexp) : option nf :=
+(** *** Labels decided
+
+    Two concrete labels are always decided: only the other labels are
+    compared with every label. *)
+
+(** The distinct labels of [l], sorted. *)
+Definition ldistinct (l : list lexp) : list lexp := map fst (kgroup lexp_cmp (fun y => y) l).
+
+Definition is_con (a : lexp) : bool := match a with LCon _ => true | _ => false end.
+
+Definition decided_fast (l : list lexp) : bool :=
+  let D := ldistinct l in
+  forallb (fun a => if is_con a then true else forallb (fun b => is_some (ldec F a b) && is_some (ldec F b a)) D) D.
+
+(** The number of times [y] is in [l]. *)
+Fixpoint lcount (y : lexp) (l : list lexp) : nat :=
+  match l with [] => 0 | x :: l' => if lexp_eqb y x then S (lcount y l') else lcount y l' end.
+
+(** The elements of [l] with their positions from [i] (binary, so that
+    comparing them is cheap). *)
+Fixpoint index_from {X} (i : N) (l : list X) : list (N * X) :=
+  match l with [] => [] | x :: l' => (i, x) :: index_from (N.succ i) l' end.
+
+Lemma map_snd_index_from {X} i (l : list X) : map snd (index_from i l) = l.
+Proof. revert i; induction l as [|x l IH]; intros i; cbn; [reflexivity|rewrite IH; reflexivity]. Qed.
+
+(** *** Chains of conses
+
+    A chain [ucons (... (ucons e y1 s1) ...) yk sk] is taken in one step:
+    the entry of [yj] is at the index counting the later [yl] equal to
+    it, and an entry of [e] is shifted by the count of its label in the
+    chain.  With the labels decided these counts are read off the runs of
+    the entries sorted by label (and position), and the positions put
+    back by a sort. *)
+
+(** An entry with its position and whether it is one of the chain's. *)
+Definition citem : Type := N * (bool * ent).
+
+Definition clab (it : citem) : lexp := ex (snd (snd it)).
+Definition cikey (it : citem) : lexp * N := (clab it, fst it).
+Definition cicmp : lexp * N -> lexp * N -> comparison := prod_cmp lexp_cmp N.compare.
+
+(** The entries of one label, in order, at their indices: [c] chain
+    entries before. *)
+Fixpoint cwalk (c : nat) (g : list citem) : list citem :=
+  match g with
+  | [] => []
+  | (i, (b, e)) :: g' =>
+      if b then (i, (b, Ent (ex e) c (ec e))) :: cwalk (S c) g'
+      else (i, (b, Ent (ex e) (c + ei e) (ec e))) :: cwalk c g'
+  end.
+
+Definition chain_items (ch : list (lexp * poly)) (es : list ent) : list citem :=
+  index_from 0%N (map (fun yp => (true, Ent (fst yp) 0 (snd yp))) (rev_append ch []) ++ map (pair false) es).
+
+Definition chain_ents (ch : list (lexp * poly)) (es : list ent) : list ent :=
+  let S := msort (fun a b => le_of cicmp (cikey a) (cikey b)) (chain_items ch es) in
+  map (fun it => snd (snd it))
+      (msort (fun a b => N.leb (fst a) (fst b)) (flat_map (fun kg => cwalk 0 (snd kg)) (runs lexp_cmp clab S))).
+
+(** The chain [ch] (innermost first) one cons at a time. *)
+Fixpoint nconsl_ref (N : nf) (ch : list (lexp * poly)) : option nf :=
+  match ch with
+  | [] => Some N
+  | (y, p) :: ch' => match ncons N y p with Some N' => nconsl_ref N' ch' | None => None end
+  end.
+
+(** The same, in one step when the labels are decided (the same result,
+    [nconsl_eq]); otherwise one cons at a time, failing where that does. *)
+Definition nconsl (N : nf) (ch : list (lexp * poly)) : option nf :=
+  match ch with
+  | [] => Some N
+  | _ :: _ =>
+      if decided_fast (map fst ch ++ map ex (snd N)) then
+        let ys := rev_append (map fst ch) [] in
+        Some (map (fun m => Mono (mc m) (ma m) (mt m) (ys ++ mk m)) (fst N), chain_ents ch (snd N))
+      else nconsl_ref N ch
+  end.
+
+(** [vnormc e ch]: the form of [e] with the chain [ch] (innermost first)
+    consed on. *)
+Fixpoint vnormc (e : vexp) (ch : list (lexp * poly)) {struct e} : option nf :=
   match e with
-  | VAtom n => Some ([Mono [[]] (BV n) [] []], [])
-  | VZero => Some ([], [])
-  | VAdd a b => match vnorm a, vnorm b with Some A, Some B => Some (nadd A B) | _, _ => None end
-  | VScale s e => match snorm s, vnorm e with Some p, Some N => Some (nscale p N) | _, _ => None end
-  | VCons e x s => match vnorm e, snorm s with Some N, Some p => ncons N x p | _, _ => None end
-  | VTail x e => match vnorm e with Some N => ntail N x | None => None end
-  | VDelta v => xnorm v
+  | VCons e x s => match snorm s with Some p => vnormc e ((x, p) :: ch) | None => None end
+  | _ =>
+      match
+        match e with
+        | VAtom n => Some ([Mono [[]] (BV n) [] []], [])
+        | VZero => Some ([], [])
+        | VAdd a b => match vnormc a [], vnormc b [] with Some A, Some B => Some (nadd A B) | _, _ => None end
+        | VScale s e => match snorm s, vnormc e [] with Some p, Some N => Some (nscale p N) | _, _ => None end
+        | VTail x e => match vnormc e [] with Some N => ntail N x | None => None end
+        | VDelta v => xnorm v
+        | VCons _ _ _ => None
+        end
+      with Some B => nconsl B ch | None => None end
   end
 with snorm (s : sexp) : option poly :=
   match s with
@@ -399,8 +828,20 @@ with snorm (s : sexp) : option poly :=
   | SOne => Some [[]]
   | SAdd a b => match snorm a, snorm b with Some p, Some q => Some (padd p q) | _, _ => None end
   | SMul a b => match snorm a, snorm b with Some p, Some q => Some (pmul p q) | _, _ => None end
-  | SHead x e => match vnorm e with Some N => nhead N x | None => None end
+  | SHead x e => match vnormc e [] with Some N => nhead N x | None => None end
   end.
+
+Definition vnorm (e : vexp) : option nf := vnormc e [].
+
+(** *** Counting labels *)
+
+Definition ntag (t : nat) (g : list (lexp * nat)) : nat := List.length (filter (fun p => Nat.eqb (snd p) t) g).
+
+(** Each label of [d], [κ] or [τ], with the number of times it is in
+    each, the labels in increasing order. *)
+Definition counts3 (d κ τ : list lexp) : list (lexp * (nat * nat * nat)) :=
+  map (fun yg => (fst yg, (ntag 0 (snd yg), ntag 1 (snd yg), ntag 2 (snd yg))))
+    (kgroup lexp_cmp fst (map (fun y => (y, 0)) d ++ map (fun y => (y, 1)) κ ++ map (fun y => (y, 2)) τ)).
 
 (** *** Independent atoms
 
@@ -408,30 +849,19 @@ with snorm (s : sexp) : option poly :=
     [utail y] of it is split off as [ucons (utail y (…)) y (uhead y (…))],
     the head becoming an entry. *)
 
-Definition lsort : list lexp -> list lexp := sort_by (le_of lexp_cmp).
-
-Fixpoint lremove1 (y : lexp) (l : list lexp) : list lexp :=
-  match l with [] => [] | x :: l' => if lexp_eqb y x then l' else x :: lremove1 y l' end.
-
-(** [l1] less [l2], as multisets. *)
-Fixpoint msdiff (l1 l2 : list lexp) : list lexp :=
-  match l2 with [] => l1 | y :: l2' => msdiff (lremove1 y l1) l2' end.
-
-Definition msunion (l1 l2 : list lexp) : list lexp := l1 ++ msdiff l2 l1.
+Definition lsort : list lexp -> list lexp := msort (le_of lexp_cmp).
 
 Fixpoint batom_find (a : batom) (l : list (batom * list lexp)) : list lexp :=
   match l with [] => [] | (b, τ) :: l' => if batom_eqb a b then τ else batom_find a l' end.
 
-Fixpoint batom_set (a : batom) (τ : list lexp) (l : list (batom * list lexp)) : list (batom * list lexp) :=
-  match l with
-  | [] => [(a, τ)]
-  | (b, σ) :: l' => if batom_eqb a b then (a, τ) :: l' else (b, σ) :: batom_set a τ l'
-  end.
+(** The union of [ts], as multisets, sorted. *)
+Definition tau_union (ts : list (list lexp)) : list lexp :=
+  flat_map (fun yg => repeat (fst yg) (list_max (map snd (snd yg))))
+    (kgroup lexp_cmp fst (flat_map (fun τ => map (fun yg => (fst yg, List.length (snd yg))) (kgroup lexp_cmp (fun y => y) τ)) ts)).
 
 (** The tails each atom is given: the union of its monomials'. *)
 Definition taus (ms : list mono) : list (batom * list lexp) :=
-  map (fun '(a, τ) => (a, lsort τ))
-    (fold_left (fun acc m => batom_set (ma m) (msunion (batom_find (ma m) acc) (mt m)) acc) ms []).
+  map (fun ag => (fst ag, tau_union (map mt (snd ag)))) (kgroup batom_cmp ma ms).
 
 Definition expand1 (y : lexp) (m : mono) : option (mono * ent) :=
   match kcount y (mk m), kcount y (mt m) with
@@ -449,30 +879,129 @@ Fixpoint expand (d : list lexp) (m : mono) : option (mono * list ent) :=
       end
   end.
 
+(** [expand], its labels decided: [j] tails along [y] split off at once,
+    for each label [y] of [d] at once, the numbers of [y]s counted in one
+    pass. *)
+Fixpoint expand_rep (c : poly) (a : batom) (y : lexp) (n k j : nat) : list ent :=
+  match j with 0 => [] | S j' => Ent y n (pmul c [[SH a y k]]) :: expand_rep c a y (S n) (S k) j' end.
+
+Definition plan_rep (P : list (lexp * (nat * nat * nat))) : list lexp :=
+  flat_map (fun yc => repeat (fst yc) (fst (fst (snd yc)))) P.
+
+Definition plan_ents (c : poly) (a : batom) (P : list (lexp * (nat * nat * nat))) : list ent :=
+  flat_map (fun yc => expand_rep c a (fst yc) (snd (fst (snd yc))) (snd (snd yc)) (fst (fst (snd yc)))) P.
+
+Definition expand_fast (d : list lexp) (m : mono) : mono * list ent :=
+  let P := counts3 d (mk m) (mt m) in
+  (Mono (mc m) (ma m) (plan_rep P ++ mt m) (plan_rep P ++ mk m), plan_ents (mc m) (ma m) P).
+
+Definition expand' (d : list lexp) (m : mono) : option (mono * list ent) :=
+  match d with
+  | [] => Some (m, [])
+  | _ => if decided_fast (d ++ mk m ++ mt m) then Some (expand_fast d m) else expand d m
+  end.
+
+(** [l1] less [l2], as multisets, both sorted. *)
+Fixpoint sdiff (l1 l2 : list lexp) : list lexp :=
+  match l1 with
+  | [] => []
+  | x :: l1' =>
+      (fix go (l2 : list lexp) : list lexp :=
+         match l2 with
+         | [] => l1
+         | y :: l2' => match lexp_cmp x y with Lt => x :: sdiff l1' l2 | Eq => sdiff l1' l2' | Gt => go l2' end
+         end) l2
+  end.
+
 Definition sort_mono (m : mono) : mono := Mono (mc m) (ma m) (lsort (mt m)) (lsort (mk m)).
 
-Definition canon_mono (ts : list (batom * list lexp)) (m : mono) : option (mono * list ent) :=
-  match expand (msdiff (batom_find (ma m) ts) (mt m)) m with
+(** A monomial given the tails [τ]. *)
+Definition canon_mono (τ : list lexp) (m : mono) : option (mono * list ent) :=
+  match expand' (sdiff τ (lsort (mt m))) m with
   | Some (m', es) =>
       let m'' := sort_mono m' in
-      if list_eqb lexp_eqb (mt m'') (batom_find (ma m) ts) then Some (m'', es) else None
+      if list_eqb lexp_eqb (mt m'') τ then Some (m'', es) else None
   | None => None
   end.
 
+(** The monomials (each with its position), sorted by atom, walked along
+    [ts], sorted by atom too. *)
+Fixpoint canon_walk (ts : list (batom * list lexp)) (ms : list (N * mono)) {struct ts} :
+    option (list (N * (mono * list ent))) :=
+  match ts with
+  | [] => match ms with [] => Some [] | _ => None end
+  | (a, τ) :: ts' =>
+      (fix go (ms : list (N * mono)) : option (list (N * (mono * list ent))) :=
+         match ms with
+         | [] => Some []
+         | (i, m) :: ms' =>
+             if batom_eqb (ma m) a then
+               match canon_mono τ m, go ms' with Some r, Some rs => Some ((i, r) :: rs) | _, _ => None end
+             else canon_walk ts' ms
+         end) ms
+  end.
+
+(** The monomials canonical, in their order. *)
 Definition canon (ts : list (batom * list lexp)) (N : nf) : option nf :=
-  match omap (canon_mono ts) (fst N) with
-  | Some l => Some (map fst l, flat_map snd l ++ snd N)
+  match canon_walk ts (msort (fun p q => le_of batom_cmp (ma (snd p)) (ma (snd q))) (index_from 0%N (fst N))) with
+  | Some l =>
+      let l' := map snd (msort (fun p q => N.leb (fst p) (fst q)) l) in
+      Some (map fst l', flat_map snd l' ++ snd N)
   | None => None
   end.
 
-(** *** The coefficient conditions *)
+(** *** The coefficient conditions
 
-Fixpoint lcount (y : lexp) (l : list lexp) : nat :=
-  match l with [] => 0 | x :: l' => if lexp_eqb y x then S (lcount y l') else lcount y l' end.
+    One condition for each position [(x, i)] of an entry, each atom [a]
+    with a label [y] of its monomials and a number [n] of shifts along
+    [y], and each atom: the coefficients of both forms there.  Each
+    coefficient of either form is put with its key ([items]); they are
+    sorted by key, and each run of one key gives a condition. *)
 
-Fixpoint dedup {A} (eqb : A -> A -> bool) (l : list A) : list A :=
-  match l with [] => [] | x :: l' => if existsb (eqb x) l' then dedup eqb l' else x :: dedup eqb l' end.
+Inductive ckey : Type := KE (x : lexp) (i : nat) | KC (a : batom) (y : lexp) (n : nat) | KT (a : batom).
 
+Definition ckey_cmp (k k' : ckey) : comparison :=
+  match k, k' with
+  | KE x i, KE x' i' => prod_cmp lexp_cmp Nat.compare (x, i) (x', i')
+  | KE _ _, _ => Lt
+  | _, KE _ _ => Gt
+  | KC a y n, KC a' y' n' => prod_cmp batom_cmp (prod_cmp lexp_cmp Nat.compare) (a, (y, n)) (a', (y', n'))
+  | KC _ _ _, KT _ => Lt
+  | KT _, KC _ _ _ => Gt
+  | KT a, KT a' => batom_cmp a a'
+  end.
+
+Definition item : Type := (ckey * (bool * poly))%type.
+
+(** Each label of [Y] or [κ], with the number of times it is in [κ]. *)
+Definition counts (Y κ : list lexp) : list (lexp * nat) := map (fun yc => (fst yc, snd (fst (snd yc)))) (counts3 Y κ []).
+
+(** A monomial's coefficient, of the side [fst p], at its atom, and at each
+    label [y] of [Y] with its number of shifts along [y]. *)
+Definition mono_items (Y : list lexp) (p : bool * mono) : list item :=
+  (KT (ma (snd p)), (fst p, mc (snd p)))
+    :: map (fun yc => (KC (ma (snd p)) (fst yc) (snd yc), (fst p, mc (snd p)))) (counts Y (mk (snd p))).
+
+(** The monomials of one atom, at the labels of any of them. *)
+Definition atom_items (ag : batom * list (bool * mono)) : list item :=
+  flat_map (mono_items (ldistinct (flat_map (fun p => mk (snd p)) (snd ag)))) (snd ag).
+
+Definition tag_monos (N1 N2 : nf) : list (bool * mono) := map (pair true) (fst N1) ++ map (pair false) (fst N2).
+
+Definition items (N1 N2 : nf) : list item :=
+  map (fun e => (KE (ex e) (ei e), (true, ec e))) (snd N1) ++ map (fun e => (KE (ex e) (ei e), (false, ec e))) (snd N2) ++
+  flat_map atom_items (kgroup batom_cmp (fun p => ma (snd p)) (tag_monos N1 N2)).
+
+Definition side (b : bool) (g : list item) : poly :=
+  psum (map (fun it => snd (snd it)) (filter (fun it => Bool.eqb (fst (snd it)) b) g)).
+
+Definition all_conds (N1 N2 : nf) : list (poly * poly) :=
+  map (fun kg => (side true (snd kg), side false (snd kg))) (kgroup ckey_cmp fst (items N1 N2)).
+
+Definition conds (N1 N2 : nf) : list (poly * poly) := filter (fun '(p, q) => negb (poly_eqb p q)) (all_conds N1 N2).
+
+(** What the conditions say, used in the proofs: the coefficients at a
+    position, at an atom with [n] shifts along [y], and at an atom. *)
 Definition coef_ent (N : nf) (x : lexp) (i : nat) : poly :=
   psum (map ec (filter (fun e => lexp_eqb (ex e) x && Nat.eqb (ei e) i) (snd N))).
 
@@ -482,37 +1011,13 @@ Definition coef_C (N : nf) (a : batom) (y : lexp) (n : nat) : poly :=
 Definition coef_T (N : nf) (a : batom) : poly :=
   psum (map mc (filter (fun m => batom_eqb (ma m) a) (fst N))).
 
-(** The labels the forms mention, the positions of their entries, and
-    their atoms. *)
+Fixpoint dedup {A} (eqb : A -> A -> bool) (l : list A) : list A :=
+  match l with [] => [] | x :: l' => if existsb (eqb x) l' then dedup eqb l' else x :: dedup eqb l' end.
+
+(** The labels the forms mention, and their atoms. *)
 Definition nlabels (N : nf) : list lexp := flat_map mk (fst N) ++ map ex (snd N).
-Definition npos (N : nf) : list (lexp * nat) := map (fun e => (ex e, ei e)) (snd N).
 Definition natoms (N : nf) : list batom := map ma (fst N).
 Definition nmaxk (N : nf) : nat := fold_right (fun m acc => Nat.max (List.length (mk m)) acc) 0 (fst N).
-
-(** The numbers of shifts along [y] that the monomials of [a] have: for
-    any other number, both coefficients are empty. *)
-Definition cnts (N1 N2 : nf) (a : batom) (y : lexp) : list nat :=
-  dedup Nat.eqb (map (fun m => lcount y (mk m)) (filter (fun m => batom_eqb (ma m) a) (fst N1 ++ fst N2))).
-
-Definition all_conds (N1 N2 : nf) : list (poly * poly) :=
-  let M := dedup lexp_eqb (nlabels N1 ++ nlabels N2) in
-  let A := dedup batom_eqb (natoms N1 ++ natoms N2) in
-  map (fun '(x, i) => (coef_ent N1 x i, coef_ent N2 x i)) (npos N1 ++ npos N2)
-  ++ flat_map (fun a => flat_map (fun y => map (fun n => (coef_C N1 a y n, coef_C N2 a y n)) (cnts N1 N2 a y)) M) A
-  ++ map (fun a => (coef_T N1 a, coef_T N2 a)) A.
-
-Definition pair_eqb (c d : poly * poly) : bool := poly_eqb (fst c) (fst d) && poly_eqb (snd c) (snd d).
-
-Lemma pair_eqb_iff c d : pair_eqb c d = true <-> c = d.
-Proof.
-  destruct c as [a b], d as [c d]; unfold pair_eqb; cbn [fst snd]; rewrite andb_true_iff; split.
-  - intros [E1 E2]; apply poly_eqb_eq in E1, E2; subst; reflexivity.
-  - intros Ec; injection Ec as <- <-; split; apply poly_eqb_refl.
-Qed.
-
-Definition conds (N1 N2 : nf) : list (poly * poly) :=
-  dedup pair_eqb (filter (fun '(p, q) => negb (poly_eqb p q)) (all_conds N1 N2)).
-
 
 (** The canonical forms of two vectors, their atoms made independent. *)
 Definition vcanon (e1 e2 : vexp) : option (nf * nf) :=
@@ -520,7 +1025,7 @@ Definition vcanon (e1 e2 : vexp) : option (nf * nf) :=
   | Some N1, Some N2 =>
       let ts := taus (fst N1 ++ fst N2) in
       match canon ts N1, canon ts N2 with
-      | Some C1, Some C2 => if decided F (nlabels C1 ++ nlabels C2) then Some (C1, C2) else None
+      | Some C1, Some C2 => if decided_fast (nlabels C1 ++ nlabels C2) then Some (C1, C2) else None
       | _, _ => None
       end
   | _, _ => None
@@ -614,7 +1119,7 @@ Proof.
 Qed.
 
 Lemma pden_psort p : pden (psort p) = pden p.
-Proof. apply pden_perm, sort_by_perm. Qed.
+Proof. apply pden_perm, msort_perm. Qed.
 
 Lemma pden_padd p q : pden (padd p q) = radd (pden p) (pden q).
 Proof. unfold padd; rewrite pden_psort; apply pden_app. Qed.
@@ -636,8 +1141,8 @@ Qed.
 
 Lemma pden_psum l : pden (psum l) = fold_right (fun p acc => radd (pden p) acc) rzero l.
 Proof.
-  induction l as [|p l IH]; [reflexivity|].
-  change (psum (p :: l)) with (padd p (psum l)); rewrite pden_padd, IH; reflexivity.
+  unfold psum; rewrite pden_psort; induction l as [|p l IH]; [reflexivity|].
+  cbn [List.concat fold_right]; rewrite pden_app, IH; reflexivity.
 Qed.
 
 Lemma pden_one : pden [[]] = rone.
@@ -858,24 +1363,358 @@ Proof.
 Qed.
 
 
+(** *** Chains of conses *)
+
+Lemma is_con_ldec a b : is_con a = true -> is_con b = true -> is_some (ldec F a b) = true.
+Proof. destruct a as [|s|n], b as [|t|k]; try discriminate; intros _ _; unfold ldec, lcmp; destruct (lab_cmp s t); reflexivity. Qed.
+
+Lemma ldistinct_in l x : In x (ldistinct l) <-> In x l.
+Proof.
+  unfold ldistinct; rewrite (kgroup_keys lexp_cmp (fun y => y) lexp_cmp_ok).
+  split; [intros [y [Hy <-]]; exact Hy|intros Hx; exists x; split; [exact Hx|reflexivity]].
+Qed.
+
+Lemma decided_fast_ok l : decided_fast F l = true -> decided F l = true.
+Proof.
+  unfold decided_fast, decided; intros H; rewrite forallb_forall in H.
+  apply forallb_forall; intros a Ha; apply forallb_forall; intros b Hb.
+  apply ldistinct_in in Ha, Hb.
+  destruct (is_con a) eqn:Ea, (is_con b) eqn:Eb.
+  - apply is_con_ldec; assumption.
+  - specialize (H b Hb); rewrite Eb in H; cbn [orb] in H; rewrite forallb_forall in H.
+    specialize (H a Ha); apply andb_prop in H as [_ H]; exact H.
+  - specialize (H a Ha); rewrite Ea in H; cbn [orb] in H; rewrite forallb_forall in H.
+    specialize (H b Hb); apply andb_prop in H as [H _]; exact H.
+  - specialize (H a Ha); rewrite Ea in H; cbn [orb] in H; rewrite forallb_forall in H.
+    specialize (H b Hb); apply andb_prop in H as [H _]; exact H.
+Qed.
+
+
+Lemma lexp_eqb_sym a b : lexp_eqb a b = lexp_eqb b a.
+Proof.
+  destruct (lexp_eqb a b) eqn:E, (lexp_eqb b a) eqn:E2; try reflexivity.
+  - apply lexp_eqb_eq in E; subst; rewrite (proj2 (lexp_eqb_eq b b) eq_refl) in E2; discriminate.
+  - apply lexp_eqb_eq in E2; subst; rewrite (proj2 (lexp_eqb_eq a a) eq_refl) in E; discriminate.
+Qed.
+
+(** Within a decided list, [ldec] is equality of expressions. *)
+Lemma ldec_lexp L a b : decided F L = true -> In a L -> In b L -> ldec F a b = Some (lexp_eqb a b).
+Proof.
+  intros Hd Ha Hb; pose proof (lab_eqb_decided le F HF L a b Hd Ha Hb) as E.
+  unfold decided in Hd; rewrite forallb_forall in Hd; specialize (Hd a Ha); rewrite forallb_forall in Hd.
+  specialize (Hd b Hb); destruct (ldec F a b) as [c|] eqn:Ec; [|discriminate].
+  rewrite <- E, (ldec_spec _ _ _ Ec); reflexivity.
+Qed.
+
+Lemma ss_impl {X} (P Q : X -> X -> Prop) l :
+  (forall a b, In a l -> In b l -> P a b -> Q a b) -> StronglySorted P l -> StronglySorted Q l.
+Proof.
+  intros H S; induction S as [|a l S IH Ha]; constructor.
+  - apply IH; intros x y Hx Hy; apply H; right; assumption.
+  - rewrite Forall_forall in Ha |- *; intros x Hx; apply H; [left; reflexivity|right; exact Hx|apply Ha, Hx].
+Qed.
+
+Lemma ss_filter {X} (P : X -> X -> Prop) f l : StronglySorted P l -> StronglySorted P (filter f l).
+Proof.
+  induction 1 as [|a l S IH Ha]; cbn [filter]; [constructor|].
+  destruct (f a); [constructor; [exact IH|]|exact IH].
+  rewrite Forall_forall in Ha |- *; intros x Hx; apply filter_In in Hx; apply Ha, Hx.
+Qed.
+
+(** Two strictly sorted lists with the same elements are equal. *)
+Lemma ss_unique {X} (Rr : X -> X -> Prop) l1 l2 :
+  (forall a b, In a l1 -> In b l1 -> Rr a b -> Rr b a -> a = b) ->
+  StronglySorted Rr l1 -> StronglySorted Rr l2 -> Permutation l1 l2 -> l1 = l2.
+Proof.
+  revert l2; induction l1 as [|a l1 IH]; intros l2 Hanti S1 S2 P.
+  - symmetry; apply Permutation_nil, P.
+  - destruct l2 as [|b l2]; [apply Permutation_sym, Permutation_nil in P; discriminate|].
+    apply StronglySorted_inv in S1 as [S1 F1]; apply StronglySorted_inv in S2 as [S2 F2].
+    rewrite Forall_forall in F1, F2.
+    assert (E : a = b).
+    { destruct (Permutation_in a P (or_introl eq_refl)) as [E|Ha2]; [symmetry; exact E|].
+      destruct (Permutation_in b (Permutation_sym P) (or_introl eq_refl)) as [E|Hb1]; [exact E|].
+      apply Hanti; [left; reflexivity|right; exact Hb1|apply F1, Hb1|apply F2, Ha2]. }
+    subst b; f_equal; apply IH; [intros x y Hx Hy; apply Hanti; right; assumption|exact S1|exact S2|].
+    apply Permutation_cons_inv in P; exact P.
+Qed.
+
+Lemma ss_nodup {X} (f : X -> N) l : StronglySorted (fun a b => (f a < f b)%N) l -> NoDup (map f l).
+Proof.
+  induction 1 as [|a l S IH Ha]; cbn [map]; constructor; [|exact IH].
+  intros H; apply in_map_iff in H as [b [Eb Hb]]; rewrite Forall_forall in Ha; specialize (Ha b Hb); cbn beta in Ha; lia.
+Qed.
+
+Lemma ss_fst {X} (l1 l2 : list (N * X)) : map fst l1 = map fst l2 ->
+  StronglySorted (fun a b => (fst a < fst b)%N) l1 -> StronglySorted (fun a b => (fst a < fst b)%N) l2.
+Proof.
+  revert l2; induction l1 as [|a l1 IH]; intros [|b l2] E S; try discriminate; [constructor|].
+  injection E as E1 E2; apply StronglySorted_inv in S as [S Fa]; constructor; [apply IH; assumption|].
+  rewrite Forall_forall in Fa |- *; intros y Hy.
+  assert (Hy' : In (fst y) (map fst l1)) by (rewrite E2; apply in_map, Hy).
+  apply in_map_iff in Hy' as [x [Ex Hx]]; specialize (Fa x Hx); cbn beta in Fa; rewrite <- E1, <- Ex; exact Fa.
+Qed.
+
+Lemma nodup_map_eq {X Y} (f : X -> Y) l a b : NoDup (map f l) -> In a l -> In b l -> f a = f b -> a = b.
+Proof.
+  induction l as [|x l IH]; intros Hn Ha Hb E; [destruct Ha|]; cbn [map] in Hn; apply NoDup_cons_iff in Hn as [Hx Hn].
+  destruct Ha as [<-|Ha], Hb as [<-|Hb]; [reflexivity| | |apply IH; assumption].
+  - exfalso; apply Hx; rewrite E; apply in_map, Hb.
+  - exfalso; apply Hx; rewrite <- E; apply in_map, Ha.
+Qed.
+
+Lemma index_from_ge {X} i (l : list X) a : In a (index_from i l) -> (i <= fst a)%N.
+Proof.
+  revert i; induction l as [|x l IH]; intros i; [intros []|]; cbn [index_from In].
+  intros [<-|Ha]; [cbn [fst]; lia|specialize (IH _ Ha); lia].
+Qed.
+
+Lemma index_from_ss {X} i (l : list X) : StronglySorted (fun a b => (fst a < fst b)%N) (index_from i l).
+Proof.
+  revert i; induction l as [|x l IH]; intros i; cbn [index_from]; constructor; [apply IH|].
+  apply Forall_forall; intros a Ha; apply index_from_ge in Ha; cbn [fst]; lia.
+Qed.
+
+Lemma le_of_trans {K} (cmp : K -> K -> comparison) : cmp_ok cmp ->
+  forall a b c, le_of cmp a b = true -> le_of cmp b c = true -> le_of cmp a c = true.
+Proof.
+  intros [E [S T]] a b c; unfold le_of; intros H1 H2.
+  destruct (cmp a b) eqn:Eab; [apply E in Eab; subst; exact H2| |discriminate].
+  destruct (cmp b c) eqn:Ebc; [apply E in Ebc; subst; rewrite Eab; reflexivity|rewrite (T _ _ _ Eab Ebc); reflexivity|discriminate].
+Qed.
+
+Lemma le_of_antisym {K} (cmp : K -> K -> comparison) : cmp_ok cmp ->
+  forall a b, le_of cmp a b = true -> le_of cmp b a = true -> a = b.
+Proof.
+  intros [E [S T]] a b; unfold le_of; rewrite (S a b).
+  destruct (cmp a b) eqn:Eab; cbn [CompOpp]; intros H1 H2; [apply E, Eab|discriminate|discriminate].
+Qed.
+
+Lemma Nleb_total a b : N.leb a b = false -> N.leb b a = true.
+Proof. intros H; apply N.leb_gt in H; apply N.leb_le; lia. Qed.
+
+Lemma cicmp_ok : cmp_ok cicmp.
+Proof. exact (prod_cmp_ok _ _ lexp_cmp_ok N_cmp_ok). Qed.
+
+Lemma le_of_cicmp a b : le_of cicmp (cikey a) (cikey b) = true -> le_of lexp_cmp (clab a) (clab b) = true.
+Proof. unfold le_of, cicmp, prod_cmp, cikey; cbn [fst snd]; destruct (lexp_cmp (clab a) (clab b)); auto. Qed.
+
+(** The chain's entries one after the other, the labels of the chain's
+    entries before in [s]. *)
+Fixpoint rwalk (s : list lexp) (L : list citem) : list citem :=
+  match L with
+  | [] => []
+  | (i, (b, e)) :: L' =>
+      if b then (i, (b, Ent (ex e) (lcount (ex e) s) (ec e))) :: rwalk (ex e :: s) L'
+      else (i, (b, Ent (ex e) (lcount (ex e) s + ei e) (ec e))) :: rwalk s L'
+  end.
+
+Lemma cwalk_filter k s L :
+  cwalk (lcount k s) (filter (fun it => keqb lexp_cmp (clab it) k) L) = filter (fun it => keqb lexp_cmp (clab it) k) (rwalk s L).
+Proof.
+  revert s; induction L as [|[i [b e]] L IH]; intros s; [reflexivity|].
+  unfold clab in *; destruct b; cbn [rwalk filter snd fst ex ei ec]; destruct (keqb lexp_cmp (ex e) k) eqn:Ek.
+  - apply (keqb_iff lexp_cmp lexp_cmp_ok) in Ek; subst k; cbn [cwalk]; f_equal.
+    rewrite <- IH; cbn [lcount]; rewrite (proj2 (lexp_eqb_eq (ex e) (ex e)) eq_refl); reflexivity.
+  - rewrite <- IH; cbn [lcount].
+    replace (lexp_eqb k (ex e)) with false; [reflexivity|].
+    symmetry; destruct (lexp_eqb k (ex e)) eqn:E; [|reflexivity].
+    apply lexp_eqb_eq in E; subst k; unfold keqb in Ek; rewrite (kcmp_refl lexp_cmp lexp_cmp_ok) in Ek; discriminate.
+  - apply (keqb_iff lexp_cmp lexp_cmp_ok) in Ek; subst k; cbn [cwalk]; f_equal; apply IH.
+  - apply IH.
+Qed.
+
+Lemma rwalk_fst s L : map fst (rwalk s L) = map fst L.
+Proof.
+  revert s; induction L as [|[i [b e]] L IH]; intros s; [reflexivity|].
+  destruct b; cbn [rwalk map fst]; rewrite IH; reflexivity.
+Qed.
+
+Lemma rwalk_in s L x : In x (rwalk s L) -> exists y, In y L /\ clab y = clab x.
+Proof.
+  revert s; induction L as [|[i [b e]] L IH]; intros s; [intros []|].
+  destruct b; cbn [rwalk In]; intros [<-|H].
+  - exists (i, (true, e)); split; [left; reflexivity|reflexivity].
+  - destruct (IH _ H) as [y [Hy Ey]]; exists y; split; [right; exact Hy|exact Ey].
+  - exists (i, (false, e)); split; [left; reflexivity|reflexivity].
+  - destruct (IH _ H) as [y [Hy Ey]]; exists y; split; [right; exact Hy|exact Ey].
+Qed.
+
+Lemma cwalk_fst c g : map fst (cwalk c g) = map fst g.
+Proof.
+  revert c; induction g as [|[i [b e]] g IH]; intros c; [reflexivity|].
+  destruct b; cbn [cwalk map fst]; rewrite IH; reflexivity.
+Qed.
+
+Lemma flat_map_cwalk_fst (G : list (lexp * list citem)) :
+  map fst (flat_map (fun kg => cwalk 0 (snd kg)) G) = map fst (List.concat (map snd G)).
+Proof. rewrite flat_map_concat_map; induction G as [|kg G IH]; [reflexivity|]; cbn [map List.concat]; rewrite !map_app, cwalk_fst. f_equal; exact IH. Qed.
+
+Lemma chain_ents_spec ch es : chain_ents ch es = map (fun it => snd (snd it)) (rwalk [] (chain_items ch es)).
+Proof.
+  unfold chain_ents; set (L := chain_items ch es).
+  assert (HL : StronglySorted (fun a b => (fst a < fst b)%N) L) by apply index_from_ss.
+  assert (HnL : NoDup (map fst L)) by exact (ss_nodup fst L HL).
+  set (S := msort _ L).
+  assert (PS : Permutation S L) by apply msort_perm.
+  assert (SS : StronglySorted (fun a b => le_of cicmp (cikey a) (cikey b) = true) S).
+  { apply (Sorted_StronglySorted (fun a b c => le_of_trans cicmp cicmp_ok (cikey a) (cikey b) (cikey c))).
+    apply msort_sorted, (kle_total cicmp cikey cicmp_ok). }
+  set (G := runs lexp_cmp clab S).
+  assert (HG : forall k g, In (k, g) G -> g = filter (fun it => keqb lexp_cmp (clab it) k) L).
+  { intros k g Hkg.
+    assert (Hnd : NoDup (map fst G)).
+    { apply (runs_nodup lexp_cmp clab lexp_cmp_ok), StronglySorted_Sorted.
+      apply (ss_impl _ _ _ (fun a b _ _ => le_of_cicmp a b)), SS. }
+    rewrite <- (filter_groups lexp_cmp clab lexp_cmp_ok G k g Hnd (runs_key lexp_cmp clab lexp_cmp_ok S) Hkg).
+    unfold G; rewrite runs_concat.
+    apply (ss_unique (fun a b => le_of cicmp (cikey a) (cikey b) = true)).
+    - intros a b Ha Hb H1 H2; apply filter_In in Ha as [Ha _], Hb as [Hb _].
+      apply (nodup_map_eq fst L); [exact HnL|apply (Permutation_in _ PS), Ha|apply (Permutation_in _ PS), Hb|].
+      apply (le_of_antisym cicmp cicmp_ok) in H1; [|exact H2]; unfold cikey in H1; congruence.
+    - apply ss_filter, SS.
+    - apply (ss_impl (fun a b => (fst a < fst b)%N)); [|apply ss_filter, HL].
+      intros a b Ha Hb Hab; apply filter_In in Ha as [_ Ha], Hb as [_ Hb].
+      apply (keqb_iff lexp_cmp lexp_cmp_ok) in Ha, Hb.
+      unfold le_of, cicmp, prod_cmp, cikey; cbn [fst snd]; rewrite Ha, Hb, (kcmp_refl lexp_cmp lexp_cmp_ok).
+      apply N.compare_lt_iff in Hab; rewrite Hab; reflexivity.
+    - apply Permutation_filter', PS. }
+  set (W := flat_map _ G).
+  set (RW := rwalk [] L).
+  assert (HnRW : NoDup (map fst RW)) by (unfold RW; rewrite rwalk_fst; exact HnL).
+  assert (PW : Permutation W RW).
+  { apply NoDup_Permutation.
+    - apply (NoDup_map_inv fst); unfold W; rewrite flat_map_cwalk_fst; unfold G; rewrite runs_concat.
+      apply (Permutation_NoDup (Permutation_map fst (Permutation_sym PS))), HnL.
+    - apply (NoDup_map_inv fst), HnRW.
+    - intros x; unfold W; rewrite in_flat_map; split.
+      + intros [[k g] [Hkg Hx]]; cbn [snd] in Hx; rewrite (HG k g Hkg) in Hx.
+        change 0 with (lcount k []) in Hx; rewrite cwalk_filter in Hx; apply filter_In in Hx; exact (proj1 Hx).
+      + intros Hx; destruct (rwalk_in _ _ _ Hx) as [y [Hy Ey]].
+        assert (HyS : In y (List.concat (map snd G))) by (unfold G; rewrite runs_concat; apply (Permutation_in _ (Permutation_sym PS)), Hy).
+        apply in_concat in HyS as [g [Hg Hyg]]; apply in_map_iff in Hg as [[k g'] [Eg Hkg]]; cbn [snd] in Eg; subst g'.
+        exists (k, g); split; [exact Hkg|]; cbn [snd]; rewrite (HG k g Hkg).
+        change 0 with (lcount k []); rewrite cwalk_filter; apply filter_In; split; [exact Hx|].
+        apply (keqb_iff lexp_cmp lexp_cmp_ok); rewrite <- Ey; exact (runs_key lexp_cmp clab lexp_cmp_ok S k g y Hkg Hyg). }
+  f_equal; apply (ss_unique (fun a b => N.leb (fst a) (fst b) = true)).
+  - intros a b Ha Hb H1 H2; apply (Permutation_in _ (perm_trans (msort_perm _ _) PW)) in Ha, Hb.
+    apply (nodup_map_eq fst RW); [exact HnRW|exact Ha|exact Hb|apply N.leb_le in H1, H2; lia].
+  - apply (Sorted_StronglySorted (fun a b c (H1 : N.leb (fst a) (fst b) = true) (H2 : N.leb (fst b) (fst c) = true) =>
+             proj2 (N.leb_le _ _) (N.le_trans _ _ _ (proj1 (N.leb_le _ _) H1) (proj1 (N.leb_le _ _) H2)))).
+    apply msort_sorted; intros a b; apply Nleb_total.
+  - apply (ss_impl (fun a b => (fst a < fst b)%N)); [intros a b _ _ H; apply N.leb_le; lia|].
+    apply (ss_fst L); [unfold RW; rewrite rwalk_fst; reflexivity|exact HL].
+  - exact (perm_trans (msort_perm _ _) PW).
+Qed.
+
+(** The chain one cons at a time, position-free. *)
+Fixpoint rws (s : list lexp) (X : list (bool * ent)) : list ent :=
+  match X with
+  | [] => []
+  | (b, e) :: X' =>
+      if b then Ent (ex e) (lcount (ex e) s) (ec e) :: rws (ex e :: s) X'
+      else Ent (ex e) (lcount (ex e) s + ei e) (ec e) :: rws s X'
+  end.
+
+Lemma rwalk_rws s L : map (fun it => snd (snd it)) (rwalk s L) = rws s (map snd L).
+Proof.
+  revert s; induction L as [|[i [b e]] L IH]; intros s; [reflexivity|].
+  destruct b; cbn [rwalk rws map snd]; rewrite IH; reflexivity.
+Qed.
+
+Lemma rws_app s A B : rws s (A ++ B) = rws s A ++ rws (rev (map (fun be => ex (snd be)) (filter fst A)) ++ s) B.
+Proof.
+  revert s; induction A as [|[b e] A IH]; intros s; [reflexivity|].
+  destruct b; cbn [rws app filter fst snd map rev]; rewrite IH; [rewrite <- app_assoc; reflexivity|reflexivity].
+Qed.
+
+Lemma rws_old s es : rws s (map (pair false) es) = map (fun e => Ent (ex e) (lcount (ex e) s + ei e) (ec e)) es.
+Proof. induction es as [|e es IH]; cbn [map rws]; [reflexivity|rewrite IH; reflexivity]. Qed.
+
+Definition shift1 (y : lexp) (e : ent) : ent := if lexp_eqb y (ex e) then Ent (ex e) (S (ei e)) (ec e) else e.
+
+Lemma map_ex_shift1 y es : map ex (map (shift1 y) es) = map ex es.
+Proof. induction es as [|e es IH]; cbn [map]; [reflexivity|]; rewrite IH; unfold shift1; destruct (lexp_eqb y (ex e)); reflexivity. Qed.
+
+Lemma omap_ent_shift y es : (forall b, In b (map ex es) -> ldec F y b = Some (lexp_eqb y b)) ->
+  omap (ent_shift F y) es = Some (map (shift1 y) es).
+Proof.
+  induction es as [|e es IH]; cbn [omap map In]; intros H; [reflexivity|].
+  unfold ent_shift at 1; rewrite H by (left; reflexivity); rewrite IH by (intros b Hb; apply H; right; exact Hb).
+  unfold shift1; destruct (lexp_eqb y (ex e)); reflexivity.
+Qed.
+
+Lemma nconsl_ref_eq N ch :
+  (forall a b, In a (map fst ch) -> In b (map fst ch ++ map ex (snd N)) -> ldec F a b = Some (lexp_eqb a b)) ->
+  nconsl_ref F N ch =
+  Some (map (fun m => Mono (mc m) (ma m) (mt m) (rev (map fst ch) ++ mk m)) (fst N),
+        rws [] (map (fun yp => (true, Ent (fst yp) 0 (snd yp))) (rev ch) ++ map (pair false) (snd N))).
+Proof.
+  revert N; induction ch as [|[y p] ch IH]; intros [ms es] H; cbn [nconsl_ref].
+  - clear H; cbn [map rev app fst snd]; rewrite rws_old; f_equal; f_equal.
+    + induction ms as [|[c a t k] ms IHm]; cbn; congruence.
+    + induction es as [|[x i c] es IHe]; cbn in *; congruence.
+  - unfold ncons at 1; cbn [fst snd].
+    rewrite omap_ent_shift by (intros b Hb; apply H; [left; reflexivity|apply in_or_app; right; exact Hb]).
+    rewrite IH.
+    2:{ intros a b Ha Hb; apply H; [right; exact Ha|].
+        cbn [snd map] in Hb; rewrite map_ex_shift1 in Hb; apply in_app_or in Hb as [Hb|[<-|Hb]]; cbn [map In].
+        - right; apply in_or_app; left; exact Hb.
+        - left; reflexivity.
+        - right; apply in_or_app; right; exact Hb. }
+    cbn [fst snd]; f_equal; f_equal.
+    + rewrite map_map; apply map_ext; intros m; cbn [rev map fst mc ma mt mk]; rewrite <- app_assoc; reflexivity.
+    + cbn [rev]; rewrite map_app, <- app_assoc, !(rws_app [] (map _ (rev ch))); f_equal.
+      cbn [map app rws fst snd ex ei ec]; rewrite !rws_old, Nat.add_0_r; f_equal.
+      rewrite map_map; apply map_ext; intros e; unfold shift1; cbn [lcount]; rewrite (lexp_eqb_sym (ex e) y).
+      destruct (lexp_eqb y (ex e)); cbn [ex ei ec]; f_equal; lia.
+Qed.
+
+Lemma nconsl_eq N ch : nconsl F N ch = nconsl_ref F N ch.
+Proof.
+  unfold nconsl; destruct ch as [|yp ch]; [reflexivity|].
+  destruct (decided_fast F _) eqn:Hd; [|reflexivity]; apply decided_fast_ok in Hd.
+  rewrite (nconsl_ref_eq N (yp :: ch)) by (intros a b Ha Hb; apply (ldec_lexp _ _ _ Hd); [apply in_or_app; left; exact Ha|exact Hb]).
+  cbv zeta; rewrite <- rev_alt; f_equal; f_equal.
+  rewrite chain_ents_spec, rwalk_rws; unfold chain_items; rewrite map_snd_index_from, <- rev_alt; reflexivity.
+Qed.
+
+Fixpoint chden (u : use) (ch : list (lexp * poly)) : use :=
+  match ch with [] => u | (y, p) :: ch' => chden (ucons u (lab y) (pden p)) ch' end.
+
+Lemma nconsl_sound ρ N ch N' : nconsl F N ch = Some N' -> nden' ρ N' = chden (nden' ρ N) ch.
+Proof.
+  rewrite nconsl_eq; revert N; induction ch as [|[y p] ch IH]; intros N; cbn [nconsl_ref chden].
+  - intros H; injection H as <-; reflexivity.
+  - destruct (ncons F N y p) as [N1|] eqn:E; [|discriminate]; intros H; rewrite (IH _ H), (ncons_sound _ _ _ _ _ E); reflexivity.
+Qed.
+
+Lemma vnormc_base B ch N u : nconsl F B ch = Some N -> nden B = u -> nden N = chden u ch.
+Proof. intros H <-; unfold nden; apply nconsl_sound, H. Qed.
+
 Lemma vnorm_sound_both :
-  (forall e N, vnorm F e = Some N -> nden N = vden e) /\ (forall s p, snorm F s = Some p -> pden p = sden s).
+  (forall e ch N, vnormc F e ch = Some N -> nden N = chden (vden e) ch) /\ (forall s p, snorm F s = Some p -> pden p = sden s).
 Proof.
   apply (vexp_mutual
-           (fun e => forall N, vnorm F e = Some N -> nden N = vden e)
+           (fun e => forall ch N, vnormc F e ch = Some N -> nden N = chden (vden e) ch)
            (fun s => forall p, snorm F s = Some p -> pden p = sden s));
-    cbn [vnorm snorm vden sden].
-  - intros n N H; injection H as <-; unfold nden, nden', mden', ρ0; cbn [fst snd usum mc ma mt mk shifts resid bden]; rewrite !uadd_zero_r, pden_one, uscale_one; reflexivity.
-  - intros N H; injection H as <-; unfold nden, nden'; cbn [fst snd usum]; apply uadd_zero_l.
-  - intros a IHa b IHb N; destruct (vnorm F a) as [A|], (vnorm F b) as [B|]; try discriminate; intros H; injection H as <-.
-    unfold nden; rewrite nadd_sound; f_equal; [apply IHa|apply IHb]; reflexivity.
-  - intros s IHs e IHe N; destruct (snorm F s) as [p|], (vnorm F e) as [M|]; try discriminate; intros H; injection H as <-.
-    unfold nden; rewrite nscale_sound; f_equal; [apply IHs|apply IHe]; reflexivity.
-  - intros e IHe x s IHs N; destruct (vnorm F e) as [M|], (snorm F s) as [p|]; try discriminate; intros H.
-    unfold nden; rewrite (ncons_sound _ _ _ _ _ H); fold (nden M); f_equal; [apply IHe|apply IHs]; reflexivity.
-  - intros x e IHe N; destruct (vnorm F e) as [M|]; [|discriminate]; intros H.
-    rewrite (ntail_sound _ _ _ H), (IHe M eq_refl); reflexivity.
-  - intros v N H; apply xnorm_sound, H.
+    cbn [vnormc snorm vden sden].
+  - intros n ch N H; apply (vnormc_base _ _ _ _ H).
+    unfold nden, nden', mden', ρ0; cbn [fst snd usum mc ma mt mk shifts resid bden]; rewrite !uadd_zero_r, pden_one, uscale_one; reflexivity.
+  - intros ch N H; apply (vnormc_base _ _ _ _ H); unfold nden, nden'; cbn [fst snd usum]; apply uadd_zero_l.
+  - intros a IHa b IHb ch N; destruct (vnormc F a []) as [A|] eqn:Ea, (vnormc F b []) as [B|] eqn:Eb;
+      intros H; lazy beta iota in H; try discriminate H.
+    apply (vnormc_base _ _ _ _ H); unfold nden; rewrite nadd_sound; f_equal; [exact (IHa [] A Ea)|exact (IHb [] B Eb)].
+  - intros s IHs e IHe ch N; destruct (snorm F s) as [p|] eqn:Es, (vnormc F e []) as [M|] eqn:Em;
+      intros H; lazy beta iota in H; try discriminate H.
+    apply (vnormc_base _ _ _ _ H); unfold nden; rewrite nscale_sound; f_equal; [exact (IHs p eq_refl)|exact (IHe [] M Em)].
+  - intros e IHe x s IHs ch N; destruct (snorm F s) as [p|] eqn:Es; [|discriminate].
+    intros H; rewrite (IHe _ _ H); cbn [chden]; rewrite (IHs p eq_refl); reflexivity.
+  - intros x e IHe ch N; destruct (vnormc F e []) as [M|] eqn:Em; intros H; lazy beta iota in H; [|discriminate H].
+    destruct (ntail F M x) as [B|] eqn:Et; [|discriminate H].
+    apply (vnormc_base _ _ _ _ H); rewrite (ntail_sound _ _ _ Et), (IHe [] M Em); reflexivity.
+  - intros v ch N; destruct (xnorm F v) as [B|] eqn:Ex; intros H; lazy beta iota in H; [|discriminate H].
+    apply (vnormc_base _ _ _ _ H); apply xnorm_sound, Ex.
   - intros n p H; injection H as <-; apply pden_atom.
   - intros p H; injection H as <-; reflexivity.
   - intros p H; injection H as <-; apply pden_one.
@@ -883,12 +1722,12 @@ Proof.
     rewrite pden_padd, (IHa q eq_refl), (IHb r eq_refl); reflexivity.
   - intros a IHa b IHb p; destruct (snorm F a) as [q|], (snorm F b) as [r|]; try discriminate; intros H; injection H as <-.
     rewrite pden_pmul, (IHa q eq_refl), (IHb r eq_refl); reflexivity.
-  - intros x e IHe p; destruct (vnorm F e) as [M|]; [|discriminate]; intros H.
-    rewrite (nhead_sound _ _ _ H), (IHe M eq_refl); reflexivity.
+  - intros x e IHe p; destruct (vnormc F e []) as [M|] eqn:Em; [|discriminate]; intros H.
+    rewrite (nhead_sound _ _ _ H), (IHe [] M Em); reflexivity.
 Qed.
 
 Lemma vnorm_sound e N : vnorm F e = Some N -> nden N = vden e.
-Proof. apply vnorm_sound_both. Qed.
+Proof. apply (proj1 vnorm_sound_both e []). Qed.
 
 Lemma snorm_sound s p : snorm F s = Some p -> pden p = sden s.
 Proof. apply vnorm_sound_both. Qed.
@@ -922,36 +1761,241 @@ Qed.
 Lemma sort_mono_sound m : mden (sort_mono m) = mden m.
 Proof.
   unfold mden, mden', ρ0, sort_mono; cbn [mc ma mt mk].
-  rewrite (resid_perm (lsort (mt m)) (mt m)) by apply sort_by_perm.
-  rewrite (shifts_perm (lsort (mk m)) (mk m)) by apply sort_by_perm; reflexivity.
+  rewrite (resid_perm (lsort (mt m)) (mt m)) by apply msort_perm.
+  rewrite (shifts_perm (lsort (mk m)) (mk m)) by apply msort_perm; reflexivity.
 Qed.
 
-Lemma canon_mono_sound ts m m' es :
-  canon_mono F ts m = Some (m', es) -> mden m = uadd (mden m') (usum eden es) /\ mt m' = batom_find (ma m') ts.
+Lemma mden_perm c a τ τ' κ κ' : Permutation τ τ' -> Permutation κ κ' -> mden (Mono c a τ κ) = mden (Mono c a τ' κ').
+Proof. intros H1 H2; unfold mden, mden', ρ0; cbn [mc ma mt mk]; rewrite (resid_perm _ _ _ H1), (shifts_perm _ _ _ H2); reflexivity. Qed.
+
+(** Labels decided, counted syntactically. *)
+Lemma ldec_self L y : decided F L = true -> In y L -> ldec F y y = Some true.
 Proof.
-  unfold canon_mono; destruct (expand F _ m) as [[m1 es1]|] eqn:E; [|discriminate].
-  destruct (list_eqb lexp_eqb (mt (sort_mono m1)) (batom_find (ma m) ts)) eqn:Eq; [|discriminate].
-  intros H; injection H as <- <-; destruct (expand_sound _ _ _ _ E) as [H1 H2].
-  rewrite H1, <- sort_mono_sound; split; [reflexivity|].
-  apply (list_eqb_eq _ (fun a b H => proj1 (lexp_eqb_eq a b) H)) in Eq; rewrite Eq; cbn [ma sort_mono]; rewrite H2; reflexivity.
+  intros Hd Hy; unfold decided in Hd; rewrite forallb_forall in Hd; specialize (Hd y Hy); rewrite forallb_forall in Hd.
+  specialize (Hd y Hy); destruct (ldec F y y) as [b|] eqn:E; [|discriminate].
+  apply ldec_spec in E; rewrite String.eqb_refl in E; subst; reflexivity.
 Qed.
 
-Lemma canon_sound ts N C :
+Lemma kcount_lcount L y κ : decided F L = true -> In y L -> (forall x, In x κ -> In x L) -> kcount F y κ = Some (lcount y κ).
+Proof.
+  intros Hd Hy; induction κ as [|x κ IH]; intros Hκ; [reflexivity|]; cbn [kcount lcount].
+  assert (Hx : In x L) by (apply Hκ; left; reflexivity).
+  rewrite IH by (intros z Hz; apply Hκ; right; exact Hz).
+  unfold decided in Hd; rewrite forallb_forall in Hd; specialize (Hd y Hy); rewrite forallb_forall in Hd; specialize (Hd x Hx).
+  destruct (ldec F y x) as [[]|] eqn:E; [| |discriminate].
+  - apply ldec_true in E; subst; rewrite (proj2 (lexp_eqb_eq x x) eq_refl); reflexivity.
+  - destruct (lexp_eqb y x) eqn:E2; [|reflexivity]; apply lexp_eqb_eq in E2; subst.
+    apply ldec_spec in E; rewrite String.eqb_refl in E; discriminate.
+Qed.
+
+Lemma lcount_app y l1 l2 : lcount y (l1 ++ l2) = lcount y l1 + lcount y l2.
+Proof. induction l1 as [|x l1 IH]; cbn [lcount app]; [reflexivity|destruct (lexp_eqb y x); rewrite IH; reflexivity]. Qed.
+
+Lemma lcount_repeat_ne y x n : x <> y -> lcount y (repeat x n) = 0.
+Proof.
+  intros Hne; induction n as [|n IH]; cbn [repeat lcount]; [reflexivity|].
+  destruct (lexp_eqb y x) eqn:E; [apply lexp_eqb_eq in E; congruence|exact IH].
+Qed.
+
+Lemma keqb_lexp z y : keqb lexp_cmp z y = lexp_eqb y z.
+Proof.
+  apply eq_iff_eq_true; rewrite (keqb_iff lexp_cmp lexp_cmp_ok), lexp_eqb_eq; split; intros; congruence.
+Qed.
+
+Lemma ntag_map y t t' l :
+  List.length (filter (fun p => Nat.eqb (snd p) t) (filter (fun p => keqb lexp_cmp (fst p) y) (map (fun z => (z, t')) l)))
+  = if Nat.eqb t' t then lcount y l else 0.
+Proof.
+  induction l as [|z l IH]; cbn [map filter lcount fst snd]; [destruct (Nat.eqb t' t); reflexivity|].
+  rewrite keqb_lexp; destruct (lexp_eqb y z); cbn [filter snd]; [|exact IH].
+  destruct (Nat.eqb t' t); cbn [List.length]; rewrite IH; reflexivity.
+Qed.
+
+Lemma length_filter_perm {X} (f : X -> bool) l l' : Permutation l l' -> List.length (filter f l) = List.length (filter f l').
+Proof. intros H; apply Permutation_length, Permutation_filter', H. Qed.
+
+Lemma counts3_spec d κ τ :
+  NoDup (map fst (counts3 d κ τ)) /\
+  forall y c0 c1 c2, In (y, (c0, c1, c2)) (counts3 d κ τ) <->
+                     In y (d ++ κ ++ τ) /\ c0 = lcount y d /\ c1 = lcount y κ /\ c2 = lcount y τ.
+Proof.
+  set (its := map (fun y => (y, 0)) d ++ map (fun y => (y, 1)) κ ++ map (fun y => (y, 2)) τ).
+  assert (Hc : forall y g t, In (y, g) (kgroup lexp_cmp fst its) ->
+             ntag t g = (if Nat.eqb 0 t then lcount y d else 0) + ((if Nat.eqb 1 t then lcount y κ else 0) +
+                        (if Nat.eqb 2 t then lcount y τ else 0))).
+  { intros y g t Hg; unfold ntag; rewrite (length_filter_perm _ _ _ (kgroup_filter lexp_cmp fst lexp_cmp_ok _ _ _ Hg)).
+    unfold its; rewrite !filter_app, !length_app, !ntag_map; reflexivity. }
+  unfold counts3; fold its; split.
+  - rewrite map_map; apply (kgroup_nodup lexp_cmp fst lexp_cmp_ok).
+  - intros y c0 c1 c2; rewrite in_map_iff; split.
+    + intros [[y' g] [Eq Hg]]; cbn [fst snd] in Eq; injection Eq as <- <- <- <-.
+      rewrite !(Hc y' g) by exact Hg; cbn [Nat.eqb]; rewrite ?Nat.add_0_r; split; [|repeat split].
+      destruct (kgroup_nonempty lexp_cmp fst _ _ _ Hg) as [x Hx].
+      rewrite <- (kgroup_key lexp_cmp fst lexp_cmp_ok _ _ _ _ Hg Hx).
+      apply (kgroup_mem lexp_cmp fst _ _ _ _ Hg) in Hx; unfold its in Hx.
+      apply in_app_or in Hx as [Hx|Hx]; [|apply in_app_or in Hx as [Hx|Hx]]; apply in_map_iff in Hx as [z [<- Hz]]; cbn [fst];
+        rewrite ?in_app_iff; auto.
+    + intros [Hy [-> [-> ->]]].
+      assert (Hx : exists x, In x its /\ fst x = y).
+      { rewrite !in_app_iff in Hy; destruct Hy as [Hy|[Hy|Hy]];
+          [exists (y, 0)|exists (y, 1)|exists (y, 2)]; split; try reflexivity; unfold its; rewrite !in_app_iff;
+          [left|right; left|right; right]; apply in_map_iff; exists y; split; auto. }
+      destruct Hx as [x [Hx <-]]; destruct (kgroup_in lexp_cmp fst lexp_cmp_ok _ _ Hx) as [g [Hg _]].
+      exists (fst x, g); split; [|exact Hg]; cbn [fst snd]; rewrite !(Hc (fst x) g) by exact Hg; cbn [Nat.eqb]; rewrite ?Nat.add_0_r; reflexivity.
+Qed.
+
+Lemma counts_spec Y κ :
+  NoDup (map fst (counts Y κ)) /\ forall y c, In (y, c) (counts Y κ) <-> In y (Y ++ κ) /\ c = lcount y κ.
+Proof.
+  destruct (counts3_spec Y κ []) as [Hn Hs]; unfold counts; split.
+  - rewrite map_map; exact Hn.
+  - intros y c; rewrite in_map_iff; split.
+    + intros [[y' [[c0 c1] c2]] [Eq Hin]]; cbn [fst snd] in Eq; injection Eq as <- <-.
+      apply Hs in Hin as [Hin [_ [-> _]]]; rewrite app_nil_r in Hin; split; [exact Hin|reflexivity].
+    + intros [Hy ->]; exists (y, (lcount y Y, lcount y κ, lcount y [])); split; [reflexivity|].
+      apply Hs; rewrite app_nil_r; repeat split; exact Hy.
+Qed.
+
+(** [expand], its labels decided. *)
+Lemma expand_rep_sound L c a y n k j τ κ : decided F L = true -> In y L ->
+  kcount F y κ = Some n -> kcount F y τ = Some k ->
+  mden (Mono c a τ κ) = uadd (mden (Mono c a (repeat y j ++ τ) (repeat y j ++ κ))) (usum eden (expand_rep c a y n k j)).
+Proof.
+  intros Hd Hy; pose proof (ldec_self L y Hd Hy) as Hyy.
+  revert n k τ κ; induction j as [|j IH]; intros n k τ κ En Ek; cbn [repeat app expand_rep usum].
+  - rewrite uadd_zero_r; reflexivity.
+  - assert (E1 : expand1 F y (Mono c a τ κ) = Some (Mono c a (y :: τ) (y :: κ), Ent y n (pmul c [[SH a y k]])))
+      by (unfold expand1; cbn [mk mt mc ma]; rewrite En, Ek; reflexivity).
+    rewrite (expand1_sound _ _ _ _ E1).
+    rewrite (IH (S n) (S k) (y :: τ) (y :: κ)) by (cbn [kcount]; rewrite Hyy, ?En, ?Ek; reflexivity).
+    rewrite (mden_perm c a (repeat y j ++ y :: τ) (y :: repeat y j ++ τ) (repeat y j ++ y :: κ) (y :: repeat y j ++ κ))
+      by (symmetry; apply Permutation_middle).
+    rewrite <- uadd_assoc, (uadd_comm (usum eden _)); reflexivity.
+Qed.
+
+Lemma plan_sound L c a P τ κ : decided F L = true ->
+  (forall yc, In yc P -> In (fst yc) L) -> NoDup (map fst P) ->
+  (forall yc, In yc P -> snd (fst (snd yc)) = lcount (fst yc) κ /\ snd (snd yc) = lcount (fst yc) τ) ->
+  (forall x, In x κ -> In x L) -> (forall x, In x τ -> In x L) ->
+  mden (Mono c a τ κ) = uadd (mden (Mono c a (plan_rep P ++ τ) (plan_rep P ++ κ))) (usum eden (plan_ents c a P)).
+Proof.
+  intros Hd; revert τ κ; induction P as [|[y [[c0 c1] c2]] P IH]; intros τ κ HL Hn Hc Hκ Hτ.
+  - cbn [plan_rep plan_ents flat_map app usum]; rewrite uadd_zero_r; reflexivity.
+  - change (plan_rep ((y, (c0, c1, c2)) :: P)) with (repeat y c0 ++ plan_rep P).
+    change (plan_ents c a ((y, (c0, c1, c2)) :: P)) with (expand_rep c a y c1 c2 c0 ++ plan_ents c a P).
+    destruct (Hc _ (or_introl eq_refl)) as [E1 E2]; cbn [fst snd] in E1, E2.
+    assert (Hy : In y L) by apply (HL _ (or_introl eq_refl)).
+    inversion Hn as [|? ? Hy' Hn']; subst.
+    rewrite (expand_rep_sound L c a y (lcount y κ) (lcount y τ) c0 τ κ Hd Hy) by (apply (kcount_lcount L); assumption).
+    assert (Hr : forall x, In x (repeat y c0) -> In x L) by (intros x Hx; apply repeat_spec in Hx; subst; exact Hy).
+    rewrite (IH (repeat y c0 ++ τ) (repeat y c0 ++ κ)).
+    + rewrite usum_app, (mden_perm c a (plan_rep P ++ repeat y c0 ++ τ) ((repeat y c0 ++ plan_rep P) ++ τ)
+                                    (plan_rep P ++ repeat y c0 ++ κ) ((repeat y c0 ++ plan_rep P) ++ κ))
+        by (rewrite !app_assoc; apply Permutation_app_tail, Permutation_app_comm).
+      rewrite <- !uadd_assoc, (uadd_comm (usum eden (plan_ents c a P))); reflexivity.
+    + intros yc H; apply HL; right; exact H.
+    + exact Hn'.
+    + intros yc H; destruct (Hc yc (or_intror H)) as [H1 H2]; rewrite !lcount_app, (lcount_repeat_ne (fst yc) y c0); [split; assumption|];
+        intros E; apply Hy'; rewrite E; apply in_map, H.
+    + intros x Hx; apply in_app_or in Hx as [Hx|Hx]; [apply Hr, Hx|apply Hκ, Hx].
+    + intros x Hx; apply in_app_or in Hx as [Hx|Hx]; [apply Hr, Hx|apply Hτ, Hx].
+Qed.
+
+Lemma expand_fast_sound d m : decided F (d ++ mk m ++ mt m) = true ->
+  mden m = uadd (mden (fst (expand_fast d m))) (usum eden (snd (expand_fast d m))).
+Proof.
+  intros Hd; destruct m as [c a τ κ]; unfold expand_fast; cbn [fst snd mc ma mt mk] in *.
+  destruct (counts3_spec d κ τ) as [Hn Hs].
+  apply (plan_sound (d ++ κ ++ τ)); try assumption.
+  - intros [y [[c0 c1] c2]] H; apply Hs in H as [H _]; exact H.
+  - intros [y [[c0 c1] c2]] H; apply Hs in H as [_ [_ [E1 E2]]]; split; assumption.
+  - intros x Hx; rewrite !in_app_iff; auto.
+  - intros x Hx; rewrite !in_app_iff; auto.
+Qed.
+
+Lemma expand'_sound d m m' es : expand' F d m = Some (m', es) -> mden m = uadd (mden m') (usum eden es) /\ ma m' = ma m.
+Proof.
+  unfold expand'; destruct d as [|y d'].
+  - intros H; injection H as <- <-; cbn [usum]; rewrite uadd_zero_r; split; reflexivity.
+  - destruct (decided_fast F _) eqn:E; [|apply expand_sound].
+    intros H; injection H as Hm Hes; rewrite <- Hm, <- Hes; split; [apply expand_fast_sound, decided_fast_ok, E|reflexivity].
+Qed.
+
+Lemma canon_mono_sound τ m m' es :
+  canon_mono F τ m = Some (m', es) -> mden m = uadd (mden m') (usum eden es) /\ mt m' = τ /\ ma m' = ma m.
+Proof.
+  unfold canon_mono; destruct (expand' F _ m) as [[m1 es1]|] eqn:E; [|discriminate].
+  destruct (list_eqb lexp_eqb (mt (sort_mono m1)) τ) eqn:Eq; [|discriminate].
+  intros H; injection H as <- <-; destruct (expand'_sound _ _ _ _ E) as [H1 H2].
+  rewrite H1, <- sort_mono_sound; split; [reflexivity|split; [|exact H2]].
+  apply (list_eqb_eq _ (fun a b H => proj1 (lexp_eqb_eq a b) H)) in Eq; exact Eq.
+Qed.
+
+Lemma canon_walk_cons ts a τ i m ms :
+  canon_walk F ((a, τ) :: ts) ((i, m) :: ms) =
+  if batom_eqb (ma m) a then
+    match canon_mono F τ m, canon_walk F ((a, τ) :: ts) ms with Some r, Some rs => Some ((i, r) :: rs) | _, _ => None end
+  else canon_walk F ts ((i, m) :: ms).
+Proof. reflexivity. Qed.
+
+Lemma canon_walk_sound ts ms rs : canon_walk F ts ms = Some rs ->
+  Forall2 (fun im ir => fst ir = fst im /\ exists τ, In (ma (snd im), τ) ts /\ canon_mono F τ (snd im) = Some (snd ir)) ms rs.
+Proof.
+  revert ms rs; induction ts as [|[a τ] ts IH]; intros ms rs.
+  - destruct ms; [intros H; injection H as <-; constructor|discriminate].
+  - revert rs; induction ms as [|[i m] ms IHm]; intros rs; [intros H; injection H as <-; constructor|].
+    rewrite canon_walk_cons; destruct (batom_eqb (ma m) a) eqn:Ea.
+    + destruct (canon_mono F τ m) as [r|] eqn:Er; [|discriminate].
+      destruct (canon_walk F ((a, τ) :: ts) ms) as [rs'|]; [|discriminate]; intros H; injection H as <-.
+      constructor; [|apply IHm; reflexivity].
+      split; [reflexivity|exists τ; split; [|exact Er]]; apply batom_eqb_eq in Ea; cbn [snd]; rewrite Ea; left; reflexivity.
+    + intros H; apply IH in H; revert H; apply Forall2_impl.
+      intros im ir [H1 [τ' [H2 H3]]]; split; [exact H1|exists τ'; split; [right; exact H2|exact H3]].
+Qed.
+
+Lemma Forall2_in_r {X Y} (P : X -> Y -> Prop) l1 l2 y : Forall2 P l1 l2 -> In y l2 -> exists x, In x l1 /\ P x y.
+Proof.
+  induction 1 as [|x y' l1 l2 Hxy _ IH]; [intros []|intros [<-|Hy]].
+  - exists x; split; [left; reflexivity|exact Hxy].
+  - destruct (IH Hy) as [x' [Hx' Hp]]; exists x'; split; [right; exact Hx'|exact Hp].
+Qed.
+
+Lemma batom_find_nodup a τ ts : NoDup (map fst ts) -> In (a, τ) ts -> batom_find a ts = τ.
+Proof.
+  induction ts as [|[b σ] ts IH]; [intros _ []|]; intros Hn Hin; cbn [batom_find]; cbn [map fst] in Hn.
+  inversion Hn as [|? ? Hb Hn']; subst; destruct Hin as [Eq|Hin].
+  - injection Eq as <- <-; rewrite batom_eqb_refl; reflexivity.
+  - destruct (batom_eqb a b) eqn:E; [|apply IH; assumption].
+    apply batom_eqb_eq in E; subst; exfalso; apply Hb, in_map_iff; exists (b, τ); split; [reflexivity|exact Hin].
+Qed.
+
+Lemma taus_nodup ms : NoDup (map fst (taus ms)).
+Proof. unfold taus; rewrite map_map; exact (kgroup_nodup batom_cmp ma batom_cmp_ok ms). Qed.
+
+Lemma canon_sound ts N C : NoDup (map fst ts) ->
   canon F ts N = Some C -> nden C = nden N /\ forall m, In m (fst C) -> mt m = batom_find (ma m) ts.
 Proof.
-  unfold canon; destruct (omap (canon_mono F ts) (fst N)) as [l|] eqn:E; [|discriminate].
-  intros H; injection H as <-; unfold nden, nden'; cbn [fst snd]; rewrite usum_app.
-  assert (G : usum mden (fst N) = uadd (usum mden (map fst l)) (usum eden (flat_map snd l))
-              /\ forall m, In m (map fst l) -> mt m = batom_find (ma m) ts).
-  { revert l E; induction (fst N) as [|m ms IH]; intros l; cbn [omap].
-    - intros H; injection H as <-; cbn; rewrite uadd_zero_l; split; [reflexivity|intros _ []].
-    - destruct (canon_mono F ts m) as [[m' es]|] eqn:Em; [|discriminate].
-      destruct (omap (canon_mono F ts) ms) as [r|]; [|discriminate]; intros H; injection H as <-.
-      destruct (IH r eq_refl) as [IH1 IH2]; destruct (canon_mono_sound _ _ _ _ Em) as [H1 H2].
-      cbn [usum map flat_map fst snd]; rewrite usum_app, H1, IH1; split.
-      + rewrite <- !uadd_assoc; f_equal; rewrite !uadd_assoc; f_equal; apply uadd_comm.
-      + intros m0 [<-|Hm]; [exact H2|apply IH2, Hm]. }
-  destruct G as [G1 G2]; fold mden; rewrite G1, <- uadd_assoc; split; [reflexivity|exact G2].
+  intros Hts; unfold canon.
+  set (ims := msort _ (index_from 0%N (fst N))).
+  destruct (canon_walk F ts ims) as [l|] eqn:E; [|discriminate].
+  intros H; injection H as <-; apply canon_walk_sound in E.
+  set (l' := map snd (msort _ l)).
+  assert (Pl : Permutation l' (map snd l)) by (apply Permutation_map, msort_perm).
+  assert (Pm : Permutation (map snd ims) (fst N)) by (unfold ims; rewrite (Permutation_map snd (msort_perm _ _)), map_snd_index_from; reflexivity).
+  assert (G : usum mden (map snd ims) = uadd (usum mden (map fst (map snd l))) (usum eden (flat_map snd (map snd l)))).
+  { clear Pm Pl l'; induction E as [|im [i' [m' es]] ims' l0 [_ [τ [_ Hc]]] _ IH]; cbn [map flat_map usum fst snd] in *.
+    - rewrite uadd_zero_l; reflexivity.
+    - destruct (canon_mono_sound _ _ _ _ Hc) as [H1 _]; rewrite usum_app, H1, IH.
+      rewrite <- !uadd_assoc; f_equal; rewrite !uadd_assoc; f_equal; apply uadd_comm. }
+  unfold nden, nden'; cbn [fst snd]; split.
+  - rewrite usum_app; fold mden.
+    rewrite (usum_perm _ _ _ (Permutation_map fst Pl)), (usum_perm _ _ _ (Permutation_flat_map snd Pl)).
+    rewrite <- (usum_perm _ _ _ Pm), G, <- uadd_assoc; reflexivity.
+  - intros m Hm; apply (Permutation_in _ (Permutation_map fst Pl)) in Hm.
+    rewrite map_map in Hm; apply in_map_iff in Hm as [ir [<- Hir]].
+    destruct (Forall2_in_r _ _ _ _ E Hir) as [im [_ [_ [τ [Hin Hc]]]]].
+    destruct ir as [i [m' es]]; cbn [fst snd] in *.
+    destruct (canon_mono_sound _ _ _ _ Hc) as [_ [H2 H3]]; rewrite H2, H3; symmetry; apply batom_find_nodup; assumption.
 Qed.
 
 (** *** The forms of independent atoms
@@ -1047,12 +2091,6 @@ Qed.
 Lemma pden_psum_map {A} (g : A -> poly) l : pden (psum (map g l)) = rsum (fun x => pden (g x)) l.
 Proof. rewrite pden_psum; induction l as [|x l IH]; cbn; [reflexivity|rewrite IH; reflexivity]. Qed.
 
-Lemma filter_none {X} (p : X -> bool) l : (forall x, In x l -> p x = false) -> filter p l = [].
-Proof.
-  induction l as [|x l IH]; cbn [filter In]; intros H; [reflexivity|].
-  rewrite H by (left; reflexivity); apply IH; intros y Hy; apply H; right; exact Hy.
-Qed.
-
 Lemma filter_filter' {A} (p q : A -> bool) l : filter q (filter p l) = filter (fun x => p x && q x) l.
 Proof. induction l as [|x l IH]; cbn; [reflexivity|]; destruct (p x); cbn; [destruct (q x)|]; rewrite ?IH; reflexivity. Qed.
 
@@ -1078,13 +2116,6 @@ Qed.
 Lemma batom_eqb_iff a b : batom_eqb a b = true <-> a = b.
 Proof. split; [apply batom_eqb_eq|intros <-; apply batom_eqb_refl]. Qed.
 
-Lemma lexp_eqb_sym a b : lexp_eqb a b = lexp_eqb b a.
-Proof.
-  destruct (lexp_eqb a b) eqn:E, (lexp_eqb b a) eqn:E2; try reflexivity.
-  - apply lexp_eqb_eq in E; subst; rewrite (proj2 (lexp_eqb_eq b b) eq_refl) in E2; discriminate.
-  - apply lexp_eqb_eq in E2; subst; rewrite (proj2 (lexp_eqb_eq a a) eq_refl) in E; discriminate.
-Qed.
-
 Lemma lcount_le y κ : lcount y κ <= List.length κ.
 Proof. induction κ as [|x κ IH]; cbn; [lia|destruct (lexp_eqb y x); lia]. Qed.
 
@@ -1095,6 +2126,137 @@ Proof. unfold nmaxi; induction (snd N) as [|e' l IH]; cbn; [intros []|intros [<-
 
 Lemma nmaxk_le N m : In m (fst N) -> List.length (mk m) <= nmaxk N.
 Proof. unfold nmaxk; induction (fst N) as [|m' l IH]; cbn; [intros []|intros [<-|H]; [lia|specialize (IH H); lia]]. Qed.
+
+Lemma rsum_perm {X} (f : X -> R) l l' : Permutation l l' -> rsum f l = rsum f l'.
+Proof.
+  induction 1; cbn [rsum]; try congruence.
+  rewrite !radd_assoc, (radd_comm (f y)); reflexivity.
+Qed.
+
+Lemma rsum_map {X Y} (f : Y -> R) (g : X -> Y) l : rsum f (map g l) = rsum (fun x => f (g x)) l.
+Proof. induction l as [|x l IH]; cbn; congruence. Qed.
+
+Lemma rsum_flat_map {X Y} (f : Y -> R) (g : X -> list Y) l : rsum f (flat_map g l) = rsum (fun x => rsum f (g x)) l.
+Proof. induction l as [|x l IH]; cbn [flat_map rsum]; [reflexivity|rewrite rsum_app, IH; reflexivity]. Qed.
+
+Lemma rsum_concat {X} (f : X -> R) ls : rsum f (List.concat ls) = rsum (rsum f) ls.
+Proof. induction ls as [|l ls IH]; cbn [List.concat rsum]; [reflexivity|rewrite rsum_app, IH; reflexivity]. Qed.
+
+(** Summing over the groups is summing over the list. *)
+Lemma rsum_kgroup {X K} (kcmp : K -> K -> comparison) (key : X -> K) (f : X -> R) l :
+  rsum (fun kg => rsum f (snd kg)) (kgroup kcmp key l) = rsum f l.
+Proof. rewrite <- (rsum_perm f _ _ (kgroup_concat kcmp key l)), rsum_concat, rsum_map; reflexivity. Qed.
+
+Lemma rsum_key_one {X K} (eqbK : K -> K -> bool) (HK : forall a b, eqbK a b = true <-> a = b) (key : X -> K) (f : X -> R) l x0 :
+  NoDup (map key l) -> In x0 l -> rsum (fun x => if eqbK (key x) (key x0) then f x else rzero) l = f x0.
+Proof.
+  induction l as [|x l IH]; [intros _ []|]; cbn [map]; intros Hn Hx; inversion Hn as [|? ? Hk Hn']; subst; cbn [rsum].
+  destruct Hx as [<-|Hx].
+  - rewrite (proj2 (HK _ _) eq_refl), rsum_zero, radd_zero_r'; [reflexivity|].
+    intros z Hz; destruct (eqbK (key z) (key x)) eqn:E; [|reflexivity]; apply HK in E; exfalso; apply Hk; rewrite <- E; apply in_map, Hz.
+  - rewrite IH by assumption; destruct (eqbK (key x) (key x0)) eqn:E; [|apply radd_zero_l].
+    apply HK in E; exfalso; apply Hk; rewrite E; apply in_map, Hx.
+Qed.
+
+Lemma rsum_counts Y κ y (f : nat -> R) :
+  rsum (fun yc => if lexp_eqb (fst yc) y then f (snd yc) else rzero) (counts Y κ) =
+  if existsb (lexp_eqb y) (Y ++ κ) then f (lcount y κ) else rzero.
+Proof.
+  destruct (counts_spec Y κ) as [Hn Hs].
+  destruct (existsb (lexp_eqb y) (Y ++ κ)) eqn:E.
+  - assert (Hin : In (y, lcount y κ) (counts Y κ)).
+    { apply Hs; split; [|reflexivity]; apply existsb_exists in E as [z [Hz Ez]]; apply lexp_eqb_eq in Ez; subst; exact Hz. }
+    apply (rsum_key_one lexp_eqb lexp_eqb_eq fst (fun yc => f (snd yc)) _ _ Hn Hin).
+  - apply rsum_zero; intros [z c] Hz; cbn [fst snd]; destruct (lexp_eqb z y) eqn:Ez; [|reflexivity].
+    apply lexp_eqb_eq in Ez; subst; apply Hs in Hz as [Hz _]; exfalso.
+    assert (existsb (lexp_eqb y) (Y ++ κ) = true) by (apply existsb_exists; exists y; split; [exact Hz|apply lexp_eqb_eq; reflexivity]).
+    congruence.
+Qed.
+
+Lemma lcount_notin y l : ~ In y l -> lcount y l = 0.
+Proof.
+  induction l as [|x l IH]; intros H; cbn [lcount]; [reflexivity|].
+  destruct (lexp_eqb y x) eqn:E; [apply lexp_eqb_eq in E; subst; exfalso; apply H; left; reflexivity|].
+  apply IH; intros Hy; apply H; right; exact Hy.
+Qed.
+
+(** *** Keys of the conditions *)
+
+Lemma ckey_cmp_ok : cmp_ok ckey_cmp.
+Proof.
+  destruct (prod_cmp_ok _ _ lexp_cmp_ok nat_cmp_ok) as [E1 [S1 T1]].
+  destruct (prod_cmp_ok _ _ batom_cmp_ok (prod_cmp_ok _ _ lexp_cmp_ok nat_cmp_ok)) as [E2 [S2 T2]].
+  destruct batom_cmp_ok as [E3 [S3 T3]].
+  split; [|split].
+  - intros [x i|a y n|a] [x' i'|a' y' n'|a'] H; cbn [ckey_cmp] in H; try discriminate.
+    + apply E1 in H; injection H as -> ->; reflexivity.
+    + apply E2 in H; injection H as -> -> ->; reflexivity.
+    + apply E3 in H; subst; reflexivity.
+  - intros [x i|a y n|a] [x' i'|a' y' n'|a']; cbn [ckey_cmp]; try reflexivity; [apply S1|apply S2|apply S3].
+  - intros [x i|a y n|a] [x' i'|a' y' n'|a'] [x'' i''|a'' y'' n''|a''] H1 H2; cbn [ckey_cmp] in *;
+      try discriminate; try reflexivity; [eapply T1|eapply T2|eapply T3]; eassumption.
+Qed.
+
+Definition ckey_eqb (k k' : ckey) : bool :=
+  match k, k' with
+  | KE x i, KE x' i' => lexp_eqb x x' && Nat.eqb i i'
+  | KC a y n, KC a' y' n' => batom_eqb a a' && lexp_eqb y y' && Nat.eqb n n'
+  | KT a, KT a' => batom_eqb a a'
+  | _, _ => false
+  end.
+
+Lemma keqb_ckey k k' : keqb ckey_cmp k k' = ckey_eqb k k'.
+Proof.
+  apply eq_iff_eq_true; rewrite (keqb_iff ckey_cmp ckey_cmp_ok).
+  destruct k as [x i|a y n|a], k' as [x' i'|a' y' n'|a']; cbn [ckey_eqb];
+    try (split; intros H; discriminate H).
+  - rewrite andb_true_iff, lexp_eqb_eq, Nat.eqb_eq; split; [intros H; injection H as -> ->; auto|intros [-> ->]; reflexivity].
+  - rewrite !andb_true_iff, batom_eqb_iff, lexp_eqb_eq, Nat.eqb_eq.
+    split; [intros H; injection H as -> -> ->; auto|intros [[-> ->] ->]; reflexivity].
+  - rewrite batom_eqb_iff; split; [intros H; injection H as ->; reflexivity|intros ->; reflexivity].
+Qed.
+
+(** An item's value: its coefficient if it has the key [k] and is on the
+    side [b]. *)
+Definition ival (b : bool) (k : ckey) (it : item) : R :=
+  if keqb ckey_cmp (fst it) k && Bool.eqb (fst (snd it)) b then pden (snd (snd it)) else rzero.
+
+Lemma mono_items_KE b x i Y p : rsum (ival b (KE x i)) (mono_items Y p) = rzero.
+Proof.
+  unfold mono_items; cbn [rsum]; rewrite rsum_map; unfold ival; cbn [fst snd].
+  rewrite keqb_ckey; cbn [ckey_eqb andb]; rewrite radd_zero_l; apply rsum_zero; intros yc _.
+  rewrite keqb_ckey; reflexivity.
+Qed.
+
+Lemma mono_items_KT b a Y p : rsum (ival b (KT a)) (mono_items Y p) =
+  if Bool.eqb (fst p) b && batom_eqb (ma (snd p)) a then pden (mc (snd p)) else rzero.
+Proof.
+  unfold mono_items; cbn [rsum]; rewrite rsum_map; unfold ival; cbn [fst snd].
+  rewrite keqb_ckey, rsum_zero; [|intros yc _; rewrite keqb_ckey; reflexivity].
+  cbn [ckey_eqb]; rewrite radd_zero_r', andb_comm; reflexivity.
+Qed.
+
+Lemma mono_items_KC b a y n Y p : rsum (ival b (KC a y n)) (mono_items Y p) =
+  if Bool.eqb (fst p) b && batom_eqb (ma (snd p)) a && existsb (lexp_eqb y) (Y ++ mk (snd p)) &&
+     Nat.eqb (lcount y (mk (snd p))) n
+  then pden (mc (snd p)) else rzero.
+Proof.
+  unfold mono_items; cbn [rsum]; rewrite rsum_map; unfold ival at 1; cbn [fst snd].
+  rewrite keqb_ckey; cbn [ckey_eqb andb]; rewrite radd_zero_l.
+  pose (f0 := fun c => if Bool.eqb (fst p) b && batom_eqb (ma (snd p)) a && Nat.eqb c n then pden (mc (snd p)) else rzero).
+  rewrite (rsum_ext _ (fun yc => if lexp_eqb (fst yc) y then f0 (snd yc) else rzero)).
+  - rewrite (rsum_counts _ _ y f0); unfold f0; destruct (existsb _ _), (Bool.eqb _ _), (batom_eqb _ _); reflexivity.
+  - intros yc _; unfold ival, f0; cbn [fst snd]; rewrite keqb_ckey; cbn [ckey_eqb].
+    destruct (batom_eqb _ _), (lexp_eqb _ _), (Nat.eqb _ _), (Bool.eqb _ _); reflexivity.
+Qed.
+
+Lemma ents_items b b' k es : rsum (ival b k) (map (fun e => (KE (ex e) (ei e), (b', ec e))) es) =
+  if Bool.eqb b' b then rsum (fun e => if ckey_eqb (KE (ex e) (ei e)) k then pden (ec e) else rzero) es else rzero.
+Proof.
+  rewrite rsum_map; destruct (Bool.eqb b' b) eqn:E.
+  - apply rsum_ext; intros e _; unfold ival; cbn [fst snd]; rewrite keqb_ckey, E, andb_true_r; reflexivity.
+  - apply rsum_zero; intros e _; unfold ival; cbn [fst snd]; rewrite E, andb_false_r; reflexivity.
+Qed.
 
 (** *** Exactness
 
@@ -1114,15 +2276,11 @@ Variables N1 N2 : nf.
 Hypothesis Hd : decided F (nlabels N1 ++ nlabels N2) = true.
 
 Let L := nlabels N1 ++ nlabels N2.
-Let M := dedup lexp_eqb L.
 Let A := dedup batom_eqb (natoms N1 ++ natoms N2).
 Let ns := seq 0 (S (Nat.max (nmaxk N1) (nmaxk N2))).
 
 Lemma lab_eqb_syn a b : In a L -> In b L -> String.eqb (lab a) (lab b) = lexp_eqb a b.
 Proof. apply (lab_eqb_decided le F HF L), Hd. Qed.
-
-Lemma in_M y : In y M <-> In y L.
-Proof. apply dedup_in, lexp_eqb_eq. Qed.
 
 Lemma nodup_A : NoDup A.
 Proof. apply dedup_nodup, batom_eqb_iff. Qed.
@@ -1228,30 +2386,186 @@ Lemma all_conds_holds p q : holds (conds N1 N2) -> In (p, q) (all_conds N1 N2) -
 Proof.
   intros H Hin; destruct (poly_eqb p q) eqn:E; [apply poly_eqb_eq in E; subst; apply rr_refl|].
   unfold holds in H; rewrite Forall_forall in H; apply (H (p, q)).
-  unfold conds; apply dedup_in; [apply pair_eqb_iff|apply filter_In; split; [exact Hin|rewrite E; reflexivity]].
+  unfold conds; apply filter_In; split; [exact Hin|rewrite E; reflexivity].
 Qed.
 
-Lemma cnts_none a y n : ~ In n (cnts N1 N2 a y) -> coef_C N1 a y n = [] /\ coef_C N2 a y n = [].
+(** *** The coefficients by key
+
+    [ssum b k]: the sum of the coefficients of key [k] on side [b], which
+    is what the condition of key [k] compares. *)
+
+Definition nside (b : bool) : nf := if b then N1 else N2.
+
+Let tm := tag_monos N1 N2.
+Let AG := kgroup batom_cmp (fun p => ma (snd p)) tm.
+
+Definition ssum (b : bool) (k : ckey) : R := rsum (ival b k) (items N1 N2).
+
+Lemma side_group g k b : In (k, g) (kgroup ckey_cmp fst (items N1 N2)) -> pden (side b g) = ssum b k.
 Proof.
-  intros Hn; unfold coef_C.
-  assert (E : forall N : nf, (forall m, In m (fst N) -> In m (fst N1 ++ fst N2)) ->
-              filter (fun m => batom_eqb (ma m) a && Nat.eqb (lcount y (mk m)) n) (fst N) = []).
-  { intros N HN; apply filter_none; intros m Hm.
-    destruct (batom_eqb (ma m) a) eqn:E1, (Nat.eqb (lcount y (mk m)) n) eqn:E2; try reflexivity.
-    apply Nat.eqb_eq in E2; exfalso; apply Hn; unfold cnts; apply dedup_in; [intros u v; apply Nat.eqb_eq|].
-    apply in_map_iff; exists m; split; [exact E2|apply filter_In; split; [apply HN, Hm|exact E1]]. }
-  rewrite (E N1), (E N2) by (intros m Hm; apply in_or_app; auto); split; reflexivity.
+  intros Hg; unfold side, ssum; rewrite pden_psum_map, <- rsum_filter.
+  rewrite (rsum_perm _ _ _ (kgroup_filter ckey_cmp fst ckey_cmp_ok _ _ _ Hg)), <- rsum_filter.
+  apply rsum_ext; intros it _; unfold ival; destruct (keqb ckey_cmp (fst it) k), (Bool.eqb (fst (snd it)) b); reflexivity.
 Qed.
 
-Lemma cnts_bound a y n : In n (cnts N1 N2 a y) -> n < S (Nat.max (nmaxk N1) (nmaxk N2)).
+Lemma ssum_holds k : holds (conds N1 N2) -> rr (ssum true k) (ssum false k).
 Proof.
-  unfold cnts; intros Hn; apply dedup_in in Hn; [|intros u v; apply Nat.eqb_eq].
-  apply in_map_iff in Hn as [m [<- Hm]]; apply filter_In in Hm as [Hm _]; pose proof (lcount_le y (mk m)).
-  apply in_app_or in Hm as [Hm|Hm]; pose proof (nmaxk_le _ m Hm); lia.
+  intros H; destruct (existsb (fun it => keqb ckey_cmp (fst it) k) (items N1 N2)) eqn:E.
+  - apply existsb_exists in E as [it [Hit Ek]]; apply (keqb_iff ckey_cmp ckey_cmp_ok) in Ek.
+    destruct (kgroup_in ckey_cmp fst ckey_cmp_ok _ _ Hit) as [g [Hg _]]; rewrite Ek in Hg.
+    rewrite <- (side_group g k true Hg), <- (side_group g k false Hg).
+    apply all_conds_holds; [exact H|]; unfold all_conds; apply in_map_iff; exists (k, g); split; [reflexivity|exact Hg].
+  - assert (Z : forall b, ssum b k = rzero).
+    { intros b; unfold ssum; apply rsum_zero; intros it Hit; unfold ival.
+      destruct (keqb ckey_cmp (fst it) k) eqn:Ek; [|reflexivity]; exfalso.
+      assert (existsb (fun it => keqb ckey_cmp (fst it) k) (items N1 N2) = true) by (apply existsb_exists; exists it; split; assumption).
+      congruence. }
+    rewrite !Z; apply rr_refl.
 Qed.
 
-Lemma npos_labels N x i : In (x, i) (npos N) -> In x (nlabels N).
-Proof. unfold npos; intros H; apply in_map_iff in H as [e [Eq He]]; injection Eq as <- _; apply nlabels_ex, He. Qed.
+Lemma tm_in p : In p tm <-> In (snd p) (fst (nside (fst p))).
+Proof.
+  destruct p as [b m]; unfold tm, tag_monos; rewrite in_app_iff, !in_map_iff; cbn [fst snd nside]; split.
+  - intros [[m' [Eq Hm]]|[m' [Eq Hm]]]; injection Eq as <- <-; exact Hm.
+  - destruct b; intros Hm; [left|right]; exists m; split; auto.
+Qed.
+
+Lemma rsum_tm b (h : mono -> R) : rsum (fun p => if Bool.eqb (fst p) b then h (snd p) else rzero) tm = rsum h (fst (nside b)).
+Proof.
+  unfold tm, tag_monos; rewrite rsum_app, !rsum_map; cbn [fst snd].
+  destruct b; cbn [Bool.eqb nside].
+  - rewrite (rsum_zero _ (fst N2)) by reflexivity; apply radd_zero_r'.
+  - rewrite (rsum_zero _ (fst N1)) by reflexivity; apply radd_zero_l.
+Qed.
+
+(** The items of the monomials, summed by monomial. *)
+Lemma rsum_atoms (f : item -> R) (h : bool * mono -> R) :
+  (forall ag p, In ag AG -> In p (snd ag) -> rsum f (mono_items (ldistinct (flat_map (fun p => mk (snd p)) (snd ag))) p) = h p) ->
+  rsum f (flat_map atom_items AG) = rsum h tm.
+Proof.
+  intros H; rewrite rsum_flat_map; unfold tm; rewrite <- (rsum_kgroup batom_cmp (fun p => ma (snd p))); fold tm; fold AG.
+  apply rsum_ext; intros ag Hag; unfold atom_items; rewrite rsum_flat_map; apply rsum_ext; intros p Hp; apply H; assumption.
+Qed.
+
+Lemma ssum_split b k : ssum b k =
+  radd (rsum (ival b k) (map (fun e => (KE (ex e) (ei e), (true, ec e))) (snd N1)))
+    (radd (rsum (ival b k) (map (fun e => (KE (ex e) (ei e), (false, ec e))) (snd N2))) (rsum (ival b k) (flat_map atom_items AG))).
+Proof. unfold ssum, items; rewrite !rsum_app; reflexivity. Qed.
+
+Lemma ssum_KE b y i : ssum b (KE y i) = pden (coef_ent (nside b) y i).
+Proof.
+  rewrite ssum_split, !ents_items, (rsum_atoms _ (fun _ => rzero)), (rsum_zero _ tm) by (intros; try apply mono_items_KE; reflexivity).
+  unfold coef_ent; rewrite pden_psum_map, <- rsum_filter.
+  destruct b; cbn [Bool.eqb nside]; rewrite ?radd_zero_l, ?radd_zero_r'; apply rsum_ext; intros e _; reflexivity.
+Qed.
+
+Lemma ssum_KT b a : ssum b (KT a) = pden (coef_T (nside b) a).
+Proof.
+  rewrite ssum_split, !ents_items.
+  rewrite (rsum_atoms _ (fun p => if Bool.eqb (fst p) b then (if batom_eqb (ma (snd p)) a then pden (mc (snd p)) else rzero) else rzero))
+    by (intros ag p _ _; rewrite mono_items_KT; destruct (Bool.eqb _ _); reflexivity).
+  rewrite (rsum_tm b (fun m => if batom_eqb (ma m) a then pden (mc m) else rzero)).
+  rewrite !(rsum_zero (fun e => if ckey_eqb (KE (ex e) (ei e)) (KT a) then pden (ec e) else rzero)) by reflexivity.
+  unfold coef_T; rewrite pden_psum_map, <- rsum_filter.
+  destruct b; cbn [Bool.eqb]; rewrite !radd_zero_l; reflexivity.
+Qed.
+
+(** Whether [y] is a label of a monomial of the atom [a]. *)
+Definition inY (a : batom) (y : lexp) : bool := existsb (fun p => batom_eqb (ma (snd p)) a && existsb (lexp_eqb y) (mk (snd p))) tm.
+
+Lemma inY_group ag p y : In ag AG -> In p (snd ag) ->
+  existsb (lexp_eqb y) (ldistinct (flat_map (fun p => mk (snd p)) (snd ag)) ++ mk (snd p)) = inY (ma (snd p)) y.
+Proof.
+  intros Hag Hp; destruct ag as [a' g]; cbn [snd] in *.
+  assert (Ka : forall p', In p' g -> ma (snd p') = a') by (intros p' Hp'; apply (kgroup_key batom_cmp _ batom_cmp_ok _ _ _ _ Hag Hp')).
+  apply eq_iff_eq_true; unfold inY; rewrite !existsb_exists; split.
+  - intros [z [Hz Ez]]; apply lexp_eqb_eq in Ez; subst z; apply in_app_or in Hz as [Hz|Hz].
+    + apply ldistinct_in, in_flat_map in Hz as [p' [Hp' Hy]].
+      exists p'; split; [apply (kgroup_mem batom_cmp _ _ _ _ _ Hag Hp')|].
+      rewrite (Ka p' Hp'), (Ka p Hp), batom_eqb_refl; cbn [andb]; apply existsb_exists; exists y; split; [exact Hy|apply lexp_eqb_eq; reflexivity].
+    + exists p; split; [apply (kgroup_mem batom_cmp _ _ _ _ _ Hag Hp)|].
+      rewrite batom_eqb_refl; cbn [andb]; apply existsb_exists; exists y; split; [exact Hz|apply lexp_eqb_eq; reflexivity].
+  - intros [p' [Hp' E]]; apply andb_prop in E as [E1 E2]; apply batom_eqb_eq in E1.
+    apply existsb_exists in E2 as [z [Hz Ez]]; apply lexp_eqb_eq in Ez; subst z.
+    exists y; split; [|apply lexp_eqb_eq; reflexivity]; apply in_or_app; left; apply ldistinct_in, in_flat_map.
+    exists p'; split; [|exact Hz].
+    apply (Permutation_in _ (Permutation_sym (kgroup_filter batom_cmp _ batom_cmp_ok _ _ _ Hag))), filter_In; split; [exact Hp'|].
+    apply (keqb_iff batom_cmp batom_cmp_ok); rewrite E1; apply Ka, Hp.
+Qed.
+
+Lemma ssum_KC b a y n : ssum b (KC a y n) = if inY a y then pden (coef_C (nside b) a y n) else rzero.
+Proof.
+  rewrite ssum_split, !ents_items.
+  rewrite (rsum_atoms _ (fun p => if Bool.eqb (fst p) b then
+                                     (if batom_eqb (ma (snd p)) a && inY a y && Nat.eqb (lcount y (mk (snd p))) n
+                                      then pden (mc (snd p)) else rzero) else rzero)).
+  - rewrite (rsum_tm b (fun m => if batom_eqb (ma m) a && inY a y && Nat.eqb (lcount y (mk m)) n then pden (mc m) else rzero)).
+    rewrite !(rsum_zero (fun e => if ckey_eqb (KE (ex e) (ei e)) (KC a y n) then pden (ec e) else rzero)) by reflexivity.
+    assert (E : rsum (fun m => if batom_eqb (ma m) a && inY a y && Nat.eqb (lcount y (mk m)) n then pden (mc m) else rzero)
+                     (fst (nside b)) = if inY a y then pden (coef_C (nside b) a y n) else rzero).
+    { destruct (inY a y).
+      - unfold coef_C; rewrite pden_psum_map, <- rsum_filter; apply rsum_ext; intros m _; rewrite andb_true_r; reflexivity.
+      - apply rsum_zero; intros m _; rewrite andb_false_r; reflexivity. }
+    rewrite E; destruct b; cbn [Bool.eqb]; rewrite !radd_zero_l; reflexivity.
+  - intros ag p Hag Hp; rewrite mono_items_KC, (inY_group ag p y Hag Hp).
+    destruct (Bool.eqb _ _), (batom_eqb (ma (snd p)) a) eqn:Ea; cbn [andb]; try reflexivity.
+    apply batom_eqb_eq in Ea; rewrite Ea; reflexivity.
+Qed.
+
+Lemma items_shape it : In it (items N1 N2) ->
+  (exists b e, In e (snd (nside b)) /\ fst it = KE (ex e) (ei e)) \/
+  (exists b m, In m (fst (nside b)) /\ fst it = KT (ma m)) \/
+  (exists b m y, In m (fst (nside b)) /\ inY (ma m) y = true /\ fst it = KC (ma m) y (lcount y (mk m))).
+Proof.
+  unfold items; rewrite !in_app_iff; intros [Hit|[Hit|Hit]].
+  - apply in_map_iff in Hit as [e [<- He]]; left; exists true, e; split; [exact He|reflexivity].
+  - apply in_map_iff in Hit as [e [<- He]]; left; exists false, e; split; [exact He|reflexivity].
+  - fold tm in Hit; fold AG in Hit; apply in_flat_map in Hit as [[a' g] [Hag Hit]]; unfold atom_items in Hit.
+    apply in_flat_map in Hit as [p [Hp Hit]]; cbn [snd] in Hp, Hit.
+    assert (Hm : In (snd p) (fst (nside (fst p)))) by (apply tm_in, (kgroup_mem batom_cmp _ _ _ _ _ Hag Hp)).
+    unfold mono_items in Hit; destruct Hit as [<-|Hit]; [right; left; exists (fst p), (snd p); split; [exact Hm|reflexivity]|].
+    apply in_map_iff in Hit as [[y c] [<- Hyc]]; apply counts_spec in Hyc as [Hy ->].
+    right; right; exists (fst p), (snd p), y; split; [exact Hm|split; [|reflexivity]].
+    rewrite <- (inY_group (a', g) p y Hag Hp); apply existsb_exists; exists y; split; [exact Hy|apply lexp_eqb_eq; reflexivity].
+Qed.
+
+Lemma inY_labels a y : inY a y = true -> In y L.
+Proof.
+  unfold inY; intros H; apply existsb_exists in H as [p [Hp H]]; apply andb_prop in H as [_ H].
+  apply existsb_exists in H as [z [Hz Ez]]; apply lexp_eqb_eq in Ez; subst z.
+  apply tm_in in Hp; destruct (fst p); cbn [nside] in Hp; [apply side1_labels|apply side2_labels]; apply (nlabels_mk _ _ _ Hp Hz).
+Qed.
+
+(** What each condition of key [k] says. *)
+Lemma cover_E y i : holds (conds N1 N2) -> rr (pden (coef_ent N1 y i)) (pden (coef_ent N2 y i)).
+Proof. intros H; rewrite <- (ssum_KE true), <- (ssum_KE false); apply ssum_holds, H. Qed.
+
+Lemma cover_T a : holds (conds N1 N2) -> rr (pden (coef_T N1 a)) (pden (coef_T N2 a)).
+Proof. intros H; rewrite <- (ssum_KT true), <- (ssum_KT false); apply ssum_holds, H. Qed.
+
+Lemma inY_false a y b m : inY a y = false -> In m (fst (nside b)) -> batom_eqb (ma m) a = true -> lcount y (mk m) = 0.
+Proof.
+  intros E Hm Ea; apply lcount_notin; intros Hy.
+  assert (inY a y = true); [|congruence].
+  unfold inY; apply existsb_exists; exists (b, m); split; [apply tm_in; exact Hm|].
+  cbn [snd]; rewrite Ea; cbn [andb]; apply existsb_exists; exists y; split; [exact Hy|apply lexp_eqb_eq; reflexivity].
+Qed.
+
+Lemma cover_C a y n : holds (conds N1 N2) -> rr (pden (coef_C N1 a y n)) (pden (coef_C N2 a y n)).
+Proof.
+  intros H; destruct (inY a y) eqn:E.
+  - pose proof (ssum_holds (KC a y n) H) as G; rewrite !ssum_KC, E in G; exact G.
+  - (* no monomial of [a] is shifted along [y] *)
+    assert (C : forall b, coef_C (nside b) a y n = if Nat.eqb n 0 then coef_T (nside b) a else []).
+    { intros b; unfold coef_C, coef_T; destruct (Nat.eqb n 0) eqn:En.
+      - apply Nat.eqb_eq in En; subst n; f_equal; f_equal; apply filter_ext_in; intros m Hm.
+        destruct (batom_eqb (ma m) a) eqn:Ea; [|reflexivity]; rewrite (inY_false a y b m E Hm Ea); reflexivity.
+      - rewrite filter_none; [reflexivity|]; intros m Hm.
+        destruct (batom_eqb (ma m) a) eqn:Ea; [|reflexivity].
+        rewrite (inY_false a y b m E Hm Ea); cbn [andb]; rewrite Nat.eqb_sym; exact En. }
+    pose proof (C true) as C1; pose proof (C false) as C2; cbn [nside] in C1, C2; rewrite C1, C2.
+    destruct (Nat.eqb n 0); [apply cover_T, H|apply rr_refl].
+Qed.
 
 Theorem conds_suff : holds (conds N1 N2) -> forall ρ z i, rr (vget (cden ρ N1) z i) (vget (cden ρ N2) z i).
 Proof.
@@ -1260,33 +2574,12 @@ Proof.
   - apply in_map_iff in Hz as [y [<- Hy]].
     rewrite (mpart_lab N1 side1_labels side1_atoms side1_k ρ y i Hy), (mpart_lab N2 side2_labels side2_atoms side2_k ρ y i Hy).
     rewrite (epart_lab N1 side1_labels y i Hy), (epart_lab N2 side2_labels y i Hy).
-    apply rr_add.
-    + apply rr_rsum; intros a Ha; apply rr_rsum; intros n _; apply rr_mulr.
-      destruct (in_dec Nat.eq_dec n (cnts N1 N2 a y)) as [Hn|Hn];
-        [|destruct (cnts_none a y n Hn) as [-> ->]; apply rr_refl].
-      apply all_conds_holds; [exact H|].
-      unfold all_conds; apply in_or_app; right; apply in_or_app; left.
-      apply in_flat_map; exists a; split; [exact Ha|]; apply in_flat_map; exists y; split; [apply in_M, Hy|].
-      apply in_map_iff; exists n; split; [reflexivity|exact Hn].
-    + destruct (existsb (fun '(x, j) => lexp_eqb x y && Nat.eqb j i) (npos N1 ++ npos N2)) eqn:Ep.
-      * apply existsb_exists in Ep as [[x j] [Hp Ep]]; apply andb_prop in Ep as [E1 E2].
-        apply lexp_eqb_eq in E1; apply Nat.eqb_eq in E2; subst.
-        apply all_conds_holds; [exact H|]; unfold all_conds; apply in_or_app; left; apply in_map_iff; exists (y, i); split; [reflexivity|exact Hp].
-      * assert (Hn : forall (N : nf) e, In e (snd N) -> In (ex e, ei e) (npos N1 ++ npos N2) -> (ex e, ei e) <> (y, i)).
-        { intros N e _ Hp Eq; rewrite Eq in Hp.
-          assert (existsb (fun '(x, j) => lexp_eqb x y && Nat.eqb j i) (npos N1 ++ npos N2) = true) as Ht.
-          { apply existsb_exists; exists (y, i); split; [exact Hp|rewrite (proj2 (lexp_eqb_eq y y) eq_refl), Nat.eqb_refl; reflexivity]. }
-          congruence. }
-        assert (E1 : coef_ent N1 y i = []) by (apply epart_none; intros e He; apply (Hn N1 e He); apply in_or_app; left;
-          unfold npos; apply in_map_iff; exists e; split; [reflexivity|exact He]).
-        assert (E2 : coef_ent N2 y i = []) by (apply epart_none; intros e He; apply (Hn N2 e He); apply in_or_app; right;
-          unfold npos; apply in_map_iff; exists e; split; [reflexivity|exact He]).
-        rewrite E1, E2; apply rr_refl.
+    apply rr_add; [|apply cover_E, H].
+    apply rr_rsum; intros a Ha; apply rr_rsum; intros n _; apply rr_mulr, cover_C, H.
   - rewrite (mpart_fresh N1 side1_labels side1_atoms ρ z i Hz), (mpart_fresh N2 side2_labels side2_atoms ρ z i Hz).
     rewrite (epart_fresh N1 side1_labels z i Hz), (epart_fresh N2 side2_labels z i Hz).
     apply rr_add; [|apply rr_refl].
-    apply rr_rsum; intros a Ha; apply rr_mulr, all_conds_holds; [exact H|].
-    unfold all_conds; apply in_or_app; right; apply in_or_app; right; apply in_map_iff; exists a; split; [reflexivity|exact Ha].
+    apply rr_rsum; intros a Ha; apply rr_mulr, cover_T, H.
 Qed.
 
 Lemma mpart_zero (N : nf) z i : rsum (mval (fun _ => uzero) z i) (fst N) = rzero.
@@ -1295,39 +2588,21 @@ Proof. apply rsum_zero; intros m _; unfold mval; rewrite vget_uzero; destruct (N
 Theorem conds_nec : (forall ρ z i, rr (vget (cden ρ N1) z i) (vget (cden ρ N2) z i)) -> holds (conds N1 N2).
 Proof.
   intros H; unfold holds; rewrite Forall_forall; intros [p q] Hc; cbn [fst snd].
-  unfold conds in Hc; apply dedup_in in Hc; [|apply pair_eqb_iff]; apply filter_In in Hc as [Hc _].
-  unfold all_conds in Hc; apply in_app_or in Hc as [Hc|Hc]; [|apply in_app_or in Hc as [Hc|Hc]].
-  - apply in_map_iff in Hc as [[x i] [Eq Hp]]; injection Eq as <- <-.
-    assert (Hx : In x L) by (apply in_app_or in Hp as [Hp|Hp]; apply npos_labels in Hp; apply in_or_app; [left|right]; exact Hp).
+  unfold conds in Hc; apply filter_In in Hc as [Hc _].
+  unfold all_conds in Hc; apply in_map_iff in Hc as [[k g] [Eq Hg]]; injection Eq as <- <-; cbn [snd].
+  rewrite (side_group g k true Hg), (side_group g k false Hg).
+  destruct (kgroup_nonempty ckey_cmp fst _ _ _ Hg) as [it Hit].
+  rewrite <- (kgroup_key ckey_cmp fst ckey_cmp_ok _ _ _ _ Hg Hit).
+  pose proof (kgroup_mem ckey_cmp fst _ _ _ _ Hg Hit) as Hin.
+  destruct (items_shape it Hin) as [[b [e [He ->]]]|[[b [m [Hm ->]]]|[b [m [y [Hm [Hy ->]]]]]]].
+  - (* a position *)
+    rewrite !ssum_KE; cbn [nside]; set (x := ex e); set (i := ei e).
+    assert (Hx : In x L) by (destruct b; [apply side1_labels|apply side2_labels]; apply nlabels_ex, He).
     specialize (H (fun _ => uzero) (lab x) i); rewrite !vget_cden, !mpart_zero in H.
     rewrite (epart_lab N1 side1_labels x i Hx), (epart_lab N2 side2_labels x i Hx), !radd_zero_l in H; exact H.
-  - apply in_flat_map in Hc as [a [Ha Hc]]; apply in_flat_map in Hc as [y [Hy Hc]].
-    apply in_map_iff in Hc as [n [Eq Hn]]; injection Eq as <- <-; apply in_M in Hy.
-    set (j := S (Nat.max (Nat.max (nmaxi N1) (nmaxi N2)) (Nat.max (nmaxk N1) (nmaxk N2)))).
-    set (ρ := fun b => if batom_eqb b a then udelta (fvar (lab y) j) else uzero).
-    specialize (H ρ (lab y) (j + n)); rewrite !vget_cden in H.
-    rewrite (mpart_lab N1 side1_labels side1_atoms side1_k ρ y _ Hy), (mpart_lab N2 side2_labels side2_atoms side2_k ρ y _ Hy) in H.
-    rewrite (epart_lab N1 side1_labels y _ Hy), (epart_lab N2 side2_labels y _ Hy) in H.
-    assert (Hj : forall (N : nf), nmaxi N <= Nat.max (nmaxi N1) (nmaxi N2) -> coef_ent N y (j + n) = []).
-    { intros N HN; apply epart_none; intros e He Eq; injection Eq as _ Ei; pose proof (nmaxi_le N e He); lia. }
-    rewrite (Hj N1), (Hj N2) in H by lia; cbn [pden] in H; rewrite !radd_zero_r' in H.
-    apply cnts_bound in Hn; assert (Hn' : 0 <= n < 0 + S (Nat.max (nmaxk N1) (nmaxk N2))) by lia; clear Hn; rename Hn' into Hn.
-    assert (Pick : forall N, rsum (fun b => rsum (fun n' => rmul (pden (coef_C N b y n')) (Xv ρ (lab y) (j + n) b n')) ns) A
-                             = pden (coef_C N a y n)).
-    { intros N; rewrite (rsum_ext _ (fun b => if batom_eqb a b then pden (coef_C N b y n) else rzero)).
-      - apply (rsum_single batom_eqb batom_eqb_iff (fun b => pden (coef_C N b y n))); [apply nodup_A|exact Ha].
-      - intros b _; unfold Xv, ρ; destruct (batom_eqb b a) eqn:Eb.
-        + apply batom_eqb_eq in Eb; subst b; rewrite batom_eqb_refl.
-          rewrite (rsum_ext _ (fun n' => if Nat.eqb n n' then pden (coef_C N a y n') else rzero)).
-          * apply (rsum_single Nat.eqb (fun a b => Nat.eqb_eq a b)); [apply nodup_ns|apply in_seq; lia].
-          * intros n' Hn'; apply in_seq in Hn'.
-            rewrite (proj2 (Nat.leb_le n' (j + n))) by lia; rewrite vget_udelta, String.eqb_refl; cbn [andb].
-            destruct (Nat.eqb_spec n n') as [<-|Hne]; [rewrite (proj2 (Nat.eqb_eq _ _)) by lia; apply rmul_one_r|].
-            rewrite (proj2 (Nat.eqb_neq _ _)) by lia; apply rmul_zero_r.
-        + destruct (batom_eqb a b) eqn:Eb'; [apply batom_eqb_eq in Eb'; subst; rewrite batom_eqb_refl in Eb; discriminate|].
-          apply rsum_zero; intros n' _; rewrite vget_uzero; destruct (Nat.leb _ _); apply rmul_zero_r. }
-    rewrite !Pick in H; exact H.
-  - apply in_map_iff in Hc as [a [Eq Ha]]; injection Eq as <- <-.
+  - (* an atom *)
+    rewrite !ssum_KT; cbn [nside]; set (a := ma m).
+    assert (Ha : In a A) by (destruct b; [apply side1_atoms|apply side2_atoms]; exact Hm).
     destruct (fresh_label (map lab L)) as [z Hz].
     set (ρ := fun b => if batom_eqb b a then udelta (fvar z 0) else uzero).
     specialize (H ρ z 0); rewrite !vget_cden in H.
@@ -1336,10 +2611,39 @@ Proof.
     assert (Pick : forall N, rsum (fun b => rmul (pden (coef_T N b)) (vget (ρ b) z 0)) A = pden (coef_T N a)).
     { intros N; rewrite (rsum_ext _ (fun b => if batom_eqb a b then pden (coef_T N b) else rzero)).
       - apply (rsum_single batom_eqb batom_eqb_iff (fun b => pden (coef_T N b))); [apply nodup_A|exact Ha].
-      - intros b _; unfold ρ; destruct (batom_eqb b a) eqn:Eb.
-        + apply batom_eqb_eq in Eb; subst b; rewrite batom_eqb_refl, vget_udelta, String.eqb_refl; apply rmul_one_r.
-        + destruct (batom_eqb a b) eqn:Eb'; [apply batom_eqb_eq in Eb'; subst; rewrite batom_eqb_refl in Eb; discriminate|].
+      - intros b' _; unfold ρ; destruct (batom_eqb b' a) eqn:Eb.
+        + apply batom_eqb_eq in Eb; subst b'; rewrite batom_eqb_refl, vget_udelta, String.eqb_refl; apply rmul_one_r.
+        + destruct (batom_eqb a b') eqn:Eb'; [apply batom_eqb_eq in Eb'; subst; rewrite batom_eqb_refl in Eb; discriminate|].
           rewrite vget_uzero; apply rmul_zero_r. }
+    rewrite !Pick in H; exact H.
+  - (* an atom, a label and a number of shifts *)
+    rewrite !ssum_KC, Hy; cbn [nside]; set (a := ma m); set (n := lcount y (mk m)).
+    assert (Ha : In a A) by (destruct b; [apply side1_atoms|apply side2_atoms]; exact Hm).
+    assert (Hy' : In y L) by (apply (inY_labels a y Hy)).
+    assert (Hn : 0 <= n < 0 + S (Nat.max (nmaxk N1) (nmaxk N2))).
+    { pose proof (lcount_le y (mk m)); destruct b; cbn [nside] in Hm; pose proof (nmaxk_le _ m Hm); unfold n; lia. }
+    set (j := S (Nat.max (Nat.max (nmaxi N1) (nmaxi N2)) (Nat.max (nmaxk N1) (nmaxk N2)))).
+    set (ρ := fun b => if batom_eqb b a then udelta (fvar (lab y) j) else uzero).
+    specialize (H ρ (lab y) (j + n)); rewrite !vget_cden in H.
+    rewrite (mpart_lab N1 side1_labels side1_atoms side1_k ρ y _ Hy'), (mpart_lab N2 side2_labels side2_atoms side2_k ρ y _ Hy') in H.
+    rewrite (epart_lab N1 side1_labels y _ Hy'), (epart_lab N2 side2_labels y _ Hy') in H.
+    assert (Hj : forall (N : nf), nmaxi N <= Nat.max (nmaxi N1) (nmaxi N2) -> coef_ent N y (j + n) = []).
+    { intros N HN; apply epart_none; intros e He Eq; injection Eq as _ Ei; pose proof (nmaxi_le N e He); lia. }
+    rewrite (Hj N1), (Hj N2) in H by lia; cbn [pden] in H; rewrite !radd_zero_r' in H.
+    assert (Pick : forall N, rsum (fun b => rsum (fun n' => rmul (pden (coef_C N b y n')) (Xv ρ (lab y) (j + n) b n')) ns) A
+                             = pden (coef_C N a y n)).
+    { intros N; rewrite (rsum_ext _ (fun b => if batom_eqb a b then pden (coef_C N b y n) else rzero)).
+      - apply (rsum_single batom_eqb batom_eqb_iff (fun b => pden (coef_C N b y n))); [apply nodup_A|exact Ha].
+      - intros b' _; unfold Xv, ρ; destruct (batom_eqb b' a) eqn:Eb.
+        + apply batom_eqb_eq in Eb; subst b'; rewrite batom_eqb_refl.
+          rewrite (rsum_ext _ (fun n' => if Nat.eqb n n' then pden (coef_C N a y n') else rzero)).
+          * apply (rsum_single Nat.eqb (fun a b => Nat.eqb_eq a b)); [apply nodup_ns|apply in_seq; lia].
+          * intros n' Hn'; apply in_seq in Hn'.
+            rewrite (proj2 (Nat.leb_le n' (j + n))) by lia; rewrite vget_udelta, String.eqb_refl; cbn [andb].
+            destruct (Nat.eqb_spec n n') as [<-|Hne]; [rewrite (proj2 (Nat.eqb_eq _ _)) by lia; apply rmul_one_r|].
+            rewrite (proj2 (Nat.eqb_neq _ _)) by lia; apply rmul_zero_r.
+        + destruct (batom_eqb a b') eqn:Eb'; [apply batom_eqb_eq in Eb'; subst; rewrite batom_eqb_refl in Eb; discriminate|].
+          apply rsum_zero; intros n' _; rewrite vget_uzero; destruct (Nat.leb _ _); apply rmul_zero_r. }
     rewrite !Pick in H; exact H.
 Qed.
 
@@ -1371,27 +2675,37 @@ Section Show.
 
 Variable F : order.
 
-Fixpoint add_mono (m : mono) (ms : list mono) : list mono :=
-  match ms with
-  | [] => [m]
-  | m' :: ms' =>
-      if batom_eqb (ma m) (ma m') && list_eqb lexp_eqb (mt m) (mt m') && list_eqb lexp_eqb (mk m) (mk m')
-      then Mono (padd (mc m') (mc m)) (ma m') (mt m') (mk m') :: ms'
-      else m' :: add_mono m ms'
+(** Lexicographic comparison of lists. *)
+Fixpoint list_cmp {A} (c : A -> A -> comparison) (l m : list A) : comparison :=
+  match l, m with
+  | [], [] => Eq
+  | [], _ => Lt
+  | _, [] => Gt
+  | x :: l', y :: m' => match c x y with Eq => list_cmp c l' m' | o => o end
   end.
 
-Fixpoint add_ent (e : ent) (es : list ent) : list ent :=
-  match es with
-  | [] => [e]
-  | e' :: es' =>
-      if lexp_eqb (ex e) (ex e') && Nat.eqb (ei e) (ei e')
-      then Ent (ex e') (ei e') (padd (ec e') (ec e)) :: es'
-      else e' :: add_ent e es'
-  end.
+(** The elements of a list put back in the order of their positions. *)
+Definition pos_sort {A} (l : list (N * A)) : list A := map snd (msort (fun p q => N.leb (fst p) (fst q)) l).
+
+Definition gmin {A} (l : list (N * A)) : N :=
+  match l with [] => 0%N | p :: l' => fold_left (fun a q => N.min a (fst q)) l' (fst p) end.
+
+(** The coefficients of a group summed (one is kept as it is). *)
+Definition gsum (l : list poly) : poly := match l with [c] => c | _ => psum l end.
+
+(** The elements of [l] with equal keys made one, its coefficient the
+    sum, at the place of the first. *)
+Definition gather {A K} (kcmp : K -> K -> comparison) (key : A -> K) (mk : K -> poly -> A) (coef : A -> poly)
+    (l : list A) : list A :=
+  pos_sort (map (fun kg => (gmin (snd kg), mk (fst kg) (gsum (map (fun ia => coef (snd ia)) (snd kg)))))
+                (kgroup kcmp (fun ia => key (snd ia)) (index_from 0%N l))).
 
 Definition group (N : nf) : nf :=
-  (filter (fun m => negb (poly_eqb (mc m) [])) (fold_left (fun acc m => add_mono m acc) (fst N) []),
-   filter (fun e => negb (poly_eqb (ec e) [])) (fold_left (fun acc e => add_ent e acc) (snd N) [])).
+  (filter (fun m => negb (poly_eqb (mc m) []))
+     (gather (prod_cmp batom_cmp (prod_cmp (list_cmp lexp_cmp) (list_cmp lexp_cmp))) (fun m => (ma m, (mt m, mk m)))
+             (fun k c => Mono c (fst k) (fst (snd k)) (snd (snd k))) mc (fst N)),
+   filter (fun e => negb (poly_eqb (ec e) []))
+     (gather (prod_cmp lexp_cmp Nat.compare) (fun e => (ex e, ei e)) (fun k c => Ent (fst k) (snd k) c) ec (snd N))).
 
 Definition scale_show (c : poly) (v : vexp) : vexp := if poly_eqb c [[]] then v else VScale (pshow c) v.
 
@@ -1402,34 +2716,121 @@ Definition ent_show (e : ent) : vexp := scale_show (ec e) (VDelta (XF (ex e) (N.
 
 Fixpoint vsum (l : list vexp) : vexp := match l with [] => VZero | [v] => v | v :: l' => VAdd v (vsum l') end.
 
-Definition lmax (l : list lexp) : option lexp :=
-  fold_left (fun acc y => match acc with Some x => if le_of lexp_cmp y x then Some x else Some y | None => Some y end) l None.
+(** *** The outer [ucons]
 
-(** The label to take out as the outer [ucons]: one every monomial is
-    shifted along (the greatest), or, with no monomials, an entry's. *)
-Definition pick_label (N : nf) : option lexp :=
+    With monomials, the labels every monomial is shifted along are taken
+    out, the greatest first, as often as each is in all of them; with
+    none, the entries' labels, in the order of the entries, each as far
+    as its first entry left goes.  An [ucons] at [y] taken out the [j]-th
+    time has the entries at [(y, j)] as its scalar. *)
+
+(** The labels of [l], each with its number of occurrences, sorted. *)
+Definition lcounts (l : list lexp) : list (lexp * nat) :=
+  map (fun kg => (fst kg, List.length (snd kg))) (kgroup lexp_cmp (fun y => y) l).
+
+(** The intersection of two sorted lists of counted labels. *)
+Fixpoint cinter (l1 l2 : list (lexp * nat)) {struct l1} : list (lexp * nat) :=
+  match l1 with
+  | [] => []
+  | (x, a) :: l1' =>
+      (fix go (l2 : list (lexp * nat)) : list (lexp * nat) :=
+         match l2 with
+         | [] => []
+         | (y, b) :: l2' =>
+             match lexp_cmp x y with
+             | Lt => cinter l1' l2
+             | Eq => (x, Nat.min a b) :: cinter l1' l2'
+             | Gt => go l2'
+             end
+         end) l2
+  end.
+
+(** The labels in every monomial's shifts, as often as in all. *)
+Definition common (ms : list mono) : list (lexp * nat) :=
+  match ms with [] => [] | m :: ms' => fold_left (fun acc m' => cinter acc (lcounts (mk m'))) ms' (lcounts (mk m)) end.
+
+(** Each group of a sorted list of groups with the count of its label in
+    the sorted [C] (0 if none). *)
+Fixpoint with_counts {A} (C : list (lexp * nat)) (G : list (lexp * A)) {struct G} : list (nat * A) :=
+  match G with
+  | [] => []
+  | (y, g) :: G' =>
+      (fix go (C : list (lexp * nat)) : list (nat * A) :=
+         match C with
+         | [] => (0, g) :: with_counts [] G'
+         | (x, c) :: C' =>
+             match lexp_cmp x y with
+             | Lt => go C'
+             | Eq => (c, g) :: with_counts C' G'
+             | Gt => (0, g) :: with_counts C G'
+             end
+         end) C
+  end.
+
+Definition lpcmp : lexp * N -> lexp * N -> comparison := prod_cmp lexp_cmp N.compare.
+
+(** [k] without the first [c] occurrences of each [(y, c)] of [C]. *)
+Definition kdrop (C : list (lexp * nat)) (k : list lexp) : list lexp :=
+  let S := msort (fun p q => le_of lpcmp (snd p, fst p) (snd q, fst q)) (index_from 0%N k) in
+  pos_sort (List.concat (map (fun cg => skipn (fst cg) (snd cg)) (with_counts C (runs lexp_cmp snd S)))).
+
+(** The entries with [c] levels of each [(y, c)] of [C] taken out. *)
+Definition edrop (C : list (lexp * nat)) (es : list ent) : list ent :=
+  pos_sort (flat_map (fun cg => flat_map (fun ie => let e := snd ie in
+                                               if Nat.ltb (ei e) (fst cg) then []
+                                               else [(fst ie, Ent (ex e) (ei e - fst cg) (ec e))]) (snd cg))
+                     (with_counts C (kgroup lexp_cmp (fun ie => ex (snd ie)) (index_from 0%N es)))).
+
+(** For each key of the sorted [K] (keys distinct), the sum of the
+    coefficients of its group in the sorted [E]. *)
+Fixpoint kmerge {P} (cmp : lexp * nat -> lexp * nat -> comparison) (K : list (P * (lexp * nat)))
+    (E : list ((lexp * nat) * list ent)) {struct K} : list (P * ((lexp * nat) * poly)) :=
+  match K with
+  | [] => []
+  | (p, k) :: K' =>
+      (fix go (E : list ((lexp * nat) * list ent)) : list (P * ((lexp * nat) * poly)) :=
+         match E with
+         | [] => (p, (k, psum [])) :: kmerge cmp K' []
+         | (k', g) :: E' =>
+             match cmp k' k with
+             | Lt => go E'
+             | Eq => (p, (k, psum (map ec g))) :: kmerge cmp K' E'
+             | Gt => (p, (k, psum [])) :: kmerge cmp K' E
+             end
+         end) E
+  end.
+
+(** [ucons] taken out at the [(y, j, s)] of [S], the last innermost. *)
+Definition wrap (base : vexp) (S : list ((lexp * nat) * poly)) : vexp :=
+  fold_left (fun acc ks => VCons acc (fst (fst ks)) (pshow (snd ks))) S base.
+
+(** The levels of [y] the entries [g] (in order) take out: an entry left
+    at level [d] or more, those up to its own. *)
+Fixpoint echunks (y : lexp) (d : nat) (g : list (N * ent)) : list (N * list (lexp * nat)) :=
+  match g with
+  | [] => []
+  | (p, e) :: g' =>
+      if Nat.leb d (ei e) then (p, map (fun j => (y, j)) (seq d (S (ei e) - d))) :: echunks y (S (ei e)) g'
+      else echunks y d g'
+  end.
+
+Definition disp (N : nf) : vexp :=
   match fst N with
-  | m :: _ => lmax (filter (fun y => forallb (fun m' => existsb (lexp_eqb y) (mk m')) (fst N)) (mk m))
-  | [] => match snd N with e :: _ => Some (ex e) | [] => None end
+  | _ :: _ =>
+      let C := common (fst N) in
+      let dcmp := prod_cmp lexp_cmp (fun i j => Nat.compare j i) in
+      let K := flat_map (fun yc => map (fun j => (tt, (fst yc, j))) (rev_append (seq 0 (snd yc)) [])) C in
+      let S := kmerge dcmp K (kgroup dcmp (fun e => (ex e, ei e)) (snd N)) in
+      let ms := map (fun m => Mono (mc m) (ma m) (mt m) (kdrop C (mk m))) (fst N) in
+      wrap (vsum (map mono_show ms ++ map ent_show (edrop C (snd N)))) (map snd S)
+  | [] =>
+      let acmp := prod_cmp lexp_cmp Nat.compare in
+      let G := runs lexp_cmp (fun ie => ex (snd ie))
+                 (msort (fun p q => le_of lpcmp (ex (snd p), fst p) (ex (snd q), fst q)) (index_from 0%N (snd N))) in
+      let X := index_from 0%N (List.concat (pos_sort (flat_map (fun kg => echunks (fst kg) 0 (snd kg)) G))) in
+      let S := kmerge acmp (msort (fun p q => le_of acmp (snd p) (snd q)) X) (kgroup acmp (fun e => (ex e, ei e)) (snd N)) in
+      wrap VZero (rev_append (pos_sort S) [])
   end.
-
-Definition extract (y : lexp) (N : nf) : nf * poly :=
-  ((map (fun m => Mono (mc m) (ma m) (mt m) (lremove1 y (mk m))) (fst N),
-    flat_map (fun e => if lexp_eqb (ex e) y then match ei e with 0 => [] | S i => [Ent y i (ec e)] end else [e]) (snd N)),
-   psum (map ec (filter (fun e => lexp_eqb (ex e) y && Nat.eqb (ei e) 0) (snd N)))).
-
-Fixpoint disp (fuel : nat) (N : nf) : vexp :=
-  match fuel with
-  | 0 => vsum (map mono_show (fst N) ++ map ent_show (snd N))
-  | S fuel' =>
-      match pick_label N with
-      | Some y => let '(N', s) := extract y N in VCons (disp fuel' N') y (pshow s)
-      | None => vsum (map mono_show (fst N) ++ map ent_show (snd N))
-      end
-  end.
-
-Definition nsize (N : nf) : nat :=
-  fold_right (fun m acc => List.length (mk m) + acc) 0 (fst N) + fold_right (fun e acc => S (ei e) + acc) 0 (snd N).
 
 Fixpoint xsize (v : xexp) : nat := match v with XS _ v => S (xsize v) | _ => 1 end.
 
@@ -1456,7 +2857,7 @@ Definition vshow (e : vexp) : option vexp :=
       match canon F (taus (fst N)) N with
       | Some C =>
           let G := group C in
-          let D := disp (nsize G) G in
+          let D := disp G in
           if Nat.ltb (vsize D) (vsize e) then match vconds F e D with Some [] => Some D | _ => None end else None
       | None => None
       end
@@ -1519,8 +2920,10 @@ Proof.
   destruct (vnorm (order_of l) e2) as [N2|] eqn:E2; [|discriminate].
   destruct (canon (order_of l) (taus (fst N1 ++ fst N2)) N1) as [D1|] eqn:G1; [|discriminate].
   destruct (canon (order_of l) (taus (fst N1 ++ fst N2)) N2) as [D2|] eqn:G2; [|discriminate].
-  destruct (decided _ _) eqn:Hd; [|discriminate]; intros H; injection H as <- <-; split; [exact Hd|].
-  destruct (canon_sound le ve xe se _ HF _ _ _ G1) as [S1 T1], (canon_sound le ve xe se _ HF _ _ _ G2) as [S2 T2].
+  destruct (decided_fast _ _) eqn:Hd; [|discriminate]; intros H; injection H as <- <-;
+    split; [exact (decided_fast_ok _ _ Hd)|].
+  destruct (canon_sound le ve xe se _ HF _ _ _ (taus_nodup _) G1) as [S1 T1],
+           (canon_sound le ve xe se _ HF _ _ _ (taus_nodup _) G2) as [S2 T2].
   eexists; split.
   - rewrite <- (vnorm_sound le ve xe se _ HF _ _ E1), <- S1; apply (cden_canon le ve xe se _ _ T1).
   - rewrite <- (vnorm_sound le ve xe se _ HF _ _ E2), <- S2; apply (cden_canon le ve xe se _ _ T2).
