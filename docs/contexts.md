@@ -9,8 +9,9 @@ goals, STLC on the new contexts; System F's term contexts,
 look-ups of every form, and usage vectors, each with a completeness
 theorem ([normal forms](#constructors-and-their-normal-forms),
 [what is done](#what-is-done)). Transport of a context along an
-adjustment was in the proposal and is not in the library: a
-renaming type is planned instead. What is not done is still a proposal.
+adjustment was in the proposal and is not in the library: contexts are
+renamed along the renaming type instead ([renamings](#renamings),
+`Core/Renaming.v`). What is not done is still a proposal.
 Contexts bind labelled variables only, and there are two structures:
 unordered contexts (no weakening) and telescopes (entries with delayed
 weakenings). Usage vectors follow Wood and Atkey.
@@ -155,12 +156,13 @@ What users write:
     ∅, tempty                 the empty context
     Γ & x ~ A, tcons Γ x A    extension by an entry for the label x
     Γ {{ ρ }}, cmap g Γ       values substituted, or mapped (unordered contexts)
+    crename r Γ               keys renamed along a renaming (unordered contexts)
 
 and the look-ups `vat Γ v`, `vget Γ x i` and `has Γ v A` (unordered),
 `tval Γ x i` and `thas Γ v A` (telescopes). There is no transport of a
 context along an adjustment: it only makes sense for adjustments
-injective on the context's entries, and the uses for it (renaming a
-context) are left to a renaming type ([plan](#plan)).
+injective on the context's entries, so a context is renamed along a
+renaming ([renamings](#renamings)).
 
 `names` normalises all of these, labels decided by the goal's facts as
 for adjustments (`Core/LabelDec.v`, shared with `Core/UsageNorm.v`), the
@@ -481,6 +483,53 @@ What `All` does *not* cover:
   (binary logical relations) are `All Γ (fun v A => R A ((var v) [σ₁])
   ((var v) [σ₂]))`, two adjustments, and are covered.
 
+## Renamings
+
+`Core/Renaming.v`. `renaming N M` is the type of injective renamings
+from `N` bound variables to `M`, built from
+
+| operation | the adjustment |
+|---|---|
+| `rn_id` | `⟦⟧` |
+| `rn_weaken x`, `rn_weaken_bound` | `⟦ \ x as _ ⟧`, `⟦ \ · as _ ⟧` |
+| `rn_open x`, `rn_close x` | `⟦ · \ x ⟧`, `⟦ x \ · ⟧` |
+| `rn_rename x y` | `⟦ x \ y ⟧` |
+| `rn_lift r`, `rn_lift_free x r` | `⟦ · \| r ⟧`, `⟦ x \| r ⟧` |
+| `rn_compose r s` | `r ∘ s` |
+
+Contraction (`⟦ x as y ⟧`) is not one, and neither is a substitution.
+A renaming is an adjustment over the family with no terms, with a left
+inverse kept in `SProp`, so two renamings are equal when their
+adjustments are (`rn_ext`). Every variable goes to a variable,
+`rn_var r v` (`apply_var_to_adj`), and no two to the same one
+(`rn_var_inj`).
+
+- `to_adj r : adj T N M` is the renaming as an adjustment of any family
+  (by `pmap`, as there are no payloads to map).
+- `rename r t` is `subst (to_adj r) t`, by the family's `Subst`
+  instance, and `rename_on r t` is `subst_on (to_adj r) t`, by a
+  `SubstOn` instance (types renamed in terms, say). A variable goes to
+  `tv (rn_var r v)` (`rename_var`).
+- `crename r Γ`, for `r : renaming 0 0`, moves the keys of a context
+  along `r`: `has (crename r Γ) (rn_var r v) A <-> has Γ v A`
+  (`has_crename`), every entry of the renamed context comes from one
+  (`has_crename_inv`), and `r` relates the two (`crel_crename`, with the
+  renaming judgement).
+
+`names` reads renamings by their equations, from the outside in:
+`rename` and `rename_on` become substitutions by `to_adj r`, `to_adj`
+and the underlying adjustment of an operation become the adjustment in
+the table (`to_adj_*`, `rn_adj_*`), and a look-up
+`has (crename r Γ) (rn_var r v) A` becomes `has Γ v A`
+(`has_crename_eq`, `vat_crename`). An equation between renamings
+becomes one between their adjustments. A renaming that is not built
+from the operations is an atom of the adjustment it stands for. This
+runs before everything else `names` does, in a hook that
+`Core/Renaming.v` installs when it is loaded; a goal that mentions none
+of these pays for one look (by the matcher, not a walk in Ltac2), 14 ms
+on a 28,000-node goal of the benchmarks. `Tests/RenamingTests.v` has
+the examples, with the λ-calculus and System F.
+
 ## Binders
 
 Typing is on terms with no bound variables (`tm 0`), and a rule goes
@@ -776,7 +825,8 @@ nothing above prevents it.
 7. A renaming type (injective renamings: identity, weakening, opening,
    closing, `x \ y`, lift, composition), with its own support in
    `names`, conversion to an adjustment, and application through `Subst`
-   and `SubstOn`.
+   and `SubstOn`. *Done* ([renamings](#renamings)), with contexts renamed
+   along one.
 8. The POPLmark challenge (System F<: with records and patterns) as a
    larger test of contexts and `names`.
 
@@ -797,8 +847,8 @@ nothing above prevents it.
    entries.
 7. Contraction is stated only through the relation (`⟦ x¹ := x⁰ ⟧ :
    Γ & x ~ A & x ~ A ⇒[ren] Γ & x ~ A`). There is no transport of a
-   context along an adjustment; renamings of contexts will have their
-   own type.
+   context along an adjustment; contexts are renamed along a renaming
+   (`crename`).
 8. The context normaliser is separate from the adjustment one, which is
    much more complicated than contexts need; they share the decision of
    labels (`Core/LabelDec.v`).

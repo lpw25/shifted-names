@@ -60,6 +60,7 @@ theories/Core/UsageNorm.v
 theories/Core/TeleRel.v
 theories/Core/KitComplete.v
 theories/Core/TeleNorm.v
+theories/Core/Renaming.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
 theories/Examples/SystemF.v
@@ -80,3 +81,4 @@ theories/Tests/UsageTests.v
 theories/Tests/CtxTests.v
 theories/Tests/TeleNormTests.v
 theories/Tests/RelTests.v
+theories/Tests/RenamingTests.v

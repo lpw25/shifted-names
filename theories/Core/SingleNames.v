@@ -2892,11 +2892,15 @@ Ltac2 mutable names_hook : unit -> unit := fun () => ().
 Ltac2 mutable names_pre_hook : unit -> unit := fun () => ().
 Ltac2 mutable names_hyp_hook : ident -> unit := fun _ => ().
 
+(** A pass run first, before relation goals are read, set by libraries
+    whose operations [names] reads by their equations (e.g. [Renaming]). *)
+Ltac2 mutable names_first_hook : unit -> unit := fun () => ().
+
 (** [names] commits to what it does: a failure after it does not backtrack
     into it. *)
 Ltac2 names_tac () : unit :=
   Control.enter (fun () => Control.once (fun () =>
-    names_rel (); Control.enter (fun () =>
+    names_first_hook (); Control.enter names_rel; Control.enter (fun () =>
       let c := CtxNorm.ctx_pass () in
       CtxNorm.has_goal ();
       Control.enter names_pre_hook;
@@ -2907,7 +2911,7 @@ Ltac2 names_tac () : unit :=
       names_hook ())))).
 
 #[global] Ltac2 Set names_fwd := fun () =>
-  CtxNorm.has_goal (); Control.enter names_pre_hook; Control.enter names_pass.
+  names_first_hook (); Control.enter CtxNorm.has_goal; Control.enter names_pre_hook; Control.enter names_pass.
 
 Ltac2 Notation "names" := names_tac ().
 
