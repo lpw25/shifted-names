@@ -2765,7 +2765,8 @@ Ltac2 Type relk := {
   r_split : unit -> unit;                       (* [Γ & x ~ A]: the entry and the rest *)
   r_skip_split : unit -> unit;                  (* [Γ & x]: the rest *)
   r_nil : unit -> unit;                         (* [∅] *)
-  r_kit : constr array -> constr;               (* the kit's class *)
+  r_kit : constr array -> constr;               (* the kit's class, or [True] for none needed *)
+  r_key : constr array -> constr;               (* [P], as its entries' goals start *)
   r_eq : constr array -> constr -> constr;      (* [σ = τ'], and at [τ'] *)
   r_wk : constr array -> constr -> constr;      (* past an entry, by the kit: applied to [σ' Γ Δ y B] *)
   r_wk_id : constr array -> constr -> constr;   (* the identity past an entry: applied to [Γ Δ y B] *)
@@ -2867,11 +2868,12 @@ Ltac2 lift_of (sg : constr) (x : constr) (y : constr) : constr option :=
     [P] alone does not give). *)
 Ltac2 Type kit_cache := { mutable kc : (constr * (relk * constr) option) list }.
 Ltac2 kit_for (kits : kit_cache) (k : relk) (a : constr array) : constr option :=
-  let p := Array.get a (k.(r_p)) in
+  let p := k.(r_key) a in
   match List.find_opt (fun (q, _) => Constr.equal p q) (kits.(kc)) with
   | Some (_, r) => match r with Some (_, kt) => Some kt | None => None end
   | None =>
-      let r := instance (k.(r_kit) a) in
+      let c := k.(r_kit) a in
+      let r := if Constr.equal c constr:(True) then Some constr:(I) else instance c in
       kits.(kc) := (p, match r with Some kt => Some (k, kt) | None => None end) :: kits.(kc);
       r
   end.

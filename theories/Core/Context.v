@@ -285,6 +285,15 @@ Proof.
   fold (apply σ (vshift_free x v)); rewrite to_target_apply_var; reflexivity.
 Qed.
 
+(** A composition at a variable the first renames. *)
+Lemma apply_var_compose_rename {N M K} (a : adj T M K) (b : adj T N M) (v : var N) (w : var M) :
+  apply_var b v = Rename w -> apply_var (compose a b) v = apply_var a w.
+Proof.
+  intros E; apply apply_var_of; unfold apply; cbn [adj_raw compose]; rewrite rapply_compose.
+  fold (apply b v); rewrite <- (to_target_apply_var b v), E; cbn [to_target rtarget_result].
+  fold (apply a w); rewrite to_target_apply_var; reflexivity.
+Qed.
+
 (** Contracting [x] after weakening past it is the identity. *)
 Lemma compose_contract_weaken x (w : var 0) : compose (⟦ x as w ⟧ : adj T 0 0) ⟦ \ x as _ ⟧ = identity.
 Proof.
@@ -451,6 +460,93 @@ Proof. intros H Hv ->; apply H, Hv. Qed.
 
 End Relations.
 
+(** ** Variables to variables
+
+    [vrel σ Γ Δ]: [σ] renames each entry of [Γ] to an entry of [Δ] with
+    the same value.  It asks nothing of the family, which has no terms
+    for a renaming ([Renaming.v]'s [r ∷ Γ ⇒ Δ] is it at a renaming's
+    adjustment).  An entry's goal is [vhas Δ (apply_var σ v) A], which
+    [names] makes ([apply_var] to [Rename w]) and then looks up
+    ([vhas_rename]). *)
+
+Section VRel.
+
+Context {T : nat -> Type} {V : Type}.
+
+Implicit Types (Γ Δ : ctx V) (A B : V) (σ : adj T 0 0).
+
+Definition vhas Δ (t : target T 0) A : Prop :=
+  match t with Rename w => has Δ w A | Bind _ _ => False end.
+
+Definition vrel σ Γ Δ : Prop := All Γ (fun v A => vhas Δ (apply_var σ v) A).
+
+#[local] Transparent identity out_free in_free cform cform_id.
+
+Lemma vhas_rename Δ w A : has Δ w A -> vhas Δ (Rename w) A.
+Proof. exact (fun H => H). Qed.
+
+Lemma vrel_eq σ σ' Γ Δ : σ = σ' -> vrel σ' Γ Δ -> vrel σ Γ Δ.
+Proof. intros ->; exact (fun H => H). Qed.
+
+Lemma vrel_empty σ Δ : vrel σ ctx_empty Δ.
+Proof. apply All_empty. Qed.
+
+(** An entry, and the rest past it. *)
+Theorem vrel_cons_entry σ Γ Δ x A :
+  entry (vhas Δ (apply_var σ (fvar x 0)) A) -> vrel (compose σ ⟦ \ x as _ ⟧) Γ Δ -> vrel σ (ctx_cons Γ x A) Δ.
+Proof. intros H0 H; apply All_cons; split; [exact H0|intros v B Hv; rewrite <- apply_var_compose_weaken; apply H, Hv]. Qed.
+
+Theorem vrel_skip_intro σ Γ Δ x : vrel (compose σ ⟦ \ x as _ ⟧) Γ Δ -> vrel σ (ctx_skip Γ x) Δ.
+Proof. intros H; apply All_skip; intros v B Hv; rewrite <- apply_var_compose_weaken; apply H, Hv. Qed.
+
+Lemma vrel_id Γ : vrel identity Γ Γ.
+Proof. intros v A Hv; rewrite apply_var_identity; exact Hv. Qed.
+
+(** Weakened past an entry or an empty binding the target adds. *)
+Lemma vrel_wk_gen σ Γ Δ Δ' y : (forall (w : var 0) A, has Δ w A -> has Δ' (vshift_free y w) A) ->
+  vrel σ Γ Δ -> vrel (compose ⟦ \ y as _ ⟧ σ) Γ Δ'.
+Proof.
+  intros Hs H v A Hv; specialize (H v A Hv); unfold vhas in *.
+  destruct (apply_var σ v) as [w|] eqn:E; [|contradiction].
+  rewrite (apply_var_compose_rename _ _ _ _ E), apply_var_weaken; apply Hs, H.
+Qed.
+
+Lemma vrel_wk σ Γ Δ y B : vrel σ Γ Δ -> vrel (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_cons Δ y B).
+Proof. apply vrel_wk_gen; intros; apply has_shift; assumption. Qed.
+
+Lemma vrel_wk_skip σ Γ Δ y : vrel σ Γ Δ -> vrel (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_skip Δ y).
+Proof. apply vrel_wk_gen; intros; apply has_skip_shift; assumption. Qed.
+
+Lemma vrel_wk_id Γ Δ y B : vrel identity Γ Δ -> vrel ⟦ \ y as _ ⟧ Γ (ctx_cons Δ y B).
+Proof. intros H; pose proof (vrel_wk _ Γ Δ y B H) as H'; rewrite compose_identity_r in H'; exact H'. Qed.
+
+Lemma vrel_wk_skip_id Γ Δ y : vrel identity Γ Δ -> vrel ⟦ \ y as _ ⟧ Γ (ctx_skip Δ y).
+Proof. intros H; pose proof (vrel_wk_skip _ Γ Δ y H) as H'; rewrite compose_identity_r in H'; exact H'. Qed.
+
+(** Under a binder both add, the values equal. *)
+Lemma vrel_lift σ Γ Δ x y A B :
+  B = A -> vrel σ Γ Δ -> vrel ⟦ x | Γ \ y | Γ[σ] ⟧ (ctx_cons Γ x A) (ctx_cons Δ y B).
+Proof.
+  intros -> H; change ⟦ x | Γ \ y | Γ[σ] ⟧ with (in_free x (Rename (fvar y 0)) (out_free y σ)).
+  apply All_cons; split; [rewrite apply_var_in_free_here; apply has_here|].
+  intros v B Hv; rewrite apply_var_in_free_shift, out_free_compose; exact (vrel_wk σ Γ Δ y A H v B Hv).
+Qed.
+
+(** Contracting an empty binding away, and forgetting an entry's value. *)
+Lemma vrel_contract_skip Δ y (w : var 0) : vrel ⟦ y as w ⟧ (ctx_skip Δ y) Δ.
+Proof.
+  intros v A Hv; destruct (has_skip_cases Δ y v A Hv) as [v' [-> Hv']].
+  rewrite apply_var_contract_shift; exact Hv'.
+Qed.
+
+Lemma vrel_forget Δ y B : vrel identity (ctx_skip Δ y) (ctx_cons Δ y B).
+Proof.
+  intros v A Hv; destruct (has_skip_cases Δ y v A Hv) as [v' [-> Hv']].
+  rewrite apply_var_identity; apply has_shift, Hv'.
+Qed.
+
+End VRel.
+
 (** ** Along substitutions
 
     [stable_along J P J']: a judgement [J], substituted along a
@@ -477,27 +573,6 @@ Proof. intros Γ t A [w [-> Hw]] σ Δ H; apply H, Hw. Qed.
 Theorem crel_comp P Q R σ τ Γ Δ Θ :
   stable_along P Q R -> crel P σ Γ Δ -> crel Q τ Δ Θ -> crel R (compose τ σ) Γ Θ.
 Proof. intros Hs H1 H2 v A Hv; rewrite <- (sl_comp _ _ _ L); exact (Hs _ _ _ (H1 v A Hv) τ Θ H2). Qed.
-
-(** Weakening is a renaming. *)
-Lemma crel_is_var_weaken (Δ : ctx V) y B : crel is_var ⟦ \ y as _ ⟧ Δ (ctx_cons Δ y B).
-Proof. intros v A Hv; apply is_var_wk; exists v; split; [reflexivity|exact Hv]. Qed.
-
-(** Weakening into an empty binding, its inverse (contracting the
-    binding into anything), and forgetting an entry's value: renamings. *)
-Lemma crel_is_var_weaken_skip (Δ : ctx V) y : crel is_var ⟦ \ y as _ ⟧ Δ (ctx_skip Δ y).
-Proof. intros v A Hv; exists (vshift_free y v); split; [apply sub_tv_rename, apply_var_weaken|apply has_skip_shift, Hv]. Qed.
-
-Lemma crel_is_var_contract_skip (Δ : ctx V) y (w : var 0) : crel is_var ⟦ y as w ⟧ (ctx_skip Δ y) Δ.
-Proof.
-  intros v A Hv; destruct (has_skip_cases Δ y v A Hv) as [v' [-> Hv']].
-  exists v'; split; [apply sub_tv_rename, apply_var_contract_shift|exact Hv'].
-Qed.
-
-Lemma crel_is_var_forget (Δ : ctx V) y B : crel is_var identity (ctx_skip Δ y) (ctx_cons Δ y B).
-Proof.
-  intros v A Hv; destruct (has_skip_cases Δ y v A Hv) as [v' [-> Hv']].
-  exists (vshift_free y v'); split; [apply sub_tv_rename, apply_var_identity|apply has_shift, Hv'].
-Qed.
 
 (** Splitting over an entry is an equivalence. *)
 Theorem crel_cons_iff (P : ctx V -> T 0 -> V -> Prop) σ Γ Δ x A :

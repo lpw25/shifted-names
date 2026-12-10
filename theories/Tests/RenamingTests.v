@@ -76,6 +76,13 @@ Proof. intros. names. Qed.
 Goal forall {V} (Γ : ctx V) y (B : V), rn_contract y (fvar y 0) ∷ (Γ & y ~ B & y ~ B)%ctx ⇒ (Γ & y ~ B)%ctx.
 Proof. intros. names. Qed.
 
+(** Under a binder, and past an empty binding (also by [names_equiv]). *)
+Goal forall {V} (Γ Δ : ctx V) (r : renaming 0 0) x (A : V), r ∷ Γ ⇒ Δ -> rn_lift_free x r ∷ (Γ & x ~ A)%ctx ⇒ (Δ & x ~ A)%ctx.
+Proof. intros. names. assumption. Qed.
+
+Goal forall {V} (Γ : ctx V) y, rn_weaken y ∷ Γ ⇒ (Γ & y)%ctx.
+Proof. intros. names_equiv. Qed.
+
 Goal forall {V} (Γ Δ : ctx V) (r : renaming 0 0) v A, r ∷ Γ ⇒ Δ -> has Γ v A -> has Δ (rn_var r v) A.
 Proof. intros V Γ Δ r v A H. apply crel_renaming_iff, H. Qed.
 End C.

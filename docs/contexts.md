@@ -315,10 +315,12 @@ contraction included), and a renaming `r` carries `P Δ t A` to
 
     kit_ren : ∀ r Δ Δ' t A, r ∷ Δ ⇒ Δ' → P Δ t A → P Δ' (rename r t) A
 
-`r ∷ Δ ⇒ Δ'` is a notation for the relation `⇒[is_var]` at `to_adj r`
-over `vtm`, the library's syntax of variables alone, so that it names
-no family of terms; `crel_renaming_iff` states it as
-`∀ v A, has Δ v A → has Δ' (rn_var r v) A`. Weakening is one renaming
+`r ∷ Δ ⇒ Δ'` is a notation for `vrel (rn_adj r) Δ Δ'`: each entry of
+`Δ` goes, by `apply_var` of the renaming's adjustment, to a variable
+(`Rename w`) that `Δ'` has at the same value. It needs no family of
+terms; `crel_renaming_iff` states it as
+`∀ v A, has Δ v A → has Δ' (rn_var r v) A`, and `crel_renaming_is_var`
+makes it `crel is_var (to_adj r) Δ Δ'` at any family. Weakening is one renaming
 (`kit_wk`). The kit is over renamings rather than weakenings as the rest
 of the library is, and because some judgements are stable along
 renamings but not along all `is_var`-substitutions: FSubSub's narrowing
@@ -623,10 +625,12 @@ are (`rn_ext`). Every variable goes to a variable, `rn_var r v`
   `tv (rn_var r v)` (`rename_var`).
 - `r ∷ Γ ⇒ Δ`, for `r : renaming 0 0`, says that `r` sends each entry
   of `Γ` to an entry of `Δ` with the same value (`crel_renaming_iff`).
-  It is the relation `⇒[is_var]` over `vtm`, the library's syntax of
-  variables alone (one constructor, its laws by `lawful`), and it is
-  what a kit's `kit_ren` asks for; `names` reduces it as any relation
-  goal, with the library's kit.
+  It is `vrel (rn_adj r) Γ Δ` (`Core/Context.v`), read off `apply_var`
+  with no family of terms, and it is what a kit's `kit_ren` asks for.
+  `names` reduces it as a relation goal of its own kind, which needs no
+  kit: it splits it, peels weakenings and binders, and makes each
+  entry's look-up (`vhas Δ (apply_var σ x⁰) A`, the variable by
+  `names`'s evaluation of `apply_var`, then `has`).
 
 `names` reads renamings by their equations, from the outside in:
 `rename` and `rename_on` become substitutions by `to_adj r`, `to_adj`

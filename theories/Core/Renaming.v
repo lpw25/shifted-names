@@ -26,9 +26,8 @@
     is where [r] sends [v] ([apply_var_to_adj]).
 
     [r ∷ Γ ⇒ Δ]: [r] sends each entry of [Γ] to an entry of [Δ] with the
-    same value.  It is the relation [⇒[ is_var ]] at the adjustment of
-    [r], over the family of variables alone ([vtm]), so that it names no
-    family of terms.
+    same value.  It is [Context.vrel] at [r]'s adjustment: read off
+    [apply_var], it names no family of terms.
 
     [names] reads renamings by their equations ([rn_adj_*] and
     [to_adj_*]), as the adjustments they stand for, and an equation
@@ -36,9 +35,7 @@
     is not built from the operations above is an atom. *)
 
 From Stdlib Require Import String StrictProp List Bool Arith.
-From ShiftedNames.Core Require Import Syntax Single SingleLaws SingleSubst SingleNamesLaws.
 From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed GPMap NamesLaws VMap Context SingleNames.
-Import ListNotations.
 
 (** The family with no terms. *)
 Definition noterm (K : nat) : Type := Empty_set.
@@ -239,42 +236,19 @@ Qed.
 
 #[global] Opaque to_adj rename rename_on.
 
-(** ** Renamings between contexts
-
-    The family of variables alone, a syntax of the library's: what
-    [r ∷ Γ ⇒ Δ] is a relation over, so that it names no family of
-    terms. *)
-Inductive vtm (N : nat) : Type := vvar (v : var N).
-
-Arguments vvar {N} v.
-
-Definition vtm_s : fam 1 := Fam [0] vtm.
-Definition vtm_sig : syntax 1 := [vtm_s].
-
-Definition vkl [g K L] (f : sub vtm_sig 0 g K L) (t : vtm @ K) : vtm (first L) :=
-  match t with vvar v => at_var 0 f vvar v end.
-
-Definition vtmS := Syn vtm_sig vkl (@vvar).
-
-Lemma vtm_laws : Lawful vtmS.
-Proof. lawful. Qed.
-
-#[export] Instance vtm_subst : Subst vtm _ := lawful_subst vtm_laws.
+(** ** Renamings between contexts *)
 
 (** [r] sends each entry of [Γ] to an entry of [Δ] with the same value. *)
-Notation "r ∷ Γ ⇒ Δ" :=
-  (@crel vtm (@vvar) vtm_subst _ (@is_var vtm (@vvar) vtm_subst _) (to_adj r) Γ Δ)
+Notation "r ∷ Γ ⇒ Δ" := (vrel (rn_adj r) Γ Δ)
   (at level 70, Γ at next level, Δ at next level, format "r  ∷  Γ  ⇒  Δ").
+
+Lemma apply_var_rn_adj {N M} (r : renaming N M) (v : var N) : apply_var (rn_adj r) v = Rename (rn_var r v).
+Proof. unfold rn_var; destruct (apply_var (rn_adj r) v) as [w|K u ρ]; [reflexivity|destruct u]. Qed.
 
 (** That is, [Γ]'s entries are [Δ]'s where [r] sends them. *)
 Lemma crel_renaming_iff {V} (r : renaming 0 0) (Γ Δ : ctx V) :
   r ∷ Γ ⇒ Δ <-> forall v A, has Γ v A -> has Δ (rn_var r v) A.
-Proof.
-  split.
-  - intros H v A Hv; destruct (H v A Hv) as [w [E Hw]].
-    rewrite <- rename_def, rename_var in E; injection E as ->; exact Hw.
-  - intros H v A Hv; exists (rn_var r v); split; [rewrite <- rename_def; apply rename_var|exact (H v A Hv)].
-Qed.
+Proof. unfold vrel, All, vhas; split; intros H v A Hv; specialize (H v A Hv); rewrite apply_var_rn_adj in *; exact H. Qed.
 
 (** Over any family, a renaming between contexts is one of [is_var]. *)
 Lemma crel_renaming_is_var {T tv} {Sb : Subst T tv} {V} (r : renaming 0 0) (Γ Δ : ctx V) :
@@ -312,7 +286,7 @@ Proof. apply kit_of_ren; [intros Δ v A H; exists v; split; [reflexivity|exact H
 Lemma kit_wk P {K : Kit (Sb := Sb) P} : wk_stable (V := V) P.
 Proof.
   intros Δ t A y B H.
-  assert (Hc : rn_weaken y ∷ Δ ⇒ ctx_cons Δ y B) by (rewrite to_adj_weaken; apply crel_is_var_weaken).
+  assert (Hc : rn_weaken y ∷ Δ ⇒ ctx_cons Δ y B) by (rewrite rn_adj_weaken; apply vrel_wk_id, vrel_id).
   pose proof (kit_ren (rn_weaken y) Δ (ctx_cons Δ y B) t A Hc H) as H'.
   rewrite rename_def, to_adj_weaken in H'; exact H'.
 Qed.
@@ -330,7 +304,7 @@ Qed.
 Lemma crel_wk_skip_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y :
   crel P σ Γ Δ -> crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_skip (Δ : ctx V) y).
 Proof.
-  intros H; assert (Hr : rn_weaken y ∷ Δ ⇒ ctx_skip Δ y) by (rewrite to_adj_weaken; apply crel_is_var_weaken_skip).
+  intros H; assert (Hr : rn_weaken y ∷ Δ ⇒ ctx_skip Δ y) by (rewrite rn_adj_weaken; apply vrel_wk_skip_id, vrel_id).
   pose proof (crel_ren_kit P _ σ Γ Δ _ Hr H) as R; rewrite to_adj_weaken in R; exact R.
 Qed.
 
@@ -338,7 +312,7 @@ Lemma crel_wk_skip_inv_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y :
   crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_skip (Δ : ctx V) y) -> crel P σ Γ Δ.
 Proof.
   intros H; assert (Hr : rn_contract y (fvar y 0) ∷ ctx_skip Δ y ⇒ Δ)
-    by (rewrite to_adj_contract; apply crel_is_var_contract_skip).
+    by (rewrite rn_adj_contract; apply vrel_contract_skip).
   pose proof (crel_ren_kit P _ _ Γ _ _ Hr H) as R.
   rewrite to_adj_contract, compose_assoc, compose_contract_weaken, compose_identity_l in R; exact R.
 Qed.
@@ -356,7 +330,7 @@ Proof. intros H; pose proof (crel_wk_skip_kit P _ Γ Δ y H) as H'; rewrite comp
 Lemma crel_forget_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y B :
   crel P σ Γ (ctx_skip (Δ : ctx V) y) -> crel P σ Γ (ctx_cons Δ y B).
 Proof.
-  intros H; assert (Hr : rn_id ∷ ctx_skip Δ y ⇒ ctx_cons Δ y B) by (rewrite to_adj_id; apply crel_is_var_forget).
+  intros H; assert (Hr : rn_id ∷ ctx_skip Δ y ⇒ ctx_cons Δ y B) by (rewrite rn_adj_id; apply vrel_forget).
   pose proof (crel_ren_kit P _ σ Γ _ _ Hr H) as R; rewrite to_adj_id, compose_identity_l in R; exact R.
 Qed.
 
@@ -800,6 +774,7 @@ Ltac2 crel_kind () : SingleNames.relk := {
   SingleNames.r_nil := (fun () => apply crel_empty);
   SingleNames.r_kit := (fun a => let (tT, tv, sb, v, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
                                  '(@Kit $tT $tv $sb $v $p));
+  SingleNames.r_key := (fun a => Array.get a (4));
   SingleNames.r_eq := (fun a t' => let (tT, tv, sb, v, p, sg, g, d) :=
                          (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5, Array.get a 6, Array.get a 7) in
                        '(@crel_eq $tT $tv $sb $v $p $sg $t' $g $d _ _));
@@ -821,3 +796,32 @@ Ltac2 crel_kind () : SingleNames.relk := {
 }.
 
 #[global] Ltac2 Set SingleNames.rel_kinds as prev := fun () => crel_kind () :: prev ().
+
+(** *** Renamings between contexts
+
+    [vrel] ([r ∷ Γ ⇒ Δ] at [r]'s adjustment, which the first hook makes)
+    as a kind of relation, with no kit: its lemmas need none.  An
+    entry's goal, [vhas Δ (apply_var σ x⁰) A], is made by the pass and
+    then looked up. *)
+Ltac2 vrel_kind () : SingleNames.relk := {
+  SingleNames.r_rel := constr:(@vrel); SingleNames.r_n := 5; SingleNames.r_p := 1;
+  SingleNames.r_cons := constr:(@ctx_cons); SingleNames.r_skip := constr:(@ctx_skip); SingleNames.r_empty := constr:(@ctx_empty);
+  SingleNames.r_split := (fun () => apply vrel_cons_entry);
+  SingleNames.r_skip_split := (fun () => apply vrel_skip_intro);
+  SingleNames.r_nil := (fun () => apply vrel_empty);
+  SingleNames.r_kit := (fun _ => constr:(True));
+  SingleNames.r_key := (fun a => let (tT, v) := (Array.get a 0, Array.get a 1) in '(@vhas $tT $v));
+  SingleNames.r_eq := (fun a t' => let (tT, v, sg, g, d) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4) in
+                       '(@vrel_eq $tT $v $sg $t' $g $d _ _));
+  SingleNames.r_wk := (fun a _ => let (tT, v) := (Array.get a 0, Array.get a 1) in '(@vrel_wk $tT $v));
+  SingleNames.r_wk_id := (fun a _ => let (tT, v) := (Array.get a 0, Array.get a 1) in '(@vrel_wk_id $tT $v));
+  SingleNames.r_wk_skip := (fun a _ => let (tT, v) := (Array.get a 0, Array.get a 1) in '(@vrel_wk_skip $tT $v));
+  SingleNames.r_wk_skip_id := (fun a _ => let (tT, v) := (Array.get a 0, Array.get a 1) in '(@vrel_wk_skip_id $tT $v));
+  SingleNames.r_id := (fun a _ => let (tT, v) := (Array.get a 0, Array.get a 1) in '(@vrel_id $tT $v _));
+  SingleNames.r_lift := (fun a _ => let (tT, v) := (Array.get a 0, Array.get a 1) in '(@vrel_lift $tT $v));
+  SingleNames.r_lift_eq := (fun _ aa bb => '($bb = $aa));
+  SingleNames.r_noid := (fun () => apply vrel_id);
+  SingleNames.r_evar := (fun _ _ => '(@vhas_rename _ _ _ _ _ _))
+}.
+
+#[global] Ltac2 Set SingleNames.rel_kinds as prev := fun () => vrel_kind () :: prev ().

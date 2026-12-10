@@ -512,6 +512,7 @@ Ltac2 trel_kind () : SingleNames.relk := {
   SingleNames.r_nil := (fun () => apply trel_empty);
   SingleNames.r_kit := (fun a => let (tT, tv, sb, p) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
                                  '(@TKit $tT $tv $sb $p));
+  SingleNames.r_key := (fun a => Array.get a (3));
   SingleNames.r_eq := (fun a t' => let (tT, tv, sb, p, sg, g, d) :=
                          (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a 5, Array.get a 6) in
                        '(@trel_eq $tT $tv $sb $p $sg $t' $g $d _ _));
