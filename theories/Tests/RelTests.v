@@ -1,9 +1,10 @@
 (** * [names] on relation goals
 
-    Rewritten, not solved: split over the source's entries, an entry at
-    a variable of the target and the identity gone by the kit's variable
-    rule, and, but for [names_equiv], binders and weakenings gone by the
-    kit; what is left is closed by [assumption]. *)
+    Rewritten, not solved: split over the source's entries and empty
+    bindings, an entry at a variable of the target and the identity gone
+    by the kit's variable rule, empty bindings the target adds gone by
+    the kit, and, but for [names_equiv], binders and entries the target
+    adds; what is left is closed by [assumption]. *)
 From Stdlib Require Import String.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Context Single SingleSubst SingleNames Renaming.
 From ShiftedNames.Examples Require Import Lambda.

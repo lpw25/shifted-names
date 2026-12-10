@@ -2706,8 +2706,12 @@ Ltac2 names_pass () : unit :=
     substituted variables and normalises the adjustments.  At [∅] the
     goal goes, and, by the judgement's kit (its variable rule; the kind's
     class, found by instance resolution), so do the identity from [Γ] to
-    itself and an entry at a variable of [Δ].  Without a kit, the
-    identity is left as its variable case ([crel_id]).  These steps are
+    itself and an entry at a variable of [Δ].  An empty binding in [Γ]
+    goes ([crel_skip_iff]), and, by the kit, while [σ] is weakened past
+    [y] and [Δ] ends with an empty binding on [y], the goal is [σ]
+    without that weakening to [Δ] without it ([crel_wk_skip_iff]: its
+    inverse contracts the binding away).  Without a kit, the identity is
+    left as its variable case ([crel_id]).  These steps are
     equivalences.
 
     Two more, by the kit, are not in general, but are for every
@@ -2715,9 +2719,9 @@ Ltac2 names_pass () : unit :=
     be dropped), as typing judgements have: under a binder, while [σ] is
     lifted past it and the entries' values agree, the goal is the one
     below it ([crel_lift_kit]); and while [σ] is weakened past [y] and
-    [Δ] ends with [y], the goal is [σ] without that weakening to [Δ]
-    without that entry ([crel_wk_kit]).  [names_equiv] does not take
-    them. *)
+    [Δ] ends with an entry on [y], the entry's value is forgotten
+    ([crel_forget_kit]) and the empty binding left goes as above
+    ([crel_wk_kit]).  [names_equiv] does not take them. *)
 
 (** What the steps run on the goals they make (equations of
     adjustments, look-ups): the look-up at the top and the pass, not the

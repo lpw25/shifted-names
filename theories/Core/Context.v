@@ -1,8 +1,9 @@
 (** * Unordered contexts
 
     A context assigns values (types, say) to named variables: [ctx V] is a
-    [vmap] with [option V] entries ([VMap.v]), built with [∅] and
-    [Γ & x ~ A] and looked up by shifted name, [Γ ∋ v ~ A].  It binds
+    [vmap] with [option V] entries ([VMap.v]), built with [∅],
+    [Γ & x ~ A] and the empty binding [Γ & x], a variable with no value,
+    and looked up by shifted name, [Γ ∋ v ~ A].  It binds
     labelled variables only.  Contexts that agree at every variable are
     equal, so entries for different labels commute ([ctx_cons_comm]).
 
@@ -12,7 +13,7 @@
     [P] accepts against [Δ] at its value: a variable of [Δ] with the same
     value ([is_var]), or a term of the user's judgement.  The lemmas below
     hold for any [P]: the identity, going under a binder, weakening, a
-    singleton substitution, and transport along injective renamings. *)
+    singleton substitution, and an empty binding in the source. *)
 
 From Stdlib Require Import List String Bool StrictProp Arith Lia PArith.
 From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed VMap NamesLaws.

@@ -157,14 +157,15 @@ What users write:
 
     ∅, tempty                 the empty context
     Γ & x ~ A, tcons Γ x A    extension by an entry for the label x
+    Γ & x, tskip Γ x          extension by an empty binding for x: a variable with no value
     ctx_subst ρ Γ, cmap g Γ   values substituted, or mapped (unordered contexts)
-    crename r Γ               keys renamed along a renaming (unordered contexts)
 
 and the look-ups `vat Γ v`, `vget Γ x i` and `has Γ v A` (unordered),
-`tval Γ x i` and `thas Γ v A` (telescopes). There is no transport of a
-context along an adjustment: it only makes sense for adjustments
-injective on the context's entries, so a context is renamed along a
-renaming ([renamings](#renamings)).
+`tval Γ x i` and `thas Γ v A` (telescopes). An empty binding shifts the
+variables on its label as an entry does and has no value at `x⁰`
+(`ctx_skip Γ x` is `vcons Γ x None`). There is no transport of a context
+along an adjustment: contexts are related by adjustments
+([the relation](#the-relation)), renamings among them.
 
 `names` normalises all of these, labels decided by the goal's facts as
 for adjustments (`Core/LabelDec.v`, shared with `Core/UsageNorm.v`), the
@@ -173,8 +174,8 @@ normal form is reached by computation (one reflective lemma and
 `vm_compute`), read back, and rewritten in one step.
 
 **Unordered contexts** (`Core/CtxNorm.v`). Maps are pushed into the
-entries first (`cmap_cons`, `ctx_subst_cons`, `cmap_empty`,
-`ctx_subst_empty`), fused at an atom (`cmap_cmap`, `ctx_subst_comp`) and
+entries first (`cmap_cons`, `ctx_subst_cons`, `cmap_skip`,
+`ctx_subst_skip`, `cmap_empty`, `ctx_subst_empty`), fused at an atom (`cmap_cmap`, `ctx_subst_comp`) and
 dropped when they are the identity (`cmap_id`, and `ctx_subst_id` after
 the pass), with the proof built from those lemmas. What is left is a base
 (an atom or `∅`) with entries. Entries on labels decided distinct
@@ -182,7 +183,9 @@ commute (`ctx_cons_comm`), so the normal form keeps the entries sorted
 by the order the facts give their labels, the greatest outermost; this
 works for concrete labels and for label variables the context orders
 (`label_lt x y`). Entries on one label keep their order, and an entry
-whose label is not decided against its neighbour stays where it is.
+whose label is not decided against its neighbour stays where it is. An
+empty binding is an entry whose value is `None`: it is sorted with the
+others, and a look-up that ends at it finds nothing.
 
 - `cnorm_sound`: the normal form is the same context.
 - `cnorm_complete`: for two context expressions all of whose labels are
@@ -215,8 +218,10 @@ exchange, so it is its own normal form. A look-up, `tval Γ x i` or
 `thas Γ v A`, follows the variable from the outermost entry inwards:
 past an entry on a label decided distinct (`tval_other`), into the index
 for one on its own label (`tval_there`), and past the entry that a
-shift by its label skips, each step weakening the result past the entry;
-it ends at the value (`tval_here`), at nothing, or stuck. So
+shift by its label skips, each step weakening the result past the entry
+(an empty binding alike, `tval_skip_there`, `tval_skip_other`);
+it ends at the value (`tval_here`), at nothing (`tval_skip_here`,
+`tval_empty`), or stuck. So
 `thas (tcons (tcons Γ x A) y B) (fvar x 0) C` becomes
 `subst ⟦ \ y as _ ⟧ (subst ⟦ \ x as _ ⟧ A) = C`, which the pass then
 normalises; stuck, the goal is `option_map (subst ⟦ \ y as _ ⟧) (…) = Some C`.
@@ -293,6 +298,8 @@ substitution in a category with families, with what each needs of `P`:
 | pairing `⟨σ, t⟩`, and its inverse (`Δ → Γ & x ~ A` is a `σ : Δ → Γ` and a `P`-term at `A`) | `crel_cons_iff`, `crel_cons_intro` | nothing |
 | identity | `crel_id_kit` (`crel_id`) | the variable rule |
 | weakening `p` | `crel_wk_kit` (`crel_weaken`) | renaming (`kit_wk`) |
+| weakening into an empty binding, and back | `crel_wk_skip_iff` | renaming (weakening, and contraction) |
+| forgetting an entry's value | `crel_forget_kit` | renaming (the identity) |
 | lifting `σ⁺` under a binder, `x` to `y` | `crel_lift_kit` (`crel_under`) | the variable rule and renaming |
 | a single substitution `⟨id, u⟩` | `crel_single` | the variable rule, and `P Γ u A` |
 | composition `σ ⨾ τ` | `crel_comp` | `P`'s terms along `Q`-substitutions (`stable_along P Q R`) |
@@ -302,15 +309,25 @@ The variable rule and stability along renamings are the kit, `Kit P`
 (`Core/Renaming.v`): what Allais et al. call `VarLike` and `Thinnable`,
 and Fiore and Szamozvancev a pointed □-coalgebra (their laws hold
 trivially for a `Prop`-valued `P`). The renamings are the library's
-(`renaming`: an adjustment with a left inverse, so injective), and a
-renaming `r` carries `P Δ t A` to `P Δ' (rename r t) A` when it sends
-`Δ`'s entries to `Δ'`'s (`r ∷ Δ ⇒[is_var] Δ'`). Weakening is one renaming
+(`renaming`: an adjustment that sends every variable to a variable,
+contraction included), and a renaming `r` carries `P Δ t A` to
+`P Δ' (rename r t) A` when it sends `Δ`'s entries to `Δ'`'s:
+
+    kit_ren : ∀ r Δ Δ' t A, r ∷ Δ ⇒ Δ' → P Δ t A → P Δ' (rename r t) A
+
+`r ∷ Δ ⇒ Δ'` is a notation for the relation `⇒[is_var]` at `to_adj r`
+over `vtm`, the library's syntax of variables alone, so that it names
+no family of terms; `crel_renaming_iff` states it as
+`∀ v A, has Δ v A → has Δ' (rn_var r v) A`. Weakening is one renaming
 (`kit_wk`). The kit is over renamings rather than weakenings as the rest
 of the library is, and because some judgements are stable along
 renamings but not along all `is_var`-substitutions: FSubSub's narrowing
 relation carries `trans_ren B`, transitivity through every renaming of
-`B` (`trans_ren_rename`), and a `is_var`-substitution may merge variables,
-which a renaming does not. The
+`B` (`trans_ren_rename`), and a `is_var`-substitution is one on `Δ`'s
+entries only, while `B` may mention variables outside them. Telescopes'
+kits (`TKit`) take `trel tis_var (to_adj r) Δ Δ'`: the relation moves
+the values too, so it is over the family of the values, and there is no
+notation for it. The
 identity, weakening, lifting and single substitutions are what Kaposi
 and Xie's single-substitution calculus has; pairing and composition
 are the parallel calculus' rest.
@@ -381,21 +398,32 @@ leaves is closed by tactics that know nothing of `P`: `assumption`,
 - with `σ` lifted past binders that both contexts extend, the entries'
   values agreeing, the goal is the relation below them (`crel_lift_kit`,
   all the binders in one step);
+- with `Γ` ending with an empty binding on `x`, there is nothing to
+  relate there: the goal is `⟦ \ x as _ ⟧ ⨾ σ ∷ Γ' ⇒[P] Δ`
+  (`crel_skip_iff`);
 - with `σ` weakened past `y` (`σ' ⨾ ⟦ \ y as _ ⟧`) and `Δ` ending with an
-  entry on `y`, the goal is `σ' ∷ Γ ⇒[P] Δ'`, `Δ` without that entry
-  (`crel_wk_kit`, and `crel_wk_id_kit` for the identity weakened); a
-  weakening below others is brought out first when the pass shows they
-  commute (labels it can compare).
+  empty binding on `y`, the goal is `σ' ∷ Γ ⇒[P] Δ'`, `Δ` without it
+  (`crel_wk_skip_kit`, and `crel_wk_skip_id_kit` for the identity
+  weakened);
+- with `σ` weakened past `y` and `Δ` ending with an entry on `y`, the
+  entry's value is forgotten (`crel_forget_kit`: the goal at `Δ' & y`)
+  and then the empty binding goes as above (`crel_wk_kit`, and
+  `crel_wk_id_kit`). A weakening below others is brought out first when
+  the pass shows they commute (labels it can compare).
 
 Without a kit, the relation is left as it is, and the identity as its
-variable case (`crel_id`). The first three steps are equivalences. The
-last two are not for every judgement: going back needs strengthening,
+variable case (`crel_id`). Every step but two is an equivalence. Past
+an empty binding is one by the kit alone: weakening into it is a
+renaming, and so is its inverse, contracting the binding into anything
+(`⟦ y as y⁰ ⟧`; `crel_wk_skip_iff`). Forgetting an entry's value, and
+going under a binder (which forgets the binder's value in the same
+way), are not for every judgement: going back needs strengthening,
 dropping an entry that the terms do not mention, which is not a
 consequence of the kit (a judgement that can derive anything from an
 entry at an empty type is a counterexample). But it holds of typing,
 subtyping and the like, so for them these steps are equalities too, and
-`names` takes them. `names_equiv` is `names` without them: it only
-splits, and closes empty, variable and identity goals.
+`names` takes them. `names_equiv` is `names` without them: it splits,
+peels empty bindings, and closes empty, variable and identity goals.
 
 So going under a binder, weakening, renaming and a singleton
 substitution are each `names`, leaving a hypothesis or a term's
@@ -403,12 +431,10 @@ judgement: STLC's LAM case is
 `refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; first [assumption|same_form]`,
 and `substitution1` is `apply (substitution He); names; exact He'`.
 
-Weakening into an entry the terms do not use is not invertible among
-renamings: its left inverse would send the new entry somewhere, merging
-it with another variable, so it is not injective. Only bijective
-renamings, such as `⟦ x \ y ⟧` from `Γ & x ~ B` to `Γ & y ~ B`, are
-equivalences by the kit alone; `names` reduces those to nothing (the
-entry is a variable, the rest the identity weakened).
+So the one step that loses information is forgetting a value. With
+contraction among renamings, weakening into an empty binding has an
+inverse, and so is an equivalence; weakening into an entry the terms do
+not use is the composite of forgetting its value and that equivalence.
 
 Usage environments (`env`, `Core/Usage.v`) carry a linear map as well
 as the adjustment, and splitting one over an entry would need the map's
@@ -568,8 +594,9 @@ What `All` does *not* cover:
 
 ## Renamings
 
-`Core/Renaming.v`. `renaming N M` is the type of injective renamings
-from `N` bound variables to `M`, built from
+`Core/Renaming.v`. `renaming N M` is the type of renamings from `N`
+bound variables to `M`, adjustments that send every variable to a
+variable, built from
 
 | operation | the adjustment |
 |---|---|
@@ -577,15 +604,16 @@ from `N` bound variables to `M`, built from
 | `rn_weaken x`, `rn_weaken_bound` | `⟦ \ x as _ ⟧`, `⟦ \ · as _ ⟧` |
 | `rn_open x`, `rn_close x` | `⟦ · \ x ⟧`, `⟦ x \ · ⟧` |
 | `rn_rename x y` | `⟦ x \ y ⟧` |
+| `rn_contract x w` | `⟦ x as w ⟧` |
 | `rn_lift r`, `rn_lift_free x r` | `⟦ · \| r ⟧`, `⟦ x \| r ⟧` |
 | `rn_compose r s` | `r ∘ s` |
 
-Contraction (`⟦ x as y ⟧`) is not one, and neither is a substitution.
-A renaming is an adjustment over the family with no terms, with a left
-inverse kept in `SProp`, so two renamings are equal when their
-adjustments are (`rn_ext`). Every variable goes to a variable,
-`rn_var r v` (`apply_var_to_adj`), and no two to the same one
-(`rn_var_inj`).
+A substitution is not one. Two variables may go to the same one:
+contraction (`rn_contract x w`) is a renaming, and `rn_contract x x⁰`
+is the inverse of weakening by `x`. A renaming is an adjustment over the
+family with no terms, so two renamings are equal when their adjustments
+are (`rn_ext`). Every variable goes to a variable, `rn_var r v`
+(`apply_var_to_adj`).
 
 - `to_adj r : adj T N M` is the renaming as an adjustment of any family
   (by `pmap`, as there are no payloads to map).
@@ -593,18 +621,17 @@ adjustments are (`rn_ext`). Every variable goes to a variable,
   instance, and `rename_on r t` is `subst_on (to_adj r) t`, by a
   `SubstOn` instance (types renamed in terms, say). A variable goes to
   `tv (rn_var r v)` (`rename_var`).
-- `crename r Γ`, for `r : renaming 0 0`, moves the keys of a context
-  along `r`: `has (crename r Γ) (rn_var r v) A <-> has Γ v A`
-  (`has_crename`), every entry of the renamed context comes from one
-  (`has_crename_inv`), and `r` relates the two (`crel_crename`, with the
-  renaming judgement).
+- `r ∷ Γ ⇒ Δ`, for `r : renaming 0 0`, says that `r` sends each entry
+  of `Γ` to an entry of `Δ` with the same value (`crel_renaming_iff`).
+  It is the relation `⇒[is_var]` over `vtm`, the library's syntax of
+  variables alone (one constructor, its laws by `lawful`), and it is
+  what a kit's `kit_ren` asks for; `names` reduces it as any relation
+  goal, with the library's kit.
 
 `names` reads renamings by their equations, from the outside in:
 `rename` and `rename_on` become substitutions by `to_adj r`, `to_adj`
 and the underlying adjustment of an operation become the adjustment in
-the table (`to_adj_*`, `rn_adj_*`), and a look-up
-`has (crename r Γ) (rn_var r v) A` becomes `has Γ v A`
-(`has_crename_eq`, `vat_crename`). An equation between renamings
+the table (`to_adj_*`, `rn_adj_*`). An equation between renamings
 becomes one between their adjustments. A renaming that is not built
 from the operations is an atom of the adjustment it stands for. This
 runs before everything else `names` does, in a hook that
@@ -1052,11 +1079,11 @@ were found wrong by the families and fixed:
    *Done* for unordered contexts and telescopes
    ([reducing relation goals](#the-relation)); usage environments keep
    their lemmas.
-7. A renaming type (injective renamings: identity, weakening, opening,
-   closing, `x \ y`, lift, composition), with its own support in
-   `names`, conversion to an adjustment, and application through `Subst`
-   and `SubstOn`. *Done* ([renamings](#renamings)), with contexts renamed
-   along one.
+7. A renaming type (identity, weakening, opening, closing, `x \ y`,
+   contraction, lift, composition), with its own support in `names`,
+   conversion to an adjustment, and application through `Subst` and
+   `SubstOn`. *Done* ([renamings](#renamings)), with `r ∷ Γ ⇒ Δ` for
+   one between contexts.
 8. The POPLmark challenge (System F<: with records and patterns) as a
    larger test of contexts and `names`. *Done*, parts 1A, 1B, 2A and 2B
    ([POPLmark](#poplmark)).
@@ -1076,10 +1103,9 @@ were found wrong by the families and fixed:
    later.
 6. Gaps in domains are allowed: a context is a finite map with `option`
    entries.
-7. Contraction is stated only through the relation (`⟦ x¹ := x⁰ ⟧ :
-   Γ & x ~ A & x ~ A ⇒[is_var] Γ & x ~ A`). There is no transport of a
-   context along an adjustment; contexts are renamed along a renaming
-   (`crename`).
+7. Contraction is a renaming (`rn_contract x w`), stated through the
+   relation (`rn_contract x x⁰ ∷ Γ & x ~ A & x ~ A ⇒ Γ & x ~ A`). There
+   is no transport of a context along an adjustment or a renaming.
 8. The context normaliser is separate from the adjustment one, which is
    much more complicated than contexts need; they share the decision of
    labels (`Core/LabelDec.v`).
