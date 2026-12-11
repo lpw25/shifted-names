@@ -1044,7 +1044,15 @@ were found wrong by the families and fixed:
   still: n monomials of one atom shifted along n different labels give
   n² conditions (each label's count-0 sum lacks the others), and
   monomials of one atom with different tails are each expanded to all
-  of them.
+  of them. The family US is the first case (an atom shifted along each
+  of n labels, summed in two orders): 0.31 + 0.22 s at n = 80, 1.1 +
+  1.0 s at 160, 4.7 + 4.3 s at 320. The count-0 conditions are not
+  needed when the others hold syntactically: the coefficients are
+  formal sums, so the count-0 sum of a label is the atom's total less
+  the sum of its monomials shifted along the label, and both cancel.
+  Checking the totals and the counts from 1 first, and the full
+  conditions only when one of those is not syntactic, would make US
+  n log n; it is not done yet.
 - RN was quadratic, 12.8 + 1.0 s at n = 60: each equation of a renaming
   was a rewrite of the whole goal. Now each closed application is
   normalised from the outside in, in one walk (`rn_norm`), and the

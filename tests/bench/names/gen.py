@@ -132,6 +132,13 @@ elif fam == 'UX':   # usage vectors: n entries in descending against ascending l
     for i in range(n, 0, -1): u1 = '(ucons %s %s r)' % (u1, x(i))
     for i in range(1, n+1): u2 = '(ucons %s %s r)' % (u2, x(i))
     print(hdrU + f'Context {{R : Type}} {{RS : PoSemiring R}} {{RL : PoSemiringLaws R}}.\nLemma L (u : use) (r : R) : {u1} = {u2}.\nProof.\nTime names.\nTime Qed.\nEnd S.\n')
+elif fam == 'US':   # usage vectors: one atom shifted along each of n labels, summed in two orders
+    def sh(i): return '(ucons u %s rzero)' % x(i)
+    u1 = sh(1)
+    for i in range(2, n+1): u1 = '(uadd %s %s)' % (u1, sh(i))
+    u2 = sh(n)
+    for i in range(n-1, 0, -1): u2 = '(uadd %s %s)' % (u2, sh(i))
+    print(hdrU + f'Context {{R : Type}} {{RS : PoSemiring R}} {{RL : PoSemiringLaws R}}.\nLemma L (u : use) : {u1} = {u2}.\nProof.\nTime names.\nTime Qed.\nEnd S.\n')
 elif fam == 'RN':   # a term renamed through n renamings x_i to x_(i+1)
     r = 'rn_id'
     for i in range(1, n+1): r = '(rn_compose %s (rn_rename %s %s))' % (r, x(i), x(i+1))
