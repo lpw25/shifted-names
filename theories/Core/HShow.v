@@ -148,14 +148,14 @@ Proof.
   pose proof (kcons lenv tenv (aenv ++ rs) _ (order_of_ok lenv l Hl)) as HM.
   destruct (kden lenv tenv (aenv ++ rs) (List.length tenv) (le_n _)) as [Ka _].
   destruct (proj1 (norm_spec_all (order_of l) Hirr Htr) e [] HNorm.st0 [] w T0 Inv_st0 (RWNil _) En) as [I1 [_ R1]].
-  destruct (HDisplaySound.display_s_aok (order_of l) K (List.length aenv) (List.length tenv) true T0
+  destruct (HDisplaySound.display_s_aok (order_of l) K HM (List.length aenv) (List.length tenv) true T0
               (HNorm.wid w) sh r _ I1 (RWord_RId _ _ _ R1) Oc E) as [Osh Or].
   assert (HS : forall s d, nth_error sh s = Some d -> forall x, @catom K (List.length aenv + s) x = @ca K d x).
   { intros s d Hd x; rewrite (Ka d) by (rewrite Forall_forall in Osh; apply Osh, (nth_error_In _ _ Hd)).
     cbn [K kmodel catom]; f_equal; unfold aden; rewrite app_nth2 by lia.
     replace (List.length aenv + s - List.length aenv) with s by lia.
     destruct (F2_nth _ _ _ s d Hs Hd) as [x0 [Hx0 ->]]; apply nth_error_nth, Hx0. }
-  pose proof (HDisplaySound.display_sound (order_of l) K (List.length aenv) (List.length tenv) T0 (HNorm.wid w) sh r
+  pose proof (HDisplaySound.display_sound (order_of l) K HM (List.length aenv) (List.length tenv) T0 (HNorm.wid w) sh r
                 (CNorm.norm (order_of l) e []) I1 (RWord_RId _ _ _ R1) Oc E HS ridentity) as D.
   rewrite (Ka r Or), rcompose_identity_l in D; rewrite D.
   rewrite (norm_meaning K _ HM), (Ka e Ae), rcompose_identity_l; reflexivity.
@@ -198,14 +198,14 @@ Proof.
   destruct (kden lenv tenv (aenv ++ rs) (List.length tenv) (le_n _)) as [Ka _].
   destruct (proj1 (normD_spec (order_of l) Hirr Htr defs (dfuel defs e)) e e' He [] HNorm.st0 (PositiveMap.empty _) []
               w T0 m0 Inv_st0 (RWNil _) (MInv_empty _ defs _) En) as [I1 [_ [_ R1]]].
-  destruct (HDisplaySound.display_s_aok (order_of l) K B n true T0
+  destruct (HDisplaySound.display_s_aok (order_of l) K HM B n true T0
               (HNorm.wid w) sh r _ I1 (RWord_RId _ _ _ R1) Oc E) as [Osh Or].
   assert (HS : forall s d, nth_error sh s = Some d -> forall x, @catom K (B + s) x = @ca K d x).
   { intros s d Hd0 x; rewrite (Ka d) by (rewrite Forall_forall in Osh; apply Osh, (nth_error_In _ _ Hd0)).
     cbn [K kmodel catom]; f_equal; unfold aden; rewrite app_nth2 by lia.
     replace (B + s - List.length aenv) with s by (unfold B; lia).
     destruct (F2_nth _ _ _ s d Hs Hd0) as [x0 [Hx0 ->]]; apply nth_error_nth, Hx0. }
-  pose proof (HDisplaySound.display_sound (order_of l) K B n T0 (HNorm.wid w) sh r
+  pose proof (HDisplaySound.display_sound (order_of l) K HM B n T0 (HNorm.wid w) sh r
                 (CNorm.norm (order_of l) e' []) I1 (RWord_RId _ _ _ R1) Oc E HS ridentity) as D.
   rewrite (Ka r Or), rcompose_identity_l in D; rewrite D.
   rewrite (norm_meaning K _ HM), (Ka e' Ae'), rcompose_identity_l; reflexivity.
@@ -304,9 +304,9 @@ Proof.
   destruct (kden lenv tenv (aenv ++ rs) (List.length tenv) (le_n _)) as [Ka _].
   destruct (RVal_term _ _ _ _ R2) as [cp [Ecp Rp]]; subst cv; rewrite Ecp in Kl, Ov.
   inversion Ov as [|? ? _ Op|]; subst.
-  destruct (HDisplaySound.display_s_aok F K (List.length aenv) (List.length tenv) true T1 p sh r cp I2 Rp Op Ed)
+  destruct (HDisplaySound.display_s_aok F K HM (List.length aenv) (List.length tenv) true T1 p sh r cp I2 Rp Op Ed)
     as [Osh Or].
-  pose proof (HDisplaySound.display_sound F K (List.length aenv) (List.length tenv) T1 p sh r cp I2 Rp Op Ed
+  pose proof (HDisplaySound.display_sound F K HM (List.length aenv) (List.length tenv) T1 p sh r cp I2 Rp Op Ed
                 (shares_model l _ sh Hl (le_n _) Hs Osh) ridentity) as D.
   rewrite (Ka r Or), rcompose_identity_l in D; unfold K in D.
   rewrite vden_term, <- D in Kl.
@@ -329,9 +329,9 @@ Proof.
     by (inversion R2; subst; eexists; split; [reflexivity|eassumption]).
   destruct Ecx as [cx [-> Hx]].
   inversion Ov as [| |? ? ? Ox]; subst.
-  destruct (HDisplaySound.display_s_aok F K (List.length aenv) (List.length tenv) true T1 x sh r cx I2 Hx Ox Ed)
+  destruct (HDisplaySound.display_s_aok F K HM (List.length aenv) (List.length tenv) true T1 x sh r cx I2 Hx Ox Ed)
     as [Osh Or].
-  pose proof (HDisplaySound.display_sound F K (List.length aenv) (List.length tenv) T1 x sh r cx I2 Hx Ox Ed
+  pose proof (HDisplaySound.display_sound F K HM (List.length aenv) (List.length tenv) T1 x sh r cx I2 Hx Ox Ed
                 (shares_model l _ sh Hl (le_n _) Hs Osh) ridentity) as D.
   rewrite (Ka r Or), rcompose_identity_l in D; unfold K in D.
   rewrite vden_look, kname, <- D in Kl.

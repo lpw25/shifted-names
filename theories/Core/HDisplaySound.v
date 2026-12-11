@@ -19,6 +19,7 @@ Section Sound.
 
 Variable F : order.
 Variable M : cmodel.
+Hypothesis HM : ccons F M.
 
 Local Notation U := (cU M).
 Local Notation wden := (@wden M).
@@ -455,6 +456,135 @@ Proof.
     repeat split; intros; cbn [aok tok]; rewrite ?andb_true_iff; repeat split; eauto.
 Qed.
 
+(** ** Lifts shown as such *)
+
+Lemma kd_known g h : HNorm.kd F g h = true -> known_distinct F g h.
+Proof.
+  unfold HNorm.kd; rewrite lcmp_eq; unfold lcmp_spec; destruct (lexp_eqb g h); [discriminate|].
+  destruct (lt_known F g h) eqn:L1; [left; exact L1|].
+  destruct (lt_known F h g) eqn:L2; [right; exact L2|discriminate].
+Qed.
+
+Lemma cname_pop_same h i (x : U) : cname h (S i) x = cname h i (cpop h x).
+Proof.
+  unfold cname; cbn [iter]; f_equal; symmetry.
+  induction i as [|i IH]; cbn [iter]; [reflexivity|rewrite IH; reflexivity].
+Qed.
+
+Lemma cname_pop_kd g h i (x : U) : known_distinct F g h -> cname g i (cpop h x) = cname g i x.
+Proof.
+  intros D; apply known_distinct_sym in D; unfold cname.
+  assert (E : iter i (cpop g) (cpop h x) = cpop h (iter i (cpop g) x)).
+  { induction i as [|i IH]; cbn [iter]; [reflexivity|rewrite IH].
+    symmetry; apply (proj1 (kd_pops F M HM h g D _)). }
+  rewrite E; apply (kd_pops F M HM h g D _).
+Qed.
+
+Lemma unwk_ca h :
+  (forall d d', HDisplay.unwk F h d = Some d' -> forall c : U, @ca M d c = @ca M d' (cpop h c))
+  /\ (forall t t', HDisplay.untv F h t = Some t' -> forall c : U, @ct M t c = @ct M t' (cpop h c)).
+Proof.
+  apply exp_mind; intros; cbn [HDisplay.unwk HDisplay.untv] in *; try discriminate.
+  - destruct (HDisplay.unwk F h a) as [x'|] eqn:E; [|discriminate].
+    specialize (H x' eq_refl); cbn [ca]; rewrite H.
+    destruct x'; injection H1 as <-; reflexivity.
+  - destruct (lexp_eqb h0 h) eqn:Eh.
+    + apply lexp_eqb_eq in Eh; subst; injection H0 as <-; reflexivity.
+    + destruct (HNorm.kd F h0 h) eqn:Kd; [|discriminate].
+      destruct (HDisplay.unwk F h a) as [x'|] eqn:E; [|discriminate]; injection H0 as <-.
+      cbn [ca]; rewrite (H x' eq_refl); f_equal.
+      symmetry; apply (proj1 (kd_pops F M HM h0 h (kd_known _ _ Kd) c)).
+  - destruct (HDisplay.untv F h t) as [t1|] eqn:Et; [|discriminate].
+    destruct (HDisplay.unwk F h a) as [a1|] eqn:Ea; [|discriminate]; injection H1 as <-.
+    cbn [ca]; rewrite (H t1 eq_refl), (H0 a1 eq_refl); reflexivity.
+  - destruct (lexp_eqb h0 h) eqn:Eh.
+    + apply lexp_eqb_eq in Eh; subst; destruct i as [|i]; [discriminate|]; injection H as <-.
+      cbn [ct]; apply cname_pop_same.
+    + destruct (HNorm.kd F h0 h) eqn:Kd; [|discriminate]; injection H as <-.
+      cbn [ct]; symmetry; apply cname_pop_kd, kd_known, Kd.
+  - destruct (HDisplay.unwk F h p) as [p'|] eqn:E; [|discriminate]; injection H0 as <-.
+    cbn [ct]; rewrite (H p' eq_refl); reflexivity.
+  - destruct (HDisplay.unwk F h a) as [a'|] eqn:E; [|discriminate]; injection H0 as <-.
+    cbn [ct]; rewrite (H a' eq_refl); reflexivity.
+Qed.
+
+Lemma unwk_small_some h d d' : HDisplay.unwk_small F h d = Some d' -> HDisplay.unwk F h d = Some d'.
+Proof. unfold HDisplay.unwk_small; destruct (HDisplay.asmall 64 d); [exact (fun E => E)|discriminate]. Qed.
+
+Lemma unwk_small_ca h d d' : HDisplay.unwk_small F h d = Some d' -> forall c : U, @ca M d c = @ca M d' (cpop h c).
+Proof. intros E; apply (proj1 (unwk_ca h) d d' (unwk_small_some h d d' E)). Qed.
+
+Lemma lifts_ca : forall n, (forall d (c : U), @ca M (HDisplay.lifts F n d) c = @ca M d c)
+                         /\ (forall t (c : U), @ct M (HDisplay.tlifts F n t) c = @ct M t c).
+Proof.
+  induction n as [|n [IHa IHt]]; [split; reflexivity|split].
+  - intros d c; destruct d as [| |x y|g b|g t b|g b]; cbn [HDisplay.lifts ca]; rewrite ?IHa; try reflexivity.
+    destruct t as [h [|j]|u p|h t|h j p]; cbn [ca ct]; rewrite ?IHa, ?IHt; try reflexivity.
+    destruct (HDisplay.unwk_small F h b) as [b'|] eqn:E; cbn [ca]; rewrite IHa; [|reflexivity].
+    rewrite <- (unwk_small_ca h b b' E c); reflexivity.
+  - intros t c; destruct t; cbn [HDisplay.tlifts ct]; rewrite ?IHa, ?IHt; reflexivity.
+Qed.
+
+Lemma post_ca d (c : U) : @ca M (HDisplay.post F d) c = @ca M d c.
+Proof. unfold HDisplay.post; rewrite (proj1 (lifts_ca _)); apply (proj1 (proj1 (lassoc_ca M) d c)). Qed.
+
+Lemma unwk_aok h :
+  (forall d d', HDisplay.unwk F h d = Some d' -> aok nt d = true -> aok nt d' = true)
+  /\ (forall t t', HDisplay.untv F h t = Some t' -> tok nt t = true -> tok nt t' = true).
+Proof.
+  apply exp_mind; intros; cbn [HDisplay.unwk HDisplay.untv aok tok] in *; try discriminate;
+    rewrite ?andb_true_iff in *.
+  - destruct (HDisplay.unwk F h a) as [x'|] eqn:E; [|discriminate].
+    destruct H2 as [A B]; specialize (H x' eq_refl A).
+    assert (K : aok nt x' && aok nt b = true) by (rewrite H, B; reflexivity).
+    destruct x'; injection H1 as <-; [exact B|exact K..].
+  - destruct (lexp_eqb h0 h); [injection H0 as <-; exact H1|].
+    destruct (HNorm.kd F h0 h); [|discriminate].
+    destruct (HDisplay.unwk F h a) as [x'|] eqn:E; [|discriminate]; injection H0 as <-; apply (H x' eq_refl H1).
+  - destruct (HDisplay.untv F h t) as [t1|] eqn:Et; [|discriminate].
+    destruct (HDisplay.unwk F h a) as [a1|] eqn:Ea; [|discriminate]; injection H1 as <-.
+    cbn [aok]; rewrite andb_true_iff; destruct H2; split; [apply (H t1 eq_refl)|apply (H0 a1 eq_refl)]; assumption.
+  - destruct (lexp_eqb h0 h); [destruct i; [discriminate|injection H as <-; reflexivity]|].
+    destruct (HNorm.kd F h0 h); [injection H as <-; reflexivity|discriminate].
+  - destruct (HDisplay.unwk F h p) as [p'|] eqn:E; [|discriminate]; injection H0 as <-.
+    cbn [tok]; rewrite andb_true_iff; destruct H1; split; [assumption|apply (H p' eq_refl); assumption].
+  - destruct (HDisplay.unwk F h a) as [a'|] eqn:E; [|discriminate]; injection H0 as <-.
+    cbn [tok]; apply (H a' eq_refl H1).
+Qed.
+
+Lemma aok_io g h x : aok nt (AInner g (TVarE h 0) (AOuter h x)) = aok nt x.
+Proof. reflexivity. Qed.
+
+Lemma aok_i0 g h x : aok nt (AInner g (TVarE h 0) x) = aok nt x.
+Proof. reflexivity. Qed.
+
+Lemma lifts_aok : forall n, (forall d, aok nt d = true -> aok nt (HDisplay.lifts F n d) = true)
+                         /\ (forall t, tok nt t = true -> tok nt (HDisplay.tlifts F n t) = true).
+Proof.
+  induction n as [|n [IHa IHt]]; [split; auto|split].
+  - intros d K; destruct d as [| |x y|g b|g t b|g b]; cbn [HDisplay.lifts aok] in *; rewrite ?andb_true_iff in *.
+    + reflexivity.
+    + reflexivity.
+    + destruct K; split; apply IHa; assumption.
+    + apply IHa, K.
+    + destruct K as [Kt Kb].
+      assert (D : aok nt (AInner g (HDisplay.tlifts F n t) (HDisplay.lifts F n b)) = true)
+        by (cbn [aok]; rewrite (IHt t Kt), (IHa b Kb); reflexivity).
+      destruct t as [h [|j]|u p|h t|h j p]; cbn beta iota; [|exact D..].
+      destruct (HDisplay.unwk_small F h b) as [b'|] eqn:E.
+      * rewrite aok_io; apply IHa, (proj1 (unwk_aok h) b b' (unwk_small_some h b b' E) Kb).
+      * rewrite aok_i0; apply IHa, Kb.
+    + apply IHa, K.
+  - intros t K; destruct t; cbn [HDisplay.tlifts tok] in *; rewrite ?andb_true_iff in *.
+    + reflexivity.
+    + destruct K; split; [assumption|apply IHa; assumption].
+    + apply IHt, K.
+    + apply IHa, K.
+Qed.
+
+Lemma post_aok d : aok nt d = true -> aok nt (HDisplay.post F d) = true.
+Proof. intros K; unfold HDisplay.post; apply (proj1 (lifts_aok _)), (proj1 (proj1 lassoc_aok d K)). Qed.
+
 (** ** The display means the word *)
 
 (** Reading references through the model's own atoms. *)
@@ -479,18 +609,18 @@ Proof.
     injection E as <- <-;
     destruct (proj1 (disp_spec T I shr cnt grp fu) i _ r D (DInv_start T) Hi Er) as [DI [_ [_ [Kr Sr]]]]
   end.
-  split; [|split; [apply (proj1 (proj1 lassoc_aok r Kr))|]].
+  split; [|split; [apply (post_aok r Kr)|]].
   { rewrite Forall_forall; intros d Hd; apply in_map_iff in Hd as [[j d0] [<- Hd]]; apply In_nth_error in Hd as [k Hk].
-    destruct (di_defs T D DI k j d0 Hk) as [_ [K _]]; apply (proj1 (proj1 lassoc_aok d0 K)). }
+    destruct (di_defs T D DI k j d0 Hk) as [_ [K _]]; apply (post_aok d0 K). }
   intros HS ci Hci c.
   set (ρ := fun k (x : U) => @catom M (base + k) x).
   assert (Ag : forall n, Agree T D ρ n).
   { intros n k; induction k as [k IHk] using (well_founded_induction lt_wf); intros j d Hk Lk cj Hj x.
     destruct (di_defs T D DI k j d Hk) as [_ [_ Sd]].
-    unfold ρ at 1; rewrite (HS k (HDisplay.lassoc d)) by (rewrite nth_error_map, Hk; reflexivity).
-    rewrite (proj1 (proj1 (lassoc_ca M) d x)), <- (proj1 (dden_real ρ (fun _ _ => eq_refl)) d x).
+    unfold ρ at 1; rewrite (HS k (HDisplay.post F d)) by (rewrite nth_error_map, Hk; reflexivity).
+    rewrite post_ca, <- (proj1 (dden_real ρ (fun _ _ => eq_refl)) d x).
     apply (Sd ρ); [|exact Hj]; intros k' j' d' Hk' Lk' cj' Hj' x'; apply (IHk k' Lk' j' d' Hk' ltac:(lia) cj' Hj' x'). }
-  rewrite (proj1 (proj1 (lassoc_ca M) r c)), <- (proj1 (dden_real ρ (fun _ _ => eq_refl)) r c).
+  rewrite post_ca, <- (proj1 (dden_real ρ (fun _ _ => eq_refl)) r c).
   apply (Sr ρ (Ag _) ci Hci c).
 Qed.
 

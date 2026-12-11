@@ -226,6 +226,123 @@ with tlassoc (t : texp) : texp :=
   | TLookE h i a => TLookE h i (lassoc a)
   end.
 
+(** ** Lifts and renamings shown as such
+
+    The word of a lift [⟦ h | a ⟧] is the entry [h ↦ h₀] in front of
+    [a] and a weakening of [h] at its end, which [dbody] shows as an
+    entry over a composition ending in [⟦ \ h ⟧].  The renderer shows a
+    lift (or the renaming [⟦ x | Γ \ h | Γ[a] ⟧]) when the entry's rest
+    is the weakening applied to the rest: [AOuter h a].  [unwk h d] is
+    [d] with its last weakening on [h] taken off, every value read
+    before it, when that is a matter of syntax: [d] means [unwk h d]
+    followed by [⟦ \ h ⟧].  It is tried only on small expressions, so
+    the pass stays linear. *)
+
+Section Lifts.
+
+Variable F : order.
+
+Fixpoint unwk (h : lexp) (d : aexp) : option aexp :=
+  match d with
+  | AOuter g b =>
+      if lexp_eqb g h then Some b
+      else if HNorm.kd F g h then option_map (AOuter g) (unwk h b) else None
+  | ACompose x y =>
+      match unwk h x with
+      | Some AId => Some y
+      | Some x' => Some (ACompose x' y)
+      | None => None
+      end
+  | AInner g t b =>
+      match untv h t with
+      | Some t' => option_map (AInner g t') (unwk h b)
+      | None => None
+      end
+  | _ => None
+  end
+with untv (h : lexp) (t : texp) : option texp :=
+  match t with
+  | TVarE g j =>
+      if lexp_eqb g h then match j with 0 => None | S j' => Some (TVarE g j') end
+      else if HNorm.kd F g h then Some (TVarE g j) else None
+  | TBindE u p => option_map (TBindE u) (unwk h p)
+  | TLookE g j p => option_map (TLookE g j) (unwk h p)
+  | TShiftE _ _ => None
+  end.
+
+(** At most [n] nodes, looking at most that far. *)
+Fixpoint asmall (n : nat) (d : aexp) : bool :=
+  match n with
+  | 0 => false
+  | S n =>
+      match d with
+      | AId | AAtom _ => true
+      | ACompose a b => asmall n a && asmall n b
+      | AOuter _ a | ALift _ a => asmall n a
+      | AInner _ t a => tsmall n t && asmall n a
+      end
+  end
+with tsmall (n : nat) (t : texp) : bool :=
+  match n with
+  | 0 => false
+  | S n =>
+      match t with
+      | TVarE _ _ => true
+      | TBindE _ p | TLookE _ _ p => asmall n p
+      | TShiftE _ t => tsmall n t
+      end
+  end.
+
+Definition unwk_small (h : lexp) (d : aexp) : option aexp := if asmall 64 d then unwk h d else None.
+
+Fixpoint lifts (fuel : nat) (d : aexp) : aexp :=
+  match fuel with
+  | 0 => d
+  | S f =>
+      match d with
+      | AInner g (TVarE h 0) b =>
+          match unwk_small h b with
+          | Some b' => AInner g (TVarE h 0) (AOuter h (lifts f b'))
+          | None => AInner g (TVarE h 0) (lifts f b)
+          end
+      | AInner g t b => AInner g (tlifts f t) (lifts f b)
+      | ACompose x y => ACompose (lifts f x) (lifts f y)
+      | AOuter g b => AOuter g (lifts f b)
+      | ALift g b => ALift g (lifts f b)
+      | AId | AAtom _ => d
+      end
+  end
+with tlifts (fuel : nat) (t : texp) : texp :=
+  match fuel with
+  | 0 => t
+  | S f =>
+      match t with
+      | TBindE u p => TBindE u (lifts f p)
+      | TLookE g j p => TLookE g j (lifts f p)
+      | TShiftE g t' => TShiftE g (tlifts f t')
+      | TVarE _ _ => t
+      end
+  end.
+
+Fixpoint asize (d : aexp) : nat :=
+  match d with
+  | AId | AAtom _ => 1
+  | ACompose a b => S (asize a + asize b)
+  | AOuter _ a | ALift _ a => S (asize a)
+  | AInner _ t a => S (tsize t + asize a)
+  end
+with tsize (t : texp) : nat :=
+  match t with
+  | TVarE _ _ => 1
+  | TBindE _ p | TLookE _ _ p => S (asize p)
+  | TShiftE _ t => S (tsize t)
+  end.
+
+(** Renested, then lifts shown as such. *)
+Definition post (d : aexp) : aexp := let d' := lassoc d in lifts (asize d') d'.
+
+End Lifts.
+
 (** Showing the word from the cell [i]: shared definitions, numbered
     from [base], and the expression; with [shr] false, nothing is
     shared. *)
@@ -235,7 +352,7 @@ Definition display_s (F : order) (base : nat) (shr : bool) (T : st) (i : positiv
   let grp := groups T cnt0 (Pos.to_nat (next T)) 2 (PositiveMap.empty _) in
   let cnt := count T grp fuel [i] (PositiveMap.empty _) in
   match dref T base shr cnt grp fuel i dstart with
-  | Some (r, D) => Some (map (fun d => lassoc (snd d)) (rev (ddefs D)), lassoc r)
+  | Some (r, D) => Some (map (fun d => post F (snd d)) (rev (ddefs D)), post F r)
   | None => None
   end.
 

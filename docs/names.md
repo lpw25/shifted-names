@@ -36,6 +36,16 @@ has two ways to show entries:
 A cell that is referred to more than once is shown once, as a shared
 definition.
 
+**Lifts and renamings.** The word of a lift `⟦ h | a ⟧` is the entry
+`h ↦ h₀`, then `a`, then a weakening of `h` at the end. Cell by cell,
+that would show as `⟦ h as h | a ⨾ ⟦ \ h as _ ⟧ ⟧`. A last pass
+(`HDisplay.post`) takes the final weakening off the rest when that is a
+matter of syntax (`unwk`, on expressions of at most 64 nodes, so the
+pass stays linear). The renderer then shows `⟦ h | a ⟧`, `⟦ ·; · | a ⟧`
+for two lifts, and `⟦ x | Γ \ y | Γ[a] ⟧` for a renaming.
+`HDisplaySound` proves the pass sound in every comprehension model
+consistent with the facts.
+
 ## The steps
 
 `names` makes one pass over the goal. Each step runs once, over the whole
