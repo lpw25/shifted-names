@@ -514,12 +514,68 @@ Proof. unfold HDisplay.unwk_small; destruct (HDisplay.asmall 64 d); [exact (fun 
 Lemma unwk_small_ca h d d' : HDisplay.unwk_small F h d = Some d' -> forall c : U, @ca M d c = @ca M d' (cpop h c).
 Proof. intros E; apply (proj1 (unwk_ca h) d d' (unwk_small_some h d d' E)). Qed.
 
+Lemma wks_push : forall W hs, HDisplay.wks W = Some hs -> forall g, forallb (HNorm.kd F g) hs = true ->
+  forall (y : U) t, @ca M W (cpush g y t) = cpush g (@ca M W y) t.
+Proof.
+  induction W as [| |a IHa b IHb|h b IHb|h t0 b _|h b _]; intros hs E g K y t; cbn [HDisplay.wks ca] in *; try discriminate.
+  - reflexivity.
+  - destruct (HDisplay.wks a) as [l1|] eqn:E1; [|discriminate].
+    destruct (HDisplay.wks b) as [l2|] eqn:E2; [|discriminate]; injection E as <-.
+    rewrite forallb_app, andb_true_iff in K; destruct K as [K1 K2].
+    rewrite (IHa l1 eq_refl g K1), (IHb l2 eq_refl g K2); reflexivity.
+  - destruct (HDisplay.wks b) as [l|] eqn:E1; [|discriminate]; injection E as <-.
+    cbn [forallb] in K; rewrite andb_true_iff in K; destruct K as [K1 K2].
+    rewrite (kd_pop_push F M HM h g (known_distinct_sym F _ _ (kd_known _ _ K1))).
+    apply (IHb l eq_refl g K2).
+Qed.
+
+Lemma pushrun_ca hs W : HDisplay.wks W = Some hs ->
+  forall a (c : U), @ca M (HDisplay.pushrun F hs W a) c = @ca M (ACompose a W) c.
+Proof.
+  intros E a; induction a as [| | | |g t a' IH|]; intros c; cbn [HDisplay.pushrun]; try reflexivity.
+  destruct (forallb (HNorm.kd F g) hs) eqn:K; [|reflexivity].
+  cbn [ca]; rewrite IH; cbn [ca]; symmetry; apply (wks_push W hs E g K).
+Qed.
+
+Lemma pushin_ca x y (c : U) : @ca M (HDisplay.pushin F x y) c = @ca M (ACompose x y) c.
+Proof.
+  unfold HDisplay.pushin; destruct (HDisplay.wks y) as [hs|] eqn:E; [apply (pushrun_ca hs y E)|reflexivity].
+Qed.
+
+Lemma wks_aok : forall W hs, HDisplay.wks W = Some hs -> aok nt W = true.
+Proof.
+  induction W as [| |a IHa b IHb|h b IHb|h t0 b _|h b _]; intros hs E; cbn [HDisplay.wks aok] in *; try discriminate.
+  - reflexivity.
+  - destruct (HDisplay.wks a) as [l1|] eqn:E1; [|discriminate].
+    destruct (HDisplay.wks b) as [l2|] eqn:E2; [|discriminate].
+    rewrite (IHa l1 eq_refl), (IHb l2 eq_refl); reflexivity.
+  - destruct (HDisplay.wks b) as [l|] eqn:E1; [|discriminate]; apply (IHb l eq_refl).
+Qed.
+
+Lemma pushin_aok x y : aok nt (ACompose x y) = true -> aok nt (HDisplay.pushin F x y) = true.
+Proof.
+  unfold HDisplay.pushin; destruct (HDisplay.wks y) as [hs|] eqn:E; [|exact (fun K => K)].
+  intros K; cbn [aok] in K; rewrite andb_true_iff in K; destruct K as [Kx Ky].
+  induction x as [| | | |g t a' IH|]; cbn [HDisplay.pushrun aok] in *; rewrite ?Kx, ?Ky; try reflexivity.
+  rewrite andb_true_iff in Kx; destruct Kx as [Kt Ka].
+  destruct (forallb (HNorm.kd F g) hs); cbn [aok]; rewrite Kt, ?Ka, ?Ky; [apply IH, Ka|reflexivity].
+Qed.
+
+Lemma tlook_ct t (c : U) : @ct M (HDisplay.tlook t) c = @ct M t c.
+Proof. destruct t as [| | |h j [| | | | |]]; reflexivity. Qed.
+
+Lemma tlook_tok t : tok nt t = true -> tok nt (HDisplay.tlook t) = true.
+Proof. destruct t as [| | |h j [| | | | |]]; cbn; auto. Qed.
+
 Lemma lifts_ca : forall n, (forall d (c : U), @ca M (HDisplay.lifts F n d) c = @ca M d c)
                          /\ (forall t (c : U), @ct M (HDisplay.tlifts F n t) c = @ct M t c).
 Proof.
   induction n as [|n [IHa IHt]]; [split; reflexivity|split].
   - intros d c; destruct d as [| |x y|g b|g t b|g b]; cbn [HDisplay.lifts ca]; rewrite ?IHa; try reflexivity.
-    destruct t as [h [|j]|u p|h t|h j p]; cbn [ca ct]; rewrite ?IHa, ?IHt; try reflexivity.
+    { pose proof (pushin_ca x y c) as P; cbn [ca] in P.
+      destruct (HDisplay.pushin F x y); cbn [ca] in *; rewrite ?IHa; exact P. }
+    rewrite <- (tlook_ct t c); destruct (HDisplay.tlook t) as [h [|j]|u p|h t'|h j p];
+      cbn [ca ct]; rewrite ?IHa, ?IHt; try reflexivity.
     destruct (HDisplay.unwk_small F h b) as [b'|] eqn:E; cbn [ca]; rewrite IHa; [|reflexivity].
     rewrite <- (unwk_small_ca h b b' E c); reflexivity.
   - intros t c; destruct t; cbn [HDisplay.tlifts ct]; rewrite ?IHa, ?IHt; reflexivity.
@@ -565,12 +621,13 @@ Proof.
   - intros d K; destruct d as [| |x y|g b|g t b|g b]; cbn [HDisplay.lifts aok] in *; rewrite ?andb_true_iff in *.
     + reflexivity.
     + reflexivity.
-    + destruct K; split; apply IHa; assumption.
+    + assert (P : aok nt (ACompose x y) = true) by (cbn [aok]; rewrite andb_true_iff; exact K).
+      pose proof (pushin_aok x y P) as Q.
+      destruct (HDisplay.pushin F x y) as [| |x' y'| | |]; cbn beta iota; try (apply IHa; exact Q).
+      cbn [aok] in Q |- *; rewrite andb_true_iff in Q |- *; destruct Q; split; apply IHa; assumption.
     + apply IHa, K.
-    + destruct K as [Kt Kb].
-      assert (D : aok nt (AInner g (HDisplay.tlifts F n t) (HDisplay.lifts F n b)) = true)
-        by (cbn [aok]; rewrite (IHt t Kt), (IHa b Kb); reflexivity).
-      destruct t as [h [|j]|u p|h t|h j p]; cbn beta iota; [|exact D..].
+    + destruct K as [Kt Kb]; apply tlook_tok in Kt; destruct (HDisplay.tlook t) as [h [|j]|u p|h t'|h j p] eqn:Et;
+        cbn beta iota; try (cbn [aok]; rewrite (IHt _ Kt), (IHa b Kb); reflexivity).
       destruct (HDisplay.unwk_small F h b) as [b'|] eqn:E.
       * rewrite aok_io; apply IHa, (proj1 (unwk_aok h) b b' (unwk_small_some h b b' E) Kb).
       * rewrite aok_i0; apply IHa, Kb.

@@ -893,7 +893,8 @@ The necessity direction instantiates the atoms: all at `0` for the
 entries, `a` at `δ (y, j)` with `j` large for the per-label sums, `a` at
 `δ` of a label fresh for the goal for the totals. `names` closes the goal
 only when every condition is trivial (both sides of the same
-polynomial), and never leaves the conditions as goals: under hypotheses
+polynomial) or, its scalars all closed, holds by the semiring's
+decision procedures, and never leaves the conditions as goals: under hypotheses
 about the atoms (`u ≤ w ⊢ utail x u ≤ utail x w`) the goal can hold
 where the conditions do not.
 
@@ -901,7 +902,19 @@ where the conditions do not.
 existentials. The 2022 paper's elaborator becomes, later and optional,
 a tactic that picks `u₁, u₂` from per-semiring inverse tables (all
 `p + q` above `r`, and so on) with backtracking; for `{0, 1, ω}` only
-variables used `1` split two ways. Until then users give the splits.
+variables used `1` split two ways.
+
+`Examples/Graded.v` does it without search: each rule is restated with
+its conclusion at the greatest usage the premises allow (`gPAIR` at
+`u₁ + u₂`, `gLAM x` at `utail x w` with `r ≤ uhead x w`, `gWITH` at `u₁`
+with `u₁ ≤ u₂`, and so on), so the derivation is built syntax-directed,
+with the usages left as evars filled by the subterms, and one
+`subusage` at the root leaves a single vector inequation, which `names`
+decides. A binder needs one name only (`open_any`: the others are
+renamings of it). Over `{0, 1, ω}` the tactic `gtype` types the usual
+examples (swap, duplication through `!ω`, `twice`, `&` sharing, sums, an
+open term) with no splits given; on `λx.(x, x)` it stops at
+`1 ≤ 1 + 1`, the reason the term is not linear.
 
 ### What is done
 
@@ -937,6 +950,27 @@ subusaging, the variable rule and weakening); then instantiation
 (`u + r · p`) and the β-rule. Over the one-element semiring it is STLC:
 `linear_iff_stlc` relates its typing to `Examples/STLC.v`'s through the
 types' erasure.
+
+`Examples/Graded.v` is the larger calculus of Wood and Atkey: `⊗` and
+`1` (split), `&` (shared), `⊕`, `!r` (scaled) and `LFn r`, over any `R`;
+the tensor eliminator binds two variables, opened with one name as
+`Γ & x ~ A & x ~ B`. The traversal is the same `traverse` as in
+`Linear.v`, then subusaging, renaming, weakening, substitution,
+instantiation of one or two variables, and subject reduction for every
+β-rule and evaluation context. Every usage goal there (the two-binder
+`lunder`, the instantiations, the β-rules) is one `names`. What it found:
+
+- **Display**: an opening `⟦ · \ x ⟧` showed as a weakening followed by
+  its entries; now as written (`names.md`, *Lifts and renamings*).
+- **Closed scalars**: `names` treated `L1` and `Lw` as atoms, leaving
+  `rle L1 (radd rone rzero)` and vector conditions over them open. With
+  the semiring's `rle_dec`/`req_dec` it now decides conditions with
+  closed scalars by computing (`sc_decide`, `shown_decide`), and closes
+  the vector goal when they all hold. A false goal is left as it is.
+- **Splits**: the greatest-usage rules above.
+- **Look-ups whose type is an evar** (`Γ ∋ x ~ ?A`) are not solved by
+  `names`, which does no unification; the example finds them with
+  `has_same`/`has_other` (`has_find`).
 
 **Dependent types.** Out of scope for the first version. Quantitative
 type theory (Atkey 2018) checks types at usage `0`, which in this design

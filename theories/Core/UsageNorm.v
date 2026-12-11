@@ -2911,6 +2911,18 @@ Proof.
   - destruct H as [H1 H2]; rewrite !sden_pshow in H1; constructor; [exact H1|apply IH, H2].
 Qed.
 
+(** Conditions on closed scalars, decided by computation. *)
+Definition shown_decb (dec : R -> R -> bool) (cs : list (sexp * sexp)) : bool :=
+  forallb (fun c => dec (sden (fst c)) (sden (snd c))) cs.
+
+Lemma shown_decide (rr : R -> R -> Prop) (dec : forall a b, {rr a b} + {~ rr a b}) cs :
+  shown_decb (fun a b => if dec a b then true else false) cs = true -> shown rr cs.
+Proof.
+  induction cs as [|[s t] cs IH]; cbn [shown_decb forallb fst snd]; [intros; exact I|].
+  destruct (dec (sden s) (sden t)) as [H|]; [|discriminate]; cbn [andb]; intros Hc.
+  destruct cs as [|c cs']; [exact H|split; [exact H|apply IH, Hc]].
+Qed.
+
 Lemma vcanon_spec l e1 e2 C1 C2 : lfacts_ok le l -> vcanon (order_of l) e1 e2 = Some (C1, C2) ->
   decided (order_of l) (nlabels C1 ++ nlabels C2) = true /\
   exists ρ, vden e1 = cden ρ C1 /\ vden e2 = cden ρ C2.
@@ -3015,6 +3027,13 @@ Proof. exact (fun H => H). Qed.
 
 Lemma lrel_lwk y u w : ule w (ucons u y rzero) -> lrel (lwk y) u w.
 Proof. exact (fun H => H). Qed.
+
+(** Closed scalars, decided by computation. *)
+Lemma rle_decide (a b : R) : (if rle_dec a b then True else False) -> rle a b.
+Proof. destruct (rle_dec a b); [intros _; assumption|intros []]. Qed.
+
+Lemma req_decide (a b : R) : (if req_dec a b then True else False) -> a = b.
+Proof. destruct (req_dec a b); [intros _; assumption|intros []]. Qed.
 
 End Lin.
 
@@ -3249,7 +3268,42 @@ Ltac2 vec_rel (h : uh) (eqn : bool) (r : constr) (rs : constr) (x : constr) (y :
     let nl := constr:(@nil (poly * poly)) in
     if eqn then close_nc None (fun _ => '(@ueq_reduce $r $rs $rl $le $ve $xe $se $l $e1 $e2 $nl $hl $pf I))
     else close_nc None (fun _ => '(@ule_reduce $r $rs $rl $le $ve $xe $se $l $e1 $e2 $nl $hl $pf I))
-  else in_place h.
+  else
+    (* conditions on closed scalars: decided by the semiring *)
+    lazy_match! res with
+    | Some ?cs =>
+        let rl := laws r rs in
+        let (le, ve, xe, se) := (e.(e_le), e.(e_ve), e.(e_xe), e.(e_se)) in
+        let sc := '(show_conds $cs) in
+        let dec := if eqn then '(fun a b : $r => if @req_dec $r $rs a b then true else false)
+                   else '(fun a b : $r => if @rle_dec $r $rs a b then true else false) in
+        let b := '(@shown_decb $r $rs $le $ve $xe $se $dec $sc) in
+        if Constr.equal (Std.eval_vm None b) constr:(true) then
+          let pf := Names.vm_eq cty c res in
+          let hb := Names.vm_eq constr:(bool) b constr:(true) in
+          if eqn then
+            close_nc None (fun _ => '(@ueq_reduce $r $rs $rl $le $ve $xe $se $l $e1 $e2 $cs $hl $pf
+                                        (@shown_decide $r $rs $le $ve $xe $se eq (@req_dec $r $rs) $sc $hb)))
+          else
+            close_nc None (fun _ => '(@ule_reduce $r $rs $rl $le $ve $xe $se $l $e1 $e2 $cs $hl $pf
+                                        (@shown_decide $r $rs $le $ve $xe $se (@rle $r $rs) (@rle_dec $r $rs) $sc $hb)))
+        else in_place h
+    | _ => in_place h
+    end.
+
+(** A scalar goal left with both sides closed: decided by the
+    semiring's [rle_dec] or [req_dec], when that computes to [left]. *)
+Ltac2 sc_decide (eqn : bool) (r : constr) (rs : constr) : unit :=
+  let g := Control.goal () in
+  let (_, a) := Names.split_app g in
+  let n := Array.length a in
+  let (x, y) := (Array.get a (Int.sub n 2), Array.get a (Int.sub n 1)) in
+  let c := if eqn then '(if @req_dec $r $rs $x $y then true else false)
+           else '(if @rle_dec $r $rs $x $y then true else false) in
+  if Constr.equal (Std.eval_vm None c) constr:(true) then
+    (if eqn then Std.exact_no_check '(@req_decide $r $rs $x $y I)
+     else Std.exact_no_check '(@rle_decide $r $rs $x $y I))
+  else ().
 
 (** [rle s t] or [s = t] at scalars. *)
 Ltac2 sc_rel (h : uh) (eqn : bool) (r : constr) (rs : constr) (x : constr) (y : constr) : unit :=
@@ -3271,14 +3325,15 @@ Ltac2 sc_rel (h : uh) (eqn : bool) (r : constr) (rs : constr) (x : constr) (y : 
       if Constr.equal p q then
         (if eqn then close_nc None (fun _ => '(@req_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf eq_refl))
          else close_nc None (fun _ => '(@rle_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf (@rle_refl $r $rs $rl _))))
-      else if Bool.and (Constr.equal x x') (Constr.equal y y') then ()
+      else if Bool.and (Constr.equal x x') (Constr.equal y y') then sc_decide eqn r rs
       else
         let rel := if eqn then Names.app constr:(@eq) [r] else Names.app (h.(h_rle)) [r; rs] in
         let g := Names.app rel [x'; y'] in
         let rd := if eqn then '(@req_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf)
                   else '(@rle_reduce $r $rs $rl $le $ve $xe $se $l $s1 $s2 $p $q $hl $pf) in
-        close_nc (Some g) (fun ev => Names.app rd [ev])
-  | None => ()
+        close_nc (Some g) (fun ev => Names.app rd [ev]);
+        Control.enter (fun () => sc_decide eqn r rs)
+  | None => sc_decide eqn r rs
   end.
 
 Ltac2 rec use_goal (h : uh) : unit :=

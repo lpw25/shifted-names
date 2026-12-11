@@ -42,7 +42,14 @@ that would show as `⟦ h as h | a ⨾ ⟦ \ h as _ ⟧ ⟧`. A last pass
 (`HDisplay.post`) takes the final weakening off the rest when that is a
 matter of syntax (`unwk`, on expressions of at most 64 nodes, so the
 pass stays linear). The renderer then shows `⟦ h | a ⟧`, `⟦ ·; · | a ⟧`
-for two lifts, and `⟦ x | Γ \ y | Γ[a] ⟧` for a renaming.
+for two lifts, and `⟦ x | Γ \ y | Γ[a] ⟧` for a renaming. Two more
+rewrites in the same pass (`pushin`, `tlook`) make openings, closings
+and renamings show as written rather than as a weakening followed by
+their entries: a run of entries at labels known distinct from a
+weakening's is moved inside it (`kd_pop_push`), and a look-up through the
+identity is a variable. So `⟦ · \ x ⟧ ⨾ ⟦ x | a ⟧` shows as
+`⟦ · | G \ x | G[a] ⟧`, not `⟦ \ x as _ ⟧ ⨾ ⟦ · as x | … ⟧`
+(`Tests/NamesTests.v`, `shown_open` and after).
 `HDisplaySound` proves the pass sound in every comprehension model
 consistent with the facts.
 

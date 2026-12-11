@@ -56,3 +56,19 @@ Proof.
 Abort.
 
 End T.
+
+(** Closed scalars are decided by computing: [Lw ≤ 1 + 0] over [lin3]
+    (where [Lw] is the top), and a vector condition that holds only
+    because of the scalars. *)
+Goal rle (R := lin3) Lw (radd rone rzero).
+Proof. names. Qed.
+
+Goal forall (u : use (R := lin3)) x, ule (ucons u x Lw) (ucons u x L1).
+Proof. intros. names. Qed.
+
+(** A false one is left as it is. *)
+Goal forall (u : use (R := lin3)) x, ule (ucons u x L1) (ucons u x L0).
+Proof.
+  intros. names.
+  lazymatch goal with |- ule (ucons u x L1) (ucons u x L0) => idtac end.
+Abort.

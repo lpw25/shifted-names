@@ -75,6 +75,8 @@ condition.
   untyped normalisation by evaluation, sound and giving normal forms, with its
   environment interpreter proved against substitution; `Linear.v`: a
   linear λ-calculus over any semiring of usages, STLC over the trivial one;
+  `Graded.v`: the graded calculus with `⊗`, `&`, `⊕`, `!r` and `1`, subject
+  reduction, and concrete derivations typed with every split found;
   `Regions.v`: System F with regions
   (three sorts); `CBPV.v`: call-by-push-value (mutually inductive
   families).

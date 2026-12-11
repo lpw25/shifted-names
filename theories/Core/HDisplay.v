@@ -295,18 +295,59 @@ with tsmall (n : nat) (t : texp) : bool :=
 
 Definition unwk_small (h : lexp) (d : aexp) : option aexp := if asmall 64 d then unwk h d else None.
 
+(** A composite of weakenings only, and their labels. *)
+Fixpoint wks (d : aexp) : option (list lexp) :=
+  match d with
+  | AId => Some []
+  | AOuter h b => option_map (cons h) (wks b)
+  | ACompose a b =>
+      match wks a, wks b with
+      | Some l1, Some l2 => Some (l1 ++ l2)
+      | _, _ => None
+      end
+  | _ => None
+  end.
+
+(** A run of entries [a] before weakenings [W] by the labels [hs]: the
+    entries whose label is known distinct from all of [hs] are put over
+    [W], as cells, so that an opening [⟦ \ x as _ ⟧ ⨾ ⟦ · as x ⟧] is shown
+    as the cell [⟦ · \ x ⟧]. *)
+Fixpoint pushrun (hs : list lexp) (W : aexp) (a : aexp) : aexp :=
+  match a with
+  | AInner g t a' => if forallb (HNorm.kd F g) hs then AInner g t (pushrun hs W a') else ACompose a W
+  | AId => W
+  | _ => ACompose a W
+  end.
+
+Definition pushin (x y : aexp) : aexp :=
+  match wks y with Some hs => pushrun hs y x | None => ACompose x y end.
+
+(** A variable looked up through the identity is the variable. *)
+Definition tlook (t : texp) : texp :=
+  match t with
+  | TLookE h j AId => TVarE h j
+  | _ => t
+  end.
+
 Fixpoint lifts (fuel : nat) (d : aexp) : aexp :=
   match fuel with
   | 0 => d
   | S f =>
       match d with
-      | AInner g (TVarE h 0) b =>
-          match unwk_small h b with
-          | Some b' => AInner g (TVarE h 0) (AOuter h (lifts f b'))
-          | None => AInner g (TVarE h 0) (lifts f b)
+      | ACompose x y =>
+          match pushin x y with
+          | ACompose x' y' => ACompose (lifts f x') (lifts f y')
+          | d' => lifts f d'
           end
-      | AInner g t b => AInner g (tlifts f t) (lifts f b)
-      | ACompose x y => ACompose (lifts f x) (lifts f y)
+      | AInner g t b =>
+          match tlook t with
+          | TVarE h 0 =>
+              match unwk_small h b with
+              | Some b' => AInner g (TVarE h 0) (AOuter h (lifts f b'))
+              | None => AInner g (TVarE h 0) (lifts f b)
+              end
+          | t' => AInner g (tlifts f t') (lifts f b)
+          end
       | AOuter g b => AOuter g (lifts f b)
       | ALift g b => ALift g (lifts f b)
       | AId | AAtom _ => d

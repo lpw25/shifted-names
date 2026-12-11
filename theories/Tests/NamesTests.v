@@ -241,3 +241,21 @@ End Commute.
 Example grouped {N M K} x (a : adj N0 M K) (b : adj N0 N M) :
   ⟦ · | b ⟧ ⨾ ⟦ · \ x ⟧ ⨾ ⟦ x | a ⟧ = ⟦ · | b ⨾ a ⟧ ⨾ ⟦ · \ x ⟧.
 Proof. names; same_form. Qed.
+
+(** Openings, closings and renamings are shown as written, one binder
+    or two, not as a weakening then the entries. *)
+Example shown_open {N M} x (a : adj N0 N M) : ⟦ · \ x ⟧ ⨾ ⟦ x | a ⟧ = ⟦ · | a ⟧ ⨾ ⟦ · \ x ⟧.
+Proof.
+  names; lazymatch goal with |- ?l = _ =>
+    assert (l = ⟦ · | G \ x | G[a] ⟧) by same_form; reflexivity end.
+Qed.
+
+Example shown_open_two {N M} x y (a : adj N0 N M) :
+  ⟦ ·; · \ x; y ⟧ ⨾ ⟦ x; y | a ⟧ = ⟦ ·; · | a ⟧ ⨾ ⟦ ·; · \ x; y ⟧.
+Proof. names; same_form. Qed.
+
+Example shown_close {N M} x (a : adj N0 N M) : ⟦ x | a ⟧ ⨾ ⟦ x \ · ⟧ = ⟦ x \ · ⟧ ⨾ ⟦ · | a ⟧.
+Proof.
+  names; lazymatch goal with |- ?l = _ =>
+    assert (l = ⟦ x | G \ · | G[a] ⟧) by same_form; reflexivity end.
+Qed.
