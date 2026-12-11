@@ -375,13 +375,13 @@ antichain of about `n` labels are still cubic (`hcost.py`: `advL`,
   lookup that keeps a step walks to the end of the word to build its
   payload.
 
+The display is proved, not checked: `HShow.hshowD_sound` (through
+`HDisplaySound.display_sound`) shows that the expression `names` shows
+means the normal form, and `MatShow.show_rel` and `MatShow.mat_rel`
+relate it to what is materialised. No rewrite compares normal forms
+at run time (`HConcrete.hn_eq_t_sound` is no longer used by `names`).
+
 ## Still open
 
-- **The display is checked, not proved.** `names` shows `HNorm`'s normal
-  form as context forms (`hdisplay`) and checks each rewrite by comparing
-  `HNorm` normal forms (`HConcrete.hn_eq_t_sound`); proving the display
-  itself sound would remove the check. Applying an adjustment to a
-  variable (`hlook_var_sound`, `hbind_sound`) and materialising payloads
-  (`MatShow.mat_rel`) are proved directly.
 - **Cost:** lookups that keep a step could be made cheaper, for example
   by memoising their payloads per label and cell.
