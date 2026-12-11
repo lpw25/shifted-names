@@ -30,7 +30,7 @@
 From Stdlib Require Import PArith NArith Arith Lia List StrictProp.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax Names GPMap Trie Counts Based Skew ATrie Repr Point Deep Normalise HShow Braun HShowB Laws
   Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak SingleCommute SingleNamesLaws SingleEmpty.
-From ShiftedNames.Core Require Context CtxNorm.
+From ShiftedNames.Core Require Context CtxNorm Chain.
 From Ltac2 Require Import Ltac2 RedFlags.
 Set Default Proof Mode "Classic".
 Import ListNotations.
@@ -2908,6 +2908,76 @@ Ltac2 Type level := [ Lift (constr array, constr, constr, constr, constr, constr
     contexts); the kernel checks it.  Each step names the contexts and
     the adjustment below it, which hold the levels below, so those are
     shared by [let]s, one level each, and the term is linear. *)
+(** ** A chain of steps as data ([Chain.chain_sound])
+
+    The forms each step builds are read off its lemma's statement:
+    [prods k c] strips [k] products, giving their types (innermost
+    first) and the body; [abs_rels nb body keep tys] abstracts the body
+    under [nb] binders over the ones [keep] maps to new indices, checking
+    that no other one occurs, under lambdas of types [tys] (outermost
+    first). *)
+Ltac2 rec prods (k : int) (c : constr) (acc : constr list) : (constr list * constr) option :=
+  if Int.equal k 0 then Some (acc, c) else
+  match Constr.Unsafe.kind c with
+  | Constr.Unsafe.Prod b body => prods (Int.sub k 1) body (Constr.Binder.type b :: acc)
+  | _ => None
+  end.
+
+Ltac2 abs_rels (nb : int) (body : constr) (keep : (int * int) list) (tys : constr list) : constr option :=
+  let rec look i l := match l with [] => None | (o, n) :: l => if Int.equal o i then Some n else look i l end in
+  let rec ok i := if Int.gt i nb then true else
+    match look i keep with
+    | Some _ => ok (Int.add i 1)
+    | None => if Constr.Unsafe.noccur_between i 1 body then ok (Int.add i 1) else false
+    end in
+  if ok 1 then
+    let rec sub i := if Int.gt i nb then [] else
+      (match look i keep with Some n => Constr.Unsafe.make (Constr.Unsafe.Rel n) | None => constr:(I) end) :: sub (Int.add i 1) in
+    let b := Constr.Unsafe.substnl (sub 1) 0 body in
+    Some (List.fold_right (fun ty acc => Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make None ty) acc)) tys b)
+  else None.
+
+(** The relation's arguments [σ Γ Δ] in a statement's conclusion. *)
+Ltac2 chain_rel_args (k : relk) (c : constr) : (constr * constr * constr) option :=
+  let (h, args) := Names.split_app c in
+  if Constr.equal h (k.(r_rel)) then
+    if Int.equal (Array.length args) (k.(r_n)) then
+      let pi := k.(r_p) in Some (Array.get args (Int.add pi 1), Array.get args (Int.add pi 2), Array.get args (Int.add pi 3))
+    else None
+  else None.
+
+Ltac2 Type chain_fns := { c_ls : constr; c_lg : constr; c_ld : constr; c_le : constr; c_v : constr;
+  c_ws : constr; c_wd : constr; c_ks : constr; c_kd : constr }.
+
+(** The forms of the three step lemmas, [ad] and [cc] the types of the
+    adjustments and contexts; [None] when a binder's equation mentions
+    the adjustment. *)
+Ltac2 chain_fns (k : relk) (ad : constr) (cc : constr) (pl : constr) (pw : constr) (pws : constr) : chain_fns option :=
+  let lab := constr:(label) in
+  let bind o f := match o with Some x => f x | None => None end in
+  let at_ g i := if Constr.equal g (Constr.Unsafe.make (Constr.Unsafe.Rel i)) then Some () else None in
+  (* under a binder: [σ Γ Δ x y A B], the equation, the relation *)
+  bind (prods 9 (Constr.type pl) []) (fun (tys, c) =>
+  let v := List.nth tys 3 in
+  bind (chain_rel_args k c) (fun (s, g, d) =>
+  bind (abs_rels 9 s [(9, 3); (6, 2); (5, 1)] [ad; lab; lab]) (fun ls =>
+  bind (abs_rels 9 g [(8, 3); (6, 2); (4, 1)] [cc; lab; v]) (fun lg =>
+  bind (abs_rels 9 d [(7, 3); (5, 2); (3, 1)] [cc; lab; v]) (fun ld =>
+  bind (abs_rels 7 (List.nth tys 1) [(2, 2); (1, 1)] [v; v]) (fun le =>
+  (* past an entry: [σ Γ Δ y B] *)
+  bind (prods 6 (Constr.type pw) []) (fun (_, c) =>
+  bind (chain_rel_args k c) (fun (s, g, d) =>
+  bind (at_ g 5) (fun _ =>
+  bind (abs_rels 6 s [(6, 2); (3, 1)] [ad; lab]) (fun ws =>
+  bind (abs_rels 6 d [(4, 3); (3, 2); (2, 1)] [cc; lab; v]) (fun wd =>
+  (* past an empty binding: [σ Γ Δ y] *)
+  bind (prods 5 (Constr.type pws) []) (fun (_, c) =>
+  bind (chain_rel_args k c) (fun (s, g, d) =>
+  bind (at_ g 4) (fun _ =>
+  bind (abs_rels 5 s [(5, 2); (2, 1)] [ad; lab]) (fun ks =>
+  bind (abs_rels 5 d [(3, 2); (2, 1)] [cc; lab]) (fun kd =>
+  Some { c_ls := ls; c_lg := lg; c_ld := ld; c_le := le; c_v := v; c_ws := ws; c_wd := wd; c_ks := ks; c_kd := kd })))))))))))))))).
+
 Ltac2 fill_step (kits : kit_cache) (fill : bool) (k : relk) (a : constr array) : unit :=
   let pi := k.(r_p) in
   let tT := Array.get a 0 in
@@ -2971,9 +3041,9 @@ Ltac2 fill_step (kits : kit_cache) (fill : bool) (k : relk) (a : constr array) :
             let ety := k.(r_lift_eq) sg' aa bb in
             let (_, ea) := Names.split_app ety in
             if Constr.equal (Array.get ea 1) (Array.get ea 2) then
-              Names.app constr:(@eq_refl) [Array.get ea 0; Array.get ea 1]
-            else (let (e, eid) := goal_ev ety in eqs.(contents) := eid :: eqs.(contents); e)
-        | _ => constr:(I)
+              (Names.app constr:(@eq_refl) [Array.get ea 0; Array.get ea 1], ety)
+            else (let (e, eid) := goal_ev ety in eqs.(contents) := eid :: eqs.(contents); (e, ety))
+        | _ => (constr:(I), constr:(True))
         end) in
       (* [let]s for levels [1 .. n-1] (level [j] is below step [j]),
          [s], [Γ], [Δ] each; inside them the level [j] (from 1) is at
@@ -2989,7 +3059,7 @@ Ltac2 fill_step (kits : kit_cache) (fill : bool) (k : relk) (a : constr array) :
         let (s, g, d) := (get j 0 s0, get j 1 g0, get j 2 d0) in
         body (Int.add j 1)
           (match Array.get lv j with
-           | Lift _ _ _ x y aa bb _ => Names.app pre_l [s; g; d; x; y; aa; bb; Array.get eqp j; p]
+           | Lift _ _ _ x y aa bb _ => Names.app pre_l [s; g; d; x; y; aa; bb; (let (e, _) := Array.get eqp j in e); p]
            | Peel _ _ y bb => Names.app pre_w [s; g; d; y; bb; p]
            | PeelId _ _ y bb => Names.app pre_wi [g; d; y; bb; p]
            | Skip _ _ y => Names.app pre_ws [s; g; d; y; p]
@@ -3013,7 +3083,47 @@ Ltac2 fill_step (kits : kit_cache) (fill : bool) (k : relk) (a : constr array) :
         Constr.Unsafe.make (Constr.Unsafe.LetIn bs vs
           (Constr.Unsafe.make (Constr.Unsafe.LetIn bg vg
             (Constr.Unsafe.make (Constr.Unsafe.LetIn bd vd (lets (Int.add j 1))))))) in
-      Std.exact_no_check (lets 0);
+      (* the chain as data, when the step lemmas' forms can be read *)
+      let app2 h args := (let (f, xs) := Names.split_app h in Names.app f (List.append (Array.to_list xs) args)) in
+      let lam ty b := Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make None ty) b) in
+      let chain () :=
+        if Bool.neg (Constr.equal ty_g ty_d) then None else
+        match chain_fns k ty_s ty_g pre_l pre_w pre_ws with
+        | None => None
+        | Some f =>
+            let v := f.(c_v) in
+            let le := f.(c_le) in
+            let stT := '(@Chain.cstep $v $le) in
+            let hL := '(@Chain.SLift $v $le) in let hP := '(@Chain.SPeel $v $le) in let hS := '(@Chain.SSkip $v $le) in
+            let a2 := Array.copy a in
+            Array.set a2 (Int.add pi 1) (rel 3); Array.set a2 (Int.add pi 2) (rel 2); Array.set a2 (Int.add pi 3) (rel 1);
+            let rl := lam ty_s (lam ty_g (lam ty_g (Names.app (k.(r_rel)) (Array.to_list a2)))) in
+            let cns hd tl := Names.app constr:(@cons) [stT; hd; tl] in
+            (* an identity step innermost is applied first, outside the list *)
+            let (j0, s0', d0', h') :=
+              match Array.get lv 0 with
+              | PeelId sg dv y bb => (1, sg, mk_c dv d0 y bb, Names.app pre_wi [g0; d0; y; bb; h])
+              | SkipId sg dv y => (1, sg, mk_k dv d0 y, Names.app pre_wsi [g0; d0; y; h])
+              | _ => (0, s0, d0, h)
+              end in
+            let rec go j l :=
+              if Int.equal j n then Some l else
+              match Array.get lv j with
+              | Lift _ _ _ x y aa bb _ =>
+                  let (e, _) := Array.get eqp j in go (Int.add j 1) (cns (app2 hL [x; y; aa; bb; e]) l)
+              | Peel _ _ y bb => go (Int.add j 1) (cns (app2 hP [y; bb]) l)
+              | Skip _ _ y => go (Int.add j 1) (cns (app2 hS [y]) l)
+              | _ => None
+              end in
+            match go j0 (Names.app constr:(@nil) [stT]) with
+            | None => None
+            | Some l =>
+                Some (app2 '(@Chain.chain_sound $ty_s $ty_g $v)
+                        [rl; le; f.(c_ls); f.(c_lg); f.(c_ld); pre_l; f.(c_ws); f.(c_wd); pre_w; f.(c_ks); f.(c_kd); pre_ws;
+                         l; s0'; g0; d0'; h'])
+            end
+        end in
+      Std.exact_no_check (match chain () with Some t => t | None => lets 0 end);
       let eqs := List.rev (eqs.(contents)) in
       List.iter Control.new_goal eqs; Control.new_goal hid;
       match eqs with

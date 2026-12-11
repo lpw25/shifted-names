@@ -1014,10 +1014,10 @@ time + `Qed`, `OCAMLRUNPARAM='s=64M'`.
 | CX | an unordered context of n entries in descending label order, sorted | 0.03 + 0.01 s | 0.16 + 0.01 s | 100: 0.18 + 0.05 s |
 | CL | a look-up past n entries of an unordered context | 0.03 + 0.00 s | 0.09 + 0.02 s | 100: 0.19 + 0.02 s |
 | TL | a look-up past n entries of a telescope | 0.08 + 0.03 s | 0.21 + 0.05 s | 100: 0.32 + 0.22 s |
-| RW | a relation goal, `σ` weakened past n entries | 0.02 + 0.01 s | 0.05 + 0.03 s | 100: 0.12 + 0.06 s |
+| RW | a relation goal, `σ` weakened past n entries | 0.02 + 0.01 s | 0.05 + 0.03 s | 100: 0.07 + 0.02 s |
 | UX | usage vectors of n entries, descending = ascending | 0.12 + 0.00 s | 0.04 + 0.01 s | 100: 0.17 + 0.03 s |
 | RN | a term renamed along a composition of n renamings | 0.23 + 0.03 s | 0.44 + 0.13 s | 100: 1.6 + 0.51 s |
-| RB | a relation goal, `σ` under n binders | 0.01 + 0.01 s | 0.02 + 0.03 s | 100: 0.04 + 0.13 s |
+| RB | a relation goal, `σ` under n binders | 0.01 + 0.01 s | 0.02 + 0.03 s | 100: 0.02 + 0.03 s |
 
 (Times under about 0.2 s are mostly start-up and noise.)  Five of these
 were found wrong by the families and fixed:
@@ -1065,14 +1065,25 @@ were found wrong by the families and fixed:
   families ([relations](#relations-as-substitutions)). The steps under
   all the binders are made as one term from the goal's own parts, with
   no unification, and the contexts and adjustments each step names are
-  shared by `let`s. The tactic is linear (0.13 s at n = 480, 0.26 s at
-  n = 960); `Qed` is somewhat worse (1.0 s at 480, 3.5 s at 960), as the
-  kernel types a `let` by putting its value in the type of its body.
+  shared by `let`s. The tactic was linear, but `Qed` was not (1.0 s at
+  480, 3.5 s at 960): the kernel types a `let` by putting its value in
+  the type of its body, which grows by a level at each `let`. Now the
+  steps are data, a list (`Core/Chain.v`), and one lemma,
+  `chain_sound`, gives the relation at the adjustment and contexts the
+  list computes, each step's form read off its lemma's statement. The
+  proof is linear as a tree as well as a graph (the first version
+  repeated, in each step, the type of the conditions below it, and the
+  proof's hash-consing at `Qed`, which does not keep sharing, was
+  quadratic), and the kernel unfolds the list's functions against the
+  goal one step at a time: 0.09 + 0.15 s at n = 480, 0.16 + 0.36 s at
+  960. A binder whose equation mentions the adjustment (a telescope's
+  `B = subst σ A`) keeps the `let`s.
 - RW was quadratic (5.7 + 6.2 s at n = 480): the weakenings were matched
   against a hypothesis by an equation of adjustments, and each was then
   a step checked by unification. Now weakenings against the target's
   entries are steps of the same chain as binders (`crel_wk_kit`), built
-  as one term: 0.45 + 0.69 s at n = 480. The renaming pass
+  as one term: 0.45 + 0.69 s at n = 480, and with the chain as data
+  (above) 0.37 + 0.19 s. The renaming pass
   (`Renaming`, loaded with the kits) looks through the whole goal for
   renamings; it runs after these steps, on what they leave.
 

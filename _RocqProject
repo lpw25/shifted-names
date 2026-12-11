@@ -55,6 +55,7 @@ theories/Core/SingleWeak.v
 theories/Core/SingleCommute.v
 theories/Core/SingleNamesLaws.v
 theories/Core/SingleEmpty.v
+theories/Core/Chain.v
 theories/Core/SingleNames.v
 theories/Core/UsageNorm.v
 theories/Core/TeleRel.v
