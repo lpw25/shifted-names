@@ -575,87 +575,42 @@ canonical choice of base. A combination is possible: tries internally
 to decide equality, and edit scripts, chosen from the tries, for
 printing.
 
-## How far a uniqueness proof is
+## Uniqueness
 
-Every approach needs the same three parts:
+**Proved, over comprehension models.** Two expressions have the same
+normal form exactly when they are equal in every comprehension model
+consistent with the facts (`HRefine.hn_eq_correct`, from
+`CSound.cn_sound` and `CComplete.cn_complete`). `CFree.v` adds that
+this is the same as being provable from the equations of
+substitutions on opaque terms (`free_model_sound`,
+`free_complete_a`, `free_complete_t`). So the normal form is unique for
+the spec.
 
-1. **The core lemma:** two different reduced sorted words differ in
-   some consistent finite interleaved model. This is the blocked-match
-   lemma of `docs/nf-design.md`, and the same lemma was left open for
-   the layered form over interleaved models. The hard cases are steps
-   kept apart by a label not known distinct (blocked matches) and
-   stuck lookups. For these, the model has to make the unknown label
-   overlap just enough to tell the words apart. `IFinite.v` gives the
-   model constructions, but the lemma is not yet stated precisely in
-   Coq.
-2. **The algorithm produces reduced sorted words, and is sound.** This
-   follows the pattern of the existing soundness proofs. The paper
-   argument that edits never cascade does most of the preservation
-   work.
-3. **The storage is faithful.** Equal ids mean equal unshared words.
-
-For the hash-consed list form, part 3 is a routine invariant of the
-table, and the form is a plain word. That makes it the easiest
-candidate for a first complete proof: prove part 1 for unshared words
-and lift it through the table.
-
-The map version adds trie canonicity, which is known and already
-mechanised (CompCert). The locally-consistent-parsing version adds a
-large verification effort for part 3.
-
-None of them is close while part 1 is open.
-
-## Not canonical: unreachable entries
-
-**`HNorm` is not canonical over interleaved models.** `Core/HNormGap.v`
-proves that, for label atoms `a`, `b` the facts leave unordered,
+**The blocked-match lemma is not needed.** It was the missing piece
+of uniqueness for an earlier spec, interleaved models: models where
+labels the facts leave unordered may share variables in any
+arrangement. Uniqueness is false there. `Core/HNormGap.v` (commit `6720e29`, removed in `26644fc`) proved
+that
 
 ```
 f1 = ⟦ \ a ⟧ ⨾ Eb ⨾ ⟦ \ b ⟧
 f2 = f1 ⨾ Ea ⨾ ⟦ \ a ⟧
 ```
 
-where `Eb = ⟦ b as v; · as v \ · as v ⟧` sends `b₀` to the existing
-bound variable `·₀` (`AInner b (TVarE · 0) AId`), and `Ea` sends `a₀`
-to `·₁` (`AInner a (TVarE · 1) AId`).
+are equal in every interleaved model but have different normal forms.
+Here `Eb` sends `b₀` to `·₀` and `Ea` sends `a₀` to `·₁`. The entry
+`Ea` is never reached, because nothing after `⟦ \ a ⟧` puts a variable
+back at `a₀`.
 
-are equal in every consistent model (`f1_f2`), while `hn_eq` says they
-differ (`hn_f1_f2`). Why they are equal:
+Making the normaliser canonical there would need a rule for such dead
+entries, and that rule is not local. A weakening added in front can
+make an entry deep in the word dead. Comprehension models separate
+`f1` and `f2`, as well as the other identities that hold only by a
+case split on whether labels overlap (`docs/labels.md`). So the spec
+was changed rather than the normaliser (`docs/comprehension.md`).
 
-- after `⟦ \ a ⟧` no variable is at `a₀`;
-- `Eb ⨾ ⟦ \ b ⟧` sends every variable it does not consume back
-  where it was, so it cannot put one at `a₀`;
-- the target `·₀` passes every step unchanged.
-
-So nothing reaches the entry `Ea`, and together with the
-weakening after it, it does nothing.
-
-**The missing rule is about unreachable entries.** Call an entry *dead*
-when, in every model, no variable reaches its index 0: no input, and
-nothing looked up through it.
-
-- A dead entry followed by a weakening on its label cancels with it.
-- A dead entry anywhere else still shifts its label, but its target is
-  irrelevant, so it needs a canonical target.
-- Whether an entry is dead depends on what lies between it and the
-  weakening that emptied index 0. `Eb ⨾ ⟦ \ b ⟧` can never
-  refill it. `⟦ \ b ⟧` alone can, in a model where `b` overlaps `a` at
-  an offset.
-
-**It is not local.** A weakening pushed onto the front of a word can
-make an entry deep inside dead. Then the entry and its weakening go,
-and that can enable a cancellation, as with `⟦ \ b ⟧` followed by an entry on `b`
-becoming adjacent.
-
-**Search.** The search (scratch `kl.py`, `kl2.py`, `kl3.py`) enumerated
-the sorted, reduced words, with distinct variables as targets, and
-compared them in 200 random and all pairwise-offset interleaved models.
-It is not a proof, and it covers only:
-
-- two unordered labels, words of up to 6 steps;
-- three unordered labels, words of up to 4 steps.
-
-Once dead entries are handled (pairs removed, cancellations repeated,
-dead targets made canonical), no other pair of different words agreed
-in every model. Repeated targets, terms, atoms and facts were not
-covered.
+**What this means for users.** When two label atoms `x`, `y` are
+unordered, `names` proves exactly the identities that hold whatever
+the relation between `x` and `y`, uniformly. An identity that needs a
+case split on `x = y` needs the split from the user, and after it the
+labels are ordered.

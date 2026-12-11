@@ -802,8 +802,8 @@ client file that imports only public modules can state and prove them.
 
 ### Stage 9: the reflective normaliser
 
-*Status:* soundness and the `names` tactic are done (D12); uniqueness and
-the items listed under D12 remain.
+*Status:* soundness, the `names` tactic (D12) and uniqueness over
+comprehension models (`HRefine.hn_eq_correct`, `CFree.v`) are done.
 
 - **Reification** of indexed goal expressions (adjustments, compositions,
   lifts, term operations) into a syntax with label atoms, **adjustment atoms**,
@@ -850,7 +850,9 @@ the items listed under D12 remain.
 ## Risks and open questions
 
 - **Uniqueness of context-form normal forms (D3)** under partial order
-  knowledge is the main theoretical risk. Prove it first in the concrete case
+  knowledge was the main theoretical risk. It is now proved over
+  comprehension models; over interleaved models it is false
+  (`docs/hnorm.md`, "Uniqueness"). Prove it first in the concrete case
   (Stage 5), then generalise (Stage 9). If it fails, soundness plus a useful
   normal-ish form is the fallback.
 - **Normal forms with adjustment atoms.** Uniqueness for words of segments and

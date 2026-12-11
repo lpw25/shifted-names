@@ -108,8 +108,11 @@ So no special rule is needed for slots no input names. Keeping or
 dropping `x⟨N⟩` is the same, because it is determined by `Γ⟨N⟩`,
 which contains `N`. This rests on the lemma below.
 
-> **Blocked-match lemma (to prove).** When a match is blocked, `N` is
-> determined by what the whole form does in every model.
+> **Blocked-match lemma (superseded).** When a match is blocked, `N` is
+> determined by what the whole form does in every model. This was
+> needed for uniqueness over interleaved models, where uniqueness turned
+> out to be false. The spec is now comprehension models, where
+> uniqueness is proved (`docs/hnorm.md`, "Uniqueness").
 
 ## Analysis
 
@@ -226,6 +229,9 @@ the same variable.
 identity renaming, valid in every model.
 
 ### What needs proof
+
+(Written for interleaved models. All three are settled for
+comprehension models, the current spec: `HRefine.hn_eq_correct`.)
 
 1. **The blocked-match lemma.** I believe it because of the label that
    blocks the match. Say `N`'s first entry is on `y`, not known to be
@@ -568,9 +574,9 @@ The quadratic examples become linear:
 **Open:**
 
 1. **Uniqueness of the normal form.** Two sorted, reduced words that
-   agree in every interleaved model are equal. This is the
-   blocked-match lemma in its general form. It is still the central
-   risk, and the data structure does not touch it.
+   agree in every interleaved model are equal. This is false
+   (`docs/hnorm.md`, "Uniqueness"). Over comprehension models, the
+   current spec, it is proved.
 2. **The cost of summaries with many labels.**
 3. **A canonical sequence structure of logarithmic depth.** Hashed
    Cartesian trees do not qualify: periodic words make them linear,
