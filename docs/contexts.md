@@ -909,10 +909,10 @@ nothing above prevents it.
 ## POPLmark
 
 Parts 1A, 1B, 2A and 2B of the POPLmark challenge: System F<: with
-records and patterns, `Examples/FSub.v` (syntax, 215 lines),
-`Examples/FSubSub.v` (subtyping, transitivity and narrowing, 358 lines)
-and `Examples/FSubTyping.v` (typing, progress and preservation, 471
-lines). They take 1.6 s, 1.8 s and 3.4 s to check.
+records and patterns, `Examples/FSub.v` (syntax, 157 lines),
+`Examples/FSubSub.v` (subtyping, transitivity and narrowing, 393 lines)
+and `Examples/FSubTyping.v` (typing, progress and preservation, 454
+lines). They take 1.3 s, 1.5 s and 3.1 s to check.
 
 The contexts:
 
@@ -937,7 +937,7 @@ Narrowing in the middle of a telescope is narrowing along a relation
 whose entries are all variables, one of them with a smaller bound, so
 it goes under binders as the others do. Transitivity and narrowing are
 proved together by induction on the middle type, as in Autosubst's
-solution: the property carried is transitivity through every renaming
+ssreflect solution (its plain one inducts on the size instead): the property carried is transitivity through every renaming
 of the type (`trans_ren`), since a quantifier's body is opened with a
 name (a renaming) and narrowing weakens the narrowed bound (another).
 The induction gives transitivity through a type's parts (`parts_ok`):
@@ -946,7 +946,9 @@ its chain. Transitivity through the type itself is then by induction on
 the derivation into it (`trans_parts`); going down a record the middle
 type becomes `rdrop l R`, whose parts are `R`'s, and the fields reached
 by `rlook` are parts too. So there are no sizes and no arithmetic.
-Autosubst's solution covers 1A and 2A, without records. Instantiating a type
+Autosubst's solutions cover 1A and 2A, without records or patterns, in
+about 400 (ssreflect) and 500 (plain) lines, with de Bruijn indices and
+contexts as lists. Instantiating a type
 variable in typing is the substitution lemma at `⟦ x := C ⟧` with
 `subk`. So nothing substitutes into the middle of a telescope
 ([decision 9](#decisions)).
