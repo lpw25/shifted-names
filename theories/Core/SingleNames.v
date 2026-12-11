@@ -2687,14 +2687,15 @@ Ltac2 names_pass () : unit :=
   let multi := if single then (match fs with Some (n, _, _) => (match int_of_nat n with Some k => Int.lt 1 k | None => false end) | None => false end) else false in
   (* maps of substitutions on another family: only with several sorts *)
   let pm := if multi then occurs pat:(@pmap) constr:(@pmap) else false in
-  (if pm then let _ := pmap_fuse () in pmap_norm () else ());
+  let phase := Names.phase in
+  (if pm then phase "pmap" (fun () => let _ := pmap_fuse () in pmap_norm ()) else ());
   let st := new_rstate multi fs in
-  Names.names_norm_with (if single then read_sub st else Names.no_reader);
-  Names.names_apply ();
-  Names.names_post ();
-  (if single then post () else ());
+  phase "norm" (fun () => Names.names_norm_with (if single then read_sub st else Names.no_reader));
+  phase "apply" Names.names_apply;
+  phase "post" Names.names_post;
+  (if single then phase "post2" post else ());
   (if pm then (if pmap_fuse () then pmap_norm () else ()) else ());
-  (if single then refold_subst st else ()).
+  (if single then phase "refold" (fun () => refold_subst st) else ()).
 
 (** ** Relation goals
 

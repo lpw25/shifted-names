@@ -372,6 +372,11 @@ Ltac2 rec list_of (ty : constr) (l : constr list) : constr :=
   let n := Constr.Unsafe.make (Constr.Unsafe.App constr:(@nil) [| ty |]) in
   List.fold_right (fun x acc => Constr.Unsafe.make (Constr.Unsafe.App c [| ty; x; acc |])) l n.
 
+(** Set to [true] to have [names] print the time each of its phases
+    takes. *)
+Ltac2 mutable names_timing : bool := false.
+Ltac2 phase (s : string) (f : unit -> 'a) : 'a := if names_timing then Control.time (Some s) f else f ().
+
 (** [adj_raw a], [a : adj t n m], as an expression. *)
 Ltac2 rec reify_adj (s : st) (t : constr) (n : constr) (m : constr) (a : constr) : constr :=
   let h := s.(heads) in
@@ -2985,7 +2990,7 @@ Ltac2 node_key (c : constr) : constr :=
     already normal is rewritten to its node, as the user's substitution. *)
 Ltac2 names_norm_with (rd : reader) : unit :=
   let cs := node_heads () in
-  let items := List.rev (outer_v (lit_inds ()) cs (adj_heads ()) rd (Control.goal ()) []) in
+  let items := phase "read" (fun () => List.rev (outer_v (lit_inds ()) cs (adj_heads ()) rd (Control.goal ()) [])) in
   let views := List.flat_map (fun it => match it with INode v => [v] | _ => [] end) items in
   let adjs := List.flat_map (fun it => match it with IAdj a => [a] | _ => [] end) items in
   let copies := List.flat_map (fun it => match it with ICopy c => [c] | _ => [] end) items in
@@ -2993,7 +2998,7 @@ Ltac2 names_norm_with (rd : reader) : unit :=
   (* the universe constraints the lemmas on each family need, once *)
   let fams := List.fold_left (fun acc v => let t := Array.get (snd (split_app (v.(v_node)))) 0 in
                                 if List.exist (Constr.equal t) acc then acc else t :: acc) [] views in
-  List.iter univs_node fams;
+  phase "univs" (fun () => List.iter univs_node fams);
   let bt := new_rb () in
   bt.(rb_copies) := copies;
   List.iter (fun v =>
@@ -3015,9 +3020,9 @@ Ltac2 names_norm_with (rd : reader) : unit :=
       attempt (fun () => conv_one bt rd grp)
         (fun _ => undo (); let _ := show_adj_with (node_rw bt grp) (node_adj ((List.hd grp).(v_node))) in ()))
       (fun e => undo (); Control.zero e) in
-  each (fun v => run [v]) vs;
-  each run groups;
-  each (fun a => let _ := show_adj_with (rb_push bt a) a in ()) adjs;
+  phase "vars" (fun () => each (fun v => run [v]) vs);
+  phase "groups" (fun () => each run groups);
+  phase "adjs" (fun () => each (fun a => let _ := show_adj_with (rb_push bt a) a in ()) adjs);
   (* read with a proof, and normal already: as the node is *)
   let cache := new_sub_cache () in
   List.iter (fun v =>
@@ -3027,7 +3032,7 @@ Ltac2 names_norm_with (rd : reader) : unit :=
         else rb_push_as bt (v.(v_occ)) (v.(v_as)) (view_ty v) (node_to_sub cache (v.(v_node))) p
     | None => ()
     end) views;
-  rb_flush bt.
+  phase "flush" (fun () => rb_flush bt).
 
 Ltac2 names_norm () : unit := names_norm_with no_reader.
 

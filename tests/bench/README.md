@@ -51,6 +51,31 @@ in a small cache, which took 400 singletons from 10.8 s to 8.95 s.
 generated goals; `docs/names.md` describes the families and has the
 current figures.
 
+Where the time of a file goes:
+
+- `rocq compile -time` gives each sentence's time, and
+  `rocq compile -profile out.json` the time by component (pretyping,
+  kernel, `close_proof`).
+- `Ltac2 Set Names.names_timing := true.` at the top of a file (after
+  `From Ltac2 Require Ltac2. From ShiftedNames.Core Require Names.`)
+  makes each `names` print the time of its phases (`norm`, its `read`,
+  `groups`, `flush`, and `apply`, `post`, `refold`).
+- `Set Ltac Profiling.` and `Show Ltac Profile.` time Ltac1 tactics
+  such as `lawful`.
+- `perf` works when called directly, as
+  `/usr/lib/linux-tools-*/perf record --call-graph dwarf -- rocq compile …`
+  (the `perf` wrapper refuses a kernel it does not know); OCaml frames
+  name the Rocq function, though not the Ltac2 one.
+
+In the examples, most of the time is the user's tactics (`cbn`, `apply`,
+`exact` elaborated in Ltac2) and the kernel at `Qed`.  The largest
+single cost was `lawful`'s `f_equal`, which runs `congruence` on what it
+leaves: a congruence step of its own (`kl_congr_step`) took Regions'
+`lawful` and `Qed` from 1.55 s to 0.55 s.  In `names`, the quotations
+it elaborates and the types it asks for cost little; the most is
+reading a stack of substitutions of several sorts (`sort_at`, the `up`
+case of `empty_form`, some 40 ms a call in Regions).
+
 # Timing the instances
 
 `instances/run.sh S FAM R n...` times declaring a syntax's instances
