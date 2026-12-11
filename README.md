@@ -13,6 +13,7 @@ condition.
   composition and the costs of the operations.
 - [`docs/implementation-plan.md`](docs/implementation-plan.md) is the
   overall plan, including the later stages (context form, normaliser).
+- [`docs/todo.md`](docs/todo.md) lists everything still to do.
 
 ## Layout
 

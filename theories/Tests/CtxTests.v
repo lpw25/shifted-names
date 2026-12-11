@@ -71,3 +71,7 @@ Goal forall (G : ctx V) A, has (N := 0) (cmap g (G & "y" ~ A))%ctx (fvar "y" 0) 
 Proof. intros. names. Qed.
 
 End M.
+
+(** A look-up whose type is an evar: filled from the entry found. *)
+Goal forall {V} (A B : V), exists C, has (N := 0) (ctx_empty & "f" ~ A & "a" ~ B)%ctx (fvar "f" 0) C.
+Proof. intros. eexists. names. Qed.

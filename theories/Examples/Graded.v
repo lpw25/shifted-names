@@ -370,8 +370,8 @@ Qed.
     vector, a pair at the sum of its components'), and the conclusion's
     usage compared with that once, at the end.  The rules in that form,
     a binder opened with one name (by renaming, any name will do), and
-    a tactic, [gtype], applying them; what is left are inequations of
-    usages, for [names]. *)
+    the derivation is the rules applied as the term says; what is left
+    are look-ups and inequations of usages, for [names]. *)
 
 (** One name is enough: the others by renaming [x] to them. *)
 Lemma open_any {Γ u b r A B} x :
@@ -452,49 +452,12 @@ End Graded.
 
 Notation "Γ ; u ⊢ e ~ A" := (types Γ u e A).
 
-(** ** Concrete derivations, over [{0, 1, ω}] *)
+(** ** Concrete derivations, over [{0, 1, ω}]
 
-(** Looking a name up in a concrete context. *)
-Lemma has_same {V} (Γ : ctx V) x A j B : Γ ∋ @fvar 0 x j ~ B -> Γ & x ~ A ∋ @fvar 0 x (S j) ~ B.
-Proof.
-  intros H; refine (eq_rect _ (fun v => _ & _ ~ _ ∋ v ~ _) (has_shift Γ x A (fvar x j) B H) _ _).
-  apply var_eq; cbn; unfold shift_rvar; cbn [v_label v_index]; rewrite label_eqb_refl; reflexivity.
-Qed.
-
-Lemma has_other {V} (Γ : ctx V) x A y j B : String.eqb x y = false -> Γ ∋ @fvar 0 y j ~ B -> Γ & x ~ A ∋ @fvar 0 y j ~ B.
-Proof.
-  intros E H; refine (eq_rect _ (fun v => _ & _ ~ _ ∋ v ~ _) (has_shift Γ x A (fvar y j) B H) _ _).
-  assert (L : label_eqb (@Some label x) (@Some label y) = false)
-    by (apply label_eqb_neq; intros [=->]; rewrite String.eqb_refl in E; discriminate).
-  apply var_eq; cbn; unfold shift_rvar; cbn [v_label v_index]; rewrite L; reflexivity.
-Qed.
-
-Ltac has_find :=
-  repeat first [ apply has_here | apply has_same | apply has_other; [reflexivity|] ].
-
-Ltac gtype_step :=
-  first
-    [ lazymatch goal with |- _ ; _ ⊢ subst _ _ ~ _ => cbn; names end
-    | eapply gVAR
-    | eapply gUNIT
-    | eapply gLETUNIT
-    | eapply gPAIR
-    | eapply (gLETPAIR "x"%string)
-    | eapply (gLAM "x"%string)
-    | eapply gAPP
-    | eapply gBOX
-    | eapply (gLETBOX "x"%string)
-    | eapply gWITH
-    | eapply (gCASE "x"%string)
-    | eapply FST
-    | eapply SND
-    | eapply INL
-    | eapply INR
-    | lazymatch goal with |- _ ∋ _ ~ _ => has_find end ].
-
-(** Type a concrete term: every split found; then the usage
-    inequations, by [names]. *)
-Ltac gtype := eapply subusage; [repeat gtype_step|]; names.
+    Each derivation is the rules above applied as the term says, the
+    opened bodies computed by [cbn], and the rest by [names]: the
+    look-ups (the type an evar, filled from the context), and the usage
+    inequations, decided once the usages below them are known. *)
 
 Section Lin3.
 
@@ -506,37 +469,88 @@ Variable A B : gty.
 
 (** Swapping a tensor: each component used once. *)
 Example swap : ctx_empty ; uzero ⊢ tlam (tletpair (tvar bvar0) (tpair (tvar bvar0) (tvar (@bvar 3 1 stt)))) ~ Fn L1 (Tensor A B) (Tensor B A).
-Proof. gtype. Qed.
+Proof.
+  eapply subusage.
+  - eapply (gLAM "x").
+    + cbn; names; eapply (gLETPAIR "x").
+      * apply gVAR; names.
+      * cbn; names; eapply gPAIR; apply gVAR; names.
+      * names.
+      * names.
+    + names.
+  - names.
+Qed.
 
 (** Duplicating needs a box at [ω]. *)
 Example dup : ctx_empty ; uzero ⊢ tlam (tletbox (tvar bvar0) (tpair (tvar bvar0) (tvar bvar0))) ~ Fn L1 (Bang Lw A) (Tensor A A).
-Proof. gtype. Qed.
+Proof.
+  eapply subusage.
+  - eapply (gLAM "x").
+    + cbn; names; eapply (gLETBOX "x").
+      * apply gVAR; names.
+      * cbn; names; eapply gPAIR; apply gVAR; names.
+      * names.
+    + names.
+  - names.
+Qed.
 
 (** Applying twice uses the function [ω] times and the argument once. *)
 Example twice : ctx_empty ; uzero
   ⊢ tlam (tlam (tapp (tvar (@bvar 2 1 stt)) (tapp (tvar (@bvar 2 1 stt)) (tvar bvar0)))) ~ Fn Lw (Fn L1 A A) (Fn L1 A A).
-Proof. gtype. Qed.
+Proof.
+  eapply subusage.
+  - eapply (gLAM "x").
+    + cbn; names; eapply (gLAM "x").
+      * cbn; names; eapply gAPP; [apply gVAR; names|eapply gAPP; apply gVAR; names].
+      * names.
+    + names.
+  - names.
+Qed.
 
 (** An additive pair shares its argument. *)
 Example with_share : ctx_empty ; uzero ⊢ tlam (twith (tvar bvar0) (tvar bvar0)) ~ Fn L1 A (With A A).
-Proof. gtype. Qed.
+Proof.
+  eapply subusage.
+  - eapply (gLAM "x").
+    + cbn; names; eapply gWITH; [apply gVAR; names|apply gVAR; names|names].
+    + names.
+  - names.
+Qed.
 
 (** Commuting a sum: each branch uses its variable once. *)
 Example comm : ctx_empty ; uzero
   ⊢ tlam (tcase (tvar bvar0) (tinr (tvar bvar0)) (tinl (tvar bvar0))) ~ Fn L1 (Sum A B) (Sum B A).
-Proof. gtype. Qed.
+Proof.
+  eapply subusage.
+  - eapply (gLAM "x").
+    + cbn; names; eapply (gCASE "x").
+      * apply gVAR; names.
+      * cbn; names; eapply INR; apply gVAR; names.
+      * cbn; names; eapply INL; apply gVAR; names.
+      * names.
+      * names.
+    + names.
+  - names.
+Qed.
 
 (** In an open context, at the usage it is given. *)
 Example open_term : ctx_empty & "f" ~ Fn L1 A B & "a" ~ A ; uadd (udelta (fvar "f" 0)) (udelta (fvar "a" 0))
   ⊢ tapp (tvar (fvar "f" 0)) (tvar (fvar "a" 0)) ~ B.
-Proof. gtype. Qed.
+Proof.
+  eapply subusage.
+  - eapply gAPP; apply gVAR; names.
+  - names.
+Qed.
 
-(** Not linear: [λ x. (x, x)] uses [x] twice, at [1].  [gtype] leaves
+(** Not linear: [λ x. (x, x)] uses [x] twice, at [1].  [names] leaves
     what fails, [1 ≤ 1 + 1], false at [{0, 1, ω}]. *)
 Example not_linear : ctx_empty ; uzero ⊢ tlam (tpair (tvar bvar0) (tvar bvar0)) ~ Fn L1 A (Tensor A A).
 Proof.
-  gtype.
-  lazymatch goal with |- rle L1 (radd rone rone) => idtac end.
+  eapply subusage.
+  - eapply (gLAM "x").
+    + cbn; names; eapply gPAIR; apply gVAR; names.
+    + names.
+      lazymatch goal with |- rle L1 (radd rone rone) => idtac end.
 Abort.
 
 End Lin3.

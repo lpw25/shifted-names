@@ -459,7 +459,8 @@ Ltac2 tele_goal () : unit :=
           if Constr.equal ef constr:(TSome) then
             let bb := Array.get va 1 in
             refine '(@thas_of_tvat $tT $tv $sb $g $v $bb $a $pf _);
-            (if Constr.equal bb a then Control.enter (fun () => exact eq_refl) else ())
+            (if Constr.equal bb a then Control.enter (fun () => exact eq_refl)
+             else if Constr.has_evar a then Control.enter (fun () => try (exact eq_refl)) else ())
           else if Constr.equal ef constr:(TNone) then refine '(@thas_of_tvat_none $tT $tv $sb $g $v $a $pf _)
           else
             match (b.(b_ws), b.(b_stuck)) with

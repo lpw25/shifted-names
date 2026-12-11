@@ -5,7 +5,8 @@
     evaluation of its [eval].  Type variables with their bounds are in a
     telescope, term variables in an unordered context, as in
     [FSubSub.v] and [FSubTyping.v], whose proofs these are without
-    records and patterns. *)
+    records and patterns.  Reflexivity, which here is not a rule, and
+    transitivity are by induction on closed types ([ty_cind]). *)
 
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
@@ -103,18 +104,25 @@ where "Δ ⊢ S <: T" := (subty Δ S T).
 Lemma sconv {Δ S T} S' T' : Δ ⊢ S <: T -> S = S' -> T = T' -> Δ ⊢ S' <: T'.
 Proof. intros H <- <-; exact H. Qed.
 
-(** Reflexivity, through every renaming, as a body is opened with one. *)
-Lemma sub_refl_ren {N} (A : ty N) : forall (r : renaming N 0) Δ, Δ ⊢ rename r A <: rename r A.
+(** Induction on closed types: a quantifier's body opened with every
+    name, as [Lambda.v]'s CPS example does for terms.  Proved once, by
+    induction through every renaming. *)
+Lemma ty_cind (P : ty 0 -> Prop) :
+  (forall v, P (tyvar v)) -> P top -> (forall A B, P A -> P B -> P (arr A B)) ->
+  (forall A B, P A -> (forall x, P (subst ⟦ · \ x ⟧ B)) -> P (all A B)) -> forall A, P A.
 Proof.
-  induction A as [? v|?|? A IA B IB|? A IA B IB]; intros r Δ.
-  - rewrite ren_tyvar; apply SA_Refl.
-  - apply SA_Top.
-  - rewrite ren_arr; apply SA_Arrow; [apply IA|apply IB].
-  - rewrite ren_all; apply SA_All; [apply IA|intros x; rewrite ren_open; apply IB].
+  intros Hv Ht Ha Hl.
+  assert (H : forall N (A : ty N) (r : renaming N 0), P (rename r A)).
+  { induction A as [? v|?|? A IA B IB|? A IA B IB]; intros r.
+    - rewrite ren_tyvar; apply Hv.
+    - apply Ht.
+    - rewrite ren_arr; apply Ha; [apply IA|apply IB].
+    - rewrite ren_all; apply Hl; [apply IA|intros x; rewrite ren_open; apply IB]. }
+  intros A; assert (E : rename rn_id A = A) by (names; reflexivity); rewrite <- E; apply H.
 Qed.
 
 Lemma sub_refl Δ A : Δ ⊢ A <: A.
-Proof. assert (E : rename rn_id A = A) by (names; reflexivity); rewrite <- E; apply sub_refl_ren. Qed.
+Proof. revert Δ; induction A using ty_cind; intros Δ; constructor; auto. Qed.
 
 (** Subtyping along a relation with a kit whose images are below
     what the entries' bounds are below. *)
@@ -142,12 +150,12 @@ Proof. intros H; apply (sub_rename H); names. Qed.
 Definition trans_at (Q : ty 0) : Prop := forall Δ S T, Δ ⊢ S <: Q -> Δ ⊢ Q <: T -> Δ ⊢ S <: T.
 
 (** Transitivity through every renaming of [B]. *)
-Definition trans_ren {N} (B : ty N) : Prop := forall r : renaming N 0, trans_at (rename r B).
+Definition trans_ren (B : ty 0) : Prop := forall r : renaming 0 0, trans_at (rename r B).
 
 Lemma trans_ren_at (Q : ty 0) : trans_ren Q -> trans_at Q.
 Proof. intros H; assert (E : rename rn_id Q = Q) by (names; reflexivity); rewrite <- E; apply H. Qed.
 
-Lemma trans_ren_rename {N M} (B : ty N) (s : renaming N M) : trans_ren B -> trans_ren (rename s B).
+Lemma trans_ren_rename (B : ty 0) (s : renaming 0 0) : trans_ren B -> trans_ren (rename s B).
 Proof.
   intros H r; assert (E : rename r (rename s B) = rename (rn_compose r s) B) by (names; reflexivity).
   rewrite E; apply H.
@@ -194,7 +202,11 @@ Proof. intros H; inversion H; subst; [left; reflexivity|right; eexists _, _; spl
 (** Transitivity through a type whose parts it holds through, by
     induction on the derivation into it. *)
 Definition parts_ok (Q : ty 0) : Prop :=
-  match Q with arr A B => trans_ren A /\ trans_ren B | all A B => trans_ren A /\ trans_ren B | _ => True end.
+  match Q with
+  | arr A B => trans_ren A /\ trans_ren B
+  | all A B => trans_ren A /\ forall x, trans_ren (subst ⟦ · \ x ⟧ B)
+  | _ => True
+  end.
 
 Theorem trans_parts (Q : ty 0) : parts_ok Q -> trans_at Q.
 Proof.
@@ -210,17 +222,19 @@ Proof.
   - destruct HQ as [HT1 HT2].
     destruct (sub_inv_all HQT) as [->|[A' [B' [-> [HA HB] ] ] ] ]; [apply SA_Top|apply SA_All].
     + exact (trans_ren_at _ HT1 _ _ _ HA H1).
-    + intros x; assert (E : subst ⟦ · \ x ⟧ T2 = rename (rn_open x) T2) by (names; reflexivity).
-      exact (HT2 (rn_open x) _ _ _ (sconv _ _ (narrow_last HT1 (H2 x) HA) eq_refl E) (sconv _ _ (HB x) E eq_refl)).
+    + intros x; exact (trans_ren_at _ (HT2 x) _ _ _ (narrow_last HT1 (H2 x) HA) (HB x)).
 Qed.
 
-Theorem trans_all {N} (B : ty N) : trans_ren B.
+Theorem trans_all (B : ty 0) : trans_ren B.
 Proof.
-  induction B as [? v|?|? A IHA B IHB|? A IHA B IHB]; intros r; apply trans_parts.
+  induction B as [v| |A B IHA IHB|A B IHA IHB] using ty_cind; intros r; apply trans_parts.
   - rewrite ren_tyvar; exact I.
   - exact I.
   - rewrite ren_arr; split; apply trans_ren_rename; assumption.
-  - rewrite ren_all; split; apply trans_ren_rename; assumption.
+  - rewrite ren_all; split; [apply trans_ren_rename; assumption|intros x].
+    assert (E : subst ⟦ · \ x ⟧ (rename (rn_lift r) B) = rename (rn_lift_free x r) (subst ⟦ · \ x ⟧ B))
+      by (names; same_form).
+    rewrite E; apply trans_ren_rename, IHB.
 Qed.
 
 Theorem sub_trans {Δ S Q T} : Δ ⊢ S <: Q -> Δ ⊢ Q <: T -> Δ ⊢ S <: T.

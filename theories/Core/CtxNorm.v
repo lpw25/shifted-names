@@ -1239,7 +1239,11 @@ Ltac2 has_goal () : unit :=
           if Constr.equal f constr:(@Some) then
             let b := Array.get ra 1 in
             refine '(has_of_vat $g $x $b $a $pf _);
-            (if Constr.equal b a then Control.enter (fun () => exact eq_refl) else ())
+            (* the entry found, [b], is the only answer: an evar in [a] is
+               filled from it *)
+            (if Constr.equal b a then Control.enter (fun () => exact eq_refl)
+             else if Constr.has_evar a then Control.enter (fun () => try (exact eq_refl))
+             else ())
           else if Constr.equal f constr:(@None) then refine '(has_of_vat_none $g $x $a $pf _)
           else
             let (_, va) := Names.split_app r in

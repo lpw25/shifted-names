@@ -206,14 +206,8 @@ Abbreviation seq := (@srel tm _ tm_subst (fun K => @eq (tm K))).
 Lemma seq_lift {N M} (σ τ : sub N M) : seq σ τ -> seq (lift σ) (lift τ).
 Proof. apply srel_lift; [intros K v; reflexivity|intros K t u ->; reflexivity]. Qed.
 
-Lemma subst_tapp {N M} (σ : sub N M) t u : subst σ (tapp t u) = tapp (subst σ t) (subst σ u).
-Proof. cbn; names; same_form. Qed.
-
 Lemma subst_tlam {N M} (σ : sub N M) b : subst σ (tlam b) = tlam (subst (lift σ) b).
 Proof. cbn; names; same_form. Qed.
-
-Lemma subst_comp {N M K} (a : sub M K) (b : sub N M) t : subst a (subst b t) = subst (b ⨾ a) t.
-Proof. exact (sl_comp _ _ _ tm_law _ _ _ a b t). Qed.
 
 Lemma subst_id {N} (t : tm N) : subst identity t = t.
 Proof. exact (sl_id _ _ _ tm_law _ t). Qed.
@@ -223,8 +217,8 @@ Proof.
   induction t as [N v|N n|N t1 IH1 t2 IH2|N b IH]; intros M σ τ H.
   - apply H.
   - reflexivity.
-  - rewrite !subst_tapp, (IH1 _ σ τ H), (IH2 _ σ τ H); reflexivity.
-  - rewrite !subst_tlam, (IH _ _ _ (seq_lift σ τ H)); reflexivity.
+  - cbn; names; f_equal; [apply IH1|apply IH2]; exact H.
+  - cbn; names; f_equal; apply IH, seq_lift, H.
 Qed.
 
 (** ** Weakening a value is weakening what it means
@@ -239,7 +233,7 @@ Proof.
   apply dom_neu_env_mind.
   - intros n; cbn; names; same_form.
   - intros N ρ IH b; cbn [dwk quote].
-    rewrite (subst_seq _ _ _ _ (seq_lift _ _ IH)), subst_tlam; names; same_form.
+    rewrite (subst_seq _ _ _ _ (seq_lift _ _ IH)); cbn; names; same_form.
   - intros n IH; exact IH.
   - intros v; cbn [nwk qneu]; apply tvar_wk_free.
   - intros n IHn d IHd; cbn [nwk qneu]; rewrite IHn, IHd; cbn; names; same_form.
@@ -287,7 +281,7 @@ Proof.
     pose proof (conv_subst (c_trans _ _ _ _ H IH) _ ⟦ xl \ · ⟧) as H'.
     cbn [quote qneu] in H' |- *.
     refine (c_trans _ _ _ _ (conv_eta_lam _) (c_lam _ _ _ (conv_eq_l _ _ H'))).
-    rewrite !subst_tapp; names; same_form.
+    cbn; names; same_form.
   - intros n m _ IH; exact IH.
   - intros v; apply c_refl.
   - intros n d m t _ IHn _ IHd; exact (c_app _ _ _ _ _ IHn IHd).
@@ -324,7 +318,7 @@ Proof.
   - intros N n M r; apply nf_const.
   - intros N t _ IH M r; apply nf_ne, IH.
   - intros N v M r; rewrite tvar_ren; apply ne_var.
-  - intros N t u _ IHt _ IHu M r; rewrite subst_tapp; apply ne_app; [apply IHt|apply IHu].
+  - intros N t u _ IHt _ IHu M r; cbn; names; apply ne_app; [apply IHt|apply IHu].
 Qed.
 
 Theorem rb_normal : (forall d n, rb d n -> nf 0 n) /\ (forall m n, rbn m n -> ne 0 n).
@@ -502,8 +496,8 @@ Proof.
   - intros N ρ i Hv d Hl; rewrite (esub_bvar ρ i Hv d Hl); apply quote_val.
   - intros N ρ x j; rewrite esub_fvar; apply bs_var.
   - intros N ρ n; cbn; names; apply bs_const.
-  - intros N ρ b; rewrite subst_tlam; apply bs_lam.
-  - intros N ρ t u f a d _ IHt _ IHu _ IHd; rewrite subst_tapp; exact (IHd _ _ IHt IHu).
+  - intros N ρ b; cbn; names; apply bs_lam.
+  - intros N ρ t u f a d _ IHt _ IHu _ IHd; cbn; names; exact (IHd _ _ IHt IHu).
   - intros N ρ b a d _ IH t u Ht Hu; cbn [quote] in Ht.
     refine (bs_beta _ _ _ _ _ Ht Hu _).
     replace (subst ⟦ · := (quote a) ⟧ (subst (lift (esub ρ)) b)) with (subst (esub (econs a ρ)) b)

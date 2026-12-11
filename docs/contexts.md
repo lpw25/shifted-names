@@ -911,10 +911,12 @@ with `u₁ ≤ u₂`, and so on), so the derivation is built syntax-directed,
 with the usages left as evars filled by the subterms, and one
 `subusage` at the root leaves a single vector inequation, which `names`
 decides. A binder needs one name only (`open_any`: the others are
-renamings of it). Over `{0, 1, ω}` the tactic `gtype` types the usual
-examples (swap, duplication through `!ω`, `twice`, `&` sharing, sums, an
-open term) with no splits given; on `λx.(x, x)` it stops at
-`1 ≤ 1 + 1`, the reason the term is not linear.
+renamings of it). Over `{0, 1, ω}` the usual examples (swap,
+duplication through `!ω`, `twice`, `&` sharing, sums, an open term) are
+typed with no splits given, by the rules applied as the term says, `cbn`
+on the opened bodies and `names` for the rest, with no tactic of the
+example's own; on `λx.(x, x)` `names` stops at `1 ≤ 1 + 1`, the reason
+the term is not linear.
 
 ### What is done
 
@@ -968,9 +970,10 @@ instantiation of one or two variables, and subject reduction for every
   closed scalars by computing (`sc_decide`, `shown_decide`), and closes
   the vector goal when they all hold. A false goal is left as it is.
 - **Splits**: the greatest-usage rules above.
-- **Look-ups whose type is an evar** (`Γ ∋ x ~ ?A`) are not solved by
-  `names`, which does no unification; the example finds them with
-  `has_same`/`has_other` (`has_find`).
+- **Look-ups whose type is an evar** (`Γ ∋ x ~ ?A`): `names` made the
+  look-up but closed the `B = ?A` it left only when the two sides were
+  the same term. The entry found is the only answer, so the evar is now
+  filled from it (`CtxNorm.has_goal`, and `TeleNorm` for telescopes).
 
 **Dependent types.** Out of scope for the first version. Quantitative
 type theory (Atkey 2018) checks types at usage `0`, which in this design
@@ -1021,23 +1024,28 @@ Autosubst's solutions cover 1A and 2A, without records or patterns, in
 about 400 (ssreflect) and 500 (plain) lines, with de Bruijn indices and
 contexts as lists. `Examples/FSubPure.v` proves exactly those parts, with
 the ssreflect solution's rules (reflexivity at type variables, no
-well-formedness, its evaluation), in one file of 395 lines that checks in
+well-formedness, its evaluation), in one file of 409 lines that checks in
 4 s. Counting lines of code (no comments or blank lines) and tokens:
 
 | | ours | Autosubst ssreflect | Autosubst plain |
 |---|---|---|---|
-| Lines of code | 302 | 346 (331 + 15 in `Context.v`) | 660 (443 + 217 in `Context.v`, `Size.v`, `Decidable.v`) |
-| Tokens | 6546 | 5233 | 7121 |
+| Lines of code | 313 | 346 (331 + 15 in `Context.v`) | 660 (443 + 217 in `Context.v`, `Size.v`, `Decidable.v`) |
+| Tokens | 6673 | 5233 | 7121 |
 
 By part, ours against the ssreflect solution, in lines (tokens): the
 syntax and its substitutions 62 (895) against 24 (242), as the Kleisli
 functions are written out where Autosubst derives them; subtyping
-111 (2360) against 102 (1615); typing's renaming and substitution
+122 (2487) against 102 (1615); typing's renaming and substitution
 lemmas 74 (1941) against 123 (1876); inversion, progress and
 preservation 55 (1350) against 82 (1289). Our lines are longer: fewer of
-them, more tokens. The subtyping part pays for reflexivity through every
-renaming (a body is opened with a name, where de Bruijn's body is
-already a type) and for the kit of the narrowing relation; the typing
+them, more tokens. The subtyping part pays for the induction principle of closed types
+(`ty_cind`: a quantifier's body opened with every name, as
+`examples/Lambda.v`'s CPS example does for terms; it is proved through
+every renaming, as a body opened with a name is not a subterm, where
+de Bruijn's body is already a type), 11 lines that the library could
+derive as `lawful` derives the laws, and for the kit of the narrowing
+relation. With it reflexivity is one line and every induction is on
+closed types; the typing
 part gains from one proof per judgement along a relation, where
 Autosubst proves renaming, type substitution, term substitution and
 two narrowings separately. Instantiating a type
