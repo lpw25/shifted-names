@@ -948,7 +948,28 @@ type becomes `rdrop l R`, whose parts are `R`'s, and the fields reached
 by `rlook` are parts too. So there are no sizes and no arithmetic.
 Autosubst's solutions cover 1A and 2A, without records or patterns, in
 about 400 (ssreflect) and 500 (plain) lines, with de Bruijn indices and
-contexts as lists. Instantiating a type
+contexts as lists. `Examples/FSubPure.v` proves exactly those parts, with
+the ssreflect solution's rules (reflexivity at type variables, no
+well-formedness, its evaluation), in one file of 395 lines that checks in
+4 s. Counting lines of code (no comments or blank lines) and tokens:
+
+| | ours | Autosubst ssreflect | Autosubst plain |
+|---|---|---|---|
+| Lines of code | 302 | 346 (331 + 15 in `Context.v`) | 660 (443 + 217 in `Context.v`, `Size.v`, `Decidable.v`) |
+| Tokens | 6546 | 5233 | 7121 |
+
+By part, ours against the ssreflect solution, in lines (tokens): the
+syntax and its substitutions 62 (895) against 24 (242), as the Kleisli
+functions are written out where Autosubst derives them; subtyping
+111 (2360) against 102 (1615); typing's renaming and substitution
+lemmas 74 (1941) against 123 (1876); inversion, progress and
+preservation 55 (1350) against 82 (1289). Our lines are longer: fewer of
+them, more tokens. The subtyping part pays for reflexivity through every
+renaming (a body is opened with a name, where de Bruijn's body is
+already a type) and for the kit of the narrowing relation; the typing
+part gains from one proof per judgement along a relation, where
+Autosubst proves renaming, type substitution, term substitution and
+two narrowings separately. Instantiating a type
 variable in typing is the substitution lemma at `⟦ x := C ⟧` with
 `subk`. So nothing substitutes into the middle of a telescope
 ([decision 9](#decisions)).

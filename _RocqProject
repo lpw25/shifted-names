@@ -71,6 +71,7 @@ theories/Examples/Linear.v
 theories/Examples/FSub.v
 theories/Examples/FSubSub.v
 theories/Examples/FSubTyping.v
+theories/Examples/FSubPure.v
 theories/Extraction/Extraction.v
 theories/Tests/CoreTests.v
 theories/Tests/SameForm.v
