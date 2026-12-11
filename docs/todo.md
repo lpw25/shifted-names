@@ -30,16 +30,36 @@ the library's design and are to be agreed before they are started.
    `⟦ x | σ ⟧` and then `names in IH; names; apply IH` needs no cast;
    the examples still use `sconv`/`conv` casts (next section). Autosubst
    does not meet this, because its rules keep the body unopened.
-4. **Renamings read back as renamings.** A renaming `r` is an
-   adjustment with no terms, and a lemma about renamings states its
-   goal at `to_adj r` (`NbE.nf_rename`: `nf M (subst (to_adj r) t)`).
-   Under a binder `names` leaves `subst ⟦ · | to_adj r ⟧ b`, which is
-   `to_adj (rn_lift r)` only by a lemma (`to_adj_lift`: `to_adj` maps
-   the payloads, and the map is pushed under the lift by a proof, not
-   by computation). So the induction hypothesis, at `to_adj ?r`, does
-   not unify with it, and the proof rewrites `<- to_adj_lift` itself.
-   Fix: `names` shows an adjustment built only from renaming operations
-   on `to_adj r` as `to_adj` of the renaming.
+4. **Renamings first-class** **(design)**. Asked for: `rename` read
+   by `names` directly and shown as `rename` where it can be, with the
+   normaliser complete and as fast on renamings as a dedicated one.
+   What is there now, and what was found:
+   - *Shown as substitutions.* `names` rewrites `rename r t` to
+     `subst (to_adj r) t` and leaves adjustments, so a lemma stated at
+     `rename r t` (or `to_adj r`) does not apply to what `names` leaves:
+     under a binder it is `subst ⟦ · | to_adj r ⟧ b`, which is
+     `to_adj (rn_lift r)` only by a lemma (`to_adj_lift`), and
+     `NbE.nf_rename` rewrites `<- to_adj_lift` itself.
+   - *Speed.* The rewriting is a pass of its own before `names` starts.
+     On a chain of n renamings (RN) against the same chain written as
+     adjustments (RA, new), the normalisation itself takes the same
+     time (1.1 s at n = 240), and the pass adds 2.2 s: 3.8 + 1.7 s
+     against 1.3 + 1.2 s.
+   - *Completeness.* No proof yet. `tests/renaming/run.sh` tests it at
+     random: expressions over renaming atoms that agree under 60 random
+     concrete renamings, on variables up to index 6, are given to
+     `names`. About 2,300 pairs (1,050 with atoms on both sides): all
+     proved. A proof needs a separation lemma: distinct normal words are
+     told apart by some instantiation of the atoms by renamings (each
+     atom sending what it reads to labels fresh for the goal).
+   - *Proposed.* `renaming N M` a synonym for `adj noterm N M` (no
+     record), so every form without term entries is a renaming and the
+     operations are the forms; `names` reads `rename r t` and `to_adj r`
+     in its reifier, with one lemma (`to_adj` commutes with the forms)
+     in the reflective proof in place of the pass; and shows a node whose
+     normal adjustment has no term entries and only renaming atoms as
+     `rename R t`, so `IH : ∀ r, P (rename r b)` applies to it. Nodes
+     with no renaming atom stay `subst`.
 5. **Terms of an abstract `Subst` instance** are not rewritten: `names`
    reads only syntaxes it can see. `ScopedRel.v`'s generic proofs use the
    laws by hand. [contexts.md, DTT](contexts.md).
@@ -66,9 +86,19 @@ the library's design and are to be agreed before they are started.
 11. **Extensionality for lawful syntaxes** (`subst_ext`: substitutions
     equal at every variable give equal substitutions), from the square
     law, as `SingleNamesLaws.asub_rv` does for results equal at every
-    depth. `NbE.v` proves it for its syntax (`subst_seq`, six lines),
-    needed because adjustments are data and `⟦ · := (subst r u) | a ⟧`
-    and `⟦ · := u⟨| r ⟩ | a ⟧` are equal only as substitutions.
+    depth. `NbE.v` proves it for its syntax (`subst_seq`, six lines).
+    Where it is needed: weakening a closure, whose meaning is
+    `tlam (subst ⟦ · | esub ρ ⟧ b)`, `names` leaves
+    `tlam (subst ⟦ · | ⟦ \ x as _ ⟧ ⨾ esub (ewk x ρ) ⟧ b) =
+    subst ⟦ \ x as _ ⟧ (tlam (subst ⟦ · | esub ρ ⟧ b))`: `esub (ewk x ρ)`
+    is opaque, and a lemma by induction on `ρ` has to relate it to
+    `esub ρ`. Stated as `esub (ewk x ρ) = ⟦ x | esub ρ ⟧` it is false:
+    at `·` the left gives `Bind (subst ⟦ \ x as _ ⟧ q) ⟦⟧`, the right
+    `Bind q ⟦ \ x as _ ⟧`, different data. Inside a term `names` does
+    identify the two (one level down it leaves
+    `⟦ ·; · := (quote d)⟨ \ x as _ ⟩ | … ⟧` on both sides), but the
+    lemma's statement is not inside a term, so it is stated at every
+    variable.
 12. **Induction principles for closed terms, derived.** The CPS
     example's technique (`examples/Lambda.v`, `Vclosed`): a binder's
     body opened with every name. `FSubPure.ty_cind` is proved by hand
@@ -92,12 +122,21 @@ the library's design and are to be agreed before they are started.
 
 ## Examples
 
-16. **A stand-alone definitional interpreter.** `NbE.v`'s evaluator is
-    an environment interpreter, and `interp_correct` proves it against
-    substitution, but it shares the evaluator with NbE. A separate one
-    (to be agreed: a typed interpreter into Rocq's functions, with
-    `⟦ subst σ e ⟧ = ⟦ e ⟧ ∘ ⟦ σ ⟧`, or an untyped one with fuel and type
-    soundness by the interpreter).
+16. **NbE proper, and `NbE.v` as the definitional interpreter.**
+    `NbE.v` is an environment-and-closure interpreter with a read-back:
+    the interpreter is most of it. NbE proper evaluates into Rocq's own
+    functions, Kripke-style (a function type's meaning quantifies over
+    renamings), and reifies at each type: typed STLC, its normal forms
+    and soundness. It is the natural user of first-class renamings
+    (item 4). The present file is then the definitional interpreter,
+    renamed.
+16a. **Environments of a library structure in a value type.** A closure
+    cannot hold a context, a telescope or an adjustment of values: each
+    is a record with a canonicity proof that reads the data
+    (`vok : Is_true_s (vokb vtree)`), and a nested inductive may not
+    occur in such a field. The raw tree under `vmap` nests, as do lists
+    and functions `var N -> dom`. Possible: a raw form of the structures
+    with the canonicity stated apart.
 17. **Casts after induction hypotheses**: the examples use `sconv`,
     `conv`, `refine (… _ _)` and `same_form` where
     `specialize (IH … ⟦ x | σ ⟧); names in IH; names; apply IH` now

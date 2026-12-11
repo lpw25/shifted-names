@@ -139,6 +139,9 @@ elif fam == 'US':   # usage vectors: one atom shifted along each of n labels, su
     u2 = sh(n)
     for i in range(n-1, 0, -1): u2 = '(uadd %s %s)' % (u2, sh(i))
     print(hdrU + f'Context {{R : Type}} {{RS : PoSemiring R}} {{RL : PoSemiringLaws R}}.\nLemma L (u : use) : {u1} = {u2}.\nProof.\nTime names.\nTime Qed.\nEnd S.\n')
+elif fam == 'RA':   # RN's renamings written as adjustments
+    a = lnest(['⟦ %s \\ %s ⟧' % (x(i), x(i+1)) for i in range(n, 0, -1)])
+    print(hdrR + f'Lemma L (M : tm 0) (P : tm 0 -> Prop) : P (subst {a} M) -> True.\nProof.\n' + tail())
 elif fam == 'RN':   # a term renamed through n renamings x_i to x_(i+1)
     r = 'rn_id'
     for i in range(1, n+1): r = '(rn_compose %s (rn_rename %s %s))' % (r, x(i), x(i+1))
