@@ -7,11 +7,12 @@ the library's design and are to be agreed before they are started.
 
 ## `names`
 
-1. **Cancellation in formal sums of usage vectors (UX, US).** The
-   coefficient conditions are written out as sums of n − 1 terms, so the
-   check is n² in size. Checking each atom's total and the conditions at
-   counts ≥ 1 first, and the count-0 conditions only when those are not
-   syntactic, makes it n log n with the same reflective lemma.
+1. **Cancellation in formal sums of usage vectors (UX, US)** (done).
+   `vconds` checks the totals and the conditions at counts ≥ 1 first
+   (`fast_ok`) and writes the count-0 conditions out only when those are
+   not syntactic; US is n log n (0.52 + 0.09 s at n = 320, before
+   5.9 + 5.4 s). Left: monomials of one atom with different tails are
+   each expanded to all of them, superlinear when the tails differ.
    [contexts.md, Scaling](contexts.md#scaling).
 2. **Variables with a symbolic index.** `x ^ j` and `· ^ i` are read
    only when `j`, `i` are numerals; otherwise the variable is not read,

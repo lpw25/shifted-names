@@ -36,6 +36,13 @@ Proof. intros. names. Qed.
 Goal forall (u : use) r s, uadd (uscale r u) (uscale s u) = uscale (radd r s) u.
 Proof. intros. names. Qed.
 
+(** One atom shifted along several labels, summed in two orders: its
+    coefficients at count 0 follow from its total and the others
+    ([UsageNorm.fast_ok]). *)
+Goal forall (u : use) r s, uadd (ucons u "a" r) (uadd (ucons u "b" s) (ucons u "c" r))
+                         = uadd (ucons u "c" r) (uadd (ucons u "a" r) (ucons u "b" s)).
+Proof. intros. names. Qed.
+
 (** Elsewhere, vector arguments are shown in normal form when smaller. *)
 Goal forall (P : use -> Prop) (u : use) x r, P u -> P (utail x (ucons u x r)).
 Proof. intros P u x r H. names. lazymatch goal with |- P u => exact H end. Qed.
@@ -64,6 +71,11 @@ Goal rle (R := lin3) Lw (radd rone rzero).
 Proof. names. Qed.
 
 Goal forall (u : use (R := lin3)) x, ule (ucons u x Lw) (ucons u x L1).
+Proof. intros. names. Qed.
+
+(** The same, the atom shifted along two labels: the fast check fails and
+    the conditions are written out. *)
+Goal forall (u : use (R := lin3)), ule (uadd (ucons u "a" Lw) (ucons u "b" L1)) (uadd (ucons u "b" L1) (ucons u "a" L1)).
 Proof. intros. names. Qed.
 
 (** A false one is left as it is. *)

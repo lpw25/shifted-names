@@ -1110,6 +1110,7 @@ time + `Qed`, `OCAMLRUNPARAM='s=64M'`.
 | TL | a look-up past n entries of a telescope | 0.08 + 0.03 s | 0.21 + 0.05 s | 100: 0.32 + 0.22 s |
 | RW | a relation goal, `σ` weakened past n entries | 0.02 + 0.01 s | 0.05 + 0.03 s | 100: 0.07 + 0.02 s |
 | UX | usage vectors of n entries, descending = ascending | 0.12 + 0.00 s | 0.04 + 0.01 s | 100: 0.17 + 0.03 s |
+| US | one atom shifted along each of n labels, summed in two orders | 0.03 + 0.01 s | 0.08 + 0.02 s | 100: 0.24 + 0.03 s |
 | RN | a term renamed along a composition of n renamings | 0.23 + 0.03 s | 0.44 + 0.13 s | 100: 1.6 + 0.51 s |
 | RB | a relation goal, `σ` under n binders | 0.01 + 0.01 s | 0.02 + 0.03 s | 100: 0.02 + 0.03 s |
 
@@ -1134,19 +1135,22 @@ were found wrong by the families and fixed:
   are sorted multiset unions and differences; and the conditions are
   each coefficient tagged by its key and grouped, their exactness
   proved again (`conds_suff`, `conds_nec`). UX is n log n: 0.19 + 0.06 s
-  at n = 160, 0.74 + 0.19 s at 640, 2.2 + 0.9 s at 2560. Superlinear
-  still: n monomials of one atom shifted along n different labels give
-  n² conditions (each label's count-0 sum lacks the others), and
-  monomials of one atom with different tails are each expanded to all
-  of them. The family US is the first case (an atom shifted along each
-  of n labels, summed in two orders): 0.31 + 0.22 s at n = 80, 1.1 +
-  1.0 s at 160, 4.7 + 4.3 s at 320. The count-0 conditions are not
-  needed when the others hold syntactically: the coefficients are
-  formal sums, so the count-0 sum of a label is the atom's total less
-  the sum of its monomials shifted along the label, and both cancel.
-  Checking the totals and the counts from 1 first, and the full
-  conditions only when one of those is not syntactic, would make US
-  n log n; it is not done yet.
+  at n = 160, 0.74 + 0.19 s at 640, 2.2 + 0.9 s at 2560.
+- US (an atom shifted along each of n labels, summed in two orders)
+  was quadratic: n monomials of one atom shifted along n labels give n²
+  conditions, each label's count-0 sum lacking the others (0.31 +
+  0.22 s at n = 80, 1.1 + 1.0 s at 160, 4.7 + 4.3 s at 320). The
+  count-0 conditions are not needed when the others hold
+  syntactically: the coefficients are formal sums, so a label's count-0
+  sum is the atom's total less the sums at counts ≥ 1, and both sides
+  cancel the same. `vconds` first compares the totals and the
+  conditions at counts ≥ 1, each monomial put only at the labels it is
+  shifted along (`fast_ok`, sorted pairs of a key and a word), and
+  writes the conditions out only when that fails; `fast_holds` proves
+  every condition from it by cancelling permutations. US is n log n:
+  0.12 + 0.02 s at n = 80, 0.52 + 0.09 s at 320, 1.8 + 0.49 s at 1280;
+  UX is unchanged. Superlinear still: monomials of one atom with
+  different tails are each expanded to all of them.
 - RN was quadratic, 12.8 + 1.0 s at n = 60: each equation of a renaming
   was a rewrite of the whole goal. A pass that normalised each closed
   application in one walk made it linear (0.85 + 0.23 s at n = 60,

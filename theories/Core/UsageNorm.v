@@ -19,7 +19,9 @@
     forms, the atoms of each made independent of their heads (each atom
     has the same tails everywhere), holds for every value of the atoms
     exactly when finitely many scalar inequations (equations) between
-    coefficients hold ([vconds_complete], [vconds_sound]).  Scalars are
+    coefficients hold ([vconds_complete], [ule_reduce], [ueq_reduce]); when those
+    at each atom's total and at counts ≥ 1 are syntactic, all are
+    ([fast_holds]), and the rest are not computed.  Scalars are
     normalised as polynomials in non-commuting atoms (sound; the
     coefficient conditions are left as goals unless both sides are the
     same). *)
@@ -1000,6 +1002,30 @@ Definition all_conds (N1 N2 : nf) : list (poly * poly) :=
 
 Definition conds (N1 N2 : nf) : list (poly * poly) := filter (fun '(p, q) => negb (poly_eqb p q)) (all_conds N1 N2).
 
+(** *** The conditions checked fast
+
+    At each label, an atom's monomials are split by their numbers of
+    shifts along it, so the coefficient at count 0 is the atom's total
+    less those at counts ≥ 1, as formal sums.  When the totals and the
+    conditions at counts ≥ 1 hold syntactically, so do those at count 0
+    ([fast_holds]), and [conds], which writes each count-0 condition out
+    as a sum, need not be computed: n² in size when n monomials of an
+    atom are shifted along n labels.  [fast_items] has each monomial at
+    its atom and at the labels it is shifted along only, and [fast_ok]
+    compares the pairs of a key and a word of both sides, sorted. *)
+Definition fast_items (N1 N2 : nf) : list item :=
+  map (fun e => (KE (ex e) (ei e), (true, ec e))) (snd N1) ++ map (fun e => (KE (ex e) (ei e), (false, ec e))) (snd N2) ++
+  flat_map (mono_items []) (tag_monos N1 N2).
+
+Definition kwords (b : bool) (l : list item) : list (ckey * word) :=
+  flat_map (fun it => if Bool.eqb (fst (snd it)) b then map (pair (fst it)) (snd (snd it)) else []) l.
+
+Definition kw_eqb (p q : ckey * word) : bool := keqb ckey_cmp (fst p) (fst q) && list_eqb sa_eqb (snd p) (snd q).
+
+Definition fast_ok (N1 N2 : nf) : bool :=
+  let sort := msort (le_of (prod_cmp ckey_cmp w_cmp)) in
+  list_eqb kw_eqb (sort (kwords true (fast_items N1 N2))) (sort (kwords false (fast_items N1 N2))).
+
 (** What the conditions say, used in the proofs: the coefficients at a
     position, at an atom with [n] shifts along [y], and at an atom. *)
 Definition coef_ent (N : nf) (x : lexp) (i : nat) : poly :=
@@ -1032,7 +1058,7 @@ Definition vcanon (e1 e2 : vexp) : option (nf * nf) :=
   end.
 
 Definition vconds (e1 e2 : vexp) : option (list (poly * poly)) :=
-  match vcanon e1 e2 with Some (C1, C2) => Some (conds C1 C2) | None => None end.
+  match vcanon e1 e2 with Some (C1, C2) => Some (if fast_ok C1 C2 then [] else conds C1 C2) | None => None end.
 
 (** Scalars: both sides normalised. *)
 Definition sconds (s1 s2 : sexp) : option (poly * poly) :=
@@ -2647,6 +2673,232 @@ Proof.
     rewrite !Pick in H; exact H.
 Qed.
 
+(** *** The fast check ([fast_ok])
+
+    [kcP l b f]: the words of the coefficients of side [b] in [l] at the
+    keys [f] picks out. *)
+
+Definition kcP (l : list item) (b : bool) (f : ckey -> bool) : list word :=
+  flat_map (fun it => snd (snd it)) (filter (fun it => Bool.eqb (fst (snd it)) b) (filter (fun it => f (fst it)) l)).
+
+Lemma kcP_app l1 l2 b f : kcP (l1 ++ l2) b f = kcP l1 b f ++ kcP l2 b f.
+Proof. unfold kcP; rewrite !filter_app, flat_map_app; reflexivity. Qed.
+
+Lemma kcP_flat_map {X} (h : X -> list item) l b f : kcP (flat_map h l) b f = flat_map (fun x => kcP (h x) b f) l.
+Proof. induction l as [|x l IH]; cbn [flat_map]; [reflexivity|rewrite kcP_app, IH; reflexivity]. Qed.
+
+Lemma kcP_none l b f : (forall it, In it l -> f (fst it) = false) -> kcP l b f = [].
+Proof. intros H; unfold kcP; rewrite (filter_none _ l H); reflexivity. Qed.
+
+(** Items of one coefficient, of one side: the coefficient once for each
+    key picked out. *)
+Lemma kcP_const l s c b f : (forall it, In it l -> snd it = (s, c)) ->
+  kcP l b f = if Bool.eqb s b then List.concat (repeat c (List.length (filter f (map fst l)))) else [].
+Proof.
+  induction l as [|[k [s' c']] l IH]; intros H; [destruct (Bool.eqb s b); reflexivity|].
+  assert (E : (s', c') = (s, c)) by (apply (H (k, (s', c'))); left; reflexivity); injection E as -> ->.
+  specialize (IH (fun it Hit => H it (or_intror Hit))); unfold kcP in *; cbn [filter map fst snd].
+  destruct (f k); cbn [filter fst snd]; [|exact IH].
+  destruct (Bool.eqb s b); cbn [flat_map List.length repeat List.concat snd]; rewrite IH; reflexivity.
+Qed.
+
+Lemma kcP_kwords l b f : kcP l b f = map snd (filter (fun p => f (fst p)) (kwords b l)).
+Proof.
+  induction l as [|[k [s c]] l IH]; [reflexivity|].
+  assert (Hc : filter (fun p : ckey * word => f (fst p)) (map (pair k) c) = if f k then map (pair k) c else []).
+  { clear IH; induction c as [|w c IHc]; cbn [map filter fst]; [destruct (f k); reflexivity|].
+    rewrite IHc; destruct (f k); reflexivity. }
+  assert (Hm : map snd (map (pair k) c) = c) by (clear; induction c as [|w c IHc]; cbn [map snd]; congruence).
+  transitivity ((if f k && Bool.eqb s b then c else []) ++ kcP l b f).
+  - unfold kcP; cbn [filter fst snd]; destruct (f k); cbn [filter fst snd andb]; destruct (Bool.eqb s b); reflexivity.
+  - rewrite IH; change (kwords b ((k, (s, c)) :: l)) with ((if Bool.eqb s b then map (pair k) c else []) ++ kwords b l).
+    rewrite filter_app, map_app; destruct (Bool.eqb s b); [rewrite Hc; destruct (f k); cbn [andb]; [rewrite Hm|]; reflexivity|].
+    rewrite andb_false_r; reflexivity.
+Qed.
+
+Lemma kcP_perm l l' b f : Permutation l l' -> Permutation (kcP l b f) (kcP l' b f).
+Proof. intros H; unfold kcP; apply (Permutation_flat_map _), Permutation_filter', Permutation_filter', H. Qed.
+
+Lemma kcP_ext l b f f' : (forall k, f k = f' k) -> kcP l b f = kcP l b f'.
+Proof. intros H; unfold kcP; rewrite (filter_ext _ _ (fun it => H (fst it))); reflexivity. Qed.
+
+Lemma flat_map_ext_in' {X Y} (f g : X -> list Y) l : (forall x, In x l -> f x = g x) -> flat_map f l = flat_map g l.
+Proof.
+  induction l as [|x l IH]; intros H; [reflexivity|]; cbn [flat_map].
+  rewrite (H x (or_introl eq_refl)), IH; [reflexivity|intros; apply H; right; assumption].
+Qed.
+
+Lemma flat_map_perm {X Y} (f g : X -> list Y) l : (forall x, In x l -> Permutation (f x) (g x)) ->
+  Permutation (flat_map f l) (flat_map g l).
+Proof.
+  induction l as [|x l IH]; intros H; [reflexivity|]; cbn [flat_map].
+  apply Permutation_app; [apply H; left; reflexivity|apply IH; intros; apply H; right; assumption].
+Qed.
+
+Lemma flat_map_split {X Y} (g h : X -> list Y) l : Permutation (flat_map (fun x => g x ++ h x) l) (flat_map g l ++ flat_map h l).
+Proof.
+  induction l as [|x l IH]; [reflexivity|]; cbn [flat_map]; rewrite <- !app_assoc; apply Permutation_app_head.
+  etransitivity; [apply Permutation_app_head, IH|]; rewrite !app_assoc; apply Permutation_app_tail, Permutation_app_comm.
+Qed.
+
+Lemma flat_map_flat_map' {X Y Z} (g : X -> list Y) (h : Y -> list Z) l :
+  flat_map (fun x => flat_map h (g x)) l = flat_map h (flat_map g l).
+Proof. induction l as [|x l IH]; [reflexivity|]; cbn [flat_map]; rewrite flat_map_app, IH; reflexivity. Qed.
+
+Lemma length_filter_map {X Y} (f : Y -> bool) (h : X -> Y) l : List.length (filter f (map h l)) = List.length (filter (fun x => f (h x)) l).
+Proof. induction l as [|x l IH]; [reflexivity|]; cbn [map filter]; destruct (f (h x)); cbn [List.length]; rewrite IH; reflexivity. Qed.
+
+Lemma filter_sub {X} (g h : X -> bool) l : (forall x, g x = true -> h x = true) -> filter g l = filter g (filter h l).
+Proof.
+  induction l as [|x l IH]; intros H; [reflexivity|]; cbn [filter].
+  destruct (g x) eqn:Eg; [rewrite (H x Eg); cbn [filter]; rewrite Eg, IH by exact H; reflexivity|].
+  destruct (h x); cbn [filter]; rewrite ?Eg; apply IH, H.
+Qed.
+
+Lemma length_filter_split {X} (g h : X -> bool) l :
+  List.length (filter (fun x => g x && h x) l) + List.length (filter (fun x => g x && negb (h x)) l) = List.length (filter g l).
+Proof.
+  induction l as [|x l IH]; [reflexivity|]; cbn [filter].
+  destruct (g x), (h x); cbn [andb negb List.length]; lia.
+Qed.
+
+Lemma lcount_in y l : lcount y l <> 0 -> In y l.
+Proof.
+  induction l as [|x l IH]; cbn [lcount]; [intros H; exfalso; apply H; reflexivity|].
+  destruct (lexp_eqb y x) eqn:E; [apply lexp_eqb_eq in E; subst; left; reflexivity|intros H; right; apply IH, H].
+Qed.
+
+Lemma lexp_eqb_refl' y : lexp_eqb y y = true.
+Proof. apply lexp_eqb_eq; reflexivity. Qed.
+
+(** A monomial's labels at counts ≥ 1 are those it is shifted along,
+    whatever the other labels [Y]. *)
+Lemma counts_pos Y κ :
+  Permutation (filter (fun yc => negb (Nat.eqb (snd yc) 0)) (counts Y κ)) (filter (fun yc => negb (Nat.eqb (snd yc) 0)) (counts [] κ)).
+Proof.
+  destruct (counts_spec Y κ) as [N1' S1]; destruct (counts_spec [] κ) as [N2' S2].
+  apply NoDup_Permutation; [apply NoDup_filter, (NoDup_map_inv fst), N1'|apply NoDup_filter, (NoDup_map_inv fst), N2'|].
+  intros [y c]; rewrite !filter_In, S1, S2; cbn [snd app]; split; intros [[_ ->] Hc]; (split; [split; [|reflexivity]|exact Hc]);
+    [|apply in_or_app; right]; apply lcount_in; intros E; rewrite E in Hc; discriminate.
+Qed.
+
+Lemma count_one (l : list (lexp * nat)) y : NoDup (map fst l) -> In y (map fst l) ->
+  List.length (filter (fun yc => lexp_eqb (fst yc) y) l) = 1.
+Proof.
+  induction l as [|[y' c] l IH]; cbn [map fst In]; intros Hn Hy; [destruct Hy|].
+  apply NoDup_cons_iff in Hn as [Hy' Hn]; cbn [filter fst].
+  destruct (lexp_eqb y' y) eqn:E.
+  - apply lexp_eqb_eq in E; subst y'; cbn [List.length]; rewrite filter_none; [reflexivity|].
+    intros [z c'] Hz; cbn [fst]; destruct (lexp_eqb z y) eqn:Ez; [|reflexivity].
+    apply lexp_eqb_eq in Ez; subst z; exfalso; apply Hy', (in_map fst _ _ Hz).
+  - destruct Hy as [<-|Hy]; [rewrite lexp_eqb_refl' in E; discriminate|apply IH; assumption].
+Qed.
+
+Definition kpos (a : batom) (y : lexp) (k : ckey) : bool :=
+  match k with KC a' y' n => batom_eqb a' a && lexp_eqb y' y && negb (Nat.eqb n 0) | _ => false end.
+
+Lemma mono_items_snd Y p it : In it (mono_items Y p) -> snd it = (fst p, mc (snd p)).
+Proof. intros [<-|Hit]; [reflexivity|]; apply in_map_iff in Hit as [yc [<- _]]; reflexivity. Qed.
+
+Lemma mono_count_c Y p f : (forall a y, f (KC a y 0) = false) ->
+  List.length (filter f (map fst (mono_items Y p))) = List.length (filter f (map fst (mono_items [] p))).
+Proof.
+  intros Hf; unfold mono_items; cbn [map fst filter]; rewrite !map_map; cbn [fst].
+  destruct (f (KT (ma (snd p)))); cbn [List.length]; [f_equal|]; rewrite !length_filter_map;
+    rewrite (filter_sub _ (fun yc => negb (Nat.eqb (snd yc) 0)) (counts Y _)),
+            (filter_sub _ (fun yc => negb (Nat.eqb (snd yc) 0)) (counts [] _))
+      by (intros [y [|n]] E; [rewrite Hf in E; discriminate|reflexivity]);
+    apply length_filter_perm, counts_pos.
+Qed.
+
+Lemma mono_count_d Y p a y : (batom_eqb (ma (snd p)) a = true -> In y (Y ++ mk (snd p))) ->
+  List.length (filter (fun k => keqb ckey_cmp k (KT a)) (map fst (mono_items Y p))) =
+  List.length (filter (fun k => keqb ckey_cmp k (KC a y 0)) (map fst (mono_items Y p))) +
+  List.length (filter (kpos a y) (map fst (mono_items Y p))).
+Proof.
+  intros Hy; rewrite !(filter_ext (fun k => keqb ckey_cmp k _) (fun k => ckey_eqb k _)) by (intros; apply keqb_ckey).
+  unfold mono_items; cbn [map fst filter ckey_eqb kpos]; rewrite !map_map, !length_filter_map; cbn [fst ckey_eqb kpos].
+  destruct (batom_eqb (ma (snd p)) a) eqn:Ea; cbn [andb List.length].
+  - rewrite length_filter_map, filter_none by (intros; reflexivity); cbn [List.length].
+    rewrite length_filter_split.
+    destruct (counts_spec Y (mk (snd p))) as [Hn Hs]; rewrite count_one; [reflexivity|exact Hn|].
+    apply (in_map fst _ (y, lcount y (mk (snd p)))), Hs; split; [apply Hy; reflexivity|reflexivity].
+  - rewrite length_filter_map, !filter_none by (intros; reflexivity); reflexivity.
+Qed.
+
+(** The keys of [items] but those at count 0 have the same coefficients
+    in [fast_items]. *)
+Lemma kcP_fast f b : (forall a y, f (KC a y 0) = false) -> Permutation (kcP (items N1 N2) b f) (kcP (fast_items N1 N2) b f).
+Proof.
+  intros Hf; unfold items, fast_items; rewrite !kcP_app; apply Permutation_app_head, Permutation_app_head.
+  fold tm; fold AG; rewrite !kcP_flat_map; unfold atom_items.
+  rewrite (flat_map_ext_in' _ (fun ag => flat_map (fun p => kcP (mono_items [] p) b f) (snd ag)) AG).
+  - rewrite flat_map_flat_map'; apply (Permutation_flat_map _).
+    unfold AG; rewrite flat_map_concat_map; apply (kgroup_concat batom_cmp).
+  - intros ag _; rewrite kcP_flat_map; apply flat_map_ext_in'; intros p _.
+    rewrite !(kcP_const _ (fst p) (mc (snd p))) by apply mono_items_snd; rewrite (mono_count_c _ _ _ Hf); reflexivity.
+Qed.
+
+(** An atom's total is its coefficients at count 0 and at counts ≥ 1, at
+    any label of its monomials. *)
+Lemma kcP_split a y b : inY a y = true ->
+  Permutation (kcP (items N1 N2) b (fun k => keqb ckey_cmp k (KT a)))
+              (kcP (items N1 N2) b (fun k => keqb ckey_cmp k (KC a y 0)) ++ kcP (items N1 N2) b (kpos a y)).
+Proof.
+  intros Hy; unfold items; rewrite !kcP_app, !(kcP_none (map _ (snd N1))), !(kcP_none (map _ (snd N2)))
+    by (intros it Hit; apply in_map_iff in Hit as [e [<- _]]; reflexivity); cbn [app].
+  fold tm; fold AG; rewrite !kcP_flat_map; unfold atom_items.
+  etransitivity; [|apply flat_map_split]; apply flat_map_perm; intros ag Hag.
+  rewrite !kcP_flat_map; etransitivity; [|apply flat_map_split]; apply flat_map_perm; intros p Hp.
+  rewrite !(kcP_const _ (fst p) (mc (snd p))) by apply mono_items_snd.
+  rewrite (mono_count_d _ _ a y), repeat_app, concat_app; [destruct (Bool.eqb _ _); reflexivity|].
+  intros Ea; apply batom_eqb_eq in Ea.
+  pose proof (inY_group ag p y Hag Hp) as G; rewrite Ea, Hy in G.
+  apply existsb_exists in G as [z [Hz Ez]]; apply lexp_eqb_eq in Ez; subst z; exact Hz.
+Qed.
+
+Lemma fast_perm f : fast_ok N1 N2 = true -> Permutation (kcP (fast_items N1 N2) true f) (kcP (fast_items N1 N2) false f).
+Proof.
+  unfold fast_ok; cbv zeta; intros H; apply list_eqb_eq in H.
+  - rewrite !kcP_kwords; apply Permutation_map, Permutation_filter'.
+    etransitivity; [apply Permutation_sym, msort_perm|]; rewrite H; apply msort_perm.
+  - intros [k w] [k' w'] E; unfold kw_eqb in E; cbn [fst snd] in E; apply andb_prop in E as [E1 E2].
+    apply (keqb_iff ckey_cmp ckey_cmp_ok) in E1; apply (list_eqb_eq _ sa_eqb_eq) in E2; subst; reflexivity.
+Qed.
+
+(** When the fast check passes, every condition holds, whatever [rr]. *)
+Theorem fast_holds : fast_ok N1 N2 = true -> holds (conds N1 N2).
+Proof.
+  intros Hf; unfold holds; rewrite Forall_forall; intros [p q] Hc; cbn [fst snd].
+  unfold conds in Hc; apply filter_In in Hc as [Hc _].
+  unfold all_conds in Hc; apply in_map_iff in Hc as [[k g] [Eq Hg]]; injection Eq as <- <-; cbn [snd].
+  enough (E : pden (side true g) = pden (side false g)) by (rewrite E; apply rr_refl).
+  assert (S : forall b, Permutation (flat_map (fun it => snd (snd it)) (filter (fun it => Bool.eqb (fst (snd it)) b) g))
+                                    (kcP (items N1 N2) b (fun k' => keqb ckey_cmp k' k))).
+  { intros b; apply (Permutation_flat_map _), Permutation_filter', (kgroup_filter ckey_cmp fst ckey_cmp_ok _ _ _ Hg). }
+  unfold side, psum; rewrite !pden_psort, <- !flat_map_concat_map.
+  transitivity (pden (kcP (items N1 N2) true (fun k' => keqb ckey_cmp k' k))); [apply pden_perm, S|].
+  transitivity (pden (kcP (items N1 N2) false (fun k' => keqb ckey_cmp k' k))); [|symmetry; apply pden_perm, S].
+  apply pden_perm.
+  assert (C : forall f, (forall a y, f (KC a y 0) = false) -> Permutation (kcP (items N1 N2) true f) (kcP (items N1 N2) false f)).
+  { intros f H0; etransitivity; [apply kcP_fast, H0|]; etransitivity; [apply fast_perm, Hf|].
+    apply Permutation_sym, kcP_fast, H0. }
+  destruct (kgroup_nonempty ckey_cmp fst _ _ _ Hg) as [it Hit].
+  rewrite <- (kgroup_key ckey_cmp fst ckey_cmp_ok _ _ _ _ Hg Hit).
+  pose proof (kgroup_mem ckey_cmp fst _ _ _ _ Hg Hit) as Hin.
+  destruct (items_shape it Hin) as [[b [e [He ->]]]|[[b [m [Hm ->]]]|[b [m [y [Hm [Hy ->]]]]]]].
+  - apply C; intros; reflexivity.
+  - apply C; intros; reflexivity.
+  - destruct (lcount y (mk m)) as [|n].
+    + (* count 0: the total less the counts ≥ 1 *)
+      apply (Permutation_app_inv_r (kcP (items N1 N2) true (kpos (ma m) y))).
+      etransitivity; [apply Permutation_sym, kcP_split, Hy|].
+      etransitivity; [apply C; intros; reflexivity|].
+      etransitivity; [apply kcP_split, Hy|]; apply Permutation_app_head, Permutation_sym, C.
+      intros; cbn [kpos]; rewrite andb_false_r; reflexivity.
+    + apply C; intros; rewrite keqb_ckey; cbn [ckey_eqb]; rewrite andb_false_r; reflexivity.
+Qed.
+
 End Exact.
 
 End Den.
@@ -2947,7 +3199,9 @@ Proof.
   intros Hl; unfold vconds; destruct (vcanon _ e1 e2) as [[C1 C2]|] eqn:E; [|discriminate]; intros H; injection H as <-.
   intros Hc; destruct (vcanon_spec l e1 e2 C1 C2 Hl E) as [Hd [ρ [-> ->]]].
   intros z i; apply (conds_suff le ve xe se _ (order_of_ok le l Hl) rle rle_refl radd_mono
-                       (fun a a' c H => rmul_mono a a' c c H (rle_refl c)) C1 C2 Hd), shown_holds, Hc.
+                       (fun a a' c H => rmul_mono a a' c c H (rle_refl c)) C1 C2 Hd).
+  destruct (fast_ok C1 C2) eqn:Ef; [|apply shown_holds, Hc].
+  apply (fast_holds le ve xe se rle rle_refl C1 C2 Ef).
 Qed.
 
 Theorem ueq_reduce l e1 e2 cs : lfacts_ok le l -> vconds (order_of l) e1 e2 = Some cs ->
@@ -2956,7 +3210,9 @@ Proof.
   intros Hl; unfold vconds; destruct (vcanon _ e1 e2) as [[C1 C2]|] eqn:E; [|discriminate]; intros H; injection H as <-.
   intros Hc; destruct (vcanon_spec l e1 e2 C1 C2 Hl E) as [Hd [ρ [-> ->]]].
   apply vmap_ext; intros z i; apply (conds_suff le ve xe se _ (order_of_ok le l Hl) eq (@eq_refl R)
-    (fun a a' b b' H1 H2 => f_equal2 radd H1 H2) (fun a a' c H => f_equal (fun x => rmul x c) H) C1 C2 Hd), shown_holds, Hc.
+    (fun a a' b b' H1 H2 => f_equal2 radd H1 H2) (fun a a' c H => f_equal (fun x => rmul x c) H) C1 C2 Hd).
+  destruct (fast_ok C1 C2) eqn:Ef; [|apply shown_holds, Hc].
+  apply (fast_holds le ve xe se eq (@eq_refl R) C1 C2 Ef).
 Qed.
 
 (** The conditions are exactly what makes the vectors related for every
