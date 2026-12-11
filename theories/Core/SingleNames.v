@@ -1691,8 +1691,15 @@ Ltac2 empty_with (sc : ((constr * constr) * syn) list ref) (r : rs) (f : constr)
           let ut := Std.eval_cbn RedFlags.all (Names.app tT [k]) in
           Names.lam_in fresh_u ut (fun u => body k u)) in
       let ucache := s.(s_sb) in
-      let hdisp := lam2 (fun k u => let (w, _) := walk k u in user_form ucache w) in
-      let e := lam2 (fun k u => match walk k u with (_, Some q) => q | (_, None) => Control.throw Not_found end) in
+      (* [hdisp] and [e] are built under the same names: the steps once *)
+      let walked := { contents := [] } in
+      let walk1 k u :=
+        match List.find_opt (fun (k', u', _) => if Constr.equal k k' then Constr.equal u u' else false) (walked.(contents)) with
+        | Some (_, _, r) => r
+        | None => let r := walk k u in walked.(contents) := (k, u, r) :: walked.(contents); r
+        end in
+      let hdisp := lam2 (fun k u => let (w, _) := walk1 k u in user_form ucache w) in
+      let e := lam2 (fun k u => match walk1 k u with (_, Some q) => q | (_, None) => Control.throw Not_found end) in
       let pe := Names.app constr:(@pmap_ext) [tT; tU; wk; hdisp; e; nn; mm; a] in
       (* shown one map a step: [a <&> h₁ <&> … <&> hₘ], one map by [pmap_pmap] *)
       let lam_at (ti : constr) (body : constr -> constr -> constr) :=
