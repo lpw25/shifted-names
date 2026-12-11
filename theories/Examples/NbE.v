@@ -162,21 +162,18 @@ Definition nbe (t : tm 0) (n : tm 0) : Prop := exists d, eval enil t d /\ rb d n
 
 (** A variable of scope [S N] other than the new bound one is an old one
     weakened past it. *)
-Lemma tvar_wk {N} (w : var N) : tvar (rn_var rn_weaken_bound w) = subst ⟦ \ · as _ ⟧ (tvar w).
-Proof. rewrite <- to_adj_weaken_bound, <- rename_def; symmetry; apply rename_var. Qed.
+Lemma tvar_wk {N} (w : var N) : tvar (rn_var ⟦ \ · as _ ⟧ w) = subst ⟦ \ · as _ ⟧ (tvar w).
+Proof. rewrite <- (to_adj_weaken_bound (T := tm)); symmetry; apply rename_var. Qed.
 
 Lemma tvar_wk_free {N} x (v : var N) : tvar (vshift_free x v) = subst ⟦ \ x as _ ⟧ (tvar v).
 Proof. symmetry; apply sub_tv_rename, apply_var_weaken. Qed.
-
-Lemma tvar_ren {N M} (r : renaming N M) (v : var N) : subst (to_adj r) (tvar v) = tvar (rn_var r v).
-Proof. rewrite <- rename_def; apply rename_var. Qed.
 
 (** ** Environments as substitutions *)
 
 Lemma esub_fvar {N} (ρ : env N) x j : subst (esub ρ) (tvar (fvar x j)) = tvar (fvar x j).
 Proof.
   induction ρ as [|N d ρ IH]; cbn [esub]; [exact (sl_id _ _ _ tm_law _ _)|].
-  replace (fvar x j : var (S N)) with (rn_var rn_weaken_bound (fvar x j : var N)) by (apply var_eq; reflexivity).
+  replace (fvar x j : var (S N)) with (rn_var ⟦ \ · as _ ⟧ (fvar x j : var N)) by (apply var_eq; reflexivity).
   rewrite tvar_wk, <- IH; names; same_form.
 Qed.
 
@@ -190,7 +187,7 @@ Proof.
     transitivity (subst ⟦ · := (quote d0) ⟧ (subst (lift (esub ρ)) (tvar bvar0))); [names; same_form|].
     rewrite (subst_lift_bvar0 (tv := @tvar)); exact (subst_single_bvar0 (tv := @tvar) _).
   - assert (Hw : Is_true_s (wf_var N (mk_rvar None i))) by (apply Is_true_s_intro; cbn in *; exact (Is_true_s_elim Hv)).
-    replace (@mk_var (S N) (mk_rvar None (S i)) Hv) with (rn_var rn_weaken_bound (@mk_var N (mk_rvar None i) Hw))
+    replace (@mk_var (S N) (mk_rvar None (S i)) Hv) with (rn_var ⟦ \ · as _ ⟧ (@mk_var N (mk_rvar None i) Hw))
       by (apply var_eq; reflexivity).
     rewrite tvar_wk, <- (IH i Hw d Hl); names; same_form.
 Qed.
@@ -310,14 +307,14 @@ Scheme nf_mind := Induction for nf Sort Prop
 Combined Scheme nf_ne_mind from nf_mind, ne_mind.
 
 Lemma nf_rename :
-  (forall N t, nf N t -> forall M (r : renaming N M), nf M (subst (to_adj r) t)) /\
-  (forall N t, ne N t -> forall M (r : renaming N M), ne M (subst (to_adj r) t)).
+  (forall N t, nf N t -> forall M (r : renaming N M), nf M (rename r t)) /\
+  (forall N t, ne N t -> forall M (r : renaming N M), ne M (rename r t)).
 Proof.
   apply nf_ne_mind.
-  - intros N b _ IH M r; rewrite subst_tlam, <- to_adj_lift; apply nf_lam, IH.
+  - intros N b _ IH M r; cbn; names; apply nf_lam, IH.
   - intros N n M r; apply nf_const.
   - intros N t _ IH M r; apply nf_ne, IH.
-  - intros N v M r; rewrite tvar_ren; apply ne_var.
+  - intros N v M r; rewrite rename_var; apply ne_var.
   - intros N t u _ IHt _ IHu M r; cbn; names; apply ne_app; [apply IHt|apply IHu].
 Qed.
 

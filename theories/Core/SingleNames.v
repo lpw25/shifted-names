@@ -3262,9 +3262,9 @@ Ltac2 mutable names_hook : unit -> unit := fun () => ().
 Ltac2 mutable names_pre_hook : unit -> unit := fun () => ().
 Ltac2 mutable names_hyp_hook : ident -> unit := fun _ => ().
 
-(** A pass run first, around the first steps on relation goals, set by
-    libraries whose operations [names] reads by their equations (e.g.
-    [Renaming]). *)
+(** A pass run first, around the first steps on relation goals, for
+    libraries whose operations [names] would read by their equations
+    (none now: [Renaming]'s are read as they are). *)
 Ltac2 mutable names_first_hook : unit -> unit := fun () => ().
 
 (** [names] commits to what it does: a failure after it does not backtrack

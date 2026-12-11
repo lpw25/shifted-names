@@ -121,7 +121,7 @@ Proof. apply rename_var. Qed.
 Lemma ren_arr {N M} (r : renaming N M) (A B : ty N) : rename r (arr A B) = arr (rename r A) (rename r B).
 Proof. names; cbn; names; reflexivity. Qed.
 
-Lemma ren_all {N M} (r : renaming N M) (A : ty N) B : rename r (all A B) = all (rename r A) (rename (rn_lift r) B).
+Lemma ren_all {N M} (r : renaming N M) (A : ty N) B : rename r (all A B) = all (rename r A) (rename ⟦ · | r ⟧ B).
 Proof. names; cbn; names; reflexivity. Qed.
 
 Lemma ren_trcons {N M} (r : renaming N M) l (A R : ty N) : rename r (trcons l A R) = trcons l (rename r A) (rename r R).
@@ -206,23 +206,23 @@ Definition trans_at (Q : ty 0) : Prop := forall Δ S T, Δ ⊢ S <: Q -> Δ ⊢ 
 Definition trans_ren {N} (B : ty N) : Prop := forall r : renaming N 0, trans_at (rename r B).
 
 Lemma trans_ren_at (Q : ty 0) : trans_ren Q -> trans_at Q.
-Proof. intros H; assert (E : rename rn_id Q = Q) by (names; reflexivity); rewrite <- E; apply H. Qed.
+Proof. intros H; assert (E : rename identity Q = Q) by (names; reflexivity); rewrite <- E; apply H. Qed.
 
 Lemma trans_ren_rename {N M} (B : ty N) (s : renaming N M) : trans_ren B -> trans_ren (rename s B).
 Proof.
-  intros H r; assert (E : rename r (rename s B) = rename (rn_compose r s) B) by (names; reflexivity).
+  intros H r; assert (E : rename r (rename s B) = rename (s ⨾ r) B) by (names; reflexivity).
   rewrite E; apply H.
 Qed.
 
 Lemma trans_ren_wk (A : ty 0) y : trans_ren A -> trans_ren (subst ⟦ \ y as _ ⟧ A).
 Proof.
-  intros H; assert (E : subst ⟦ \ y as _ ⟧ A = rename (rn_weaken y) A) by (names; reflexivity).
+  intros H; assert (E : subst ⟦ \ y as _ ⟧ A = rename ⟦ \ y as _ ⟧ A) by (names; reflexivity).
   rewrite E; apply trans_ren_rename, H.
 Qed.
 
 Lemma trans_ren_open (B : ty 1) x : trans_ren B -> trans_ren (subst ⟦ · \ x ⟧ B).
 Proof.
-  intros H; assert (E : subst ⟦ · \ x ⟧ B = rename (rn_open x) B) by (names; reflexivity).
+  intros H; assert (E : subst ⟦ · \ x ⟧ B = rename ⟦ · \ x ⟧ B) by (names; reflexivity).
   rewrite E; apply trans_ren_rename, H.
 Qed.
 
@@ -240,10 +240,10 @@ Proof. intros H; left; exists v; split; [reflexivity|exact H]. Qed.
 Lemma nrel_ren (r : renaming 0 0) Δ Δ' t A : trel tis_var (to_adj r) Δ Δ' -> nrel Δ t A -> nrel Δ' (rename r t) (rename r A).
 Proof.
   intros Hc [H|[Hs [w [P [-> [Hw HP] ] ] ] ] ].
-  - left; rewrite !rename_def; exact (tis_var_along tis_var _ _ _ H _ _ Hc).
-  - right; split; [apply trans_ren_rename, Hs|rewrite !rename_def].
+  - left; exact (tis_var_along tis_var _ _ _ H _ _ Hc).
+  - right; split; [apply trans_ren_rename, Hs|].
     destruct (Hc w P Hw) as [w' [E Hw'] ].
-    exists w', (subst (to_adj r) P); split; [exact E|split; [exact Hw'|exact (sub_rename HP _ _ Hc)] ].
+    exists w', (rename r P); split; [exact E|split; [exact Hw'|exact (sub_rename HP _ _ Hc)] ].
 Qed.
 
 #[local] Instance nrel_kit : TKit nrel := {| tkit_var := nrel_var; tkit_ren := nrel_ren |}.

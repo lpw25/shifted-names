@@ -1,123 +1,67 @@
 (** * Renamings
 
     [renaming N M] is the type of renamings from [N] bound variables to
-    [M]: adjustments that send every variable to a variable.  Two may go
-    to the same one: contraction is a renaming.  They are built from
+    [M]: it is [adj noterm N M], the adjustments over the family with no
+    terms ([noterm]), whose every entry is therefore a variable.  Two may
+    go to the same one: contraction is a renaming.  A renaming is written
+    with the context forms, as any adjustment is:
 
-    - the identity [rn_id];
-    - weakening by a name [rn_weaken x], [⟦ \ x as _ ⟧], and by the bound
-      label [rn_weaken_bound], [⟦ \ · as _ ⟧];
-    - opening [rn_open x], [⟦ · \ x ⟧], and closing [rn_close x],
-      [⟦ x \ · ⟧];
-    - renaming one name to another [rn_rename x y], [⟦ x \ y ⟧];
-    - contracting a name into a variable [rn_contract x w], [⟦ x as w ⟧]
-      (with [w = x⁰], the inverse of weakening by [x]);
-    - going under a binder, bound or named: [rn_lift r], [⟦ · | r ⟧], and
-      [rn_lift_free x r], [⟦ x | r ⟧];
-    - and composition [rn_compose r s], [r] after [s].
+    - the identity [⟦ ⟧], [identity];
+    - weakening by a name [⟦ \ x as _ ⟧], and by the bound label
+      [⟦ \ · as _ ⟧];
+    - opening [⟦ · \ x ⟧] and closing [⟦ x \ · ⟧];
+    - renaming one name to another [⟦ x \ y ⟧];
+    - contracting a name into a variable [⟦ x as w ⟧] (with [w = x⁰], the
+      inverse of weakening by [x]);
+    - going under a binder, bound or named: [⟦ · | r ⟧], [⟦ x | r ⟧];
+    - and composition [s ⨾ r], [s] first.
 
-    A substitution is not one.
+    A substitution is not one: it has terms.
 
-    A renaming is an adjustment over the family with no terms ([noterm]),
-    whose every entry is therefore a variable; two renamings are equal
-    when their adjustments are ([rn_ext]).  [to_adj] makes one an
-    adjustment of any family, and [rename] and [rename_on] apply one
-    through the family's [Subst] and [SubstOn] instances.  [rn_var r v]
-    is where [r] sends [v] ([apply_var_to_adj]).
+    [to_adj r] makes one an adjustment of any family (its [pmap] by the
+    empty elimination), and [rename r t] and [rename_on r t] apply one
+    through the family's [Subst] and [SubstOn] instances: they are
+    [subst (to_adj r) t] and [subst_on (to_adj r) t], by name only.
+    [rn_var r v] is where [r] sends [v] ([apply_var_to_adj]).
 
     [r ∷ Γ ⇒ Δ]: [r] sends each entry of [Γ] to an entry of [Δ] with the
-    same value.  It is [Context.vrel] at [r]'s adjustment: read off
-    [apply_var], it names no family of terms.
+    same value.  It is [Context.vrel] at [r]: read off [apply_var], it
+    names no family of terms.
 
-    [names] reads renamings by their equations ([rn_adj_*] and
-    [to_adj_*]), as the adjustments they stand for, and an equation
-    between renamings as one between their adjustments.  A renaming that
-    is not built from the operations above is an atom. *)
-
+    [names] reads a renaming as the adjustment it is, and [to_adj] of one
+    as a mapped adjustment ([GPMap.pmap]); an equation between renamings
+    is one between adjustments.  It shows a substitution whose
+    adjustment is a renaming of renaming atoms as [rename]. *)
 From Stdlib Require Import String StrictProp List Bool Arith.
 From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed GPMap NamesLaws VMap Context SingleNames.
 
 (** The family with no terms. *)
-Definition noterm (K : nat) : Type := Empty_set.
+Definition noterm (K : nat) : Set := Empty_set.
 
-Record renaming (N M : nat) : Type := mk_renaming { rn_adj : adj noterm N M }.
-
-Arguments mk_renaming {N M} _.
-Arguments rn_adj {N M} _.
-
-Theorem rn_ext {N M} (r s : renaming N M) : rn_adj r = rn_adj s -> r = s.
-Proof. destruct r, s; cbn [rn_adj]; intros ->; reflexivity. Qed.
-
-(** ** The operations *)
-
-
-Definition rn_id {N} : renaming N N := mk_renaming identity.
-
-Definition rn_weaken {N} (x : label) : renaming N N := mk_renaming ⟦ \ x as _ ⟧.
-
-Definition rn_weaken_bound {N} : renaming N (S N) := mk_renaming ⟦ \ · as _ ⟧.
-
-Definition rn_open {N} (x : label) : renaming (S N) N := mk_renaming ⟦ · \ x ⟧.
-
-Definition rn_close {N} (x : label) : renaming N (S N) := mk_renaming ⟦ x \ · ⟧.
-
-Definition rn_rename {N} (x y : label) : renaming N N := mk_renaming ⟦ x \ y ⟧.
-
-Definition rn_contract {N} (x : label) (w : var N) : renaming N N := mk_renaming ⟦ x as w ⟧.
-
-Definition rn_lift {N M} (r : renaming N M) : renaming (S N) (S M) := mk_renaming ⟦ · | rn_adj r ⟧.
-
-Definition rn_lift_free {N M} (x : label) (r : renaming N M) : renaming N M := mk_renaming ⟦ x | rn_adj r ⟧.
-
-Definition rn_compose {N M K} (r : renaming M K) (s : renaming N M) : renaming N K :=
-  mk_renaming (compose (rn_adj r) (rn_adj s)).
-
-(** Their adjustments. *)
-Lemma rn_adj_id {N} : rn_adj (@rn_id N) = identity.
-Proof. reflexivity. Qed.
-Lemma rn_adj_weaken {N} x : rn_adj (@rn_weaken N x) = ⟦ \ x as _ ⟧.
-Proof. reflexivity. Qed.
-Lemma rn_adj_weaken_bound {N} : rn_adj (@rn_weaken_bound N) = ⟦ \ · as _ ⟧.
-Proof. reflexivity. Qed.
-Lemma rn_adj_open {N} x : rn_adj (@rn_open N x) = ⟦ · \ x ⟧.
-Proof. reflexivity. Qed.
-Lemma rn_adj_close {N} x : rn_adj (@rn_close N x) = ⟦ x \ · ⟧.
-Proof. reflexivity. Qed.
-Lemma rn_adj_rename {N} x y : rn_adj (@rn_rename N x y) = ⟦ x \ y ⟧.
-Proof. reflexivity. Qed.
-Lemma rn_adj_contract {N} x w : rn_adj (@rn_contract N x w) = ⟦ x as w ⟧.
-Proof. reflexivity. Qed.
-
-Lemma rn_adj_lift {N M} (r : renaming N M) : rn_adj (rn_lift r) = ⟦ · | rn_adj r ⟧.
-Proof. reflexivity. Qed.
-Lemma rn_adj_lift_free {N M} x (r : renaming N M) : rn_adj (rn_lift_free x r) = ⟦ x | rn_adj r ⟧.
-Proof. reflexivity. Qed.
-Lemma rn_adj_compose {N M K} (r : renaming M K) (s : renaming N M) :
-  rn_adj (rn_compose r s) = compose (rn_adj r) (rn_adj s).
-Proof. reflexivity. Qed.
+Abbreviation renaming N M := (adj noterm N M).
 
 (** ** Where a variable goes *)
 
 Definition rn_var {N M} (r : renaming N M) (v : var N) : var M :=
-  match apply_var (rn_adj r) v with Rename w => w | Bind u _ => match u with end end.
+  match apply_var r v with Rename w => w | Bind u _ => match u with end end.
 
-Lemma apply_rn_var {N M} (r : renaming N M) (v : var N) : apply (rn_adj r) v = inl (var_raw (rn_var r v)).
-Proof.
-  rewrite <- to_target_apply_var; unfold rn_var.
-  destruct (apply_var (rn_adj r) v) as [w|K u ρ]; [reflexivity|destruct u].
-Qed.
+Lemma apply_var_rn {N M} (r : renaming N M) (v : var N) : apply_var r v = Rename (rn_var r v).
+Proof. unfold rn_var; destruct (apply_var r v) as [w|K u ρ]; [reflexivity|destruct u]. Qed.
+
+Lemma apply_rn_var {N M} (r : renaming N M) (v : var N) : apply r v = inl (var_raw (rn_var r v)).
+Proof. rewrite <- to_target_apply_var, apply_var_rn; reflexivity. Qed.
 
 (** ** As adjustments of any family *)
 
 Definition noterm_elim {T : nat -> Type} (K : nat) (u : noterm K) : T K := match u with end.
 
-Definition to_adj {T : nat -> Type} {N M} (r : renaming N M) : adj T N M := pmap (@noterm_elim T) (rn_adj r).
+Abbreviation to_adj r := (pmap (@noterm_elim _) r).
 
 Theorem apply_var_to_adj {T : nat -> Type} {N M} (r : renaming N M) (v : var N) :
-  apply_var (to_adj (T := T) r) v = Rename (rn_var r v).
+  apply_var (pmap (@noterm_elim T) r) v = Rename (rn_var r v).
 Proof.
-  apply apply_var_rename; unfold to_adj.
-  assert (Ep : adj_raw (pmap (@noterm_elim T) (rn_adj r)) = rmap (pmapf (@noterm_elim T)) (adj_raw (rn_adj r)))
+  apply apply_var_rename.
+  assert (Ep : adj_raw (pmap (@noterm_elim T) r) = rmap (pmapf (@noterm_elim T)) (adj_raw r))
     by reflexivity.
   rewrite Ep, rapply_rmap.
   pose proof (apply_rn_var r v) as A; unfold apply in A; rewrite A; reflexivity.
@@ -173,6 +117,8 @@ Proof. apply adj_eq; reflexivity. Qed.
 
 End Forms.
 
+(** The forms of renamings, as adjustments of any family: the same
+    forms.  [names] needs none of these; they are for proofs that rewrite. *)
 Section ToAdj.
 
 Context {T : nat -> Type}.
@@ -181,80 +127,67 @@ Local Ltac prim :=
   rewrite ?form_weaken, ?form_weaken_bound, ?form_open, ?form_close, ?form_rename, ?form_contract,
     ?pmap_in_free, ?pmap_in_bound, ?pmap_out_free, ?pmap_out_bound, (pmap_identity (@noterm_elim T)); reflexivity.
 
-Lemma to_adj_id {N} : to_adj (T := T) (@rn_id N) = identity.
-Proof. unfold to_adj; rewrite rn_adj_id; apply pmap_identity. Qed.
+Lemma to_adj_id {N} : to_adj (identity : renaming N N) = (identity : adj T N N).
+Proof. apply pmap_identity. Qed.
 
-Lemma to_adj_weaken {N} x : to_adj (T := T) (@rn_weaken N x) = ⟦ \ x as _ ⟧.
-Proof. unfold to_adj; rewrite rn_adj_weaken; prim. Qed.
+Lemma to_adj_weaken {N} x : to_adj (⟦ \ x as _ ⟧ : renaming N N) = (⟦ \ x as _ ⟧ : adj T N N).
+Proof. prim. Qed.
 
-Lemma to_adj_weaken_bound {N} : to_adj (T := T) (@rn_weaken_bound N) = ⟦ \ · as _ ⟧.
-Proof. unfold to_adj; rewrite rn_adj_weaken_bound; prim. Qed.
+Lemma to_adj_weaken_bound {N} : to_adj (⟦ \ · as _ ⟧ : renaming N (S N)) = (⟦ \ · as _ ⟧ : adj T N (S N)).
+Proof. prim. Qed.
 
-Lemma to_adj_open {N} x : to_adj (T := T) (@rn_open N x) = ⟦ · \ x ⟧.
-Proof. unfold to_adj; rewrite rn_adj_open; prim. Qed.
+Lemma to_adj_open {N} x : to_adj (⟦ · \ x ⟧ : renaming (S N) N) = (⟦ · \ x ⟧ : adj T (S N) N).
+Proof. prim. Qed.
 
-Lemma to_adj_close {N} x : to_adj (T := T) (@rn_close N x) = ⟦ x \ · ⟧.
-Proof. unfold to_adj; rewrite rn_adj_close; prim. Qed.
+Lemma to_adj_close {N} x : to_adj (⟦ x \ · ⟧ : renaming N (S N)) = (⟦ x \ · ⟧ : adj T N (S N)).
+Proof. prim. Qed.
 
-Lemma to_adj_rename {N} x y : to_adj (T := T) (@rn_rename N x y) = ⟦ x \ y ⟧.
-Proof. unfold to_adj; rewrite rn_adj_rename; prim. Qed.
+Lemma to_adj_rename {N} x y : to_adj (⟦ x \ y ⟧ : renaming N N) = (⟦ x \ y ⟧ : adj T N N).
+Proof. prim. Qed.
 
-Lemma to_adj_contract {N} x w : to_adj (T := T) (@rn_contract N x w) = ⟦ x as w ⟧.
-Proof. unfold to_adj; rewrite rn_adj_contract; prim. Qed.
+Lemma to_adj_contract {N} x w : to_adj (⟦ x as w ⟧ : renaming N N) = (⟦ x as w ⟧ : adj T N N).
+Proof. prim. Qed.
 
-Lemma to_adj_lift {N M} (r : renaming N M) : to_adj (T := T) (rn_lift r) = ⟦ · | to_adj r ⟧.
-Proof. unfold to_adj; rewrite rn_adj_lift; apply pmap_lift. Qed.
+Lemma to_adj_lift {N M} (r : renaming N M) : to_adj (⟦ · | r ⟧ : renaming (S N) (S M)) = (⟦ · | to_adj r ⟧ : adj T (S N) (S M)).
+Proof. apply pmap_lift. Qed.
 
-Lemma to_adj_lift_free {N M} x (r : renaming N M) : to_adj (T := T) (rn_lift_free x r) = ⟦ x | to_adj r ⟧.
-Proof. unfold to_adj; rewrite rn_adj_lift_free; apply pmap_lift_free. Qed.
+Lemma to_adj_lift_free {N M} x (r : renaming N M) : to_adj (⟦ x | r ⟧ : renaming N M) = (⟦ x | to_adj r ⟧ : adj T N M).
+Proof. apply pmap_lift_free. Qed.
 
 Lemma to_adj_compose {N M K} (r : renaming M K) (s : renaming N M) :
-  to_adj (T := T) (rn_compose r s) = compose (to_adj r) (to_adj s).
-Proof. unfold to_adj; rewrite rn_adj_compose; apply pmap_compose. Qed.
+  to_adj (compose r s) = (compose (to_adj r) (to_adj s) : adj T N K).
+Proof. apply pmap_compose. Qed.
 
 End ToAdj.
 
 (** ** Applying a renaming *)
 
-Definition rename {T tv} {Sb : Subst T tv} {N M} (r : renaming N M) (t : T N) : T M := subst (to_adj r) t.
+Abbreviation rename r := (subst (to_adj r)).
 
-Definition rename_on {A tvA SA T} {I : @SubstOn A tvA SA T} {N M} (r : renaming N M) (t : T N) : T M :=
-  subst_on (to_adj (T := A) r) t.
-
-Lemma rename_def {T tv} {Sb : Subst T tv} {N M} (r : renaming N M) (t : T N) : rename r t = subst (to_adj r) t.
-Proof. reflexivity. Qed.
-
-Lemma rename_on_def {A tvA SA T} {I : @SubstOn A tvA SA T} {N M} (r : renaming N M) (t : T N) :
-  rename_on r t = subst_on (to_adj (T := A) r) t.
-Proof. reflexivity. Qed.
+Abbreviation rename_on r := (subst_on (to_adj r)).
 
 (** A variable goes where the renaming sends it. *)
 Lemma rename_var {T tv} {Sb : Subst T tv} {N M} (r : renaming N M) (v : var N) : rename r (tv N v) = tv M (rn_var r v).
 Proof.
-  unfold rename; rewrite (sl_var _ _ _ (@subst_law T tv Sb)); unfold Indexed.eval; rewrite apply_var_to_adj; reflexivity.
+  rewrite (sl_var _ _ _ (@subst_law T tv Sb)); unfold Indexed.eval; rewrite apply_var_to_adj; reflexivity.
 Qed.
-
-#[global] Opaque to_adj rename rename_on.
 
 (** ** Renamings between contexts *)
 
 (** [r] sends each entry of [Γ] to an entry of [Δ] with the same value. *)
-Notation "r ∷ Γ ⇒ Δ" := (vrel (rn_adj r) Γ Δ)
+Notation "r ∷ Γ ⇒ Δ" := (vrel r Γ Δ)
   (at level 70, Γ at next level, Δ at next level, format "r  ∷  Γ  ⇒  Δ").
-
-Lemma apply_var_rn_adj {N M} (r : renaming N M) (v : var N) : apply_var (rn_adj r) v = Rename (rn_var r v).
-Proof. unfold rn_var; destruct (apply_var (rn_adj r) v) as [w|K u ρ]; [reflexivity|destruct u]. Qed.
 
 (** That is, [Γ]'s entries are [Δ]'s where [r] sends them. *)
 Lemma crel_renaming_iff {V} (r : renaming 0 0) (Γ Δ : ctx V) :
   r ∷ Γ ⇒ Δ <-> forall v A, has Γ v A -> has Δ (rn_var r v) A.
-Proof. unfold vrel, All, vhas; split; intros H v A Hv; specialize (H v A Hv); rewrite apply_var_rn_adj in *; exact H. Qed.
+Proof. unfold vrel, All, vhas; split; intros H v A Hv; specialize (H v A Hv); rewrite apply_var_rn in *; exact H. Qed.
 
 (** Over any family, a renaming between contexts is one of [is_var]. *)
 Lemma crel_renaming_is_var {T tv} {Sb : Subst T tv} {V} (r : renaming 0 0) (Γ Δ : ctx V) :
   r ∷ Γ ⇒ Δ -> crel (Sb := Sb) is_var (to_adj r) Γ Δ.
 Proof.
-  intros H v A Hv; exists (rn_var r v); split; [rewrite <- rename_def; apply rename_var|].
+  intros H v A Hv; exists (rn_var r v); split; [apply rename_var|].
   exact (proj1 (crel_renaming_iff r Γ Δ) H v A Hv).
 Qed.
 
@@ -286,16 +219,16 @@ Proof. apply kit_of_ren; [intros Δ v A H; exists v; split; [reflexivity|exact H
 Lemma kit_wk P {K : Kit (Sb := Sb) P} : wk_stable (V := V) P.
 Proof.
   intros Δ t A y B H.
-  assert (Hc : rn_weaken y ∷ Δ ⇒ ctx_cons Δ y B) by (rewrite rn_adj_weaken; apply vrel_wk_id, vrel_id).
-  pose proof (kit_ren (rn_weaken y) Δ (ctx_cons Δ y B) t A Hc H) as H'.
-  rewrite rename_def, to_adj_weaken in H'; exact H'.
+  assert (Hc : (⟦ \ y as _ ⟧ : renaming 0 0) ∷ Δ ⇒ ctx_cons Δ y B) by (apply vrel_wk_id, vrel_id).
+  pose proof (kit_ren _ Δ (ctx_cons Δ y B) t A Hc H) as H'.
+  rewrite to_adj_weaken in H'; exact H'.
 Qed.
 
 (** Along a renaming of the target. *)
 Lemma crel_ren_kit P {K : Kit (Sb := Sb) P} (r : renaming 0 0) σ Γ Δ Δ' :
   r ∷ Δ ⇒ Δ' -> crel P σ Γ Δ -> crel P (compose (to_adj r) σ) Γ (Δ' : ctx V).
 Proof.
-  intros Hr H v A Hv; rewrite <- (sl_comp _ _ _ (@subst_law T tv Sb)), <- rename_def.
+  intros Hr H v A Hv; rewrite <- (sl_comp _ _ _ (@subst_law T tv Sb)).
   apply (kit_ren r Δ Δ'); [exact Hr|apply H, Hv].
 Qed.
 
@@ -304,15 +237,15 @@ Qed.
 Lemma crel_wk_skip_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y :
   crel P σ Γ Δ -> crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_skip (Δ : ctx V) y).
 Proof.
-  intros H; assert (Hr : rn_weaken y ∷ Δ ⇒ ctx_skip Δ y) by (rewrite rn_adj_weaken; apply vrel_wk_skip_id, vrel_id).
+  intros H; assert (Hr : (⟦ \ y as _ ⟧ : renaming 0 0) ∷ Δ ⇒ ctx_skip Δ y) by (apply vrel_wk_skip_id, vrel_id).
   pose proof (crel_ren_kit P _ σ Γ Δ _ Hr H) as R; rewrite to_adj_weaken in R; exact R.
 Qed.
 
 Lemma crel_wk_skip_inv_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y :
   crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_skip (Δ : ctx V) y) -> crel P σ Γ Δ.
 Proof.
-  intros H; assert (Hr : rn_contract y (fvar y 0) ∷ ctx_skip Δ y ⇒ Δ)
-    by (rewrite rn_adj_contract; apply vrel_contract_skip).
+  intros H; assert (Hr : (⟦ y as (fvar y 0) ⟧ : renaming 0 0) ∷ ctx_skip Δ y ⇒ Δ)
+    by (apply vrel_contract_skip).
   pose proof (crel_ren_kit P _ _ Γ _ _ Hr H) as R.
   rewrite to_adj_contract, compose_assoc, compose_contract_weaken, compose_identity_l in R; exact R.
 Qed.
@@ -330,7 +263,7 @@ Proof. intros H; pose proof (crel_wk_skip_kit P _ Γ Δ y H) as H'; rewrite comp
 Lemma crel_forget_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y B :
   crel P σ Γ (ctx_skip (Δ : ctx V) y) -> crel P σ Γ (ctx_cons Δ y B).
 Proof.
-  intros H; assert (Hr : rn_id ∷ ctx_skip Δ y ⇒ ctx_cons Δ y B) by (rewrite rn_adj_id; apply vrel_forget).
+  intros H; assert (Hr : (identity : renaming 0 0) ∷ ctx_skip Δ y ⇒ ctx_cons Δ y B) by (apply vrel_forget).
   pose proof (crel_ren_kit P _ σ Γ _ _ Hr H) as R; rewrite to_adj_id, compose_identity_l in R; exact R.
 Qed.
 
@@ -357,409 +290,123 @@ End Kits.
 
 (** ** [names] on renamings
 
-    Before anything else, [names] rewrites each application of a renaming
-    by its equation, from the outside in: [rename r t] and [rename_on r t]
-    to substitutions by [to_adj r], [to_adj] and [rn_adj] of an
-    operation to the adjustment it stands for.  An equation between
-    renamings becomes one between their adjustments ([rn_ext]).  Only
-    goals that mention renamings pay for more than a look. *)
+    [names] reads a renaming as the adjustment it is, and [to_adj r] as
+    [r] mapped ([GPMap.pmap]), so [rename r t] is a substitution as any
+    other.  What it leaves, it shows with [rename] where it can: a
+    substitution [subst A t] (or [subst_on A t]) whose adjustment is made
+    of forms with no terms over atoms [to_adj r] becomes [rename R t],
+    [R] being [A] with [to_adj] taken off its atoms; the two nodes' equation
+    is proved by [names] on it alone, without this last step. *)
 
 From Ltac2 Require Import Ltac2.
 Set Default Proof Mode "Classic".
 
-(** The operations, with the equations of [rn_adj] and [to_adj] on them. *)
-Ltac2 rn_ops () : (constr * constr * constr) list := [
-  (constr:(@rn_id), constr:(@rn_adj_id), constr:(@to_adj_id));
-  (constr:(@rn_weaken), constr:(@rn_adj_weaken), constr:(@to_adj_weaken));
-  (constr:(@rn_weaken_bound), constr:(@rn_adj_weaken_bound), constr:(@to_adj_weaken_bound));
-  (constr:(@rn_open), constr:(@rn_adj_open), constr:(@to_adj_open));
-  (constr:(@rn_close), constr:(@rn_adj_close), constr:(@to_adj_close));
-  (constr:(@rn_rename), constr:(@rn_adj_rename), constr:(@to_adj_rename));
-  (constr:(@rn_lift), constr:(@rn_adj_lift), constr:(@to_adj_lift));
-  (constr:(@rn_lift_free), constr:(@rn_adj_lift_free), constr:(@to_adj_lift_free));
-  (constr:(@rn_compose), constr:(@rn_adj_compose), constr:(@to_adj_compose));
-  (constr:(@rn_contract), constr:(@rn_adj_contract), constr:(@to_adj_contract)) ].
+(** [x] is [to_adj r] at the family [t]: [Some r]. *)
+Ltac2 rn_atom (t : constr) (x : constr) : constr option :=
+  let (f, a) := Names.split_app x in
+  if (if Constr.equal f constr:(@pmap) then Int.equal (Array.length a) 6 else false) then
+    let (hf, ha) := Names.split_app (Array.get a 2) in
+    if (if Constr.equal hf constr:(@noterm_elim) then Int.equal (Array.length ha) 1 else false)
+    then (if Constr.equal (Array.get ha 0) t then Some (Array.get a 5) else None)
+    else None
+  else None.
 
-Ltac2 rn_app (f : constr) (a : constr array) : constr := Constr.Unsafe.make (Constr.Unsafe.App f a).
-
-(** The heads [names] looks for. *)
-Ltac2 Type rn_heads := { h_rename : constr; h_rename_on : constr; h_rn_adj : constr; h_to_adj : constr;
-                         h_ops : (constr * constr * constr) list }.
-
-Ltac2 rn_heads () : rn_heads :=
-  { h_rename := constr:(@rename); h_rename_on := constr:(@rename_on);
-    h_rn_adj := constr:(@rn_adj); h_to_adj := constr:(@to_adj);
-    h_ops := rn_ops () }.
-
-(** The equation for [f a], when it is an application of a renaming that
-    [names] reads.  An operation's equation takes its arguments, after
-    the family for [to_adj]; [rename]'s and [rename_on]'s take theirs.
-    [view] shows what a shared node ([rn_share]) stands for. *)
-Ltac2 rn_eqn (h : rn_heads) (view : constr -> constr) (f : constr) (a : constr array) : constr option :=
-  let n := Array.length a in
-  if Constr.equal f (h.(h_rename)) then (if Int.equal n 7 then Some (rn_app constr:(@rename_def) a) else None)
-  else if Constr.equal f (h.(h_rename_on)) then (if Int.equal n 9 then Some (rn_app constr:(@rename_on_def) a) else None)
-  else
-    let op (r : constr) (pick : constr * constr * constr -> constr) (pre : constr array) :=
-      match Constr.Unsafe.kind (view r) with
-      | Constr.Unsafe.App g b =>
-          match List.find_opt (fun (o, _, _) => Constr.equal o g) (h.(h_ops)) with
-          | Some o => Some (rn_app (pick o) (Array.append pre b))
-          | None => None
-          end
-      | _ => None
-      end in
-    if Constr.equal f (h.(h_rn_adj)) then
-      (if Int.equal n 3 then op (Array.get a 2) (fun (_, e, _) => e) (Array.of_list []) else None)
-    else if Constr.equal f (h.(h_to_adj)) then
-      (if Int.equal n 4 then op (Array.get a 3) (fun (_, _, e) => e) (Array.make 1 (Array.get a 0)) else None)
-    else None.
-
-(** The first closed application with an equation, outermost first. *)
-Ltac2 rn_find (h : rn_heads) (skip : constr list) (g : constr) : (constr * constr) option :=
-  let rec go c :=
-    match Constr.Unsafe.kind c with
-    | Constr.Unsafe.App f a =>
-        let here :=
-          match rn_eqn h (fun c => c) f a with
-          | Some e =>
-              if Constr.Unsafe.is_closed c then
-                (if List.exist (fun s => Constr.equal s c) skip then None else Some (c, e))
-              else None
-          | None => None
-          end in
-        match here with
-        | Some r => Some r
-        | None =>
-            match go f with
-            | Some r => Some r
-            | None => Array.fold_left (fun acc x => match acc with Some _ => acc | None => go x end) None a
-            end
-        end
-    | Constr.Unsafe.Prod bd b => match go (Constr.Binder.type bd) with Some r => Some r | None => go b end
-    | Constr.Unsafe.Lambda bd b => match go (Constr.Binder.type bd) with Some r => Some r | None => go b end
-    | Constr.Unsafe.LetIn bd v b =>
-        match go (Constr.Binder.type bd) with
-        | Some r => Some r
-        | None => match go v with Some r => Some r | None => go b end
-        end
-    | Constr.Unsafe.Cast x _ t => match go x with Some r => Some r | None => go t end
-    | _ => None
-    end in
-  go g.
-
-(** [g] with each occurrence of the closed [c] a new variable (outside
-    [g]'s binders). *)
-Ltac2 rn_abstract (c : constr) (g : constr) : constr :=
-  let rec go k x :=
-    if Constr.equal x c then Constr.Unsafe.make (Constr.Unsafe.Rel (Int.add k 1)) else
-    match Constr.Unsafe.kind x with
-    | Constr.Unsafe.App f a => Constr.Unsafe.make (Constr.Unsafe.App (go k f) (Array.map (go k) a))
-    | Constr.Unsafe.Prod bd b =>
-        Constr.Unsafe.make (Constr.Unsafe.Prod (Constr.Binder.make (Constr.Binder.name bd) (go k (Constr.Binder.type bd))) (go (Int.add k 1) b))
-    | Constr.Unsafe.Lambda bd b =>
-        Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make (Constr.Binder.name bd) (go k (Constr.Binder.type bd))) (go (Int.add k 1) b))
-    | Constr.Unsafe.LetIn bd v b =>
-        Constr.Unsafe.make (Constr.Unsafe.LetIn (Constr.Binder.make (Constr.Binder.name bd) (go k (Constr.Binder.type bd))) (go k v) (go (Int.add k 1) b))
-    | Constr.Unsafe.Cast y ck t => Constr.Unsafe.make (Constr.Unsafe.Cast (go k y) ck (go k t))
-    | _ => x
-    end in
-  go 0 g.
-
-(** The goal, with [c] replaced by the right side of [e : c = d]. *)
-Ltac2 rn_rewrite (c : constr) (e : constr) : unit :=
-  let g := Control.goal () in
-  let (ty, d) := match Constr.Unsafe.kind (Constr.type e) with
-                 | Constr.Unsafe.App _ a => (Array.get a 0, Array.get a 2)
-                 | _ => Control.throw Not_found end in
-  let body := rn_abstract c g in
-  let p := Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make (Some @z) ty) body) in
-  let g' := Constr.Unsafe.substnl [d] 0 body in
-  refine open_constr:(@eq_rect_r $ty $d $p (_ : $g') $c $e).
-
-(** The type of [f a₀ … aₖ₋₁] (all of [a] when [k] is its length), from
-    [f]'s type with the arguments put for its products: [Constr.type]
-    would check the arguments again, at each level of a nested term.
-    [None] when [f]'s type is not products as far as that. *)
-Ltac2 rn_type_at (f : constr) (a : constr array) (k : int) : constr option :=
-  let rec peel t i :=
-    if Int.equal i k then Some t else
-    match Constr.Unsafe.kind t with
-    | Constr.Unsafe.Prod _ b => peel b (Int.add i 1)
-    | _ => None
-    end in
-  match peel (Constr.type f) 0 with
-  | Some b => Some (Constr.Unsafe.substnl (List.rev (Array.to_list (Array.sub a 0 k))) 0 b)
-  | None => None
+(** [a], an adjustment of the family [t], as a renaming: its atoms
+    [to_adj r] made [r] and [t] made [noterm]; [None] when it has no such
+    atom, is one, or is not a renaming (it does not type check). *)
+Ltac2 rn_unmap (t : constr) (a : constr) : constr option :=
+  match rn_atom t a with
+  | Some _ => None
+  | None =>
+      let li := Names.lit_inds () in
+      let ne := constr:(@noterm_elim) in
+      (* a look for [noterm_elim] first, labels skipped: most nodes have
+         no renaming atom *)
+      let rec has x :=
+        if Names.is_lit li x then false else
+        if Constr.equal x ne then true else
+        match Constr.Unsafe.kind x with
+        | Constr.Unsafe.App f b => if has f then true else Array.exist has b
+        | Constr.Unsafe.Lambda bd b => if has (Constr.Binder.type bd) then true else has b
+        | Constr.Unsafe.Prod bd b => if has (Constr.Binder.type bd) then true else has b
+        | _ => false
+        end in
+      if Bool.neg (has a) then None else
+      let found := { contents := false } in
+      let rec go x :=
+        if Names.is_lit li x then x else
+        if Constr.equal x t then constr:(noterm) else
+        match rn_atom t x with
+        | Some r => found.(contents) := true; r
+        | None => Constr.Unsafe.map go x
+        end in
+      let r := go a in
+      if found.(contents) then
+        (* a renaming only if it type checks: a term entry, or an atom of
+           the family, does not at [noterm] *)
+        match Constr.Unsafe.check r with Val r => Some r | Err _ => None end
+      else None
   end.
 
-(** ** Sharing
-
-    A nested renaming is made from the outside in ([rn_norm]); each
-    step's proof names the terms it relates, and those hold the levels
-    below.  Written out, the proof would be quadratic in the nesting.  So
-    every node the steps name is shared: a fresh variable standing for
-    the node with its arguments shared in turn, and the proof is a [let]
-    for each, in order, around the steps.  Subterms with nothing to
-    rewrite are kept as they are. *)
-Ltac2 Type rn_share := { sh_base : string; sh_hyps : ident FSet.t; mutable sh_vals : (ident, constr) FMap.t;
-                         mutable sh_defs : (ident * constr * constr) list; mutable sh_n : int;
-                         mutable sh_exp : (ident, constr) FMap.t; mutable sh_univ : constr list; sh_lits : inductive list }.
-
-Ltac2 rn_share_new () : rn_share :=
-  let hyps := List.fold_left (fun acc (x, _, _) => FSet.add x acc) (FSet.empty FSet.Tags.ident_tag) (Control.hyps ()) in
-  { sh_base := Ident.to_string (Fresh.fresh (Fresh.Free.of_goal ()) @rn_s); sh_hyps := hyps; sh_vals := FMap.empty FSet.Tags.ident_tag; sh_defs := []; sh_n := 0;
-    sh_exp := FMap.empty FSet.Tags.ident_tag; sh_univ := []; sh_lits := Names.lit_inds () }.
-
-(** What a shared variable stands for (one level). *)
-Ltac2 rn_view (st : rn_share) (c : constr) : constr :=
-  match Constr.Unsafe.kind c with
-  | Constr.Unsafe.Var x => match FMap.find_opt x (st.(sh_vals)) with Some v => v | None => c end
-  | _ => c
-  end.
-
-(** [c] with its shared variables put back. *)
-Ltac2 rec rn_expand (st : rn_share) (c : constr) : constr :=
-  match Constr.Unsafe.kind c with
-  | Constr.Unsafe.Var x =>
-      match FMap.find_opt x (st.(sh_exp)) with
-      | Some v => v
-      | None =>
-          match FMap.find_opt x (st.(sh_vals)) with
-          | Some v => let v := rn_expand st v in st.(sh_exp) := FMap.add x v (st.(sh_exp)); v
-          | None => c
-          end
-      end
-  | Constr.Unsafe.App f a => if Names.is_lit (st.(sh_lits)) c then c else rn_app f (Array.map (rn_expand st) a)
-  | _ => Constr.Unsafe.map (rn_expand st) c
-  end.
-
-(** The type of [c], whose arguments may be shared variables. *)
-Ltac2 rn_type (st : rn_share) (c : constr) : constr :=
-  match Constr.Unsafe.kind (rn_view st c) with
-  | Constr.Unsafe.App f a =>
-      match rn_type_at f a (Array.length a) with
-      | Some t => t
-      | None => Constr.type (rn_expand st c)
-      end
-  | _ => Constr.type (rn_expand st c)
-  end.
-
-(** [k] ([eq_trans] or [f_equal]), its universe constraints at the
-    types [ts] added, by elaborating it at them (once for each). *)
-Ltac2 rn_univ (st : rn_share) (k : constr) (ts : constr list) : constr :=
-  let ts := List.map (rn_expand st) ts in
-  let key := rn_app k (Array.of_list ts) in
-  (if List.exist (Constr.equal key) (st.(sh_univ)) then () else
-   (match ts with
-    | [t] => let _ := open_constr:(@eq_trans $t) in ()
-    | [a; b] => let _ := open_constr:(@f_equal $a $b) in ()
-    | _ => ()
-    end;
-    st.(sh_univ) := key :: st.(sh_univ)));
-  k.
-
-(** The type of the [i]-th argument of [f a]. *)
-Ltac2 rn_arg_type (st : rn_share) (f : constr) (a : constr array) (i : int) : constr :=
-  match rn_type_at f a i with
-  | Some t => match Constr.Unsafe.kind t with
-              | Constr.Unsafe.Prod bd _ => Constr.Binder.type bd
-              | _ => rn_type st (Array.get a i)
-              end
-  | None => rn_type st (Array.get a i)
-  end.
-
-(** The node [c] shared: a fresh variable for it. *)
-Ltac2 rn_bind (st : rn_share) (c : constr) : constr :=
-  let ty := rn_type st c in
-  (* [base_k], for the first [k] not a hypothesis *)
-  let rec name k :=
-    let x := match Ident.of_string (String.concat "_" [st.(sh_base); Message.to_string (Message.of_int k)]) with
-             | Some x => x | None => Control.throw Not_found end in
-    if FSet.mem x (st.(sh_hyps)) then name (Int.add k 1) else (x, k) in
-  let (x, k) := name (st.(sh_n)) in
-  st.(sh_n) := k;
-  st.(sh_vals) := FMap.add x c (st.(sh_vals));
-  st.(sh_defs) := (x, c, ty) :: st.(sh_defs);
-  st.(sh_n) := Int.add (st.(sh_n)) 1;
-  Constr.Unsafe.make (Constr.Unsafe.Var x).
-
-(** [c] with each application whose head [names] reads (renamings and
-    their operations among them), and those above one, shared; the rest
-    kept.  Binders are not entered. *)
-Ltac2 rec rn_hc (st : rn_share) (h : rn_heads) (li : inductive list) (c : constr) : constr * bool :=
-  if Names.is_lit li c then (c, false) else
-  match Constr.Unsafe.kind c with
-  | Constr.Unsafe.Var x => (c, match FMap.find_opt x (st.(sh_vals)) with Some _ => true | None => false end)
-  | Constr.Unsafe.App f a =>
-      let any := { contents := false } in
-      let a' := Array.map (fun x => let (y, b) := rn_hc st h li x in (if b then any.(contents) := true else ()); y) a in
-      let mine := if List.exist (Constr.equal f)
-                       [h.(h_rename); h.(h_rename_on); h.(h_rn_adj); h.(h_to_adj)]
-                  then true else List.exist (fun (o, _, _) => Constr.equal o f) (h.(h_ops)) in
-      if if any.(contents) then true else mine then (rn_bind st (rn_app f a'), true) else (c, false)
-  | _ => (c, false)
-  end.
-
-(** The [let]s around [p], the shared variables made de Bruijn indices. *)
-Ltac2 rn_close (st : rn_share) (p : constr) : constr :=
-  let defs := Array.of_list (List.rev (st.(sh_defs))) in
-  let m := Array.length defs in
-  let pos := { contents := FMap.empty FSet.Tags.ident_tag } in
-  Array.iteri (fun j (x, _, _) => pos.(contents) := FMap.add x j (pos.(contents))) defs;
-  (* in scope: definitions [0 .. i-1] *)
-  let rec cl i d c :=
-    match Constr.Unsafe.kind c with
-    | Constr.Unsafe.Var x =>
-        match FMap.find_opt x (pos.(contents)) with
-        | Some j => Constr.Unsafe.make (Constr.Unsafe.Rel (Int.add (Int.sub i j) d))
-        | None => c
-        end
-    | _ => if Names.is_lit (st.(sh_lits)) c then c else Constr.Unsafe.map_with_binders (fun d _ => Int.add d 1) (cl i) d c
-    end in
-  let rec wrap i :=
-    if Int.equal i m then cl m 0 p else
-    let (x, v, ty) := Array.get defs i in
-    Constr.Unsafe.make (Constr.Unsafe.LetIn (Constr.Binder.make (Some x) (cl i 0 ty)) (cl i 0 v) (wrap (Int.add i 1))) in
-  wrap 0.
-
-(** [c] (a shared variable, or a node of them) with its equations made
-    from the outside in: the result, shared, and unless it is [c] a proof
-    of [c = result] naming shared variables.  An equation's right side
-    holds the arguments of its left side once each ([to_adj r],
-    [rn_adj r], [subst a t]), so each node is visited once.  Changed
-    arguments are put back by [f_equal]; binders are not entered (the
-    loop below takes what is left there).  [f_equal] and [eq_trans] are
-    elaborated at their types, once per type, for the universe
-    constraints those bring. *)
-Ltac2 rec rn_norm (st : rn_share) (h : rn_heads) (li : inductive list) (c : constr) : constr * constr option :=
-  let c0 := rn_view st c in
-  if Names.is_lit li c0 then (c, None) else
-  match Constr.Unsafe.kind c0 with
-  | Constr.Unsafe.App f a =>
-      match rn_eqn h (rn_view st) f a with
-      | Some e =>
-          match Constr.Unsafe.kind (rn_type st e) with
-          | Constr.Unsafe.App _ ea =>
-              let ty := Array.get ea 0 in
-              let (r, _) := rn_hc st h li (Array.get ea 2) in
-              let (d, q) := rn_norm st h li r in
-              (d, Some (match q with
-                        | None => e
-                        | Some q => rn_app (rn_univ st constr:(@eq_trans) [ty]) (Array.of_list [ty; c; r; d; e; q])
-                        end))
-          | _ => (c, None)
-          end
-      | None =>
-          let n := Array.length a in
-          let a' := Array.copy a in
-          let pf := { contents := None } in
-          let cur := { contents := c } in
-          let tyc := { contents := None } in
-          let rec args i :=
-            if Int.equal i n then () else
-            let ai := Array.get a i in
-            let (ai', p) := rn_norm st h li ai in
-            (match p with
-             | None => ()
-             | Some p =>
-                 let tB := match tyc.(contents) with Some t => t | None => let t := rn_type st c in tyc.(contents) := Some t; t end in
-                 let tA := rn_arg_type st f a i in
-                 let body := Array.copy a' in
-                 Array.set body i (Constr.Unsafe.make (Constr.Unsafe.Rel 1));
-                 let fn := Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make None tA) (rn_app f body)) in
-                 Array.set a' i ai';
-                 let next := rn_app f (Array.copy a') in
-                 let step := rn_app (rn_univ st constr:(@f_equal) [tA; tB]) (Array.of_list [tA; tB; fn; ai; ai'; p]) in
-                 pf.(contents) := Some (match pf.(contents) with
-                                        | None => step
-                                        | Some q => rn_app (rn_univ st constr:(@eq_trans) [tB]) (Array.of_list [tB; c; cur.(contents); next; q; step])
-                                        end);
-                 cur.(contents) := next
-             end);
-            args (Int.add i 1) in
-          args 0;
-          match pf.(contents) with
-          | None => (c, None)
-          | Some p => (rn_bind st (cur.(contents)), Some p)
-          end
-      end
-  | _ => (c, None)
-  end.
-
-(** The goal's closed applications with an equation, each made to the
-    end ([rn_norm]), then all rewritten at once ([Names.rewrite_many]). *)
-Ltac2 rn_once (h : rn_heads) : unit :=
+(** The substitutions in the goal, closed and not under a binder: for
+    each, its family, scopes and adjustment, and itself. *)
+Ltac2 rn_nodes () : (constr * constr * constr * constr * constr) list :=
+  let acc := { contents := [] } in
+  let add t n m a c :=
+    if List.exist (fun (_, _, _, _, c') => Constr.equal c c') (acc.(contents)) then ()
+    else if Constr.Unsafe.is_closed c then acc.(contents) := (t, n, m, a, c) :: acc.(contents) else () in
   let li := Names.lit_inds () in
-  let eqs := { contents := [] } in
   let rec go c :=
     if Names.is_lit li c then () else
     match Constr.Unsafe.kind c with
     | Constr.Unsafe.App f a =>
-        let here :=
-          match rn_eqn h (fun c => c) f a with
-          | Some _ => Constr.Unsafe.is_closed c
-          | None => false
-          end in
-        if here then
-          (if List.exist (fun (l, _, _) => Constr.equal l c) (eqs.(contents)) then () else
-           let st := rn_share_new () in
-           let (ch, _) := rn_hc st h li c in
-           match rn_norm st h li ch with
-           | (d, Some p) => eqs.(contents) := (c, rn_expand st d, rn_close st p) :: eqs.(contents)
-           | (_, None) => ()
-           end)
-        else (go f; Array.iter go a)
+        let n := Array.length a in
+        (if (if Constr.equal f constr:(@subst) then Int.equal n 7 else false) then
+           add (Array.get a 0) (Array.get a 3) (Array.get a 4) (Array.get a 5) c
+         else if (if Constr.equal f constr:(@subst_on) then Int.equal n 9 else false) then
+           add (Array.get a 0) (Array.get a 5) (Array.get a 6) (Array.get a 7) c
+         else ());
+        go f; Array.iter go a
     | Constr.Unsafe.Prod bd b => go (Constr.Binder.type bd); go b
-    | Constr.Unsafe.Lambda bd b => go (Constr.Binder.type bd); go b
-    | Constr.Unsafe.LetIn bd v b => go (Constr.Binder.type bd); go v; go b
-    | Constr.Unsafe.Cast x _ t => go x; go t
+    | Constr.Unsafe.Cast x _ _ => go x
     | _ => ()
     end in
   go (Control.goal ());
-  match eqs.(contents) with
-  | [] => ()
-  | l => Names.rewrite_many (List.rev l)
-  end.
+  List.rev (acc.(contents)).
 
-(** Rewrite until nothing is left to; an instance whose rewrite fails is
-    left as it is. *)
-Ltac2 rn_loop () : unit :=
-  let h := rn_heads () in
-  let rec loop skip :=
-    match rn_find h skip (Control.goal ()) with
-    | None => ()
-    | Some (c, e) =>
-        match Control.case (fun () => rn_rewrite c e) with
-        | Val _ => loop skip
-        | Err _ => loop (c :: skip)
+(** [c] with its subterm [a] (closed) made [b]. *)
+Ltac2 rn_replace (a : constr) (b : constr) (c : constr) : constr :=
+  let rec go x := if Constr.equal x a then b else Constr.Unsafe.map go x in
+  go c.
+
+(** Each substitution that is a renaming's, shown as one: the equation
+    of the whole node, [subst (to_adj R) t = subst A t], by [names]. *)
+Ltac2 rn_show () : unit :=
+  if Bool.neg (SingleNames.occurs pat:(@noterm_elim) constr:(@noterm_elim)) then () else
+  let eqs := List.fold_left (fun eqs (t, n, m, a, c) =>
+    match rn_unmap t a with
+    | None => eqs
+    | Some r =>
+        let e := Fresh.in_goal @rn_e in
+        let c' := rn_replace a '(@pmap noterm $t (@noterm_elim $t) $n $m $r) c in
+        let ty := Constr.type c in
+        match Control.case (fun () =>
+          let goal := '(@eq $ty $c' $c) in
+          Std.assert (Std.AssertType (Some (Std.IntroNaming (Std.IntroIdentifier e))) goal
+            (Some (fun () => SingleNames.names_fwd (); Control.enter SingleNames.eq_same; Control.enter (fun () => Control.zero Not_found)))))
+        with
+        | Val _ => let pe := Control.hyp e in (c, c', '(eq_sym $pe), e) :: eqs
+        | Err _ => eqs
         end
-    end in
-  loop [].
-
-(** An equation between renamings: between their adjustments. *)
-Ltac2 rn_eq () : unit :=
-  lazy_match! goal with
-  | [ |- @eq (renaming _ _) _ _ ] => apply rn_ext
-  | [ |- _ ] => ()
+    end) [] (rn_nodes ()) in
+  match eqs with
+  | [] => ()
+  | _ =>
+      Names.rewrite_many (List.map (fun (l, r, p, _) => (l, r, p)) eqs);
+      Control.enter (fun () => Std.clear (List.map (fun (_, _, _, e) => e) eqs))
   end.
 
-(** Whether the goal mentions a renaming's application at all (by
-    [SingleNames.occurs], which stops at the first, not a walk in Ltac2
-    or the matcher, which tries each subterm in turn). *)
-Ltac2 rn_mentions () : bool :=
-  if SingleNames.occurs pat:(@rename) constr:(@rename) then true
-  else if SingleNames.occurs pat:(@rename_on) constr:(@rename_on) then true
-  else if SingleNames.occurs pat:(@to_adj) constr:(@to_adj) then true
-  else SingleNames.occurs pat:(@rn_adj) constr:(@rn_adj).
-
-(** What one pass leaves (under binders, or where its rewrite would not
-    do): one at a time. *)
-Ltac2 rn_pass () : unit := rn_once (rn_heads ()); Control.enter rn_loop.
-
-Ltac2 rn_first () : unit := rn_eq (); Control.enter (fun () => if rn_mentions () then rn_pass () else ()).
-
-#[global] Ltac2 Set SingleNames.names_first_hook as prev := fun () => prev (); Control.enter rn_first.
+#[global] Ltac2 Set SingleNames.names_hook as prev := fun () => prev (); Control.enter rn_show.
 
 (** *** Relation goals on contexts
 
@@ -799,7 +446,7 @@ Ltac2 crel_kind () : SingleNames.relk := {
 
 (** *** Renamings between contexts
 
-    [vrel] ([r ∷ Γ ⇒ Δ] at [r]'s adjustment, which the first hook makes)
+    [vrel] ([r ∷ Γ ⇒ Δ])
     as a kind of relation, with no kit: its lemmas need none.  An
     entry's goal, [vhas Δ (apply_var σ x⁰) A], is made by the pass and
     then looked up. *)

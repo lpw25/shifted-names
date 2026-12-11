@@ -30,36 +30,23 @@ the library's design and are to be agreed before they are started.
    `⟦ x | σ ⟧` and then `names in IH; names; apply IH` needs no cast;
    the examples still use `sconv`/`conv` casts (next section). Autosubst
    does not meet this, because its rules keep the body unopened.
-4. **Renamings first-class** **(design)**. Asked for: `rename` read
-   by `names` directly and shown as `rename` where it can be, with the
-   normaliser complete and as fast on renamings as a dedicated one.
-   What is there now, and what was found:
-   - *Shown as substitutions.* `names` rewrites `rename r t` to
-     `subst (to_adj r) t` and leaves adjustments, so a lemma stated at
-     `rename r t` (or `to_adj r`) does not apply to what `names` leaves:
-     under a binder it is `subst ⟦ · | to_adj r ⟧ b`, which is
-     `to_adj (rn_lift r)` only by a lemma (`to_adj_lift`), and
-     `NbE.nf_rename` rewrites `<- to_adj_lift` itself.
-   - *Speed.* The rewriting is a pass of its own before `names` starts.
-     On a chain of n renamings (RN) against the same chain written as
-     adjustments (RA, new), the normalisation itself takes the same
-     time (1.1 s at n = 240), and the pass adds 2.2 s: 3.8 + 1.7 s
-     against 1.3 + 1.2 s.
-   - *Completeness.* No proof yet. `tests/renaming/run.sh` tests it at
-     random: expressions over renaming atoms that agree under 60 random
-     concrete renamings, on variables up to index 6, are given to
-     `names`. About 2,300 pairs (1,050 with atoms on both sides): all
-     proved. A proof needs a separation lemma: distinct normal words are
-     told apart by some instantiation of the atoms by renamings (each
-     atom sending what it reads to labels fresh for the goal).
-   - *Proposed.* `renaming N M` a synonym for `adj noterm N M` (no
-     record), so every form without term entries is a renaming and the
-     operations are the forms; `names` reads `rename r t` and `to_adj r`
-     in its reifier, with one lemma (`to_adj` commutes with the forms)
-     in the reflective proof in place of the pass; and shows a node whose
-     normal adjustment has no term entries and only renaming atoms as
-     `rename R t`, so `IH : ∀ r, P (rename r b)` applies to it. Nodes
-     with no renaming atom stay `subst`.
+4. **Renamings first-class** (done, but for a proof of completeness).
+   `renaming N M` is `adj noterm N M`; the operations are the forms;
+   `to_adj`, `rename`, `rename_on` are abbreviations for `pmap`,
+   `subst` and `subst_on` at it. `names` reads them with no pass of
+   their own (a mapped atom is now the same atom wherever it occurs,
+   `Names.reify_pmap`) and shows a node over renaming atoms as
+   `rename R t`. RN 1.35 + 1.33 s against RA 1.30 + 1.20 s at n = 240
+   (before: 3.8 + 1.7 s). Left:
+   - *Completeness.* No proof. `tests/renaming/run.sh` tests it at
+     random (about 3,100 goals over five seeds so far, all proved). A
+     proof needs a separation lemma: distinct normal words are told
+     apart by some instantiation of the atoms by renamings (each atom
+     sending what it reads to labels fresh for the goal).
+   - *An equation between bare adjustments with `to_adj`.* `names`
+     reads `to_adj` inside terms but leaves
+     `to_adj ⟦ · | r ⟧ = ⟦ · | to_adj r ⟧` as it is; the display step
+     works around it by proving the equation of whole nodes.
 5. **Terms of an abstract `Subst` instance** are not rewritten: `names`
    reads only syntaxes it can see. `ScopedRel.v`'s generic proofs use the
    laws by hand. [contexts.md, DTT](contexts.md).
@@ -99,6 +86,18 @@ the library's design and are to be agreed before they are started.
     `⟦ ·; · := (quote d)⟨ \ x as _ ⟩ | … ⟧` on both sides), but the
     lemma's statement is not inside a term, so it is stated at every
     variable.
+    The equation depends on what consumes the adjustments and what it
+    does with a `Bind`: `subst` substitutes the payload, and `names`
+    knows it. Here the consumer is `subst` again (through `quote`), and
+    `esub (ewk x ρ)` holds `quote (dwk x d)` where `⟦ \ x as _ ⟧ ⨾ esub ρ`
+    holds `quote d` with a pending weakening: `quote ∘ dwk` is a function
+    that does a substitution, and the induction hypothesis
+    `quote (dwk x d) = subst ⟦ \ x as _ ⟧ (quote d)` says so. Wanted: a way
+    to tell `names` that, so it can relate the two as substitutions.
+    Possibly: equality as substitutions (`seq` here, the library's
+    `srel` at `eq`) decided by `names` with payloads pushed into their
+    terms, with hypotheses `seq σ τ` usable under the forms (lifting,
+    composition), and `subst_ext` to use one under `subst`.
 12. **Induction principles for closed terms, derived.** The CPS
     example's technique (`examples/Lambda.v`, `Vclosed`): a binder's
     body opened with every name. `FSubPure.ty_cind` is proved by hand

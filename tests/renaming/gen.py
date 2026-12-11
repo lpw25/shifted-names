@@ -73,24 +73,24 @@ def gen(N,M,d):
         cands=[a for a,t in ATOMS.items() if t==(N,M)]
         if not cands: return gen(N,M,d)
         a=random.choice(cands); return (a, lambda env,a=a: env[a])
-    if o=='id': return ('rn_id', lambda env: (lambda v: v))
-    if o=='weaken': return ('(rn_weaken "%s")'%x, lambda env,x=x: weaken(x))
-    if o=='weaken_bound': return ('rn_weaken_bound', lambda env: (lambda v: (B,v[1]+1) if v[0] is B else v))
-    if o=='open': return ('(rn_open "%s")'%x, lambda env,x=x: open_(x))
-    if o=='close': return ('(rn_close "%s")'%x, lambda env,x=x: close(x))
+    if o=='id': return ('(identity : renaming %d %d)'%(N,M), lambda env: (lambda v: v))
+    if o=='weaken': return ('(⟦ \\ "%s" as _ ⟧ : renaming %d %d)'%(x,N,M), lambda env,x=x: weaken(x))
+    if o=='weaken_bound': return ('(⟦ \\ · as _ ⟧ : renaming %d %d)'%(N,M), lambda env: (lambda v: (B,v[1]+1) if v[0] is B else v))
+    if o=='open': return ('(⟦ · \\ "%s" ⟧ : renaming %d %d)'%(x,N,M), lambda env,x=x: open_(x))
+    if o=='close': return ('(⟦ "%s" \\ · ⟧ : renaming %d %d)'%(x,N,M), lambda env,x=x: close(x))
     if o=='rename':
-        y=random.choice([l for l in LABS if l!=x]); return ('(rn_rename "%s" "%s")'%(x,y), lambda env,x=x,y=y: ren(x,y))
+        y=random.choice([l for l in LABS if l!=x]); return ('(⟦ "%s" \\ "%s" ⟧ : renaming %d %d)'%(x,y,N,M), lambda env,x=x,y=y: ren(x,y))
     if o=='contract':
         ws=[(l,j) for l in LABS for j in range(2)]+[(B,i) for i in range(N)]
-        w=random.choice(ws); return ('(rn_contract "%s" %s)'%(x,var_rocq(w,N)), lambda env,x=x,w=w: contract(x,w))
+        w=random.choice(ws); return ('(⟦ "%s" as (%s) ⟧ : renaming %d %d)'%(x,var_rocq(w,N),N,M), lambda env,x=x,w=w: contract(x,w))
     if o=='lift':
-        e=gen(N-1,M-1,d-1); return ('(rn_lift %s)'%e[0], lambda env,e=e: liftb(e[1](env)))
+        e=gen(N-1,M-1,d-1); return ('(⟦ · | %s ⟧ : renaming %d %d)'%(e[0],N,M), lambda env,e=e: liftb(e[1](env)))
     if o=='liftf':
-        e=gen(N,M,d-1); return ('(rn_lift_free "%s" %s)'%(x,e[0]), lambda env,e=e,x=x: liftf(x,e[1](env)))
+        e=gen(N,M,d-1); return ('(⟦ "%s" | %s ⟧ : renaming %d %d)'%(x,e[0],N,M), lambda env,e=e,x=x: liftf(x,e[1](env)))
     if o=='comp':
         K=random.choice([k for k in range(3) if abs(k-N)<=1 and abs(k-M)<=1])
         s=gen(N,K,d-1); r=gen(K,M,d-1)
-        return ('(rn_compose %s %s)'%(r[0],s[0]), lambda env,r=r,s=s: comp(r[1](env),s[1](env)))
+        return ('(%s ⨾ %s)'%(s[0],r[0]), lambda env,r=r,s=s: comp(r[1](env),s[1](env)))
 # random concrete renamings for atoms, built from basic ops with fresh labels too
 def rand_ren(N,M,d=4):
     L=LABS+FRESH

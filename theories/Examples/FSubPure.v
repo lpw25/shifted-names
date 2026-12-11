@@ -81,12 +81,8 @@ Proof. apply rename_var. Qed.
 Lemma ren_arr {N M} (r : renaming N M) (A B : ty N) : rename r (arr A B) = arr (rename r A) (rename r B).
 Proof. names; cbn; names; reflexivity. Qed.
 
-Lemma ren_all {N M} (r : renaming N M) (A : ty N) B : rename r (all A B) = all (rename r A) (rename (rn_lift r) B).
+Lemma ren_all {N M} (r : renaming N M) (A : ty N) B : rename r (all A B) = all (rename r A) (rename ⟦ · | r ⟧ B).
 Proof. names; cbn; names; reflexivity. Qed.
-
-Lemma ren_open {N} (r : renaming N 0) (B : ty (S N)) x :
-  subst ⟦ · \ x ⟧ (rename (rn_lift r) B) = rename (rn_compose (rn_open x) (rn_lift r)) B.
-Proof. names; reflexivity. Qed.
 
 (** ** Subtyping *)
 
@@ -116,9 +112,9 @@ Proof.
   { induction A as [? v|?|? A IA B IB|? A IA B IB]; intros r.
     - rewrite ren_tyvar; apply Hv.
     - apply Ht.
-    - rewrite ren_arr; apply Ha; [apply IA|apply IB].
-    - rewrite ren_all; apply Hl; [apply IA|intros x; rewrite ren_open; apply IB]. }
-  intros A; assert (E : rename rn_id A = A) by (names; reflexivity); rewrite <- E; apply H.
+    - cbn; names; apply Ha; [apply IA|apply IB].
+    - cbn; names; apply Hl; [apply IA|intros x; names; apply IB]. }
+  intros A; assert (E : rename identity A = A) by (names; reflexivity); rewrite <- E; apply H.
 Qed.
 
 Lemma sub_refl Δ A : Δ ⊢ A <: A.
@@ -153,11 +149,11 @@ Definition trans_at (Q : ty 0) : Prop := forall Δ S T, Δ ⊢ S <: Q -> Δ ⊢ 
 Definition trans_ren (B : ty 0) : Prop := forall r : renaming 0 0, trans_at (rename r B).
 
 Lemma trans_ren_at (Q : ty 0) : trans_ren Q -> trans_at Q.
-Proof. intros H; assert (E : rename rn_id Q = Q) by (names; reflexivity); rewrite <- E; apply H. Qed.
+Proof. intros H; assert (E : rename identity Q = Q) by (names; reflexivity); rewrite <- E; apply H. Qed.
 
 Lemma trans_ren_rename (B : ty 0) (s : renaming 0 0) : trans_ren B -> trans_ren (rename s B).
 Proof.
-  intros H r; assert (E : rename r (rename s B) = rename (rn_compose r s) B) by (names; reflexivity).
+  intros H r; assert (E : rename r (rename s B) = rename (s ⨾ r) B) by (names; reflexivity).
   rewrite E; apply H.
 Qed.
 
@@ -173,10 +169,10 @@ Proof. intros H; left; exists v; split; [reflexivity|exact H]. Qed.
 Lemma nrel_ren (r : renaming 0 0) Δ Δ' t A : trel tis_var (to_adj r) Δ Δ' -> nrel Δ t A -> nrel Δ' (rename r t) (rename r A).
 Proof.
   intros Hc [H|[Hs [w [P [-> [Hw HP] ] ] ] ] ].
-  - left; rewrite !rename_def; exact (tis_var_along tis_var _ _ _ H _ _ Hc).
-  - right; split; [apply trans_ren_rename, Hs|rewrite !rename_def].
+  - left; exact (tis_var_along tis_var _ _ _ H _ _ Hc).
+  - right; split; [apply trans_ren_rename, Hs|].
     destruct (Hc w P Hw) as [w' [E Hw'] ].
-    exists w', (subst (to_adj r) P); split; [exact E|split; [exact Hw'|exact (sub_rename HP _ _ Hc)] ].
+    exists w', (rename r P); split; [exact E|split; [exact Hw'|exact (sub_rename HP _ _ Hc)] ].
 Qed.
 
 #[local] Instance nrel_kit : TKit nrel := {| tkit_var := nrel_var; tkit_ren := nrel_ren |}.
@@ -188,7 +184,7 @@ Proof.
   - intros D t B T0 [ [w [-> Hw] ]|[Hs [w [P' [-> [Hw HP'] ] ] ] ] ] HB; [exact (SA_Trans_TVar _ _ _ _ Hw HB)|].
     exact (SA_Trans_TVar _ _ _ _ Hw (trans_ren_at _ Hs _ _ _ HP' HB)).
   - names; right; split; [|exists (fvar x 0), (subst ⟦ \ x as _ ⟧ P); split; [reflexivity|split; [apply thas_here|apply sub_weaken, HP] ] ].
-    exact (trans_ren_rename Q (rn_weaken x) HQ).
+    exact (trans_ren_rename Q ⟦ \ x as _ ⟧ HQ).
 Qed.
 
 Lemma sub_inv_arr {Δ A B T} : Δ ⊢ arr A B <: T -> T = top \/ exists A' B', T = arr A' B' /\ Δ ⊢ A' <: A /\ Δ ⊢ B <: B'.
@@ -232,9 +228,7 @@ Proof.
   - exact I.
   - rewrite ren_arr; split; apply trans_ren_rename; assumption.
   - rewrite ren_all; split; [apply trans_ren_rename; assumption|intros x].
-    assert (E : subst ⟦ · \ x ⟧ (rename (rn_lift r) B) = rename (rn_lift_free x r) (subst ⟦ · \ x ⟧ B))
-      by (names; same_form).
-    rewrite E; apply trans_ren_rename, IHB.
+    pose proof (trans_ren_rename _ ⟦ x | r ⟧ (IHB x)) as H; names in H; names; exact H.
 Qed.
 
 Theorem sub_trans {Δ S Q T} : Δ ⊢ S <: Q -> Δ ⊢ Q <: T -> Δ ⊢ S <: T.

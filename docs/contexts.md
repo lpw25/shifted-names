@@ -315,8 +315,8 @@ contraction included), and a renaming `r` carries `P Δ t A` to
 
     kit_ren : ∀ r Δ Δ' t A, r ∷ Δ ⇒ Δ' → P Δ t A → P Δ' (rename r t) A
 
-`r ∷ Δ ⇒ Δ'` is a notation for `vrel (rn_adj r) Δ Δ'`: each entry of
-`Δ` goes, by `apply_var` of the renaming's adjustment, to a variable
+`r ∷ Δ ⇒ Δ'` is a notation for `vrel r Δ Δ'`: each entry of
+`Δ` goes, by `apply_var` of the renaming, to a variable
 (`Rename w`) that `Δ'` has at the same value. It needs no family of
 terms; `crel_renaming_iff` states it as
 `∀ v A, has Δ v A → has Δ' (rn_var r v) A`, and `crel_renaming_is_var`
@@ -634,52 +634,67 @@ What `All` does *not* cover:
 ## Renamings
 
 `Core/Renaming.v`. `renaming N M` is the type of renamings from `N`
-bound variables to `M`, adjustments that send every variable to a
-variable, built from
+bound variables to `M`. It is `adj noterm N M`, an abbreviation: the
+adjustments over the family with no terms (`noterm K` is `Empty_set`),
+whose every entry is therefore a variable. A renaming is written with the
+context forms, as any adjustment is:
 
-| operation | the adjustment |
+| renaming | form |
 |---|---|
-| `rn_id` | `⟦⟧` |
-| `rn_weaken x`, `rn_weaken_bound` | `⟦ \ x as _ ⟧`, `⟦ \ · as _ ⟧` |
-| `rn_open x`, `rn_close x` | `⟦ · \ x ⟧`, `⟦ x \ · ⟧` |
-| `rn_rename x y` | `⟦ x \ y ⟧` |
-| `rn_contract x w` | `⟦ x as w ⟧` |
-| `rn_lift r`, `rn_lift_free x r` | `⟦ · \| r ⟧`, `⟦ x \| r ⟧` |
-| `rn_compose r s` | `r ∘ s` |
+| identity | `⟦⟧` (`identity`) |
+| weakening | `⟦ \ x as _ ⟧`, `⟦ \ · as _ ⟧` |
+| opening, closing | `⟦ · \ x ⟧`, `⟦ x \ · ⟧` |
+| renaming a name | `⟦ x \ y ⟧` |
+| contraction | `⟦ x as w ⟧` |
+| under a binder | `⟦ · \| r ⟧`, `⟦ x \| r ⟧` |
+| composition | `s ⨾ r` (`s` first) |
 
-A substitution is not one. Two variables may go to the same one:
-contraction (`rn_contract x w`) is a renaming, and `rn_contract x x⁰`
-is the inverse of weakening by `x`. A renaming is an adjustment over the
-family with no terms, so two renamings are equal when their adjustments
-are (`rn_ext`). Every variable goes to a variable, `rn_var r v`
-(`apply_var_to_adj`).
+A substitution is not one: it has terms. Two variables may go to the
+same one: contraction is a renaming, and `⟦ x as x⁰ ⟧` is the inverse of
+weakening by `x`. Two renamings are equal when they are equal as
+adjustments, and `names` decides that as for any adjustments. Every
+variable goes to a variable, `rn_var r v` (`apply_var_to_adj`).
 
-- `to_adj r : adj T N M` is the renaming as an adjustment of any family
-  (by `pmap`, as there are no payloads to map).
+- `to_adj r : adj T N M` is the renaming as an adjustment of any family:
+  `pmap noterm_elim r`, by name only (an abbreviation), as there are no
+  payloads to map.
 - `rename r t` is `subst (to_adj r) t`, by the family's `Subst`
   instance, and `rename_on r t` is `subst_on (to_adj r) t`, by a
-  `SubstOn` instance (types renamed in terms, say). A variable goes to
-  `tv (rn_var r v)` (`rename_var`).
+  `SubstOn` instance (types renamed in terms, say); both are
+  abbreviations. A variable goes to `tv (rn_var r v)` (`rename_var`).
 - `r ∷ Γ ⇒ Δ`, for `r : renaming 0 0`, says that `r` sends each entry
   of `Γ` to an entry of `Δ` with the same value (`crel_renaming_iff`).
-  It is `vrel (rn_adj r) Γ Δ` (`Core/Context.v`), read off `apply_var`
+  It is `vrel r Γ Δ` (`Core/Context.v`), read off `apply_var`
   with no family of terms, and it is what a kit's `kit_ren` asks for.
   `names` reduces it as a relation goal of its own kind, which needs no
   kit: it splits it, peels weakenings and binders, and makes each
   entry's look-up (`vhas Δ (apply_var σ x⁰) A`, the variable by
   `names`'s evaluation of `apply_var`, then `has`).
 
-`names` reads renamings by their equations, from the outside in:
-`rename` and `rename_on` become substitutions by `to_adj r`, `to_adj`
-and the underlying adjustment of an operation become the adjustment in
-the table (`to_adj_*`, `rn_adj_*`). An equation between renamings
-becomes one between their adjustments. A renaming that is not built
-from the operations is an atom of the adjustment it stands for. This
-runs before everything else `names` does, in a hook that
-`Core/Renaming.v` installs when it is loaded; a goal that mentions none
-of these pays for one look (by the matcher, not a walk in Ltac2), 14 ms
-on a 28,000-node goal of the benchmarks. `Tests/RenamingTests.v` has
-the examples, with the λ-calculus and System F.
+`names` reads a renaming as the adjustment it is, and `to_adj r` as `r`
+mapped: the normaliser reads `pmap h a` by reading `a` on its own and
+mapping its atoms and terms (`Names.reify_pmap`). A mapped atom stands
+for the same atom wherever it occurs (`to_adj r` in a payload and in a
+node's adjustment), so `rename r (subst ⟦ · := u ⟧ t)` and
+`subst ⟦ · := (rename r u) ⟧ (rename ⟦ · | r ⟧ t)` are one normal
+form. Nothing is rewritten first: a renaming costs what the same
+adjustment written at the family does (benchmark RN against RA, the
+same chain of `n` renamings: 1.35 + 1.33 s against 1.30 + 1.20 s at
+n = 240).
+
+What `names` leaves, it shows with `rename` where it can: a
+substitution whose adjustment is forms with no terms over atoms
+`to_adj r` is shown as `rename R t`, `R` being the adjustment with
+`to_adj` taken off its atoms. So `rename r (tlam b)` is
+`tlam (rename ⟦ · | r ⟧ b)` after `cbn; names`, and a hypothesis
+`∀ r, P (rename r b)` applies to it as it is. The step proves the two
+nodes equal by the normaliser on that equation alone, and looks first,
+by the matcher, for `noterm_elim` in the goal, so that a goal with no
+renaming pays for one look. `Tests/RenamingTests.v` has the examples,
+with the λ-calculus and System F, and `tests/renaming/` tests
+completeness at random: expressions over atoms that agree under 60
+random concrete renamings at every variable tested are given to
+`names` (about 800 goals over three seeds, all proved).
 
 ## Binders
 
@@ -1133,14 +1148,11 @@ were found wrong by the families and fixed:
   conditions only when one of those is not syntactic, would make US
   n log n; it is not done yet.
 - RN was quadratic, 12.8 + 1.0 s at n = 60: each equation of a renaming
-  was a rewrite of the whole goal. Now each closed application is
-  normalised from the outside in, in one walk (`rn_norm`), and the
-  results rewritten together. Each step's proof names the terms it
-  relates, which hold the levels below, so the nodes the steps name are
-  shared by `let`s (`rn_hc`, `rn_close`) and the proof stays linear;
-  the type of a node is its head's type at its arguments, as
-  `Constr.type` would check the arguments again at every level. RN is
-  now linear (0.85 + 0.23 s at n = 60, 3.7 + 1.6 s at n = 240).
+  was a rewrite of the whole goal. A pass that normalised each closed
+  application in one walk made it linear (0.85 + 0.23 s at n = 60,
+  3.7 + 1.6 s at n = 240). Now a renaming is an adjustment and `to_adj`
+  a map the normaliser reads, so there is no pass: 1.35 + 1.33 s at
+  n = 240, as RA (the same chain written at the family).
 
 - RB was quadratic with a large constant (0.87 + 0.11 s at n = 10, 16.3
   + 3.2 s at n = 60): the relation was split one entry at a time, each
@@ -1228,8 +1240,8 @@ were found wrong by the families and fixed:
    later.
 6. Gaps in domains are allowed: a context is a finite map with `option`
    entries.
-7. Contraction is a renaming (`rn_contract x w`), stated through the
-   relation (`rn_contract x x⁰ ∷ Γ & x ~ A & x ~ A ⇒ Γ & x ~ A`). There
+7. Contraction is a renaming (`⟦ x as w ⟧`), stated through the
+   relation (`⟦ x as x⁰ ⟧ ∷ Γ & x ~ A & x ~ A ⇒ Γ & x ~ A`). There
    is no transport of a context along an adjustment or a renaming.
 8. The context normaliser is separate from the adjustment one, which is
    much more complicated than contexts need; they share the decision of

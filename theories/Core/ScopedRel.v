@@ -19,8 +19,8 @@ Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv}.
     past it. *)
 Lemma tv_S_cases {N} (v : var (S N)) : v = bvar0 \/ exists w : var N, tv (S N) v = subst ⟦ \ · as _ ⟧ (tv N w).
 Proof.
-  assert (Hw : forall w : var N, subst ⟦ \ · as _ ⟧ (tv N w) = tv (S N) (rn_var rn_weaken_bound w))
-    by (intros w; rewrite <- to_adj_weaken_bound, <- rename_def; apply rename_var).
+  assert (Hw : forall w : var N, subst ⟦ \ · as _ ⟧ (tv N w) = tv (S N) (rn_var ⟦ \ · as _ ⟧ w))
+    by (intros w; rewrite <- to_adj_weaken_bound; apply rename_var).
   destruct v as [[[x|] [|i]] Hv].
   - right; exists (fvar x 0); rewrite Hw; f_equal; apply var_eq; reflexivity.
   - right; exists (fvar x (S i)); rewrite Hw; f_equal; apply var_eq; reflexivity.

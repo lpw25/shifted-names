@@ -251,7 +251,7 @@ Qed.
 Lemma trel_ren_kit P {K : TKit (Sb := Sb) P} (r : renaming 0 0) σ Γ Δ Δ' :
   trel tis_var (to_adj r) Δ Δ' -> trel P σ Γ Δ -> trel P (compose (to_adj r) σ) Γ Δ'.
 Proof.
-  intros Hr H v A Hv; rewrite <- !(sl_comp _ _ _ (@subst_law T tv Sb)), <- !rename_def.
+  intros Hr H v A Hv; rewrite <- !(sl_comp _ _ _ (@subst_law T tv Sb)).
   apply (tkit_ren r Δ Δ'); [exact Hr|apply H, Hv].
 Qed.
 
@@ -259,7 +259,7 @@ Qed.
 Lemma trel_wk_skip_kit P {K : TKit (Sb := Sb) P} σ Γ Δ y :
   trel P σ Γ Δ -> trel P (compose ⟦ \ y as _ ⟧ σ) Γ (tskip Δ y).
 Proof.
-  intros H; assert (Hr : trel tis_var (to_adj (T := T) (rn_weaken y)) Δ (tskip Δ y))
+  intros H; assert (Hr : trel tis_var ((to_adj (⟦ \ y as _ ⟧ : renaming 0 0) : adj T 0 0)) Δ (tskip Δ y))
     by (rewrite to_adj_weaken; apply trel_is_var_weaken_skip).
   pose proof (trel_ren_kit P _ σ Γ Δ _ Hr H) as R; rewrite to_adj_weaken in R; exact R.
 Qed.
@@ -267,7 +267,7 @@ Qed.
 Lemma trel_wk_skip_inv_kit P {K : TKit (Sb := Sb) P} σ Γ Δ y :
   trel P (compose ⟦ \ y as _ ⟧ σ) Γ (tskip Δ y) -> trel P σ Γ Δ.
 Proof.
-  intros H; assert (Hr : trel tis_var (to_adj (T := T) (rn_contract y (fvar y 0))) (tskip Δ y) Δ)
+  intros H; assert (Hr : trel tis_var ((to_adj (⟦ y as (fvar y 0) ⟧ : renaming 0 0) : adj T 0 0)) (tskip Δ y) Δ)
     by (rewrite to_adj_contract; apply trel_is_var_contract_skip).
   pose proof (trel_ren_kit P _ _ Γ _ _ Hr H) as R.
   rewrite to_adj_contract, compose_assoc, compose_contract_weaken, compose_identity_l in R; exact R.
@@ -285,7 +285,7 @@ Proof. intros H; pose proof (trel_wk_skip_kit P _ Γ Δ y H) as H'; rewrite comp
 Lemma trel_forget_kit P {K : TKit (Sb := Sb) P} σ Γ Δ y B :
   trel P σ Γ (tskip Δ y) -> trel P σ Γ (tcons Δ y B).
 Proof.
-  intros H; assert (Hr : trel tis_var (to_adj (T := T) rn_id) (tskip Δ y) (tcons Δ y B))
+  intros H; assert (Hr : trel tis_var ((to_adj (identity : renaming 0 0) : adj T 0 0)) (tskip Δ y) (tcons Δ y B))
     by (rewrite to_adj_id; apply trel_is_var_forget).
   pose proof (trel_ren_kit P _ σ Γ _ _ Hr H) as R; rewrite to_adj_id, compose_identity_l in R; exact R.
 Qed.
@@ -293,9 +293,9 @@ Qed.
 Lemma tkit_wk P {K : TKit (Sb := Sb) P} : twk_stable P.
 Proof.
   intros Δ t A y B H.
-  assert (Hc : trel tis_var (to_adj (T := T) (rn_weaken y)) Δ (tcons Δ y B)) by (rewrite to_adj_weaken; apply trel_is_var_weaken).
-  pose proof (tkit_ren (rn_weaken y) Δ (tcons Δ y B) t A Hc H) as H'.
-  rewrite !rename_def, to_adj_weaken in H'; exact H'.
+  assert (Hc : trel tis_var ((to_adj (⟦ \ y as _ ⟧ : renaming 0 0) : adj T 0 0)) Δ (tcons Δ y B)) by (rewrite to_adj_weaken; apply trel_is_var_weaken).
+  pose proof (tkit_ren ⟦ \ y as _ ⟧ Δ (tcons Δ y B) t A Hc H) as H'.
+  rewrite to_adj_weaken in H'; exact H'.
 Qed.
 
 (** Past an entry the target adds: its value forgotten, then past the
@@ -343,14 +343,14 @@ Definition tren_stable (J : tele -> T 0 -> Prop) : Prop :=
 
 Lemma tren_stable_wk J : tren_stable J -> forall Γ A y B, J Γ A -> J (tcons Γ y B) (subst ⟦ \ y as _ ⟧ A).
 Proof.
-  intros HJ Γ A y B H; pose proof (HJ (rn_weaken y) Γ (tcons Γ y B) A) as H'.
-  rewrite rename_def, to_adj_weaken in H'; apply H', H; apply trel_is_var_weaken.
+  intros HJ Γ A y B H; pose proof (HJ ⟦ \ y as _ ⟧ Γ (tcons Γ y B) A) as H'.
+  rewrite to_adj_weaken in H'; apply H', H; apply trel_is_var_weaken.
 Qed.
 
 Lemma tren_stable_wk_skip J : tren_stable J -> forall Γ A y, J Γ A -> J (tskip Γ y) (subst ⟦ \ y as _ ⟧ A).
 Proof.
-  intros HJ Γ A y H; pose proof (HJ (rn_weaken y) Γ (tskip Γ y) A) as H'.
-  rewrite rename_def, to_adj_weaken in H'; apply H', H; apply trel_is_var_weaken_skip.
+  intros HJ Γ A y H; pose proof (HJ ⟦ \ y as _ ⟧ Γ (tskip Γ y) A) as H'.
+  rewrite to_adj_weaken in H'; apply H', H; apply trel_is_var_weaken_skip.
 Qed.
 
 Theorem twf_thas J : tren_stable J -> forall Γ, twf J Γ -> forall v A, thas Γ v A -> J Γ A.

@@ -317,17 +317,20 @@ Ltac2 rec assoc_c (k : constr) (l : (constr * 'a) list) : 'a option :=
   end.
 
 (** A node of a context form, with an entry written with a class method
-    read as the constructor its instance is. *)
+    read as the constructor its instance is (or, unfolded, names). *)
 Ltac2 view (h : rh) (c : constr) : constr * constr array :=
   let (f, args) := split_app c in
   match assoc_c f (h.(h_methods)) with
   | Some np =>
       let (fi, iargs) := split_app (Array.get args np) in
+      let n := Array.length args in
+      let rest := Array.sub args (Int.add np 1) (Int.sub n (Int.add np 1)) in
       match assoc_c fi (h.(h_insts)) with
-      | Some ctor =>
-          let n := Array.length args in
-          (ctor, Array.append iargs (Array.sub args (Int.add np 1) (Int.sub n (Int.add np 1))))
-      | None => Control.zero Not_found
+      | Some ctor => (ctor, Array.append iargs rest)
+      | None =>
+          (* the instance unfolded to its constructor (by unification) *)
+          if List.exist (fun (_, ctor) => Constr.equal ctor fi) (h.(h_insts))
+          then (fi, Array.append iargs rest) else Control.zero Not_found
       end
   | None => (f, args)
   end.
@@ -633,8 +636,14 @@ with reify_pmap (s : st) (t : constr) (n : constr) (m : constr) (a : constr) : c
                           let ra := app constr:(@adj_raw) [tU; n'; m'; shown] in
                           ha.(contents) := (ra, app constr:(@rmap) [raw_ty tT; raw_ty tU; app constr:(@pmapf) [tT; tU; h];
                                                                           app constr:(@adj_raw) [tT; n'; m'; x]], pf) :: ha.(contents);
-                          let _ := tbl_push (s.(atoms)) ra in
-                          ()) aa;
+                          (* an atom already in the table stands for its
+                             first entry (the same term, by conversion) *)
+                          let prev := find_idx (Constr.equal ra) (List.rev ((s.(atoms)).(items))) 0 in
+                          let j := tbl_push (s.(atoms)) ra in
+                          match prev with
+                          | Some i => s.(sdefs) := FMap.add j (app constr:(NAtom) [n_lit i]) (s.(sdefs))
+                          | None => ()
+                          end) aa;
       let pRU := app constr:(@radj) [raw_ty tU] in
       let ha_pf := List.fold_left (fun acc (l, r, pf) =>
                      let (accp, xs, ys) := acc in

@@ -143,6 +143,6 @@ elif fam == 'RA':   # RN's renamings written as adjustments
     a = lnest(['⟦ %s \\ %s ⟧' % (x(i), x(i+1)) for i in range(n, 0, -1)])
     print(hdrR + f'Lemma L (M : tm 0) (P : tm 0 -> Prop) : P (subst {a} M) -> True.\nProof.\n' + tail())
 elif fam == 'RN':   # a term renamed through n renamings x_i to x_(i+1)
-    r = 'rn_id'
-    for i in range(1, n+1): r = '(rn_compose %s (rn_rename %s %s))' % (r, x(i), x(i+1))
+    r = 'identity'
+    for i in range(1, n+1): r = '(⟦ %s \\ %s ⟧ ⨾ %s)' % (x(i), x(i+1), r)
     print(hdrR + f'Lemma L (M : tm 0) (P : tm 0 -> Prop) : P (rename {r} M) -> True.\nProof.\n' + tail())

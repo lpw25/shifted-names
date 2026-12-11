@@ -69,19 +69,16 @@ Proof. induction t; constructor; assumption. Qed.
 Lemma par_eq {N} {t u : tm N} u' : par t u -> u = u' -> par t u'.
 Proof. intros H <-; exact H. Qed.
 
-Lemma par_rename {N} {t t' : tm N} : par t t' -> forall M (r : renaming N M), par (subst (to_adj r) t) (subst (to_adj r) t').
+Lemma par_rename {N} {t t' : tm N} : par t t' -> forall M (r : renaming N M), par (rename r t) (rename r t').
 Proof.
   induction 1 as [N v|N|N A A' B B' _ IHA _ IHB|N A A' b b' _ IHA _ IHb|N t t' u u' _ IHt _ IHu|N A b b' u u' _ IHb _ IHu];
     intros M r.
-  - rewrite <- !rename_def, rename_var; constructor.
+  - rewrite !rename_var; constructor.
   - cbn; constructor.
-  - pose proof (IHB _ (rn_lift r)) as H; rewrite to_adj_lift in H.
-    cbn; names; apply par_pi; [apply IHA|exact H].
-  - pose proof (IHb _ (rn_lift r)) as H; rewrite to_adj_lift in H.
-    cbn; names; apply par_lam; [apply IHA|exact H].
+  - cbn; names; apply par_pi; [apply IHA|apply IHB].
+  - cbn; names; apply par_lam; [apply IHA|apply IHb].
   - cbn; names; apply par_app; [apply IHt|apply IHu].
-  - pose proof (IHb _ (rn_lift r)) as H; rewrite to_adj_lift in H.
-    cbn; names; refine (par_eq _ (par_beta _ _ _ _ _ _ H (IHu _ r)) _); names; same_form.
+  - cbn; names; refine (par_eq _ (par_beta _ _ _ _ _ _ (IHb _ ⟦ · | r ⟧) (IHu _ r)) _); names; same_form.
 Qed.
 
 (** Substitutions related pointwise by parallel reduction ([ScopedRel]). *)
@@ -91,7 +88,7 @@ Lemma par_var_refl : rvar_refl (tv := @tvar) (@par).
 Proof. intros K v; apply par_refl. Qed.
 
 Lemma par_wk : rwk_stable (Sb := tm_subst) (@par).
-Proof. intros K t u H; pose proof (par_rename H _ rn_weaken_bound) as H'; rewrite to_adj_weaken_bound in H'; exact H'. Qed.
+Proof. intros K t u H; pose proof (par_rename H _ ⟦ \ · as _ ⟧) as H'; names in H'; exact H'. Qed.
 
 Lemma spar_lift {N M} (σ τ : sub N M) : spar σ τ -> spar (lift σ) (lift τ).
 Proof. apply srel_lift; [apply par_var_refl|apply par_wk]. Qed.
