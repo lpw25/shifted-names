@@ -361,7 +361,7 @@ options:
 
 ## Completeness
 
-Completeness can be argued at three levels. Only the first is
+Completeness can be argued at three levels. The first two are
 mechanised.
 
 ### 1. Adjustments (mechanised)
@@ -376,7 +376,7 @@ The display is a function of the normal word. So when two sides of `a =
 b` are equal in all such models, they have the same normal word and the
 same display, and `names; reflexivity` closes the goal.
 
-### 2. Substitutions on opaque terms (argued)
+### 2. Substitutions on opaque terms (mechanised)
 
 **The fragment.** Terms built from opaque term atoms `u : T K` (each with
 its scope), literal variables, and substitution `subst a t`, with
@@ -387,32 +387,33 @@ the outputs of `names` are syntactically equal exactly when the two sides
 are equal in the free substitution algebra over the atoms. Being initial,
 that algebra validates exactly the equations that hold in every syntax.
 
-**The argument.**
-- In the free algebra, a term is either a variable or an atom with a
-  payload. A substitution into a term composes payloads; that is the
-  base `nbase`. A substitution into a variable is the look-up; that is
-  `vbase` and `sl_var`.
-- So `subst a u = subst b u` holds exactly when `a` and `b` agree on each
-  variable of `u`'s scope, with results compared hereditarily: a variable
-  as a variable, an atom with a payload as the atom with an equal
-  payload.
-- Conversion (step 3.2) is the rewriting to that form. Payloads are
-  adjustments, so "equal payloads" is level 1 again, applied
-  hereditarily. The normaliser's words represent payloads by their own
-  normal words, so the comparison is a comparison of words.
-- For a node on a variable, `follow` computes the hereditary result
-  itself: a variable, an atom with its normal payload, or a look-up
-  stuck at an atom with the normal rest.
-- Materialisation and display are functions of the word. Equal words
-  give syntactically equal outputs, and unequal words differ in some
-  model by level 1.
+**The proof** (`Core/CFree.v`).
+- The free algebra's terms are named variables `hᵢ`, atoms and `t [a]`;
+  its adjustments the identity, adjustment atoms, composition, the
+  weakening `p_h` and the pairing `⟨σ, t⟩_h`. Its equations (`teq`,
+  `seq`) are the σ-calculus's, one copy per label, with the labels the
+  facts order commuting: projection and pairing are inverse
+  (`p_h ∘ ⟨σ, t⟩_h = σ`, `h₀ [⟨σ, t⟩_h] = t`, `⟨p_h, h₀⟩_h = id`), a
+  pairing composed is the pairing of the composites, substitution is an
+  action of composition, and `hᵢ [p_h] = hᵢ₊₁`.
+- `names` converts a substitution into a term before normalising: into
+  a variable it is a look-up through the substitution, into a term with
+  a payload it composes with the payload (`push`, `conv_t`). The result
+  is an expression of level 1.
+- Each equation holds in every comprehension model under the conversion
+  (`free_model_sound`, one induction on the derivation), and in the term
+  model an expression means its normal form (`CComplete.tm_norm_all`).
+  So two terms equal in the free algebra have the same normal form
+  (`free_complete_t`, and `free_complete_a` for adjustments). In
+  particular `u [a] = u [b]` for an atom `u` only when `a` and `b` have
+  the same normal word (`free_atom_payload`).
+- The converse is soundness, which every proof `names` builds gives, in
+  every syntax.
 
-**What is missing for a proof.** A lemma that the free substitution
-algebra and the converted comprehension term model agree. Roughly: the
-conversion, `lawbase` and the three node rewrites give exactly the free
-algebra's equations. The term model in `CComplete` is already the
-explicit-substitution syntax in normal form, so this looks like one
-induction on words. It is not done.
+What is stated about `names` itself rather than proved: that its
+reading of a goal (the reifier, in Ltac2) and its conversion of
+payloads (`lawbase`'s three relations) are this conversion. The proofs
+it builds check the first; the second is `Conv.conv_sound`.
 
 ### 3. What is not covered, and why
 

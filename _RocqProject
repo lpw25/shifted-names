@@ -26,6 +26,7 @@ theories/Core/CRange.v
 theories/Core/Comp.v
 theories/Core/CSound.v
 theories/Core/CComplete.v
+theories/Core/CFree.v
 theories/Core/KnownOrder.v
 theories/Core/HRefine.v
 theories/Core/HConcrete.v
