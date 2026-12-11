@@ -649,8 +649,60 @@ Ltac kl_close :=
 
 Ltac kl_head t := lazymatch t with ?f _ => kl_head f | _ => t end.
 
+(** One constructor on both sides, [C a₁ … aₙ = C b₁ … bₙ]: a goal
+    [aᵢ = bᵢ] for each argument that differs, the arguments rewritten
+    one at a time ([f_equal] on each).  Unlike the [f_equal] tactic, no
+    [congruence] on what is left, and no goal for the arguments alike. *)
+From Ltac2 Require Import Ltac2.
+Ltac2 kl_congr_step () : unit :=
+  lazy_match! goal with
+  | [ |- @eq ?ty ?l ?r ] =>
+      let spl c := match Constr.Unsafe.kind c with
+                     | Constr.Unsafe.App h a => (h, a)
+                     | _ => (c, Array.make 0 c)
+                     end in
+      let (hl, al) := spl l in
+      let (hr, ar) := spl r in
+      (match Constr.Unsafe.kind hl with Constr.Unsafe.Constructor _ _ => () | _ => Control.zero Not_found end);
+      let n := Array.length al in
+      (if (if Constr.equal hl hr then Int.equal n (Array.length ar) else false) then () else Control.zero Not_found);
+      let rec diffs i := if Int.equal i n then [] else
+        if Constr.equal (Array.get al i) (Array.get ar i) then diffs (Int.add i 1) else i :: diffs (Int.add i 1) in
+      let ds := diffs 0 in
+      (match ds with [] => Control.zero Not_found | _ => () end);
+      let cur := Array.copy al in
+      let mk () := Constr.Unsafe.make (Constr.Unsafe.App hl (Array.copy cur)) in
+      let evs := { contents := [] } in
+      let rec go ds :=
+        match ds with
+        | [] => Control.throw Not_found
+        | d :: ds =>
+            let (a, b) := (Array.get al d, Array.get ar d) in
+            let ta := Constr.type a in
+            let before := mk () in
+            Array.set cur d (Constr.Unsafe.make (Constr.Unsafe.Rel 1));
+            let body := mk () in
+            Array.set cur d b;
+            let after := mk () in
+            let fn := Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make None ta) body) in
+            let et := Constr.Unsafe.make (Constr.Unsafe.App constr:(@eq) [| ta; a; b |]) in
+            let h := open_constr:(_ : $et) in
+            let h := match Constr.Unsafe.kind h with Constr.Unsafe.Cast c _ _ => c | _ => h end in
+            (match Constr.Unsafe.kind h with Constr.Unsafe.Evar ev _ => evs.(contents) := ev :: evs.(contents) | _ => Control.throw Not_found end);
+            let e := Constr.Unsafe.make (Constr.Unsafe.App constr:(@f_equal) [| ta; ty; fn; a; b; h |]) in
+            match ds with
+            | [] => e
+            | _ => Constr.Unsafe.make (Constr.Unsafe.App constr:(@eq_trans) [| ty; before; after; r; e; go ds |])
+            end
+        end in
+      let pf := go ds in
+      Std.exact_no_check pf;
+      List.iter Control.new_goal (List.rev (evs.(contents)))
+  end.
+Set Default Proof Mode "Classic".
+
 (** Through the constructors on both sides, no further. *)
-Ltac kl_congr := repeat (match goal with |- ?l = _ => let h := kl_head l in is_constructor h; f_equal end).
+Ltac kl_congr := repeat (match goal with |- ?l = _ => let h := kl_head l in is_constructor h; first [ltac2:(kl_congr_step ()) | f_equal] end).
 
 (** Each family's function on its variable constructor, by computation. *)
 Ltac kleisli_vars :=
