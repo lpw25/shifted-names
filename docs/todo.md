@@ -135,7 +135,15 @@ the library's design and are to be agreed before they are started.
     is a record with a canonicity proof that reads the data
     (`vok : Is_true_s (vokb vtree)`), and a nested inductive may not
     occur in such a field. The raw tree under `vmap` nests, as do lists
-    and functions `var N -> dom`. Possible: a raw form of the structures
+    and functions `var N -> dom`. The proofs are already in `SProp`; the
+    sort does not matter. The checker rejects any mention of the nested
+    type inside the proof's type, also through an `SProp` inductive
+    predicate (its indices mention the element type) or a
+    value-reading function parameter (`vdefb`). What nests: a proof
+    about a shape free of the element type, with the values in a family
+    indexed by that shape (`{ sh : S; ok : Is_true_s (okb sh); vs :
+    vals D sh }`), so non-default entries are non-default by
+    construction. Options: that split representation, or a raw form
     with the canonicity stated apart.
 17. **Casts after induction hypotheses**: the examples use `sconv`,
     `conv`, `refine (… _ _)` and `same_form` where
