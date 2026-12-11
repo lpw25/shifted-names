@@ -217,8 +217,8 @@ Proof.
   induction t as [N v|N n|N t1 IH1 t2 IH2|N b IH]; intros M σ τ H.
   - apply H.
   - reflexivity.
-  - cbn; names; f_equal; [apply IH1|apply IH2]; exact H.
-  - cbn; names; f_equal; apply IH, seq_lift, H.
+  - cbn; names; erewrite IH1, IH2 by exact H; reflexivity.
+  - cbn; names; erewrite IH by (apply seq_lift, H); reflexivity.
 Qed.
 
 (** ** Weakening a value is weakening what it means

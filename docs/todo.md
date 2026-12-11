@@ -30,12 +30,16 @@ the library's design and are to be agreed before they are started.
    `⟦ x | σ ⟧` and then `names in IH; names; apply IH` needs no cast;
    the examples still use `sconv`/`conv` casts (next section). Autosubst
    does not meet this, because its rules keep the body unopened.
-4. **The form `names` shows is not always the term a user writes.**
-   After `names`, a goal printed `subst ⟦ · | σ ⟧ b` is not
-   syntactically `subst (lift σ) b`, so `rewrite IH` with the user's
-   form fails (`NbE.subst_seq` uses `f_equal; apply IH` instead), and
-   `to_adj (rn_lift r)` does not unify with it (`NbE.nf_rename` keeps
-   `subst_tlam` and `to_adj_lift`).
+4. **Renamings read back as renamings.** A renaming `r` is an
+   adjustment with no terms, and a lemma about renamings states its
+   goal at `to_adj r` (`NbE.nf_rename`: `nf M (subst (to_adj r) t)`).
+   Under a binder `names` leaves `subst ⟦ · | to_adj r ⟧ b`, which is
+   `to_adj (rn_lift r)` only by a lemma (`to_adj_lift`: `to_adj` maps
+   the payloads, and the map is pushed under the lift by a proof, not
+   by computation). So the induction hypothesis, at `to_adj ?r`, does
+   not unify with it, and the proof rewrites `<- to_adj_lift` itself.
+   Fix: `names` shows an adjustment built only from renaming operations
+   on `to_adj r` as `to_adj` of the renaming.
 5. **Terms of an abstract `Subst` instance** are not rewritten: `names`
    reads only syntaxes it can see. `ScopedRel.v`'s generic proofs use the
    laws by hand. [contexts.md, DTT](contexts.md).
