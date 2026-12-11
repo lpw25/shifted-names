@@ -60,7 +60,8 @@ condition.
   - `VMap.v`, `Tele.v`, `Context.v`, `TeleRel.v`: contexts, unordered
     (finite maps keyed by labels) and telescopes (entries with delayed
     weakenings), and the relation an adjustment makes between two of
-    them, with its lemmas; `Usage.v`: usage vectors over a partially
+    them, with its lemmas (`twf`: well-formed telescopes); `ScopedRel.v`:
+    two substitutions related pointwise, under binders; `Usage.v`: usage vectors over a partially
     ordered semiring, linear maps and environments (Wood and Atkey).
     See `docs/contexts.md`.
 - `theories/Examples/Lambda.v`: the λ-calculus as a client of the library;
@@ -69,7 +70,8 @@ condition.
   in both (`tsubst a t` in terms) and term substitution in terms, under
   type binders too, and commuting; `SystemFTyping.v`: its typing, with
   type and term contexts (`ctx_subst ρ Γ`), and the type and term
-  substitution lemmas; `LambdaPi.v`: a dependent calculus on telescopes; `Linear.v`: a
+  substitution lemmas; `LambdaPi.v`: a dependent calculus on telescopes; `DTT.v`: the
+  same with conversion, confluence, `⊢ Γ`, validity and subject reduction; `Linear.v`: a
   linear λ-calculus over any semiring of usages, STLC over the trivial one;
   `Regions.v`: System F with regions
   (three sorts); `CBPV.v`: call-by-push-value (mutually inductive

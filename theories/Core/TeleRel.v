@@ -318,3 +318,55 @@ Lemma trel_lift_kit P {K : TKit (Sb := Sb) P} σ Γ Δ x y A B :
 Proof. intros ->; apply trel_under; [apply tkit_var, thas_here|apply (tkit_wk P)]. Qed.
 
 End TKits.
+
+(** ** Well-formed telescopes: [⊢ Γ]
+
+    [twf J Γ]: each entry's value is accepted by [J] in the telescope
+    it extended, as [⊢ Γ] asks of a dependent calculus with
+    [J Γ A := Γ ⊢ A : s].  Every value of a well-formed telescope is then
+    accepted in the whole telescope, if [J] is stable along renamings
+    ([twf_thas]). *)
+
+Section TWf.
+
+Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv}.
+
+Local Notation tele := (tele (T := T)).
+
+Inductive twf (J : tele -> T 0 -> Prop) : tele -> Prop :=
+| twf_empty : twf J tempty
+| twf_cons Γ x A : twf J Γ -> J Γ A -> twf J (tcons Γ x A)
+| twf_skip Γ x : twf J Γ -> twf J (tskip Γ x).
+
+Definition tren_stable (J : tele -> T 0 -> Prop) : Prop :=
+  forall (r : renaming 0 0) Γ Δ A, trel tis_var (to_adj r) Γ Δ -> J Γ A -> J Δ (rename r A).
+
+Lemma tren_stable_wk J : tren_stable J -> forall Γ A y B, J Γ A -> J (tcons Γ y B) (subst ⟦ \ y as _ ⟧ A).
+Proof.
+  intros HJ Γ A y B H; pose proof (HJ (rn_weaken y) Γ (tcons Γ y B) A) as H'.
+  rewrite rename_def, to_adj_weaken in H'; apply H', H; apply trel_is_var_weaken.
+Qed.
+
+Lemma tren_stable_wk_skip J : tren_stable J -> forall Γ A y, J Γ A -> J (tskip Γ y) (subst ⟦ \ y as _ ⟧ A).
+Proof.
+  intros HJ Γ A y H; pose proof (HJ (rn_weaken y) Γ (tskip Γ y) A) as H'.
+  rewrite rename_def, to_adj_weaken in H'; apply H', H; apply trel_is_var_weaken_skip.
+Qed.
+
+Theorem twf_thas J : tren_stable J -> forall Γ, twf J Γ -> forall v A, thas Γ v A -> J Γ A.
+Proof.
+  intros HJ Γ HΓ; induction HΓ as [|Γ x A0 _ IH H0|Γ x _ IH]; intros v A Hv.
+  - destruct v as [[[x|] i] Hw]; unfold thas in Hv; cbn [var_raw] in Hv; [rewrite tval_empty in Hv; discriminate|contradiction].
+  - destruct (thas_cons_cases _ _ _ _ _ Hv) as [[-> ->]|[v' [B' [-> [Hv' ->]]]]].
+    + apply (tren_stable_wk J HJ), H0.
+    + apply (tren_stable_wk J HJ), (IH v' B' Hv').
+  - destruct (thas_skip_cases _ _ _ _ Hv) as [v' [B' [-> [Hv' ->]]]].
+    apply (tren_stable_wk_skip J HJ), (IH v' B' Hv').
+Qed.
+
+(** A kit's judgement is stable along renamings. *)
+Lemma tren_stable_kit (P : tele -> T 0 -> T 0 -> Prop) {K : TKit (Sb := Sb) P} (s : T 0) :
+  (forall r, rename r s = s) -> tren_stable (fun Γ A => P Γ A s).
+Proof. intros Hs r Γ Δ A Hr H; rewrite <- (Hs r); apply (tkit_ren r Γ Δ A s Hr H). Qed.
+
+End TWf.

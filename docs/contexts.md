@@ -535,8 +535,46 @@ the substitution lemma, instantiation and the β-rule are the STLC proofs
 with `trel` (`typing_along` at `tis_var` and at typing, `tstable_along`,
 `tkit_of_ren`, `trel_comp`), every
 relation goal `names` and every equation `names; same_form`. Context well-formedness
-(`⊢ Γ`), which would need the ordered fold `AllT`, is not stated: the
-lemmas do not need it.
+(`⊢ Γ`) is not stated: the lemmas do not need it.
+
+`Examples/DTT.v` is the same calculus with a conversion rule and the
+metatheory that needs `⊢ Γ`:
+
+- **Conversion.** Parallel reduction on terms of any scope, with binders
+  as de Bruijn scopes, not opened. Its substitution lemma relates two
+  substitutions pointwise (`ScopedRel.srel`), lifted under a binder by
+  `srel_lift`. Then the complete development, confluence, Church–Rosser
+  and Π-injectivity.
+- **Typing** on telescopes, as in `LambdaPi.v`, plus `CONV`. Renaming,
+  weakening, substitution and instantiation are `LambdaPi.v`'s proofs,
+  plus one line for `CONV`.
+- **`⊢ Γ`** is `TeleRel.twf J Γ`, with `J Γ A := Γ ⊢ A ~ star`. It is
+  inductive over `tempty`, `tcons` and `tskip`, so it needs neither
+  injectivity of `tcons` nor a prefix operation. `twf_thas` gives every
+  value of a well-formed telescope as well formed in the whole
+  telescope, for any `J` stable along renamings (`tren_stable`; a kit's
+  judgement at a closed type is, `tren_stable_kit`).
+- **Rules do not ask `⊢ Γ`; theorems take it.** `validity` (a term's
+  type is a type) and `subject_reduction` (along parallel reduction)
+  take `wf Γ`. Context conversion is the substitution lemma at the
+  identity.
+
+What the example needed from the library, and where it fell short:
+
+1. **Lifts were shown as an entry over a weakening**,
+   `⟦ · as (· ^ 0) | σ ⨾ ⟦ \ · as _ ⟧ ⟧`, so a hypothesis with
+   `subst (lift σ) B` and a goal `names` had rewritten did not match.
+   Fixed: `names` now shows `⟦ · | σ ⟧` ([docs/names.md](names.md)).
+2. **`⊢ Γ`**: `twf` and `twf_thas`, added to `TeleRel.v`.
+3. **Relations between two substitutions at scope `N`**: `ScopedRel.v`
+   (`srel`, `srel_lift`, `srel_single`, and `tv_S_cases`, a variable of
+   scope `S N` is the bound one or an old one weakened).
+4. **`names` does not rewrite terms of an abstract `Subst` instance**, only
+   of a syntax it can read (and adjustments). `ScopedRel.v`'s generic
+   proofs use the laws by hand.
+5. **Relation goals on telescopes need `Require TeleNorm`.** Without it
+   `names` leaves them unchanged, silently.
+6. `subst σ star` still needs `cbn` before `names`, as everywhere.
 
 ### How general the relation is
 
@@ -582,9 +620,8 @@ What `All` does *not* cover:
 
 - **Properties of a telescope's structure** rather than maps out of it,
   such as well-formedness (each value is a type in the entries outside
-  it). These need the prefix, an ordered fold `AllT`, which may be added
-  later; the relation does not need it, a dependent calculus's `⊢ Γ`
-  does.
+  it). These need the prefix: `twf` (`TeleRel.v`), an inductive over the
+  telescope's constructors, is the ordered fold for `⊢ Γ`.
 - **Non-local properties** (the number of entries, "no gaps"): ordinary
   folds, which the structure provides but which are not relations.
 - **Environments of semantic values** (an interpreter, normalisation by
@@ -1143,8 +1180,8 @@ were found wrong by the families and fixed:
 3. Usage environments as Wood and Atkey do them: relational linear maps,
    look-ups quantified over related usages, kits.
 4. Equational posemiring laws (the 2022 paper's).
-5. `All`, unordered and at `Prop`, is the primitive; an ordered `AllT`
-   for telescopes may come later. Environments of semantic values are
+5. `All`, unordered and at `Prop`, is the primitive; the ordered fold
+   for telescopes is `twf`, an inductive (`⊢ Γ`). Environments of semantic values are
    not contexts; they would be adjustments to closed terms, possibly
    later.
 6. Gaps in domains are allowed: a context is a finite map with `option`

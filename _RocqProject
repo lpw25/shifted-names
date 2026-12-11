@@ -62,6 +62,7 @@ theories/Core/UsageNorm.v
 theories/Core/TeleRel.v
 theories/Core/TeleNorm.v
 theories/Core/Renaming.v
+theories/Core/ScopedRel.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
 theories/Examples/SystemF.v
@@ -69,6 +70,7 @@ theories/Examples/Regions.v
 theories/Examples/CBPV.v
 theories/Examples/SystemFTyping.v
 theories/Examples/LambdaPi.v
+theories/Examples/DTT.v
 theories/Examples/Linear.v
 theories/Examples/FSub.v
 theories/Examples/FSubSub.v
