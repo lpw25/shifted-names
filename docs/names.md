@@ -466,6 +466,25 @@ it builds check the first; the second is `Conv.conv_sound`.
     that does not mention the binder is fine.
   - *Possible fix.* Normalise under the binder by generalising over its
     variable, as `setoid_rewrite` does, but that is setoid rewriting.
+- **Adjustments that are equal only as substitutions.**
+  - *Example.* `⟦ · := (subst r u) | a ⟧` and `⟦ · := u⟨| r ⟩ | a ⟧`
+    send the bound variable to the same term, but are different
+    adjustments: an adjustment is data, a map from variables to
+    variables or to terms with payloads. So `names` does not prove them
+    equal, and an equation between them is false. Inside `subst … t`
+    the two are the same, and `names` proves `subst … t = subst … t`.
+    `Examples/NbE.v` met this. Weakening an environment of values
+    weakens each value, so the substitution an environment means,
+    `esub (ewk x ρ)`, has entries `subst ⟦ \ x as _ ⟧ q`, where
+    `⟦ x | esub ρ ⟧` has `q` with a weakening payload.
+  - *Workaround.* State such a fact at every variable,
+    `srel (fun K => eq) σ τ` (`ScopedRel.v`), and use it through
+    extensionality, `subst_seq`. That is proved for each syntax by
+    induction on terms, in six lines.
+  - *Possible fix.* Extensionality as a library theorem for lawful
+    syntaxes, from the square law (`SingleLaws.kl_eq`), as
+    `SingleNamesLaws.asub_rv` already does for results equal at every
+    depth.
 - **Atoms equal only up to computation.**
   - *Example.* An atom `f (1 + 1)` against `f 2`.
   - *Why.* Atoms are compared syntactically: no reduction happens when

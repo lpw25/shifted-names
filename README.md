@@ -71,7 +71,9 @@ condition.
   type binders too, and commuting; `SystemFTyping.v`: its typing, with
   type and term contexts (`ctx_subst ρ Γ`), and the type and term
   substitution lemmas; `LambdaPi.v`: a dependent calculus on telescopes; `DTT.v`: the
-  same with conversion, confluence, `⊢ Γ`, validity and subject reduction; `Linear.v`: a
+  same with conversion, confluence, `⊢ Γ`, validity and subject reduction; `NbE.v`:
+  untyped normalisation by evaluation, sound and giving normal forms, with its
+  environment interpreter proved against substitution; `Linear.v`: a
   linear λ-calculus over any semiring of usages, STLC over the trivial one;
   `Regions.v`: System F with regions
   (three sorts); `CBPV.v`: call-by-push-value (mutually inductive

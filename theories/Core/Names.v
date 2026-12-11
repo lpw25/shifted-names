@@ -2058,10 +2058,26 @@ Ltac2 vm_vshow (c : constr) : (vsh * constr) option :=
   | None => None
   end.
 
-(** The variable [v] at scope [k], from its reified label and index. *)
+(** The variable [v] at scope [k], from its reified label and index; the
+    innermost bound variable as [bvar0] when [k] is written [S m], as
+    the user would write it. *)
 Ltac2 mk_var (labs : constr array) (ns : nats) (k : constr) (h : constr) (j : constr) : constr :=
-  let jn := nat_lit ns (int_of_n j) in
-  if is_lnone h then '(@bvar $k $jn stt) else let x := lab_env labs h in '(@fvar $k $x $jn).
+  let i := int_of_n j in
+  let jn := nat_lit ns i in
+  if is_lnone h then
+    let b0 :=
+      if Int.equal i 0 then
+        match Constr.Unsafe.kind k with
+        | Constr.Unsafe.App f a =>
+            if Constr.equal f constr:(S) then Some (Array.get a 0) else None
+        | _ => None
+        end
+      else None in
+    match b0 with
+    | Some m => '(@bvar0 $m)
+    | None => '(@bvar $k $jn stt)
+    end
+  else let x := lab_env labs h in '(@fvar $k $x $jn).
 
 (** ** Variables *)
 
