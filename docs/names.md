@@ -189,7 +189,9 @@ goal, and its output needs nothing from the steps before it.
    kernel. Inside it, a `share` or another `pmap` leaves it an atom.
 
    An adjustment outside a node, such as one side of `a ⨾ b = c`, is
-   reified, normalised and displayed the same way. It is not converted
+   reified, normalised and displayed the same way; so is a map
+   `pmap h a` of one (`to_adj` of a renaming written with forms), but
+   not a map of an atom alone, which is its own normal form. It is not converted
    or materialised, because it has no law to justify that, and it is
    rewritten by equality (`adj_eq`).
 4. **`names_apply`.** This handles `apply_var a v` left in the goal, for

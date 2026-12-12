@@ -37,10 +37,11 @@ the library's design and are to be agreed before they are started.
      proof needs a separation lemma: distinct normal words are told
      apart by some instantiation of the atoms by renamings (each atom
      sending what it reads to labels fresh for the goal).
-   - *An equation between bare adjustments with `to_adj`.* `names`
-     reads `to_adj` inside terms but leaves
-     `to_adj ⟦ · | r ⟧ = ⟦ · | to_adj r ⟧` as it is; the display step
-     works around it by proving the equation of whole nodes.
+   - *An equation between bare adjustments with `to_adj`* (done).
+     `names` took only adjustments headed by a form, `⨾`, `at_scope`
+     or `share` outside nodes, not a map `pmap h a`; a map of one of
+     those is now taken too (`Names.is_adj_head_in`), and the display
+     step proves `to_adj R = A` rather than the equation of whole nodes.
 5. **Terms of a syntax only known by its `Subst` instance.** In a
    development generic over any syntax (`Context {T} {tv} {Sb : Subst
    T tv}`, as in `ScopedRel.v`), `names` proves equations between

@@ -295,8 +295,9 @@ End Kits.
     other.  What it leaves, it shows with [rename] where it can: a
     substitution [subst A t] (or [subst_on A t]) whose adjustment is made
     of forms with no terms over atoms [to_adj r] becomes [rename R t],
-    [R] being [A] with [to_adj] taken off its atoms; the two nodes' equation
-    is proved by [names] on it alone, without this last step. *)
+    [R] being [A] with [to_adj] taken off its atoms; the equation
+    [to_adj R = A] is proved by [names] on it alone, without this last
+    step. *)
 
 From Ltac2 Require Import Ltac2.
 Set Default Proof Mode "Classic".
@@ -348,13 +349,13 @@ Ltac2 rn_unmap (t : constr) (a : constr) : constr option :=
       else None
   end.
 
-(** The substitutions in the goal, closed and not under a binder: for
-    each, its family, scopes and adjustment, and itself. *)
-Ltac2 rn_nodes () : (constr * constr * constr * constr * constr) list :=
+(** The adjustments of the substitutions in the goal, closed and not
+    under a binder: for each, its family, scopes and itself, once. *)
+Ltac2 rn_nodes () : (constr * constr * constr * constr) list :=
   let acc := { contents := [] } in
   let add t n m a c :=
-    if List.exist (fun (_, _, _, _, c') => Constr.equal c c') (acc.(contents)) then ()
-    else if Constr.Unsafe.is_closed c then acc.(contents) := (t, n, m, a, c) :: acc.(contents) else () in
+    if List.exist (fun (_, _, _, a') => Constr.equal a a') (acc.(contents)) then ()
+    else if Constr.Unsafe.is_closed c then acc.(contents) := (t, n, m, a) :: acc.(contents) else () in
   let li := Names.lit_inds () in
   let rec go c :=
     if Names.is_lit li c then () else
@@ -374,28 +375,24 @@ Ltac2 rn_nodes () : (constr * constr * constr * constr * constr) list :=
   go (Control.goal ());
   List.rev (acc.(contents)).
 
-(** [c] with its subterm [a] (closed) made [b]. *)
-Ltac2 rn_replace (a : constr) (b : constr) (c : constr) : constr :=
-  let rec go x := if Constr.equal x a then b else Constr.Unsafe.map go x in
-  go c.
-
-(** Each substitution that is a renaming's, shown as one: the equation
-    of the whole node, [subst (to_adj R) t = subst A t], by [names]. *)
+(** Each substitution that is a renaming's, shown as one: its
+    adjustment [A] made [to_adj R], their equation proved by [names] on
+    it alone (an equation between adjustments, [to_adj] of forms read as
+    the forms mapped). *)
 Ltac2 rn_show () : unit :=
   if Bool.neg (SingleNames.occurs pat:(@noterm_elim) constr:(@noterm_elim)) then () else
-  let eqs := List.fold_left (fun eqs (t, n, m, a, c) =>
+  let eqs := List.fold_left (fun eqs (t, n, m, a) =>
     match rn_unmap t a with
     | None => eqs
     | Some r =>
         let e := Fresh.in_goal @rn_e in
-        let c' := rn_replace a '(@pmap noterm $t (@noterm_elim $t) $n $m $r) c in
-        let ty := Constr.type c in
+        let a' := '(@pmap noterm $t (@noterm_elim $t) $n $m $r) in
         match Control.case (fun () =>
-          let goal := '(@eq $ty $c' $c) in
+          let goal := '(@eq (adj $t $n $m) $a' $a) in
           Std.assert (Std.AssertType (Some (Std.IntroNaming (Std.IntroIdentifier e))) goal
             (Some (fun () => SingleNames.names_fwd (); Control.enter SingleNames.eq_same; Control.enter (fun () => Control.zero Not_found)))))
         with
-        | Val _ => let pe := Control.hyp e in (c, c', '(eq_sym $pe), e) :: eqs
+        | Val _ => let pe := Control.hyp e in (a, a', '(eq_sym $pe), e) :: eqs
         | Err _ => eqs
         end
     end) [] (rn_nodes ()) in

@@ -680,15 +680,19 @@ node's adjustment), so `rename r (subst ⟦ · := u ⟧ t)` and
 form. Nothing is rewritten first: a renaming costs what the same
 adjustment written at the family does (benchmark RN against RA, the
 same chain of `n` renamings: 1.35 + 1.33 s against 1.30 + 1.20 s at
-n = 240).
+n = 240). A map of forms outside a node is an adjustment expression as
+the forms are, so an equation between bare adjustments with `to_adj`,
+`to_adj ⟦ · | r ⟧ = ⟦ · | to_adj r ⟧`, is decided as any other
+(`RenamingTests`).
 
 What `names` leaves, it shows with `rename` where it can: a
 substitution whose adjustment is forms with no terms over atoms
 `to_adj r` is shown as `rename R t`, `R` being the adjustment with
 `to_adj` taken off its atoms. So `rename r (tlam b)` is
 `tlam (rename ⟦ · | r ⟧ b)` after `cbn; names`, and a hypothesis
-`∀ r, P (rename r b)` applies to it as it is. The step proves the two
-nodes equal by the normaliser on that equation alone, and looks first,
+`∀ r, P (rename r b)` applies to it as it is. The step proves the
+adjustment equal to `to_adj R` by the normaliser on that equation
+alone (once for each adjustment, whatever the nodes on it), and looks first,
 by the matcher, for `noterm_elim` in the goal, so that a goal with no
 renaming pays for one look. `Tests/RenamingTests.v` has the examples,
 with the λ-calculus and System F, and `tests/renaming/` tests
