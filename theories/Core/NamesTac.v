@@ -225,11 +225,13 @@ Tactic Notation "names" "in" hyp(h) := let f := ltac2:(h |- names_in (Option.get
     ([wfk Δ A k], defined as [wf Δ A]); the goal is read as it is. *)
 
 (** The adjustment [σ] (of type [ty]) with [o ⨾ σ = g], for an opening
-    [o]: [o]'s inverse, then [g]. *)
+    [o] ([⟦ · \ x ⟧] or [⟦ ·; · \ x; y ⟧], matched as the terms they are:
+    a form's notation elaborates the form, and so is not a pattern):
+    [o]'s inverse ([⟦ x \ · ⟧], [⟦ x; y \ ·; · ⟧]), then [g]. *)
 Ltac2 divide (ty : constr) (o : constr) (g : constr) : constr option :=
   lazy_match! o with
-  | ⟦ · \ ?x ⟧ => Some constr:((⟦ $x \ · ⟧ ⨾ $g : $ty))
-  | ⟦ ·; · \ ?x; ?y ⟧ => Some constr:((⟦ $x; $y \ ·; · ⟧ ⨾ $g : $ty))
+  | cform_id (OPosF (OEnd (cbnd cnil)) ?x) => Some constr:((compose $g (cform_id (OPosB (OEnd (cent cnil $x)))) : $ty))
+  | cform_id (OPosF (OPosF (OEnd (cbnd (cbnd cnil))) ?x) ?y) => Some constr:((compose $g (cform_id (OPosB (OPosB (OEnd (cent (cent cnil $x) $y))))) : $ty))
   | _ => None
   end.
 

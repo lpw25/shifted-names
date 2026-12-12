@@ -13,6 +13,7 @@
 
 From Stdlib Require Import Arith List Lia Bool StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped.
+From Ltac2 Require Ltac2.
 
 
 (** Primitive, so a variable is its raw variable and proof by
@@ -288,9 +289,16 @@ Arguments slot_ix {K} _.
 (** The name of a tail. *)
 Inductive tname : Type := tname_tt.
 
+(** The universe of the families of contexts, named so that the entries'
+    instances below take their family in it too: an instance with a
+    universe of its own would add a constraint between the two to every
+    statement that elaborates a form before its family is known (as
+    each form is, see [elab_form]). *)
+Universe ctx_u.
+
 Section Context.
 
-Context {T : nat -> Type}.
+Context {T : nat -> Type@{ctx_u}}.
 
 Lemma vshift_bound_ok {M} (v : var M) : Is_true_s (wf_var (S M) (shift_rvar (mk_rvar None 0) (var_raw v))).
 Proof.
@@ -517,24 +525,24 @@ Class CSubA (T : nat -> Type) (M : nat) (C R : Type) := csuba : C -> label -> fo
 Class CSubBA (T : nat -> Type) (M : nat) (C R : Type) := csubba : C -> forall {L}, T L -> adj T L M -> R.
 Class CRen (V C R : Type) := cren : C -> label -> V -> R.
 Class CRenB (V C R : Type) := crenb : C -> V -> R.
-#[export] Instance cnil_full {T K M N} : CNil (@ictx T K M N N 0) := IEmpty.
-#[export] Instance cnil_short {T N M} : CNil (@sctx T N M N M) := SEmpty.
-#[export] Instance cent_full {T K M Nb N P} : CEnt (@ictx T K M Nb N P) (ictx K M Nb N (S P)) := IPosF.
-#[export] Instance cent_short {T Nb Mb N M} : CEnt (@sctx T Nb Mb N M) (sctx Nb Mb N M) := SLiftF.
-#[export] Instance cbnd_full {T K M Nb N P} : CBnd (@ictx T K M (S Nb) N P) (ictx K M Nb N (S P)) := IPosB.
-#[export] Instance cbnd_short {T Nb Mb N M} : CBnd (@sctx T (S Nb) (S Mb) N M) (sctx Nb Mb N M) := SLiftB.
-#[export] Instance csub_full {T K M Nb N P} : CSub (T M) (@ictx T K M Nb N P) (ictx K M Nb N P) := ISubF.
-#[export] Instance csub_short {T Nb Mb N M} : CSub (T Mb) (@sctx T Nb Mb N M) (sctx Nb Mb N M) := SSubF.
-#[export] Instance csubb_full {T K M Nb N P} : CSubB (T M) (@ictx T K M (S Nb) N P) (ictx K M Nb N P) := ISubB.
-#[export] Instance csubb_short {T Nb Mb N M} : CSubB (T Mb) (@sctx T (S Nb) Mb N M) (sctx Nb Mb N M) := SSubB.
-#[export] Instance csuba_full {T K M Nb N P} : CSubA T M (@ictx T K M Nb N P) (ictx K M Nb N P) := @ISubFA T K M Nb N P.
-#[export] Instance csuba_short {T Nb Mb N M} : CSubA T Mb (@sctx T Nb Mb N M) (sctx Nb Mb N M) := @SSubFA T Nb Mb N M.
-#[export] Instance csubba_full {T K M Nb N P} : CSubBA T M (@ictx T K M (S Nb) N P) (ictx K M Nb N P) := @ISubBA T K M Nb N P.
-#[export] Instance csubba_short {T Nb Mb N M} : CSubBA T Mb (@sctx T (S Nb) Mb N M) (sctx Nb Mb N M) := @SSubBA T Nb Mb N M.
-#[export] Instance cren_full {T K M Nb N P} : CRen (slot K) (@ictx T K M Nb N P) (ictx K M Nb N P) := IRenF.
-#[export] Instance cren_short {T Nb Mb N M} : CRen (var Mb) (@sctx T Nb Mb N M) (sctx Nb Mb N M) := SRenF.
-#[export] Instance crenb_full {T K M Nb N P} : CRenB (slot K) (@ictx T K M (S Nb) N P) (ictx K M Nb N P) := IRenB.
-#[export] Instance crenb_short {T Nb Mb N M} : CRenB (var Mb) (@sctx T (S Nb) Mb N M) (sctx Nb Mb N M) := SRenB.
+#[export] Instance cnil_full {T : nat -> Type@{ctx_u}} {K M N} : CNil (@ictx T K M N N 0) := IEmpty.
+#[export] Instance cnil_short {T : nat -> Type@{ctx_u}} {N M} : CNil (@sctx T N M N M) := SEmpty.
+#[export] Instance cent_full {T : nat -> Type@{ctx_u}} {K M Nb N P} : CEnt (@ictx T K M Nb N P) (ictx K M Nb N (S P)) := IPosF.
+#[export] Instance cent_short {T : nat -> Type@{ctx_u}} {Nb Mb N M} : CEnt (@sctx T Nb Mb N M) (sctx Nb Mb N M) := SLiftF.
+#[export] Instance cbnd_full {T : nat -> Type@{ctx_u}} {K M Nb N P} : CBnd (@ictx T K M (S Nb) N P) (ictx K M Nb N (S P)) := IPosB.
+#[export] Instance cbnd_short {T : nat -> Type@{ctx_u}} {Nb Mb N M} : CBnd (@sctx T (S Nb) (S Mb) N M) (sctx Nb Mb N M) := SLiftB.
+#[export] Instance csub_full {T : nat -> Type@{ctx_u}} {K M Nb N P} : CSub (T M) (@ictx T K M Nb N P) (ictx K M Nb N P) := ISubF.
+#[export] Instance csub_short {T : nat -> Type@{ctx_u}} {Nb Mb N M} : CSub (T Mb) (@sctx T Nb Mb N M) (sctx Nb Mb N M) := SSubF.
+#[export] Instance csubb_full {T : nat -> Type@{ctx_u}} {K M Nb N P} : CSubB (T M) (@ictx T K M (S Nb) N P) (ictx K M Nb N P) := ISubB.
+#[export] Instance csubb_short {T : nat -> Type@{ctx_u}} {Nb Mb N M} : CSubB (T Mb) (@sctx T (S Nb) Mb N M) (sctx Nb Mb N M) := SSubB.
+#[export] Instance csuba_full {T : nat -> Type@{ctx_u}} {K M Nb N P} : CSubA T M (@ictx T K M Nb N P) (ictx K M Nb N P) := @ISubFA T K M Nb N P.
+#[export] Instance csuba_short {T : nat -> Type@{ctx_u}} {Nb Mb N M} : CSubA T Mb (@sctx T Nb Mb N M) (sctx Nb Mb N M) := @SSubFA T Nb Mb N M.
+#[export] Instance csubba_full {T : nat -> Type@{ctx_u}} {K M Nb N P} : CSubBA T M (@ictx T K M (S Nb) N P) (ictx K M Nb N P) := @ISubBA T K M Nb N P.
+#[export] Instance csubba_short {T : nat -> Type@{ctx_u}} {Nb Mb N M} : CSubBA T Mb (@sctx T (S Nb) Mb N M) (sctx Nb Mb N M) := @SSubBA T Nb Mb N M.
+#[export] Instance cren_full {T : nat -> Type@{ctx_u}} {K M Nb N P} : CRen (slot K) (@ictx T K M Nb N P) (ictx K M Nb N P) := IRenF.
+#[export] Instance cren_short {T : nat -> Type@{ctx_u}} {Nb Mb N M} : CRen (var Mb) (@sctx T Nb Mb N M) (sctx Nb Mb N M) := SRenF.
+#[export] Instance crenb_full {T : nat -> Type@{ctx_u}} {K M Nb N P} : CRenB (slot K) (@ictx T K M (S Nb) N P) (ictx K M Nb N P) := IRenB.
+#[export] Instance crenb_short {T : nat -> Type@{ctx_u}} {Nb Mb N M} : CRenB (var Mb) (@sctx T (S Nb) Mb N M) (sctx Nb Mb N M) := SRenB.
 (** *** Notation *)
 
 Declare Custom Entry adj_in.
@@ -647,10 +655,26 @@ Notation "'|' g '\' y 'as' a" := (ONamF y (fun a => OEndT g cnil)) (in custom ad
 Notation "'|' g '\' '·'" := (OPosB (OEndT g cnil)) (in custom adj_out at level 3, g constr at level 200).
 Notation "'|' g '\' '·' 'as' a" := (ONamB (fun a => OEndT g cnil)) (in custom adj_out at level 3, g constr at level 200, a name).
 
-Notation "⟦ c ⟧" := (cform_id c) (c custom adj_out at level 4, format "⟦  c  ⟧").
+(** A context form is elaborated on its own, with its entries' instances
+    found then: its output context, [\\] or not, fixes the form of every
+    entry. Left to the end of the whole term, the instances of all the
+    forms of a chain [⟦ … ⟧ ⨾ ⟦ … ⟧ ⨾ …] would be one search, its goals
+    linked through the scopes the forms share, and that search is
+    quadratic in its number of goals. The term built is the same. *)
+Ltac2 elab_form (c : Ltac2.Init.preterm) : Ltac2.Init.unit :=
+  let t := Ltac2.Constr.Pretype.pretype Ltac2.Constr.Pretype.Flags.open_constr_flags_with_tc
+             (Ltac2.Constr.Pretype.expected_oftype (Ltac2.Control.goal ())) c in
+  (* [t] has the goal's type, as it was elaborated against it *)
+  Ltac2.Std.exact_no_check t.
+
+Notation "⟦ c ⟧" := (cform_id ltac2:(elab_form c)) (only parsing, c custom adj_out at level 4).
+Notation "⟦ c | g [ σ ] ⟧" := (cform (fun g => ltac2:(elab_form c)) σ)
+  (only parsing, c custom adj_out at level 4, g name, σ constr at level 200).
+Notation "⟦ c | g ⟧" := (cform (fun g => ltac2:(elab_form c)) identity) (only parsing, c custom adj_out at level 4, g name).
+Notation "⟦ c ⟧" := (cform_id c) (only printing, c custom adj_out at level 4, format "⟦  c  ⟧").
 Notation "⟦ c | g [ σ ] ⟧" := (cform (fun g => c) σ)
-  (c custom adj_out at level 4, g name, σ constr at level 200, format "⟦  c  |  g [ σ ]  ⟧").
-Notation "⟦ c | g ⟧" := (cform (fun g => c) identity) (c custom adj_out at level 4, g name, format "⟦  c  |  g  ⟧").
+  (only printing, c custom adj_out at level 4, g name, σ constr at level 200, format "⟦  c  |  g [ σ ]  ⟧").
+Notation "⟦ c | g ⟧" := (cform (fun g => c) identity) (only printing, c custom adj_out at level 4, g name, format "⟦  c  |  g  ⟧").
 Notation "⟦ ⟧" := identity (format "⟦ ⟧").
 
 (** The rewrite database [names] uses besides normalising adjustments:

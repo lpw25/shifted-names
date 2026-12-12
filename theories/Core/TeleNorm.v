@@ -360,7 +360,7 @@ Ltac2 rb_v (labs : constr array) (k : tcand) (kn : constr) : (constr * constr) o
 
 (** The weakening past [x]. *)
 Ltac2 wk_body () : constr :=
-  constr:(fun (T : nat -> Type) (tv : forall K, var K -> T K) (Sb : Subst T tv) (x : label) => @subst T tv Sb 0 0 ⟦ \ x as _ ⟧).
+  constr:(fun (T : nat -> Type) (tv : forall K, var K -> T K) (Sb : Subst T tv) (x : label) => @subst T tv Sb 0 0 (cform_id (ONamF x (fun _ => OEnd cnil)))).
 
 Ltac2 rec lam_body (n : int) (c : constr) : constr :=
   if Int.equal n 0 then c else

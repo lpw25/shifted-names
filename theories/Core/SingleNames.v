@@ -1481,14 +1481,18 @@ Ltac2 ctor_at (sig : constr) (cs : constr) (gii : int) (k : constr) (v : constr)
 Ltac2 fam_ty (n : constr) (f : constr) (l : constr) : constr :=
   Names.app constr:(@fam_at) [Names.app constr:(@cnt) [Names.app constr:(@f_mask) [n; f]; n]; l; Names.app constr:(@f_fam) [n; f]].
 
-(** [⟦ · | a ⟧ : adj T (S N) (S M)], over [T N M a]: elaborated once. *)
+(** [⟦ · | a ⟧ : adj T (S N) (S M)], over [T N M a]: elaborated once.
+    Here and below the forms [names] builds are written as the terms
+    their notation stands for: the notation elaborates each form on its
+    own (see [Indexed.elab_form]), which a quotation run at every call
+    need not pay for. *)
 Ltac2 lift_tpl () : constr :=
   let rec under4 k c := if Int.equal k 0 then c else
                          match Constr.Unsafe.kind c with
                          | Constr.Unsafe.Lambda _ b => under4 (Int.sub k 1) b
                          | _ => Control.throw Not_found
                          end in
-  under4 4 (strip_casts constr:(fun (T : nat -> Type) (nn mm : nat) (a : adj T nn mm) => (⟦ · | a ⟧ : adj T (S nn) (S mm)))).
+  under4 4 (strip_casts constr:(fun (T : nat -> Type) (nn mm : nat) (a : adj T nn mm) => (cform_id (OShortT (Nt:=0) (STail (cbnd cnil) a)) : adj T (S nn) (S mm)))).
 
 (** [d] times [lift]: the template instantiated, the scopes counted (no
     typing of the growing term). *)
@@ -1504,7 +1508,7 @@ Ltac2 liftn_c (d : int) (a : constr) : constr :=
            (Constr.Unsafe.substnl [a; mm; nn; tT] 0 tpl) in
       go d (Array.get x 1) (Array.get x 2) a
   | None =>
-      let rec go d a := if Int.le d 0 then a else go (Int.sub d 1) constr:(⟦ · | $a ⟧) in
+      let rec go d a := if Int.le d 0 then a else go (Int.sub d 1) constr:(cform_id (OShortT (Nt:=0) (STail (cbnd cnil) $a))) in
       go d a
   end.
 
@@ -1538,7 +1542,7 @@ Ltac2 shift_step (r : rs) (ks : constr) (j : int) (bo : constr list) (k : constr
   let k1 := build_vec (restr_l ti (set_nth bo (r.(r_gii)) k)) in
   let l1 := build_vec (restr_l ti (set_nth bo' (r.(r_gii)) k)) in
   let pt := pterm_u n sig jc bjfull in
-  let sh := strip_casts constr:((⟦ \ · as _ ⟧ : adj $pt $nj (S $nj))) in
+  let sh := strip_casts constr:((cform_id (ONamB (fun _ => OEnd cnil)) : adj $pt $nj (S $nj))) in
   let gs := Names.app constr:(@gsub) [n; sig; jc; constr:(stt); bjv; cs; klj; nj; Names.app (c_S ()) [nj]; sh; fi; kgjv] in
   let xj := Names.app constr:(@rgen) [Names.app constr:(@f_mask) [n; fj]; Names.app constr:(@f_mask) [n; Names.app (c_fnth ()) [n; sig; gi]];
                                       n; jc; nj; Names.app (c_S ()) [nj]; bjv; kgjv] in
@@ -3208,7 +3212,7 @@ Ltac2 wk_of (tT : constr) (y : constr) : constr :=
   let (_, a) := Names.split_app (wk_after tT [y] constr:(I)) in Array.get a 4.
 
 Ltac2 wk_written_body () : constr :=
-  constr:(fun (T : nat -> Type) (y : label) => (⟦ \ y as _ ⟧ : adj T 0 0)).
+  constr:(fun (T : nat -> Type) (y : label) => (cform_id (ONamF y (fun _ => OEnd cnil)) : adj T 0 0)).
 
 Ltac2 is_wk (tT : constr) (w : constr) (y : constr) : bool :=
   if Constr.equal w (wk_of tT y) then true
