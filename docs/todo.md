@@ -7,10 +7,15 @@ the library's design and are to be agreed before they are started.
 
 ## `names`
 
-1. **Usage-vector sums with one atom and different tails.** `vconds`
-   expands each monomial of one atom to all of that atom's tails, which
-   is superlinear when the tails differ (US and UX are otherwise
-   n log n). [contexts.md, Scaling](contexts.md#scaling).
+1. **Usage-vector sums with one atom and different tails.** Done when
+   the two sides agree with each atom and its tails taken as an atom of
+   its own: `vconds` tries `tfast_ok` before the canonical forms (UT is
+   n log n). Left, still superlinear: goals that hold only by relating
+   an atom's different tails (`u = ucons (utail x u) x (uhead x u)`
+   summed with many other tails of `u`), which go to `canon` and expand
+   each monomial to all of the atom's tails; and `vshow` (a vector shown
+   in normal form inside another proposition), which always
+   canonicalises. [contexts.md, Scaling](contexts.md#scaling).
 2. **Symbolic indices, what is left.** `fvar x (S^n j)` and
    `bvar (S^n j) H` are read with `j` an opaque index atom.
    - *Bound results in scopes written differently.* A result on `·` is

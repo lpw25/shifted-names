@@ -2,7 +2,7 @@
 # Time names on a generated goal family: tactic time, then Qed (and, for
 # MV, MO and MB, cbn first).  Usage (after `make`):
 #   tests/bench/names/run.sh FAMILY N...
-# FAMILY is one of the families of gen.py (D, PC, …, UX, US, RN, RB).
+# FAMILY is one of the families of gen.py (D, PC, …, UX, US, UT, RN, RB).
 set -e
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 gen="$root/tests/bench/names/gen.py"

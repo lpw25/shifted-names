@@ -21,7 +21,10 @@
     exactly when finitely many scalar inequations (equations) between
     coefficients hold ([vconds_complete], [ule_reduce], [ueq_reduce]); when those
     at each atom's total and at counts ≥ 1 are syntactic, all are
-    ([fast_holds]), and the rest are not computed.  Scalars are
+    ([fast_holds]), and the rest are not computed.  Before the atoms are
+    made independent (each monomial given all its atom's tails, n² when
+    the tails differ), the same check is tried with each atom and its
+    tails taken as an atom of its own ([tfast_ok], [tfast_sound]).  Scalars are
     normalised as polynomials in non-commuting atoms (sound; the
     coefficient conditions are left as goals unless both sides are the
     same). *)
@@ -1045,20 +1048,65 @@ Definition nlabels (N : nf) : list lexp := flat_map mk (fst N) ++ map ex (snd N)
 Definition natoms (N : nf) : list batom := map ma (fst N).
 Definition nmaxk (N : nf) : nat := fold_right (fun m acc => Nat.max (List.length (mk m)) acc) 0 (fst N).
 
+(** *** The fast check before canonical forms
+
+    [canon] gives every monomial of an atom all of the atom's tails: n²
+    when n monomials of an atom have different tails.  Before it, each
+    monomial's atom is taken with its tails (sorted) as an atom of its
+    own, and the forms [vnorm] gives are then canonical for those atoms:
+    [fast_ok] on them is enough for the vectors to be related
+    ([tfast_sound]).  [tfast_ok] is that check, the keys of each
+    monomial's coefficient paired with its tails, without relabelling
+    the atoms.  It passes when the two sides agree with no tails of an
+    atom related to others; when it fails, the canonical forms decide. *)
+
+Fixpoint lexps_cmp (l m : list lexp) : comparison :=
+  match l, m with
+  | [], [] => Eq
+  | [], _ => Lt
+  | _, [] => Gt
+  | x :: l', y :: m' => match lexp_cmp x y with Eq => lexps_cmp l' m' | c => c end
+  end.
+
+Definition titem : Type := ((ckey * list lexp) * (bool * poly))%type.
+
+Definition tag_tails (τ : list lexp) (it : item) : titem := ((fst it, τ), snd it).
+
+Definition tfast_items (N1 N2 : nf) : list titem :=
+  map (fun e => ((KE (ex e) (ei e), []), (true, ec e))) (snd N1) ++
+  map (fun e => ((KE (ex e) (ei e), []), (false, ec e))) (snd N2) ++
+  flat_map (fun p => map (tag_tails (lsort (mt (snd p)))) (mono_items [] p)) (tag_monos N1 N2).
+
+Definition tkwords (b : bool) (l : list titem) : list ((ckey * list lexp) * word) :=
+  flat_map (fun it => if Bool.eqb (fst (snd it)) b then map (pair (fst it)) (snd (snd it)) else []) l.
+
+Definition tkw_eqb (p q : (ckey * list lexp) * word) : bool :=
+  keqb ckey_cmp (fst (fst p)) (fst (fst q)) && list_eqb lexp_eqb (snd (fst p)) (snd (fst q)) &&
+  list_eqb sa_eqb (snd p) (snd q).
+
+Definition tfast_ok (N1 N2 : nf) : bool :=
+  let sort := msort (le_of (prod_cmp (prod_cmp ckey_cmp lexps_cmp) w_cmp)) in
+  decided_fast (nlabels N1 ++ nlabels N2) &&
+  list_eqb tkw_eqb (sort (tkwords true (tfast_items N1 N2))) (sort (tkwords false (tfast_items N1 N2))).
+
 (** The canonical forms of two vectors, their atoms made independent. *)
-Definition vcanon (e1 e2 : vexp) : option (nf * nf) :=
-  match vnorm e1, vnorm e2 with
-  | Some N1, Some N2 =>
-      let ts := taus (fst N1 ++ fst N2) in
-      match canon ts N1, canon ts N2 with
-      | Some C1, Some C2 => if decided_fast (nlabels C1 ++ nlabels C2) then Some (C1, C2) else None
-      | _, _ => None
-      end
+Definition vcanon_nf (N1 N2 : nf) : option (nf * nf) :=
+  let ts := taus (fst N1 ++ fst N2) in
+  match canon ts N1, canon ts N2 with
+  | Some C1, Some C2 => if decided_fast (nlabels C1 ++ nlabels C2) then Some (C1, C2) else None
   | _, _ => None
   end.
 
+Definition vcanon (e1 e2 : vexp) : option (nf * nf) :=
+  match vnorm e1, vnorm e2 with Some N1, Some N2 => vcanon_nf N1 N2 | _, _ => None end.
+
 Definition vconds (e1 e2 : vexp) : option (list (poly * poly)) :=
-  match vcanon e1 e2 with Some (C1, C2) => Some (if fast_ok C1 C2 then [] else conds C1 C2) | None => None end.
+  match vnorm e1, vnorm e2 with
+  | Some N1, Some N2 =>
+      if tfast_ok N1 N2 then Some [] else
+      match vcanon_nf N1 N2 with Some (C1, C2) => Some (if fast_ok C1 C2 then [] else conds C1 C2) | None => None end
+  | _, _ => None
+  end.
 
 (** Scalars: both sides normalised. *)
 Definition sconds (s1 s2 : sexp) : option (poly * poly) :=
@@ -2857,17 +2905,23 @@ Proof.
   apply existsb_exists in G as [z [Hz Ez]]; apply lexp_eqb_eq in Ez; subst z; exact Hz.
 Qed.
 
-Lemma fast_perm f : fast_ok N1 N2 = true -> Permutation (kcP (fast_items N1 N2) true f) (kcP (fast_items N1 N2) false f).
+(** The fast check: the keys and words of both sides, the same up to
+    order. *)
+Definition fast_rel : Prop := Permutation (kwords true (fast_items N1 N2)) (kwords false (fast_items N1 N2)).
+
+Lemma fast_ok_rel : fast_ok N1 N2 = true -> fast_rel.
 Proof.
-  unfold fast_ok; cbv zeta; intros H; apply list_eqb_eq in H.
-  - rewrite !kcP_kwords; apply Permutation_map, Permutation_filter'.
-    etransitivity; [apply Permutation_sym, msort_perm|]; rewrite H; apply msort_perm.
+  unfold fast_ok, fast_rel; cbv zeta; intros H; apply list_eqb_eq in H.
+  - etransitivity; [apply Permutation_sym, msort_perm|]; rewrite H; apply msort_perm.
   - intros [k w] [k' w'] E; unfold kw_eqb in E; cbn [fst snd] in E; apply andb_prop in E as [E1 E2].
     apply (keqb_iff ckey_cmp ckey_cmp_ok) in E1; apply (list_eqb_eq _ sa_eqb_eq) in E2; subst; reflexivity.
 Qed.
 
+Lemma fast_perm f : fast_rel -> Permutation (kcP (fast_items N1 N2) true f) (kcP (fast_items N1 N2) false f).
+Proof. intros H; rewrite !kcP_kwords; apply Permutation_map, Permutation_filter', H. Qed.
+
 (** When the fast check passes, every condition holds, whatever [rr]. *)
-Theorem fast_holds : fast_ok N1 N2 = true -> holds (conds N1 N2).
+Theorem fast_holds_rel : fast_rel -> holds (conds N1 N2).
 Proof.
   intros Hf; unfold holds; rewrite Forall_forall; intros [p q] Hc; cbn [fst snd].
   unfold conds in Hc; apply filter_In in Hc as [Hc _].
@@ -2899,7 +2953,123 @@ Proof.
     + apply C; intros; rewrite keqb_ckey; cbn [ckey_eqb]; rewrite andb_false_r; reflexivity.
 Qed.
 
+Theorem fast_holds : fast_ok N1 N2 = true -> holds (conds N1 N2).
+Proof. intros H; apply fast_holds_rel, fast_ok_rel, H. Qed.
+
 End Exact.
+
+(** *** The fast check before canonical forms ([tfast_ok])
+
+    The atoms relabelled, each monomial's atom with its tails (sorted)
+    becoming the [BV] at the first place of that pair in [T]: in the
+    proof only, so [T] need not be found fast. *)
+
+Definition akey (m : mono) : batom * list lexp := (ma m, lsort (mt m)).
+
+Fixpoint akey_idx (k : batom * list lexp) (T : list (batom * list lexp)) : nat :=
+  match T with
+  | [] => 0
+  | k' :: T' => if batom_eqb (fst k') (fst k) && list_eqb lexp_eqb (snd k') (snd k) then 0 else S (akey_idx k T')
+  end.
+
+Definition relabel_m (T : list (batom * list lexp)) (m : mono) : mono :=
+  Mono (mc m) (BV (N.of_nat (akey_idx (akey m) T))) (mt m) (mk m).
+
+Definition relabel (T : list (batom * list lexp)) (N : nf) : nf := (map (relabel_m T) (fst N), snd N).
+
+Definition ρT (T : list (batom * list lexp)) (a : batom) : use :=
+  match a with
+  | BV n => match nth_error T (N.to_nat n) with Some (b, τ) => resid τ (bden b) | None => uzero end
+  | BD _ => uzero
+  end.
+
+Definition tr_key (T : list (batom * list lexp)) (kt : ckey * list lexp) : ckey :=
+  match fst kt with
+  | KE x i => KE x i
+  | KC a y n => KC (BV (N.of_nat (akey_idx (a, snd kt) T))) y n
+  | KT a => KT (BV (N.of_nat (akey_idx (a, snd kt) T)))
+  end.
+
+Lemma lexp_list_eqb_eq l m : list_eqb lexp_eqb l m = true -> l = m.
+Proof. apply list_eqb_eq; intros a b; apply lexp_eqb_eq. Qed.
+
+Lemma akey_idx_nth k T : In k T -> nth_error T (akey_idx k T) = Some k.
+Proof.
+  induction T as [|k' T IH]; cbn [In akey_idx]; [intros []|intros H].
+  destruct (batom_eqb (fst k') (fst k) && list_eqb lexp_eqb (snd k') (snd k)) eqn:E.
+  - apply andb_prop in E as [E1 E2]; apply batom_eqb_eq in E1; apply lexp_list_eqb_eq in E2.
+    destruct k, k'; cbn [fst snd] in *; subst; reflexivity.
+  - destruct H as [<-|H]; [|apply IH, H].
+    rewrite batom_eqb_refl, list_eqb_refl in E; [discriminate|intros; apply lexp_eqb_eq; reflexivity].
+Qed.
+
+Lemma cden_relabel T N : (forall m, In m (fst N) -> In (akey m) T) -> cden (ρT T) (relabel T N) = nden N.
+Proof.
+  intros H; unfold cden, nden, nden', relabel; cbn [fst snd]; f_equal.
+  rewrite usum_map; apply usum_ext; intros m Hm; unfold relabel_m, mden', ρ0; cbn [mc ma mt mk ρT].
+  rewrite Nat2N.id, (akey_idx_nth _ _ (H m Hm)); unfold akey; cbn [fst snd].
+  f_equal; f_equal; apply resid_perm, msort_perm.
+Qed.
+
+Lemma nlabels_relabel T N : nlabels (relabel T N) = nlabels N.
+Proof.
+  unfold nlabels, relabel; cbn [fst snd]; f_equal.
+  induction (fst N) as [|m l IH]; cbn [map flat_map]; [reflexivity|rewrite IH; reflexivity].
+Qed.
+
+Lemma kwords_tr T b l :
+  kwords b (map (fun it => (tr_key T (fst it), snd it)) l) = map (fun kw => (tr_key T (fst kw), snd kw)) (tkwords b l).
+Proof.
+  unfold kwords, tkwords; induction l as [|it l IH]; [reflexivity|]; cbn [map flat_map fst snd].
+  rewrite map_app, IH; f_equal; destruct (Bool.eqb _ _); [rewrite !map_map; reflexivity|reflexivity].
+Qed.
+
+Lemma fast_items_relabel T N1 N2 :
+  fast_items (relabel T N1) (relabel T N2) = map (fun it => (tr_key T (fst it), snd it)) (tfast_items N1 N2).
+Proof.
+  unfold fast_items, tfast_items, relabel; cbn [fst snd]; rewrite !map_app, !map_map; f_equal; f_equal.
+  assert (Tm : tag_monos (map (relabel_m T) (fst N1), snd N1) (map (relabel_m T) (fst N2), snd N2) =
+               map (fun p => (fst p, relabel_m T (snd p))) (tag_monos N1 N2))
+    by (unfold tag_monos; cbn [fst]; rewrite !map_app, !map_map; reflexivity).
+  rewrite Tm; clear Tm; generalize (tag_monos N1 N2); intros l.
+  induction l as [|[b m] l IH]; [reflexivity|].
+  cbn [map flat_map fst snd]; rewrite map_app, IH, map_map; f_equal.
+  unfold mono_items; cbn [map fst snd mc ma mk relabel_m]; rewrite !map_map; reflexivity.
+Qed.
+
+Lemma tfast_rel T N1 N2 : tfast_ok F N1 N2 = true -> fast_rel (relabel T N1) (relabel T N2).
+Proof.
+  unfold tfast_ok, fast_rel; cbv zeta; intros H; apply andb_prop in H as [_ H].
+  rewrite fast_items_relabel, !kwords_tr; apply Permutation_map.
+  apply list_eqb_eq in H.
+  - etransitivity; [apply Permutation_sym, msort_perm|]; rewrite H; apply msort_perm.
+  - intros [[k τ] w] [[k' τ'] w'] E; unfold tkw_eqb in E; cbn [fst snd] in E.
+    apply andb_prop in E as [E E3]; apply andb_prop in E as [E1 E2].
+    apply (keqb_iff ckey_cmp ckey_cmp_ok) in E1; apply lexp_list_eqb_eq in E2; apply (list_eqb_eq _ sa_eqb_eq) in E3.
+    subst; reflexivity.
+Qed.
+
+Section TFast.
+
+Variable rr : R -> R -> Prop.
+Hypothesis rr_refl : forall a, rr a a.
+Hypothesis rr_add : forall a a' b b', rr a a' -> rr b b' -> rr (radd a b) (radd a' b').
+Hypothesis rr_mulr : forall a a' c, rr a a' -> rr (rmul a c) (rmul a' c).
+
+(** When [tfast_ok] passes, the forms are related pointwise. *)
+Theorem tfast_sound N1 N2 : tfast_ok F N1 N2 = true -> forall z i, rr (vget (nden N1) z i) (vget (nden N2) z i).
+Proof.
+  intros H z i.
+  set (T := map akey (fst N1 ++ fst N2)).
+  assert (Hd : decided F (nlabels (relabel T N1) ++ nlabels (relabel T N2)) = true).
+  { rewrite !nlabels_relabel; apply decided_fast_ok; unfold tfast_ok in H; apply andb_prop in H as [H _]; exact H. }
+  assert (C : rr (vget (cden (ρT T) (relabel T N1)) z i) (vget (cden (ρT T) (relabel T N2)) z i)).
+  { apply (conds_suff rr rr_refl rr_add rr_mulr _ _ Hd); apply fast_holds_rel; try exact rr_refl; apply tfast_rel, H. }
+  rewrite !cden_relabel in C; [exact C| |];
+    intros m Hm; apply in_map; apply in_or_app; [right|left]; exact Hm.
+Qed.
+
+End TFast.
 
 End Den.
 
@@ -3179,7 +3349,7 @@ Lemma vcanon_spec l e1 e2 C1 C2 : lfacts_ok le l -> vcanon (order_of l) e1 e2 = 
   decided (order_of l) (nlabels C1 ++ nlabels C2) = true /\
   exists ρ, vden e1 = cden ρ C1 /\ vden e2 = cden ρ C2.
 Proof.
-  intros Hl; pose proof (order_of_ok le l Hl) as HF; unfold vcanon.
+  intros Hl; pose proof (order_of_ok le l Hl) as HF; unfold vcanon, vcanon_nf.
   destruct (vnorm (order_of l) e1) as [N1|] eqn:E1; [|discriminate].
   destruct (vnorm (order_of l) e2) as [N2|] eqn:E2; [|discriminate].
   destruct (canon (order_of l) (taus (fst N1 ++ fst N2)) N1) as [D1|] eqn:G1; [|discriminate].
@@ -3193,10 +3363,26 @@ Proof.
   - rewrite <- (vnorm_sound le ve xe se _ HF _ _ E2), <- S2; apply (cden_canon le ve xe se _ _ T2).
 Qed.
 
+(** [vconds] is [tfast_ok] on the forms, else the conditions of the
+    canonical forms. *)
+Lemma vconds_cases l e1 e2 cs : vconds (order_of l) e1 e2 = Some cs ->
+  (exists N1 N2, vnorm (order_of l) e1 = Some N1 /\ vnorm (order_of l) e2 = Some N2 /\ tfast_ok (order_of l) N1 N2 = true) \/
+  (exists C1 C2, vcanon (order_of l) e1 e2 = Some (C1, C2) /\ cs = if fast_ok C1 C2 then [] else conds C1 C2).
+Proof.
+  unfold vconds, vcanon.
+  destruct (vnorm (order_of l) e1) as [N1|]; [|discriminate]; destruct (vnorm (order_of l) e2) as [N2|]; [|discriminate].
+  destruct (tfast_ok _ N1 N2) eqn:Ht; [left; exists N1, N2; auto|].
+  destruct (vcanon_nf _ N1 N2) as [[C1 C2]|]; [|discriminate]; intros H; injection H as <-; right; exists C1, C2; auto.
+Qed.
+
 Theorem ule_reduce l e1 e2 cs : lfacts_ok le l -> vconds (order_of l) e1 e2 = Some cs ->
   shown rle (show_conds cs) -> ule (vden e1) (vden e2).
 Proof.
-  intros Hl; unfold vconds; destruct (vcanon _ e1 e2) as [[C1 C2]|] eqn:E; [|discriminate]; intros H; injection H as <-.
+  intros Hl Hv; destruct (vconds_cases l e1 e2 cs Hv) as [[N1 [N2 [E1 [E2 Ht]]]]|[C1 [C2 [E ->]]]].
+  { intros _ z i; rewrite <- (vnorm_sound le ve xe se _ (order_of_ok le l Hl) _ _ E1),
+                          <- (vnorm_sound le ve xe se _ (order_of_ok le l Hl) _ _ E2).
+    apply (tfast_sound le ve xe se _ (order_of_ok le l Hl) rle rle_refl radd_mono
+             (fun a a' c H => rmul_mono a a' c c H (rle_refl c)) N1 N2 Ht). }
   intros Hc; destruct (vcanon_spec l e1 e2 C1 C2 Hl E) as [Hd [ρ [-> ->]]].
   intros z i; apply (conds_suff le ve xe se _ (order_of_ok le l Hl) rle rle_refl radd_mono
                        (fun a a' c H => rmul_mono a a' c c H (rle_refl c)) C1 C2 Hd).
@@ -3207,7 +3393,11 @@ Qed.
 Theorem ueq_reduce l e1 e2 cs : lfacts_ok le l -> vconds (order_of l) e1 e2 = Some cs ->
   shown eq (show_conds cs) -> vden e1 = vden e2.
 Proof.
-  intros Hl; unfold vconds; destruct (vcanon _ e1 e2) as [[C1 C2]|] eqn:E; [|discriminate]; intros H; injection H as <-.
+  intros Hl Hv; destruct (vconds_cases l e1 e2 cs Hv) as [[N1 [N2 [E1 [E2 Ht]]]]|[C1 [C2 [E ->]]]].
+  { intros _; rewrite <- (vnorm_sound le ve xe se _ (order_of_ok le l Hl) _ _ E1),
+                     <- (vnorm_sound le ve xe se _ (order_of_ok le l Hl) _ _ E2).
+    apply vmap_ext; intros z i; apply (tfast_sound le ve xe se _ (order_of_ok le l Hl) eq (@eq_refl R)
+      (fun a a' b b' H1 H2 => f_equal2 radd H1 H2) (fun a a' c H => f_equal (fun x => rmul x c) H) N1 N2 Ht). }
   intros Hc; destruct (vcanon_spec l e1 e2 C1 C2 Hl E) as [Hd [ρ [-> ->]]].
   apply vmap_ext; intros z i; apply (conds_suff le ve xe se _ (order_of_ok le l Hl) eq (@eq_refl R)
     (fun a a' b b' H1 H2 => f_equal2 radd H1 H2) (fun a a' c H => f_equal (fun x => rmul x c) H) C1 C2 Hd).
