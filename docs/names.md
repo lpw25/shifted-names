@@ -194,6 +194,10 @@ goal, and its output needs nothing from the steps before it.
    not a map of an atom alone, which is its own normal form. It is not converted
    or materialised, because it has no law to justify that, and it is
    rewritten by equality (`adj_eq`).
+   Before this step, nodes under binders that use the bound variable,
+   in the function argument of `map` and the like, are normalised under
+   the binder by a congruence (`binder_pass`; section 3 of
+   "Completeness").
 4. **`names_apply`.** This handles `apply_var a v` left in the goal, for
    an adjustment of any family, with no law. It uses the same
    `hlook_show` as step 3.3.
@@ -504,10 +508,42 @@ it builds check the first; the second is `Conv.conv_sound`.
   - *Example.* `map (fun z => subst ⟦ x := tvar z ⟧ t) l`. The node
     `subst ⟦ x := tvar z ⟧ t` mentions the bound `z`.
   - *Why.* A rewrite cannot abstract a subterm that mentions a bound
-    variable, so `names` only takes closed nodes. A node under a binder
-    that does not mention the binder is fine.
-  - *Possible fix.* Normalise under the binder by generalising over its
-    variable, as `setoid_rewrite` does, but that is setoid rewriting.
+    variable, so the pass only takes closed nodes. A node under a binder
+    that does not mention the binder is fine. Normalising the body with
+    `z` a local variable gives `∀ z, B z = B' z`, and
+    `(fun z => B z) = (fun z => B' z)` from it is functional
+    extensionality.
+  - *What is done.* Two cases need no extensionality, and `names` takes
+    both:
+    - *The function argument of an operation with a congruence for
+      pointwise equal functions*, `map f l = map g l` from
+      `∀ z, f z = g z` (`map_ext`, proved by induction on `l`).
+      Before the pass, each closed application `F p̄ (fun z => B) q̄`
+      of an operation listed in `SingleNames.binder_congr` (`map`,
+      `flat_map` and `filter` from the start) whose body uses `z` is
+      rewritten as a whole (`binder_pass`): `B z` is normalised by
+      `names` itself with `z` a local variable (`Constr.in_context`, on
+      the goal `B z = ?r`, `?r` then `B' z`), and the congruence at
+      `fun z => (that proof)` gives the equation. Nested binders are
+      taken by the run on the body. A development adds its own
+      operations with `Ltac2 Set binder_congr as prev := fun () =>
+      (pat:(@op), constr:(@op_ext)) :: prev ()`, the congruence stated
+      as `map_ext` is. A goal with none of the listed operations pays
+      one look (by the matcher) for each, and one look in all when it
+      has no `fun` (`Tests/BinderTests.v`).
+    - *The quantifiers of a hypothesis*, `names in H` for
+      `H : ∀ x̄, Q x̄`: `Q x̄` is normalised with `x̄` local variables
+      (on the goal `Q x̄ -> ?r`), and `fun x̄ => e x̄ (H x̄)` replaces
+      `H`, at `∀ x̄, Q' x̄`. The binders opened are the leading ones
+      that are variables, not premises; a premise ends them, and what
+      follows it is normalised as an implication, so a quantifier after
+      a premise (`∀ x, A x -> ∀ y, B x y`) is not opened. In the goal,
+      `intros` does the same.
+  - *What is not.* Any other binder: a `fun` under an operation with no
+    congruence listed, or one whose congruence is not `map_ext`'s
+    shape (several binders at once, as `fold_right`'s
+    `fun a acc => …`, or a premise such as `In z l`), and `∃` and other
+    binders in a proposition, where only an equivalence would do.
 - **Adjustments that are equal only as substitutions.**
   - *Example.* `⟦ · := (subst r u) | a ⟧` and `⟦ · := u⟨| r ⟩ | a ⟧`
     send the bound variable to the same term, but are different

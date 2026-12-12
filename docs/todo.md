@@ -61,7 +61,15 @@ the library's design and are to be agreed before they are started.
    loaded with `TeleRel`.
 7. **Substitutions under a binder that uses the bound variable**
    (`map (fun z => subst ⟦ x := tvar z ⟧ t) l`), and `names in H` under
-   the quantifiers of `H` when the nodes mention them.
+   the quantifiers of `H` when the nodes mention them. Done for the
+   function argument of an operation with a congruence of `map_ext`'s
+   shape (`map`, `flat_map`, `filter`, and those a development adds to
+   `SingleNames.binder_congr`), and for `names in H` under the leading
+   variables of `H` (`Tests/BinderTests.v`). Left: any other binder, for
+   which a rewrite needs functional extensionality (a `fun` under an
+   operation with no congruence, several binders at once as in
+   `fold_right`, `∃` in a proposition), and quantifiers of `H` after a
+   premise (`∀ x, A x -> ∀ y, B x y`, its `y` not opened).
    [names.md](names.md#3-what-is-not-covered-and-why).
 8. **Tidy-ups**: one route for proving a normalisation (`sl_rel` and
    `adj_eq` share their plumbing, about 40 lines each); `names_apply`'s
