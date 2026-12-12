@@ -709,3 +709,27 @@ Earlier recorded baselines were D100 at 0.46 + 0.35 s, D300 at 1.5 +
   forms first, a nested one stops the test at once: 0.5 s. Without the
   residue the pass tested only the user's forms already, so the NS
   family itself is unchanged.
+
+### Index atoms
+
+Reading `x ^ (j + n)` with an index atom (the `follow` case, the extra
+field in values, the index table) was measured against the commit
+before it (749e205), each family twice, alternating (tactic + `Qed`,
+seconds):
+
+| family | n | before | after |
+|---|---|---|---|
+| D | 300 | 0.69 + 0.30 | 0.72 + 0.31 |
+| PN | 60 | 2.00 + 1.64 | 1.94 + 1.65 |
+| SN | 100 | 0.40 + 0.25 | 0.39 + 0.25 |
+| VR / VT / VA | 300 | 0.23 / 0.65 / 0.65 + 0.12 / 0.46 / 0.49 | 0.23 / 0.64 / 0.63 + 0.12 / 0.46 / 0.53 |
+| NS | 60 | 0.38 + 0.22 | 0.38 + 0.22 |
+| MV / MO | 20 | 0.81 / 0.32 + 0.28 / 0.07 | 0.85 / 0.33 + 0.30 / 0.07 |
+| RA | 240 | 1.45 + 1.34 | 1.41 + 1.28 |
+| RN | 120 / 240 / 300 | 0.63 / 1.38 / 2.24 + 0.49 / 1.40 / 2.13 | 0.64 / 1.55 / 2.16 + 0.50 / 1.35 / 2.10 |
+| US / UX / RB | 320 / 100 / 100 | 0.51 / 0.11 / 0.02 + 0.09 / 0.03 / 0.04 | 0.51 / 0.11 / 0.02 + 0.09 / 0.03 / 0.04 |
+
+RN 240's tactic is the one difference above noise, and it is not a
+cost that grows: RN 120 and RN 300 are unchanged or faster, and the
+step that takes RN's time, the VM run of `hshowDN` on the node, takes
+the same time in both on the same term (0.70 s), read back or not.
