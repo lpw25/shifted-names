@@ -178,6 +178,17 @@ Proof.
   rewrite (sl_var _ _ _ (@subst_law T tv Sb)); unfold Indexed.eval; rewrite apply_var_to_adj; reflexivity.
 Qed.
 
+(** A variable a renaming sends somewhere is the variable renamed:
+    [names] reads [tv M (rn_var r v)] as [rename r (tv N v)]
+    ([SingleNames.var_laws]). *)
+Lemma tv_rn_var {T tv} {Sb : Subst T tv} {N M} (r : renaming N M) (v : var N) : tv M (rn_var r v) = rename r (tv N v).
+Proof. symmetry; apply rename_var. Qed.
+
+From Ltac2 Require Import Ltac2.
+Set Default Proof Mode "Classic".
+
+#[global] Ltac2 Set SingleNames.var_laws as prev := fun () => (pat:(@rn_var), constr:(@rn_var), constr:(@tv_rn_var)) :: prev ().
+
 (** ** Renamings between contexts *)
 
 (** [r] sends each entry of [Γ] to an entry of [Δ] with the same value. *)

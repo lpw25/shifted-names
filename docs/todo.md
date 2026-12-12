@@ -121,12 +121,25 @@ the library's design and are to be agreed before they are started.
    `fold_right`, `∃` in a proposition), and quantifiers of `H` after a
    premise (`∀ x, A x -> ∀ y, B x y`, its `y` not opened).
    [names.md](names.md#3-what-is-not-covered-and-why).
-7a. **Variables computed from an opaque one.** `tvar (vshift_free x v)`
-   and `tvar (rn_var r v)`, for `v : var N` not written out, are atoms:
-   `names` does not read them as `subst ⟦ \ x as _ ⟧ (tvar v)` and
-   `rename r (tvar v)`, so `NbE.v` and `Interp.v` prove `tvar_wk_free`
-   by hand and use `Renaming.rename_var`. `Context.has_cons_cases` gives
-   `vshift_free`, so every judgement over contexts meets it.
+7a. **Variables computed from an opaque one.** Done: a sort's variable
+   at `vshift_free x v`, `vshift_bound v` or `rn_var r v` is read as
+   `subst ⟦ \ x as _ ⟧ (tvar v)`, `subst ⟦ \ · as _ ⟧ (tvar v)`,
+   `rename r (tvar v)`, by lemmas (`Context.tv_shift_free`,
+   `tv_shift_bound`, `Renaming.tv_rn_var`), through a hook a development
+   can extend (`SingleNames.var_laws`); `NbE.v`, `Interp.v` and `QTT.v`
+   no longer prove or rewrite these by hand (`Tests/ShiftedVarTests.v`).
+   Left:
+   - such a variable as an adjustment's entry
+     (`⟦ y := tvar (vshift_free x v) ⟧`) is an opaque term: terms inside
+     an adjustment are read by conversion only;
+   - `names` leaves the substitution, not the variable: a proof that
+     needs `tvar (rn_var r v)` (a constructor for variables, as
+     `ne_var` in `NbE.v` and `Interp.v`, `par_var` in `DTT.v`, the
+     variable case of `ClosedInd.closed_ind`) still rewrites with
+     `rename_var`;
+   - generic proofs over an abstract `Subst T tv` (`TeleRel.v`,
+     `Usage.v`, `ScopedRel.v`) are not read by `names` at all, and keep
+     `sub_tv_rename` with `apply_var_weaken`.
    [names.md](names.md#3-what-is-not-covered-and-why).
 8. **Tidy-ups**: one route for proving a normalisation (`sl_rel` and
    `adj_eq` share their plumbing, about 40 lines each); `names_apply`'s
