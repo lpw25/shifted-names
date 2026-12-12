@@ -146,33 +146,39 @@ the library's design and are to be agreed before they are started.
      with `w` not written out, is not normalised to the identity: the
      form is read as an atom.
    [names.md](names.md#3-what-is-not-covered-and-why).
-7b. **Elaborating large adjustments is superlinear.** Partly done.
-   - **Cause.** The entry notations used class methods (`cnil`, `cent`,
+7b. **Elaborating large adjustments is superlinear.** Diagnosed, not
+   fixed.
+   - **Cause.** The entry notations use class methods (`cnil`, `cent`,
      ...), one class evar per entry. Rocq solves them all in a single
      typeclass search at the end, and that search is quadratic in their
-     number: at n = 200 it was 1.4 of the 1.5 s of an LE statement.
-   - **Done.** The entries with no payload (`cnil`, `cent`, `cbnd`, `cren`, `crenb`)
-     are now canonical structures with bidirectionality hints, so the
-     expected type picks the form during elaboration, with no search.
-   - **Timings** (`Check` of a chain of n adjustments, before and after):
-
-     | chain | n = 200 | n = 400 |
-     |---|---|---|
-     | `⟦ a ⟧` | 1.8 → 0.44 s | 9.6 → 1.1 s |
-     | `⟦ a as w ⟧` | – | 9.3 → 1.3 s |
-     | `⟦ \ a as _ ⟧` | 0.95 → 0.33 s | – |
-     | `⟦ b := t ⟧` | 2.1 → 0.93 s | 9.7 → 5.2 s |
-
-     The LE statement at n = 200 went from 7.2 to 2.6 s.
-   - **Left.** Entries with a payload (`csub`, `csubb`, `csuba`, `csubba`)
-     are still classes, so chains of them are still quadratic. Canonical
-     structures commit to a family as soon as the payload is elaborated,
-     and that is too early. In `subst ⟦ x := tsubst a u ⟧ b` the family
-     is only fixed by `b`, which is elaborated later. The payload's type
-     `(fun K => tm K 0) 1` is then split as the wrong family `fun K => tm K 0`.
-     The typeclass search worked because it ran at the very end. A fix
-     would need the payload's family to be known before the adjustment is
-     elaborated, which is a design change.
+     number: at n = 200 it is 1.4 of the 1.5 s of an LE statement.
+     Chains with no class evar (`IEmpty`, or every entry given its type)
+     are linear.
+   - **Tried: canonical structures** for the entries with no payload
+     (`cnil`, `cent`, `cbnd`, `cren`, `crenb`), with bidirectionality
+     hints. The expected type then picks the form during elaboration.
+     Elaboration became linear: a chain of 400 `⟦ a ⟧` took 0.9 s
+     instead of 9.6 s, and the LE statement at n = 200 took 2.6 s instead
+     of 7.2 s. Reverted, because `names` got slower: VR 300 by 36%, and
+     LE 100 and RN 240 by 20% (tactic), with Qed up too. The terms'
+     types become projections (`ren_R (cren_short …)`) in the structure's
+     own universe. When `names` instantiates evars with them, the
+     universe check against the context's universe fails only after a
+     search of the whole universe graph, and unification falls back to
+     unfolding. This showed in profiles as `UGraph.check_leq` →
+     `AcyclicGraph.search_path`.
+   - **Entries with a payload** (`csub`, ...) cannot be canonical
+     structures at all. They commit to a family as soon as the payload
+     is elaborated, which is too early. In `subst ⟦ x := tsubst a u ⟧ b`
+     the family is only fixed by `b`, which is elaborated later. The
+     payload's type `(fun K => tm K 0) 1` is then split as the wrong
+     family, `fun K => tm K 0`. The typeclass search works because it
+     runs at the very end.
+   - **Left.** Either canonical structures whose fields live in the
+     contexts' own universe (if that removes the failing checks), or a
+     grammar that tells full from short before the entries (the custom
+     entries share their leftmost non-terminal, so this needs separate
+     entries). Only goals with hundreds of entries are affected.
 8. **Tidy-ups**: done: one route for proving a normalisation (`sl_rel`
    and `adj_eq` share their plumbing, `shown_proof`; the materialised
    cases share theirs, `mat_proof`), and `names_apply`'s read-back shared

@@ -506,40 +506,23 @@ Arguments STail {T N M Nb Mb} s σ.
     The input entries are written the same way in both forms; which form
     they build is decided by the type expected of them: an output context
     after [\] expects a full-form input context, and a context form with
-    no [\] a short-form one.
+    no [\] a short-form one. *)
 
-    The entries with no payload are canonical structures: with the
-    bidirectionality hints, the expected type is unified first and picks
-    the form at once. The entries with a payload are classes, solved at
-    the end of elaboration. A payload's family may only be fixed by a
-    later argument: in [subst ⟦ x := u ⟧ b] it is [b]'s family. Unifying
-    the payload's type as soon as it is elaborated would pick the wrong
-    family when that type is a beta-redex, [(fun K => tm K 0) 1]. *)
-
-Structure CNil := { nil_C : Type; cnil : nil_C }.
-Structure CEnt := { ent_C : Type; ent_R : Type; cent : ent_C -> label -> ent_R }.
-Structure CBnd := { bnd_C : Type; bnd_R : Type; cbnd : bnd_C -> bnd_R }.
+Class CNil (C : Type) := cnil : C.
+Class CEnt (C R : Type) := cent : C -> label -> R.
+Class CBnd (C R : Type) := cbnd : C -> R.
 Class CSub (U C R : Type) := csub : C -> label -> U -> R.
 Class CSubB (U C R : Type) := csubb : C -> U -> R.
 Class CSubA (T : nat -> Type) (M : nat) (C R : Type) := csuba : C -> label -> forall {L}, T L -> adj T L M -> R.
 Class CSubBA (T : nat -> Type) (M : nat) (C R : Type) := csubba : C -> forall {L}, T L -> adj T L M -> R.
-Structure CRen (V : Type) := { ren_C : Type; ren_R : Type; cren : ren_C -> label -> V -> ren_R }.
-Structure CRenB (V : Type) := { renb_C : Type; renb_R : Type; crenb : renb_C -> V -> renb_R }.
-Arguments cnil {_}.
-Arguments cent {_} & _ _.
-Arguments cbnd {_} & _.
-Arguments cren {V _} & _ _ _.
-Arguments crenb {V _} & _ _.
-Arguments csub {U C R _} & _ _ _.
-Arguments csubb {U C R _} & _ _.
-Arguments csuba {T M C R _} & _ _ {L} _ _.
-Arguments csubba {T M C R _} & _ {L} _ _.
-Canonical cnil_full {T K M N} := {| nil_C := @ictx T K M N N 0; cnil := IEmpty |}.
-Canonical cnil_short {T N M} := {| nil_C := @sctx T N M N M; cnil := SEmpty |}.
-Canonical cent_full {T K M Nb N P} := {| ent_C := @ictx T K M Nb N P; ent_R := ictx K M Nb N (S P); cent := IPosF |}.
-Canonical cent_short {T Nb Mb N M} := {| ent_C := @sctx T Nb Mb N M; ent_R := sctx Nb Mb N M; cent := SLiftF |}.
-Canonical cbnd_full {T K M Nb N P} := {| bnd_C := @ictx T K M (S Nb) N P; bnd_R := ictx K M Nb N (S P); cbnd := IPosB |}.
-Canonical cbnd_short {T Nb Mb N M} := {| bnd_C := @sctx T (S Nb) (S Mb) N M; bnd_R := sctx Nb Mb N M; cbnd := SLiftB |}.
+Class CRen (V C R : Type) := cren : C -> label -> V -> R.
+Class CRenB (V C R : Type) := crenb : C -> V -> R.
+#[export] Instance cnil_full {T K M N} : CNil (@ictx T K M N N 0) := IEmpty.
+#[export] Instance cnil_short {T N M} : CNil (@sctx T N M N M) := SEmpty.
+#[export] Instance cent_full {T K M Nb N P} : CEnt (@ictx T K M Nb N P) (ictx K M Nb N (S P)) := IPosF.
+#[export] Instance cent_short {T Nb Mb N M} : CEnt (@sctx T Nb Mb N M) (sctx Nb Mb N M) := SLiftF.
+#[export] Instance cbnd_full {T K M Nb N P} : CBnd (@ictx T K M (S Nb) N P) (ictx K M Nb N (S P)) := IPosB.
+#[export] Instance cbnd_short {T Nb Mb N M} : CBnd (@sctx T (S Nb) (S Mb) N M) (sctx Nb Mb N M) := SLiftB.
 #[export] Instance csub_full {T K M Nb N P} : CSub (T M) (@ictx T K M Nb N P) (ictx K M Nb N P) := ISubF.
 #[export] Instance csub_short {T Nb Mb N M} : CSub (T Mb) (@sctx T Nb Mb N M) (sctx Nb Mb N M) := SSubF.
 #[export] Instance csubb_full {T K M Nb N P} : CSubB (T M) (@ictx T K M (S Nb) N P) (ictx K M Nb N P) := ISubB.
@@ -548,10 +531,10 @@ Canonical cbnd_short {T Nb Mb N M} := {| bnd_C := @sctx T (S Nb) (S Mb) N M; bnd
 #[export] Instance csuba_short {T Nb Mb N M} : CSubA T Mb (@sctx T Nb Mb N M) (sctx Nb Mb N M) := @SSubFA T Nb Mb N M.
 #[export] Instance csubba_full {T K M Nb N P} : CSubBA T M (@ictx T K M (S Nb) N P) (ictx K M Nb N P) := @ISubBA T K M Nb N P.
 #[export] Instance csubba_short {T Nb Mb N M} : CSubBA T Mb (@sctx T (S Nb) Mb N M) (sctx Nb Mb N M) := @SSubBA T Nb Mb N M.
-Canonical cren_full {T K M Nb N P} : CRen (slot K) := {| ren_C := @ictx T K M Nb N P; ren_R := ictx K M Nb N P; cren := IRenF |}.
-Canonical cren_short {T Nb Mb N M} : CRen (var Mb) := {| ren_C := @sctx T Nb Mb N M; ren_R := sctx Nb Mb N M; cren := SRenF |}.
-Canonical crenb_full {T K M Nb N P} : CRenB (slot K) := {| renb_C := @ictx T K M (S Nb) N P; renb_R := ictx K M Nb N P; crenb := IRenB |}.
-Canonical crenb_short {T Nb Mb N M} : CRenB (var Mb) := {| renb_C := @sctx T (S Nb) Mb N M; renb_R := sctx Nb Mb N M; crenb := SRenB |}.
+#[export] Instance cren_full {T K M Nb N P} : CRen (slot K) (@ictx T K M Nb N P) (ictx K M Nb N P) := IRenF.
+#[export] Instance cren_short {T Nb Mb N M} : CRen (var Mb) (@sctx T Nb Mb N M) (sctx Nb Mb N M) := SRenF.
+#[export] Instance crenb_full {T K M Nb N P} : CRenB (slot K) (@ictx T K M (S Nb) N P) (ictx K M Nb N P) := IRenB.
+#[export] Instance crenb_short {T Nb Mb N M} : CRenB (var Mb) (@sctx T (S Nb) Mb N M) (sctx Nb Mb N M) := SRenB.
 (** *** Notation *)
 
 Declare Custom Entry adj_in.
