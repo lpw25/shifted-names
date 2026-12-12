@@ -824,13 +824,21 @@ context, `w` those of the result's) with
 - `u ≤ r · u' → Ψ u w → ∃ w', Ψ u' w' ∧ w ≤ r · w'`;
 - `∀ u, ∃ w, Ψ u w ∧ ∀ w', Ψ u w' → w' ≤ w`.
 
+The first four are the fields of `lin`; the fifth, a greatest related
+vector, is a property of a map (`lgreatest Ψ`), which every map the
+library builds has (`lgreatest_lid`, `_lunder`, `_lsingle`, `_lwk`,
+`_lcomp`, `_limg`). It is what gives a rule's premises one usage each
+in the result (`psem_lin`, below) and an environment at usage `0`
+(`Examples/QTT.v`).
+
 The library's maps, each a relation stated by taking vectors apart, so
 proofs of relatedness are built and taken apart by those statements:
 
 | map | `Ψ u w` | theirs |
 |---|---|---|
 | `lid` | `w ≤ u` | `I` |
-| `lren σ` (`σ` a renaming) | `w ≤` the image of `u` along `σ` | `I_{f×id}`, Lemma 6.5 |
+| `lren r` (`r` a renaming, `UsageRen.v`) | `w ≤ uimg (rn_var r) u`, the image of `u` along `r` | `I_{f×id}`, Lemma 6.5 |
+| `limg f` (`f : var 0 → var 0`) | `w ≤ uimg f u` | |
 | `Ψ ⨾ Φ` | `∃ v, Ψ u v ∧ Φ v w` | `ΨΦ` |
 | `lunder x y Ψ` | on `u & x ~ q` and `w & y ~ q'`: `Ψ u w ∧ q' ≤ q` | `(Ψ 0; 0 I)`, Lemma 6.11 |
 | `lsingle x p` | on `u & x ~ q`: `w ≤ u + q · p` | `(I; P)`, Corollary 6.10 |
@@ -870,11 +878,27 @@ The library proves, for a kit:
 and a user's substitution lemma is the traversal written out for their
 syntax: VAR looks up (`u ≤ δ v`), a multiplicative rule splits `u ≤ u₁ + u₂`
 into `w ≤ w₀ + w₁` by the third law and recurses with the same `σ ; Ψ`
-relocated, boxes scale, units use the zero law, binders go under. Rules
-are ordinary constructors with `≤` premises; the 2022 paper's generic
-description language (`Premises`, with `∗`, `×̇`, `r ·`, `I∗`) would let
-the library derive the traversal, but needs a generic syntax the library
-does not have, so it is left out.
+relocated, boxes scale, units use the zero law, binders go under.
+
+**Rule descriptions.** Rules are ordinary constructors. Their usages
+can be stated in the 2022 paper's description language (`Premises`),
+for usages only: `premises` is `pv i` (the `i`th premise), `ptop`
+(`⊤`), `punit` (`I∗`, `u ≤ 0`), `pand p q` (`×̇`, shared), `pstar p q`
+(`∗`, `u ≤ u₁ + u₂`) and `pscale r p` (`r ·`, `u ≤ r · u₁`), and
+`psem p a u` says how the conclusion's usage `u` is made of the
+premises' `a` (a list, the `i`th at `nth i a uzero`). An application
+is `psem (pstar (pv 0) (pscale r (pv 1))) [u₁; u₂] u`, with its premises
+at `u₁` and `u₂` as usual. Then the usage part of every case of the
+traversal is one lemma, `psem_lin`: along `Ψ` with the fifth law, if
+`psem p a u` and `Ψ u w`, there are `b` with `Ψ aᵢ bᵢ` for each premise
+and `psem p b w` (each `bᵢ` the greatest related to `aᵢ`, so that a
+premise met on several paths has one usage). Subusaging is
+`psem_sub`. Describing whole premises (subterms, binders) would let the
+library derive the traversal, but needs a generic syntax the library
+does not have; and a description holding the premises themselves
+(`psem` applied to the judgement being defined) is accepted by Rocq as
+a nested inductive whose induction principle has no hypotheses for
+them, so the premises stay outside.
 
 **`names`** (with `Core/UsageNorm.v` loaded) normalises vector
 expressions to sums of monomials and entries,
@@ -887,7 +911,8 @@ and each coefficient is a polynomial over the scalar atoms and heads
 `uhead y (τ a)` (non-commutative products, commutative sums). One
 reflective lemma from the semiring laws, no setoids. It takes the
 library's linear maps apart (`lunder x y Ψ` to `Ψ` on the tails and `≤` on
-the heads, `lsingle` and `lwk` to their inequalities, `lid` to `≤`),
+the heads, `lsingle` and `lwk` to their inequalities, `lid` to `≤`, `limg f`,
+hence `lren r`, to `≤ uimg f u`, the image an atom),
 closes `≤` and `=` between vectors when they hold for all values of the
 atoms, and elsewhere shows each vector argument in normal form when that
 is smaller.
@@ -941,18 +966,29 @@ the one-element semiring; vectors (`use`, `uzero`, `uadd`, `uscale`,
 `udelta`, `ucons`, taken apart by `uhead` and `utail`) with their
 pointwise order and identities; relational linear maps (`lin`) with
 `lid`, `lunder`, `lsingle`, `lwk y` (weakening by `y` used `0`) and
-composition `lcomp`; environments (`env`) and kits (`kit`), the renaming
+composition `lcomp`; the fifth law as a property (`lgreatest`) with its
+proofs for each map; the image of a vector along a map of variables
+(`uimg f u`, the sum of `uᵥ · δ (f v)` over `u`'s support: linear,
+monotone, `uimg_comp`, `uimg_ucons`, `uimg_id`) and its linear map
+`limg f`; rule descriptions (`premises`, `psem`, `psem_sub`,
+`psem_lin`); environments (`env`) and kits (`kit`), the renaming
 kit (`uis_var`), and `env_id`, `env_under`, `env_weaken` (with
-`lcomp Ψ (lwk y)`) and `env_single`.
+`lcomp Ψ (lwk y)`) and `env_single`. `Core/UsageRen.v` has a renaming's
+map, `lren r := limg (rn_var r)`, with weakening (`lrel_weaken`: the new
+variable `0`), contraction (`lrel_contract`: `⟦ x as x⁰ ⟧` adds `x¹`'s
+usage to `x⁰`'s) and `env_ren` (`r ∷ Γ ⇒ Δ` gives an environment
+`to_adj r ; lren r` for any kit). It is a file of its own so that
+`Usage.v` does not load `Renaming.v` (and the `names` passes it
+installs).
 
 Differences from the proposal above:
 
-- **No image of vectors along a renaming** and no `lren σ`: a renaming's
-  environment carries any linear map, and the ones the lemmas build
-  (`lid`, `lunder`, `lcomp … (lwk y)`) are enough for weakening and
-  renaming under binders. Contraction would need `lren`.
-- **The fifth law** (a greatest related vector) is left out: no lemma
-  uses it.
+- **Renamings' environments** may carry any linear map: the lemmas build
+  `lid`, `lunder` and `lcomp … (lwk y)` for weakening and renaming under
+  binders, and `lren r` (`env_ren`) is needed only where usages meet,
+  for contraction (`Linear.contraction`).
+- **The fifth law** is not a field of `lin` (that would change `lin`):
+  lemmas that need it take `lgreatest Ψ`.
 - **`names` on vectors is in `Core/UsageNorm.v`**, which installs itself
   in `names` (`SingleNames.names_hook`) when loaded, so developments
   without usage vectors do not pay for it. The example's linear-map goals
@@ -990,10 +1026,35 @@ instantiation of one or two variables, and subject reduction for every
   the same term. The entry found is the only answer, so the evar is now
   filled from it (`CtxNorm.has_goal`, and `TeleNorm` for telescopes).
 
-**Dependent types.** Out of scope for the first version. Quantitative
-type theory (Atkey 2018) checks types at usage `0`, which in this design
-would be a second judgement on the values of a telescope, with `0 · u`;
-nothing above prevents it.
+**Dependent types.** `Examples/QTT.v` is quantitative type theory
+(Atkey 2018) in small: a λΠ-calculus over `{0, 1, ω}` whose function
+type `pi r A B` records how its argument is used, with two judgements
+on the same telescopes. `types0 Γ t A` is typing at usage `0`, the
+dependent calculus of `LambdaPi.v` (every variable available);
+`types Γ u t A` is typing at usages `u`, whose types are checked by
+`types0` (a λ's domain), and whose application rule states its usages
+as a rule description. `erase` takes the second to the first. The
+traversal is proved once for any judgement with a kit, over
+environments on telescopes with usages (`tenv`, `Usage.env` on a
+telescope: the look-up at every related pair, the value substituted
+too), and gives renaming, weakening, the substitution lemma,
+instantiation and the β-rule. In it the application's usages go
+through `psem_lin`, and a binder's type, checked at `0`, is substituted
+along the environment taken at usage `0` (`tenv_erase`: each variable's
+substitute at the greatest usage related to its basis vector, which
+the fifth law gives, its usage then forgotten). The polymorphic
+identity `λ (A :0 ★). λ (x :1 A). x` is typed with `A` used `0` though
+`x`'s type mentions it; at `A :1` `names` leaves `1 ≤ 0`. `tenv` and its
+lemmas (`tenv_under`, `tenv_single`, `tenv_erase`) live in the example;
+in the library they would be `TeleRel.trel` with usages. Left out: a
+conversion rule (`DTT.v` has one), and QTT's rule for an argument used
+`0`, checked at usage `0`: here every argument is typed at usages
+(scaled by `r`, so by `0` its usages vanish), and types have no rule at
+usages, so a type cannot be passed (`poly_id ★`). With that rule, the
+β-rule needs instantiating a variable used `0` by a term typed only at
+`0`, which the environments above do not give: their look-up is at
+every usage related to the variable's basis vector, not at the usage
+the body gives it.
 
 ## POPLmark
 

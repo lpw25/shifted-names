@@ -75,6 +75,7 @@ theories/Examples/DTT.v
 theories/Examples/NbE.v
 theories/Examples/Linear.v
 theories/Examples/Graded.v
+theories/Examples/QTT.v
 theories/Examples/FSub.v
 theories/Examples/FSubSub.v
 theories/Examples/FSubTyping.v

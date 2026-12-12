@@ -77,10 +77,37 @@ the library's design and are to be agreed before they are started.
    from their statement, as `lawful` proves the laws, would make it
    free. It should handle several sorts and binders (FSub's terms bind
    types and terms; `Graded.v`'s pair eliminator binds two).
-10. **Usage vectors**: the fifth law (a greatest related vector), the
-    image of a vector along a renaming (`lren`, for contraction), the
-    rule description language (`Premises`), and usages in dependent
-    types (QTT: a second judgement at usage 0).
+10. **Usage vectors** (done: the fifth law, `lgreatest`; images along
+    renamings, `uimg`/`limg`/`UsageRen.lren`, and `Linear.contraction`;
+    rule descriptions for usages, `premises`/`psem`/`psem_lin`; QTT,
+    `Examples/QTT.v`). Left:
+    - *(design)* the fifth law is a property (`lgreatest Ψ`), not a field
+      of `lin`: lemmas that need it take it as a hypothesis. Making it a
+      field (or a function `lmax : use → use` with `lrel Ψ u (lmax u)` and
+      `lrel Ψ u w → ule w (lmax u)`) changes `lin`'s definition and every
+      `Lin` built by a user.
+    - `names` reads `uimg f u` as an atom: it does not push an image
+      through sums, scalings and `ucons` (`uimg_uadd`, `uimg_ucons`, …),
+      so goals at `lren r` other than `UsageRen`'s (identity, weakening,
+      contraction of `x¹` into `x⁰`) are proved with those lemmas.
+    - Rule descriptions cover usages only: the premises themselves
+      (subterms, binders) stay ordinary constructor arguments, so the
+      library does not derive a traversal from a description (that needs
+      a generic syntax; `psem` over the judgement being defined is a
+      nested inductive with no usable induction principle).
+    - QTT: the environments on telescopes with usages (`tenv`,
+      `tenv_under`, `tenv_single`, `tenv_erase`) are in the example; in
+      the library they would be `TeleRel.trel` with usages. No conversion
+      rule, and no rule for an argument used `0` checked at usage `0`
+      (so a type cannot be passed as an argument); with it, the β-rule
+      needs a substitution by a term typed only at `0`.
+    - Found: after a look-up in a telescope whose value is not an evar,
+      `names` leaves the value's equation, even when both sides are the
+      same term (`tvar "A" = tvar "A"`, for
+      `thas (… & "A" ~ star & "x" ~ tvar "A") "x" (tvar "A")`), and when
+      one side is a closed constructor weakened
+      (`subst ⟦ \ "A" as _ ⟧ star = star`); `QTT.poly_id` closes both
+      by `reflexivity`.
     [contexts.md, Usage vectors](contexts.md#usage-vectors).
 11. **Rocq 9.2 deprecations** (abbreviations and the Ltac2 level
     warnings done). Left: a chain of three or more outputs after `\` in

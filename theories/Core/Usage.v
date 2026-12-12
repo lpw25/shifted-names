@@ -4,9 +4,12 @@
     systems ("A Linear Algebra Approach to Linear Metatheory", 2021; "A
     Framework for Substructural Type Systems", 2022): usages in a
     partially ordered semiring, usage vectors over the labelled variables
-    ([vmap], default [0]), relational linear maps between vectors, and
-    environments (an adjustment with a linear map, [env]) with the lemmas
-    a substitution lemma needs, for any judgement with a kit.  A typing
+    ([vmap], default [0]), relational linear maps between vectors (and
+    their fifth law, [lgreatest]), the image of a vector along a map of
+    variables ([uimg], [limg]), descriptions of a rule's usages
+    ([premises], [psem]), and environments (an adjustment with a linear
+    map, [env]) with the lemmas a substitution lemma needs, for any
+    judgement with a kit.  A typing
     context and a usage vector are separate: rules share the context and
     split the usages.  See [docs/contexts.md]. *)
 From Stdlib Require Import List String Bool StrictProp Arith Lia Permutation.
