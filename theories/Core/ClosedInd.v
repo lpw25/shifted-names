@@ -163,24 +163,14 @@ Ltac2 rec concl_of (t : constr) : constr :=
   | _ => t
   end.
 
-(** [names] until it leaves the goal as it is, at most [n] passes: one
-    pass can leave a substitution of another sort inside a stack of
-    them (the identity, or one at a variable), and takes it out at the
-    next. *)
-Ltac2 rec names_fix (n : int) : unit :=
-  let g := Control.goal () in
-  try (names_tac ());
-  if Int.le n 1 then () else
-  Control.enter (fun () => if Constr.equal g (Control.goal ()) then () else names_fix (Int.sub n 1)).
-
 Ltac2 fails (s : string) := Control.zero (Tactic_failure (Some (Message.of_string s))).
 
 (** One constructor's case: the renamings pushed in, a case of the
     statement applied, each of its premises an induction hypothesis
     ([old]: the hypotheses that are none). *)
-Ltac2 case_tac (passes : int) (cases : ident list) (old : ident list) : unit :=
+Ltac2 case_tac (cases : ident list) (old : ident list) : unit :=
   let ihs := List.filter (fun (id, _, _) => Bool.neg (List.mem Ident.equal id old)) (Control.hyps ()) in
-  names_fix passes; ltac1:(rewrite ?rename_var; try cbn); names_fix passes; ltac1:(rewrite ?pmap_to_adj);
+  try (names_tac ()); ltac1:(rewrite ?rename_var; try cbn); try (names_tac ());
   let g := Control.goal () in
   let fits := List.filter (fun h => shape 0 (concl_of (Constr.type (Control.hyp h))) g) cases in
   let rec apply_one l :=
@@ -192,7 +182,7 @@ Ltac2 case_tac (passes : int) (cases : ident list) (old : ident list) : unit :=
   Control.enter (fun () =>
     (* an opened body: [names] shows it as a renaming of the body *)
     (match Constr.Unsafe.kind (Control.goal ()) with
-     | Constr.Unsafe.Prod _ _ => intros; names_fix passes; ltac1:(rewrite ?pmap_to_adj)
+     | Constr.Unsafe.Prod _ _ => intros; try (names_tac ())
      | _ => ()
      end);
     let g := Control.goal () in
@@ -237,7 +227,7 @@ Ltac2 closed_ind () :=
         times nr intro0;
         let old' := List.map (fun (id, _, _) => id) (Control.hyps ()) in
         let rs := List.skipn (Int.sub (List.length old') nr) old' in
-        case_tac nr cases (List.append old rs)))));
+        case_tac cases (List.append old rs)))));
   (* at the statement's scopes, by the identity *)
   let t := Fresh.in_goal @t in
   Std.intros false [Std.IntroNaming (Std.IntroIdentifier t)];
@@ -248,12 +238,7 @@ Ltac2 closed_ind () :=
                  (Control.hyp t :: List.map (fun (a, _) => constr:(@identity noterm $a)) xs)) in
   let h := Fresh.in_goal @H in
   Std.assert (Std.AssertValue h pf);
-  let rec go n :=
-    let ty := Constr.type (Control.hyp h) in
-    try (names_in h);
-    if Int.le n 1 then () else
-    Control.enter (fun () => if Constr.equal ty (Constr.type (Control.hyp h)) then () else go (Int.sub n 1)) in
-  go nr;
+  try (names_in h);
   Control.enter (fun () => let c := Control.hyp h in exact $c).
 
 End ClosedInd.

@@ -143,25 +143,23 @@ the library's design and are to be agreed before they are started.
    read off its `Subst` and `SubstOn` instances), several binders
    (`⟦ ·; · \ x; x ⟧`), a family no sort's own, cases in any order,
    closed scopes other than 0. `Tests/ClosedIndTests.v` (λ, System F,
-   `Graded.v`, `Regions.v`, CBPV's computations).
+   `Graded.v`, `Regions.v`, CBPV's computations). `names` leaves a
+   stack of renamings of several sorts normal in one pass, and shows a
+   renaming's payloads mapped (`to_adj s <&> h`, under another sort's
+   binder) as `to_adj s` (`Names.pmap_atom`, `pmap_noterm`), so
+   `closed_ind` runs it once, with no `pmap_to_adj` rewrite
+   ([names.md, step 2](names.md#the-steps); `Tests/RenamingTests.v`).
    [contexts.md, Induction on closed terms](contexts.md#induction-on-closed-terms).
    Left:
    - *Mutual families* (CBPV's values and computations with one
      predicate each): a combined scheme, one generalised statement per
      family.
-   - *Two gaps of `names` it works around.* A stack of renamings of
-     several sorts is not normal after one pass: the identity, or a
-     renaming of another sort at a variable, is left inside
-     (`rename ⟦⟧ (tsubst (to_adj ⟦⟧) t)` gives `tsubst (to_adj ⟦⟧) t`,
-     the next pass `t`); `closed_ind` repeats `names` up to the number of
-     sorts. And a renaming's payloads mapped (under another sort's
-     binder, `to_adj s <&> h`) are shown as they are, not as `to_adj s`;
-     `closed_ind` rewrites with `pmap_to_adj`. With both in `names`, the
-     repetition and the rewrite go.
    - *Cost.* A little over the proof by hand: 0.31 s for
-     `FSubPure.ty_cind` (0.25 s by hand), 2 s for F<:'s terms (1.4 s),
-     6 s for `Regions.v`'s terms (three sorts), mostly `names` on the
-     opened bodies.
+     `FSubPure.ty_cind` (0.25 s by hand), mostly `names` on the opened
+     bodies. With one pass of `names` (it used to repeat it up to the
+     number of sorts), `ClosedIndTests.v`'s System F terms take 1.0 s
+     (1.7 s before), `Regions.v`'s terms 2.8 s (4.6 s) and types 1.1 s
+     (1.5 s), on a machine where `FSubPure.ty_cind` takes 0.4 s.
 10. **Usage vectors** (done: the fifth law, `lgreatest`; images along
     renamings, `uimg`/`limg`/`UsageRen.lren`, and `Linear.contraction`;
     rule descriptions for usages, `premises`/`psem`/`psem_lin`; QTT,

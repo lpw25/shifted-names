@@ -6,7 +6,8 @@
     over renaming atoms it shows with [rename]. *)
 From Stdlib Require Import String.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames Renaming.
-From ShiftedNames.Examples Require Lambda SystemF.
+From ShiftedNames.Examples Require Lambda SystemF Regions.
+From ShiftedNames.Tests Require Import SameForm.
 Open Scope string_scope.
 
 Module L.
@@ -86,7 +87,54 @@ Proof. intros. names; reflexivity. Qed.
 Goal forall N K x (t : tm N K) (A : ty N),
   tsubst (to_adj ⟦ · \ x ⟧) (tsubst (to_adj ⟦ x \ · ⟧) (tsubst ⟦ x := A ⟧ t)) = tsubst ⟦ x := A ⟧ t.
 Proof. intros. names; reflexivity. Qed.
+
+(** A stack of renamings of both sorts, normal after one pass: the
+    identity outside the types' renaming goes, and so does the types'
+    renaming under it, in the same pass. *)
+Goal forall (t : tm 0 0), @subst (tm 0) _ _ _ _ (to_adj ⟦⟧) (tsubst (to_adj ⟦⟧) t) = t.
+Proof. intros. names; same_form. Qed.
+
+Goal forall (t : tm 0 0) x, @subst (tm 0) _ _ _ _ (to_adj (⟦ x \ · ⟧ ⨾ ⟦ · \ x ⟧)) (tsubst (to_adj (⟦ x \ · ⟧ ⨾ ⟦ · \ x ⟧)) t) = t.
+Proof. intros. names; same_form. Qed.
+
+Goal forall (t : tm 0 0) (a : sub 0 0 0) x, @subst (tm 0) _ _ _ _ (a ⨾ ⟦ x \ · ⟧ ⨾ ⟦ · \ x ⟧) (tsubst (⟦ x \ · ⟧ ⨾ ⟦ · \ x ⟧) t) = subst a t.
+Proof. intros. names; same_form. Qed.
+
+(** The terms' renaming pushed into the types' (its payloads mapped by
+    it): the map of a renaming, which has no payloads, is the renaming. *)
+Goal forall (r s : renaming 0 0) v, tsubst (to_adj r) (@subst (tm 0) _ _ _ _ (to_adj s) (tmvar v)) = @subst (tm 0) _ _ _ _ (to_adj s) (tmvar v).
+Proof. intros. names; same_form. Qed.
+
+(** And weakened past a type binder ([pmap_tsubst ⟦ \ · as _ ⟧], what
+    [cbn] leaves of a renaming under [tlam]): the renaming. *)
+Goal forall (s : renaming 0 0) (b : tm 1 0), rename s (tlam b) = tlam (rename s b).
+Proof. intros. cbn. names; same_form. Qed.
+
+Goal forall (s : renaming 0 0) (t : tm 1 1), subst ⟦ · | pmap_tsubst ⟦ \ · as _ ⟧ (to_adj s) ⟧ t = rename ⟦ · | s ⟧ t.
+Proof. intros. names; same_form. Qed.
+
+(** On its own. *)
+Goal forall (s : renaming 0 0), (pmap_tsubst ⟦ \ · as _ ⟧ (to_adj s) : adj (tm 1) 0 0) = to_adj s.
+Proof. intros. names; same_form. Qed.
 End F.
+
+(** Three sorts: renamings of regions and types at a term variable, left
+    by a renaming of terms over them, go in one pass. *)
+Module R.
+Import Regions.
+
+Goal forall (r1 r2 r3 : renaming 0 0) v,
+  @subst (tm 0 0) _ _ _ _ (to_adj r1) (tsubst (to_adj r2) (rsubst_tm (to_adj r3) (tmvar v))) = rename r1 (tmvar v).
+Proof. intros. names; same_form. Qed.
+
+Goal forall (r1 r2 r3 : renaming 0 0) v,
+  @subst (tm 0 0) _ _ _ _ (to_adj r1) (rsubst_tm (to_adj r3) (tsubst (to_adj r2) (tmvar v))) = rename r1 (tmvar v).
+Proof. intros. names; same_form. Qed.
+
+Goal forall (r2 r3 : renaming 0 0) v,
+  tsubst (to_adj r2) (rsubst_tm (to_adj r3) (tmvar v)) = @tmvar 0 0 0 v.
+Proof. intros. names; same_form. Qed.
+End R.
 
 (** Renamings between contexts: [r ∷ Γ ⇒ Δ]. *)
 Module C.

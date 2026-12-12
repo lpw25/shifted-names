@@ -30,8 +30,11 @@
 
     [names] reads a renaming as the adjustment it is, and [to_adj] of one
     as a mapped adjustment ([GPMap.pmap]); an equation between renamings
-    is one between adjustments.  It shows a substitution whose
-    adjustment is a renaming of renaming atoms as [rename]. *)
+    is one between adjustments.  It shows a renaming mapped (its
+    payloads, of which it has none, mapped by another sort's
+    substitution, under that sort's binder say) as the renaming, and a
+    substitution whose adjustment is a renaming of renaming atoms as
+    [rename]. *)
 From Stdlib Require Import String StrictProp List Bool Arith.
 From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed GPMap NamesLaws VMap Context SingleNames.
 
@@ -159,10 +162,17 @@ Lemma to_adj_compose {N M K} (r : renaming M K) (s : renaming N M) :
 Proof. apply pmap_compose. Qed.
 
 (** A renaming's payloads mapped (as a substitution going under another
-    sort's binder maps them): the renaming.  [names] shows them mapped. *)
+    sort's binder maps them): the renaming.  [names] shows them so
+    itself ([pmap_noterm]); this is for proofs that rewrite. *)
 Lemma pmap_to_adj {U : nat -> Type} (h : forall K, T K -> U K) {N M} (r : renaming N M) :
   pmap h (to_adj r) = to_adj r.
 Proof. rewrite pmap_pmap; apply pmap_ext; intros k []. Qed.
+
+(** Any map of a renaming's payloads, of which it has none: the
+    renaming. *)
+Lemma pmap_noterm {U : nat -> Type} (h : forall K, noterm K -> U K) {N M} (r : renaming N M) :
+  to_adj r = pmap h r.
+Proof. apply pmap_ext; intros k []. Qed.
 
 End ToAdj.
 
@@ -307,6 +317,16 @@ End Kits.
 
 From Ltac2 Require Import Ltac2.
 Set Default Proof Mode "Classic".
+
+(** A renaming mapped, [pmap h r] (as [names] reads [to_adj r <&> h],
+    a map of [to_adj r]): shown as [to_adj r]. *)
+#[global] Ltac2 Set Names.pmap_atom as prev := fun tT tU h n m x =>
+  if Constr.equal tT constr:(noterm) then
+    let ne := constr:(@noterm_elim) in
+    let neU := Names.app ne [tU] in
+    if Constr.equal h neU then None else
+    Some (Names.app constr:(@pmap) [tT; tU; neU; n; m; x], Names.app constr:(@pmap_noterm) [tU; h; n; m; x])
+  else prev tT tU h n m x.
 
 (** [x] is [to_adj r] at the family [t]: [Some r]. *)
 Ltac2 rn_atom (t : constr) (x : constr) : constr option :=

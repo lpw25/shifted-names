@@ -2469,11 +2469,37 @@ Ltac2 rec stack_views (st : rstate) (copy : bool) (occ : constr) (r : constr) (p
                 | Some _ => (t, true)
                 end in
       let nx := if sub_head t then stack_views st oc ot t None else None in
-      Some { Names.v_occ := v.(Names.v_occ); Names.v_as := v.(Names.v_as); Names.v_node := v.(Names.v_node);
-             Names.v_pf := v.(Names.v_pf); Names.v_ty := v.(Names.v_ty); Names.v_repl := false; Names.v_next := nx;
-             Names.v_copy := copy }
+      match nx with
+      | Some w =>
+          if w.(Names.v_repl) then
+            (* the level under it a variable it leaves as it is (by
+               conversion): this level is on the variable, and is
+               rewritten to it even when normal (a proof by conversion) *)
+            let r' := with_last r (w.(Names.v_node)) in
+            let pf' := match pf with
+                       | Some _ => pf
+                       | None => Some (Names.app constr:(@eq_refl) [lvl_ty st r'; r'])
+                       end in
+            stack_views st copy occ r' pf'
+          else stack_level v copy t ot nx
+      | None => stack_level v copy t ot nx
+      end
   | None => None
-  end.
+  end
+(* [v] with the levels under it [nx], read from [ot] ([t] at the root) *)
+with stack_level (v : Names.view) (copy : bool) (t : constr) (ot : constr) (nx : Names.view option) : Names.view option :=
+      (* the node's term as the level under it is read: what this level
+         is rewritten to then contains it, as written in the goal *)
+      let nd := if (match nx with Some _ => Constr.equal ot t | None => true end) then v.(Names.v_node) else
+                  let nd := v.(Names.v_node) in
+                  let (_, na) := Names.split_app nd in
+                  let o := Names.node_off nd in
+                  Names.node_with nd (Array.get na o) (Array.get na (Int.add o 1)) (Array.get na (Int.add o 2)) ot in
+      (* read by conversion, the proof starts from the node *)
+      let as_ := if Constr.equal (v.(Names.v_as)) (v.(Names.v_node)) then nd else v.(Names.v_as) in
+      Some { Names.v_occ := v.(Names.v_occ); Names.v_as := as_; Names.v_node := nd;
+             Names.v_pf := v.(Names.v_pf); Names.v_ty := v.(Names.v_ty); Names.v_repl := false; Names.v_next := nx;
+             Names.v_copy := copy }.
 
 (** The reader: a head test first, closedness after. *)
 Ltac2 read_sub (st : rstate) (c : constr) : Names.view option :=
