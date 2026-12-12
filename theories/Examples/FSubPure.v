@@ -10,7 +10,7 @@
 
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
-  Context Single SingleLaws SingleSubst SingleNamesLaws SingleNames NamesTac TeleRel Renaming ClosedAll.
+  Context Single SingleLaws SingleSubst SingleNamesLaws NamesTac TeleRel Renaming ClosedAll.
 From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
 

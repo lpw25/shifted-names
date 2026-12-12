@@ -424,9 +424,8 @@ Ltac2 tnorm_one (e : CtxNorm.tenv) (k : tcand) : (tback * constr) option :=
   let e := Names.app constr:(@tvat_fvar) [tT; tv; sb; g; Array.get va 1; Array.get va 2] in
   Some (b, Names.app constr:(@eq_trans) [oT; orig; at_v; bv; Names.app constr:(@eq_sym) [oT; at_v; orig; e]; p]).
 
-Ltac2 tele_pass () : unit :=
-  if Bool.neg (SingleNames.occurs pat:(@tval) constr:(@tval)) then () else
-  let cs := CtxNorm.collect_with tcand_of (fun k => k.(t_orig)) (Control.goal ()) in
+(** The pass on the candidates [cs] found. *)
+Ltac2 tele_run (cs : tcand list) : unit :=
   match cs with
   | [] => ()
   | _ =>
@@ -439,6 +438,9 @@ Ltac2 tele_pass () : unit :=
                                                | None => acc end) cs [] in
       Names.rewrite_many eqs
   end.
+
+Ltac2 tele_pass () : unit :=
+  tele_run (CtxNorm.collect_with tcand_of (fun k => k.(t_orig)) (Names.goal_now ())).
 
 (** *** Look-ups at the top *)
 

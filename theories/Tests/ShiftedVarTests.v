@@ -14,7 +14,7 @@
     nested, the first innermost, and any other renaming as
     [rn_var r v]. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames NamesTac Renaming.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst NamesTac Renaming.
 From ShiftedNames.Examples Require Lambda SystemF.
 From ShiftedNames.Tests Require Import SameForm.
 Open Scope string_scope.

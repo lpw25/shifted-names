@@ -92,7 +92,16 @@ nodes under binders (`binder_pass`); the pass below
 (`SingleNames.names_pass`); then relation goals again, renamings
 (`Renaming.rn_show`) and usage vectors (`UsageNorm.use_pass`). None is
 a hook another file sets; each looks first for what it works on, so a
-pass with nothing to do costs one look.
+pass with nothing to do costs one look. The looks are cheap:
+- They take the goal as it is (`Names.goal_now`), not through
+  `Control.goal`, which first walks the whole goal to normalise its evars.
+- The look-ups of contexts and of telescopes are found in one walk.
+- The usage-vector pass looks only at the goal's head and arguments.
+- `rn_show` runs only when the pass read a `noterm` in its input, since
+  only a renaming carries one (`SingleNames.names_pass_rn`).
+
+`NamesTac` exports `SingleNames`, so a development imports `NamesTac`
+alone.
 
 0. **The user's `cbn`.** This is not part of `names`. Substitution is the
    user's Kleisli function along `gsub`, so `cbn` pushes it through the

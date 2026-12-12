@@ -40,7 +40,7 @@
     mutual families (one predicate each). *)
 
 From Stdlib Require Import List StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed GPMap NamesLaws Names SingleNames NamesTac Renaming.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed GPMap NamesLaws Names NamesTac Renaming.
 From Ltac2 Require Import Ltac2 RedFlags.
 Set Default Proof Mode "Classic".
 

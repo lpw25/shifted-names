@@ -7,10 +7,12 @@
     ([CtxNorm]); telescopes and their look-ups and relations
     ([TeleNorm]); renamings and the relations on contexts ([Renaming]);
     usage vectors ([UsageNorm]).  A development gets [names] by
-    importing this file. *)
+    importing this file, which exports [SingleNames] (the syntax's
+    laws and instances). *)
 
 From Stdlib Require Import List.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names SingleNames.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names.
+From ShiftedNames.Core Require Export SingleNames.
 From ShiftedNames.Core Require CtxNorm TeleNorm Renaming UsageNorm.
 From Ltac2 Require Import Ltac2.
 Set Default Proof Mode "Classic".
@@ -20,43 +22,73 @@ Import ListNotations.
     renamings between them ([vrel]), on telescopes ([trel]). *)
 Ltac2 rel_kinds () : relk list := [Renaming.crel_kind (); Renaming.vrel_kind (); TeleNorm.trel_kind ()].
 
-(** The look-ups of the goal, at the top ([has Γ v A] by
-    [CtxNorm.has_goal], [thas Γ v A] by [TeleNorm.tele_goal]) and in it
-    ([TeleNorm.tele_pass]; contexts' by [CtxNorm.ctx_pass], first). *)
-Ltac2 tele_looks () : unit := TeleNorm.tele_goal (); Control.enter TeleNorm.tele_pass.
+(** A candidate for the look-up passes: a look-up in a context
+    ([CtxNorm]) or in a telescope ([TeleNorm]). *)
+Ltac2 Type look := [ CtxLook (CtxNorm.cand) | TeleLook (TeleNorm.tcand) ].
+
+(** The look-ups of the goal: in it, contexts' first ([CtxNorm.ctx_run])
+    then telescopes' ([TeleNorm.tele_run]), both found in one walk over
+    the goal's propositions ([CtxNorm.collect_with]); and at the top
+    ([has Γ v A] by [CtxNorm.has_goal], [thas Γ v A] by
+    [TeleNorm.tele_goal]), after which, as when the contexts' changed
+    the goal, the telescopes' are looked for again.  Whether the goal
+    had contexts. *)
+Ltac2 looks () : bool :=
+  let g := Names.goal_now () in
+  let h := CtxNorm.mk_ch () in
+  let ls := CtxNorm.collect_with
+    (fun x => match CtxNorm.cand_of h x with
+              | Some k => Some (CtxLook k)
+              | None => match TeleNorm.tcand_of x with Some k => Some (TeleLook k) | None => None end
+              end)
+    (fun l => match l with CtxLook k => k.(CtxNorm.orig) | TeleLook k => k.(TeleNorm.t_orig) end) g in
+  let cc := List.flat_map (fun l => match l with CtxLook k => [k] | _ => [] end) ls in
+  let tc := List.flat_map (fun l => match l with TeleLook k => [k] | _ => [] end) ls in
+  let c := CtxNorm.ctx_run h cc in
+  let (f, _) := Names.split_app g in
+  let top := Constr.equal f constr:(@Context.has) in
+  (if top then CtxNorm.has_goal () else ());
+  (if (if top then true else Constr.equal f constr:(@TeleRel.thas)) then
+     Control.enter (fun () => TeleNorm.tele_goal (); Control.enter TeleNorm.tele_pass)
+   else if c then (match tc with [] => () | _ => TeleNorm.tele_pass () end)
+   else TeleNorm.tele_run tc);
+  c.
 
 (** What the relation steps and [Renaming.rn_show] run on the goals
     they make (equations of adjustments, look-ups): the look-ups at the
-    top and the pass, not the whole of [names]. *)
+    top, in telescopes, and the pass, not the whole of [names]. *)
 Ltac2 names_fwd () : unit :=
-  Control.enter CtxNorm.has_goal; Control.enter tele_looks; Control.enter names_pass.
+  Control.enter CtxNorm.has_goal;
+  Control.enter (fun () => TeleNorm.tele_goal (); Control.enter TeleNorm.tele_pass);
+  Control.enter names_pass.
 
 (** [names] commits to what it does: a failure after it does not backtrack
     into it.  The passes, in order: relation goals first, as their steps
-    can leave much less to look through ([names_rel]); maps of contexts
-    and look-ups ([CtxNorm], [TeleNorm]); under binders
-    ([binder_pass], the bodies by [names] itself); the pass
-    ([names_pass]); then a substitution of a context's values that is the
-    identity ([ctx_post]), the relation goals again ([names_rel_post]),
-    substitutions by renamings ([Renaming.rn_show]) and usage vectors
-    ([UsageNorm.use_pass]).  Each looks first for what it works on, so
-    that one with nothing to do costs one look. *)
+    can leave much less to look through ([names_rel]); look-ups
+    ([looks]); under binders ([binder_pass], the bodies by [names]
+    itself); the pass ([names_pass_rn]); then a substitution of a
+    context's values that is the identity ([ctx_post]), the relation
+    goals again ([names_rel_post]), substitutions by renamings
+    ([Renaming.rn_show], only when the goal the pass read had a
+    renaming's family) and usage vectors ([UsageNorm.use_pass_on]).
+    A pass looks first for what it works on, in the goal as it is
+    ([Names.goal_now], not put in normal form for its evars each time);
+    after the pass, which can make the goal much larger (payloads
+    shown), only at its head and arguments. *)
 Ltac2 rec names_with (fill : bool) : unit :=
   Control.enter (fun () => Control.once (fun () =>
     let kits := { kc := [] } in
     let ks := rel_kinds () in
     Control.enter (fun () => names_rel ks kits fill true);
     Control.enter (fun () =>
-      let c := CtxNorm.ctx_pass () in
-      CtxNorm.has_goal ();
-      Control.enter tele_looks;
+      let c := looks () in
       Control.enter (fun () => binder_pass (fun () => names_with true));
       Control.enter (fun () =>
-      names_pass ();
+      let rn := names_pass_rn () in
       (if c then ctx_post () else ());
-      names_rel_post ks names_fwd kits fill;
-      Control.enter (fun () => Renaming.rn_show names_fwd);
-      Control.enter UsageNorm.use_pass)))).
+      names_rel_post ks names_fwd kits fill (Names.goal_now ());
+      (if rn then Control.enter (fun () => Renaming.rn_show names_fwd) else ());
+      Control.enter (fun () => UsageNorm.use_pass_on (Names.goal_now ())))))).
 
 Ltac2 names_tac () : unit := names_with true.
 

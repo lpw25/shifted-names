@@ -1195,10 +1195,8 @@ Ltac2 norm_one (h : ch) (e : tenv) (k : cand) : (constr * constr * constr) optio
     let p1 := congr (lam1 cty (at_ (rel1 ()))) (k.(ppf)) in
     match trans p1 (Some p2) with Some p => Some (x, rhs, cast p (eq_ty d x rhs)) | None => None end.
 
-(** The pass: whether the goal had contexts. *)
-Ltac2 ctx_pass () : bool :=
-  let h := mk_ch () in
-  let cs := collect h (Control.goal ()) in
+(** The pass on the candidates [cs] found: whether there were any. *)
+Ltac2 ctx_run (h : ch) (cs : cand list) : bool :=
   match cs with
   | [] => false
   | _ =>
@@ -1210,6 +1208,11 @@ Ltac2 ctx_pass () : bool :=
       Names.rewrite_many eqs;
       true
   end.
+
+(** The pass: whether the goal had contexts. *)
+Ltac2 ctx_pass () : bool :=
+  let h := mk_ch () in
+  ctx_run h (collect h (Names.goal_now ())).
 
 (** *** Look-ups at the top *)
 

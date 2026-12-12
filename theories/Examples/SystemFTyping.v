@@ -19,7 +19,7 @@
 
 From Stdlib Require Import String StrictProp.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names NamesLaws Context
-  Single SingleSubst SingleNames NamesTac Renaming.
+  Single SingleSubst NamesTac Renaming.
 From ShiftedNames.Tests Require Import SameForm.
 From ShiftedNames.Examples Require Import SystemF.
 

@@ -5,7 +5,7 @@
     list [SingleNames.binder_congr]), and under the
     quantifiers of a hypothesis ([names in H]). *)
 From Stdlib Require Import String List.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames NamesTac Renaming.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst NamesTac Renaming.
 From ShiftedNames.Examples Require Lambda.
 Open Scope string_scope.
 Import Lambda.
