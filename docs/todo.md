@@ -146,48 +146,103 @@ the library's design and are to be agreed before they are started.
      with `w` not written out, is not normalised to the identity: the
      form is read as an atom.
    [names.md](names.md#3-what-is-not-covered-and-why).
-7b. **Elaborating large adjustments is superlinear.** Diagnosed, not
-   fixed.
+7b. **Elaborating large adjustments is superlinear.** Done for chains
+   of forms; a single form with hundreds of entries is as before.
    - **Cause.** The entry notations use class methods (`cnil`, `cent`,
-     ...), one class evar per entry. Rocq solves them all in a single
-     typeclass search at the end, and that search is quadratic in their
-     number: at n = 200 it is 1.4 of the 1.5 s of an LE statement.
-     Chains with no class evar (`IEmpty`, or every entry given its type)
-     are linear.
-   - **Tried: canonical structures** for the entries with no payload
-     (`cnil`, `cent`, `cbnd`, `cren`, `crenb`), with bidirectionality
-     hints. The expected type then picks the form during elaboration.
-     Elaboration became linear: a chain of 400 `⟦ a ⟧` took 0.9 s
-     instead of 9.6 s, and the LE statement at n = 200 took 2.6 s instead
-     of 7.2 s. Reverted, because `names` got slower: VR 300 by 36%, and
-     LE 100 and RN 240 by 20% (tactic), with Qed up too. The terms'
-     types become projections (`ren_R (cren_short …)`) in the structure's
-     own universe. When `names` instantiates evars with them, the
-     universe check against the context's universe fails only after a
-     search of the whole universe graph, and unification falls back to
-     unfolding. This showed in profiles as `UGraph.check_leq` →
-     `AcyclicGraph.search_path`.
-   - **Entries with a payload** (`csub`, ...) cannot be canonical
-     structures at all. They commit to a family as soon as the payload
-     is elaborated, which is too early. In `subst ⟦ x := tsubst a u ⟧ b`
-     the family is only fixed by `b`, which is elaborated later. The
-     payload's type `(fun K => tm K 0) 1` is then split as the wrong
-     family, `fun K => tm K 0`. The typeclass search works because it
-     runs at the very end.
-   - **Left.** Either canonical structures whose fields live in the
-     contexts' own universe (if that removes the failing checks), or a
-     grammar that tells full from short before the entries (the custom
-     entries share their leftmost non-terminal, so this needs separate
-     entries). Only goals with hundreds of entries are affected.
-7c. **A substitution's family read off a beta-redex.** In System F,
-   `rename r (tsubst a t)` does not elaborate: the type of `tsubst a t`
-   is `(fun K => tm K 0) N`, and instance search looks for
-   `Subst (fun K => tm K 0)` instead of `Subst (tm N)`. The tests in
-   `RenamingTests.v` write `@subst (tm 0) _ _ _ _ …` for it. Same root
-   as the payload half of 7b: the family is split off a type nobody
-   beta-reduced. Possible fixes: give `subst_on` (or the `tsubst`
-   abbreviation) a result type that is already reduced, or a hint that
-   reduces the family before the search.
+     ...), one class evar per entry, and Rocq solved the evars of the
+     whole term in one typeclass search at the end. The forms of a chain
+     `⟦ … ⟧ ⨾ ⟦ … ⟧ ⨾ …` share their scopes, so all their goals are one
+     component of that search, and each goal of a component is checked
+     against all the others (`Proofview.unifiable`): quadratic in the
+     number of entries of the chain.
+   - **Fix.** Each form `⟦ c ⟧` (and `⟦ c | g ⟧`, `⟦ c | g [ σ ] ⟧`) is
+     elaborated on its own, by the Ltac2 `elab_form` in its notation: a
+     nested elaboration with instance search for that form's evars only,
+     against the type the form is expected to have. The form's output
+     context (`\` or not) fixes the form of every entry, so its search
+     needs nothing from the rest of the term. The syntax is the same and
+     so is the term built; the notations are now parsing-only, with a
+     printing-only copy. A form is no longer a pattern (it is
+     elaborated): `SingleNames.divide` matches the terms it stands for,
+     and the tactics write the forms they build as terms. The entries'
+     instances take their family in the contexts' own universe
+     (`ctx_u`): with one of their own, each form elaborated before its
+     family is known added a constraint between the two universes to the
+     statement (the kind of local constraint `names` checked slowly in
+     the attempt with canonical structures below).
+     Chains of n forms, seconds (`Check` of `subst (chain) t`; `E`
+     `⟦ a ⟧`, `W` `⟦ \ a as _ ⟧`, `S` `⟦ b := t ⟧`, `R` `⟦ a as v ⟧`,
+     `SA` `⟦ b := t⟨| ⟦ ⟧ ⟩ ⟧`, `RF` `⟦ a as w \ b as w ⟧`, `WB`
+     `⟦ \ · as _ ⟧ ⨾ ⟦ · := t ⟧`, `SW` S then W):
+
+     | n | E | W | S | R | SA | RF | WB | SW |
+     |---|---|---|---|---|---|---|---|---|
+     | 100 | 0.35 → 0.20 | 0.29 → 0.22 | 0.42 → 0.24 | 0.45 → 0.22 | 0.40 → 0.22 | 0.44 → 0.24 | 1.34 → 0.33 | 1.32 → 0.33 |
+     | 200 | 1.64 → 0.32 | 1.05 → 0.32 | 1.70 → 0.38 | 1.63 → 0.34 | 1.68 → 0.39 | 1.75 → 0.42 | 6.43 → 0.82 | 6.59 → 0.84 |
+     | 400 | 8.27 → 0.84 | 4.77 → 0.77 | 9.22 → 0.89 | 8.20 → 0.91 | 8.69 → 0.80 | 9.23 → 1.05 | 47.92 → 2.18 | 48.20 → 1.94 |
+
+   - **Left.** (1) What superlinearity remains is Rocq's own: chains
+     written with the constructors, no class at all, grow the same way
+     (`⟦ a ⟧` × 800: 1.5 s with constructors, 2.6 s now, 65 s before).
+     Evar normalisation follows the chains of scope evars that the
+     `compose`s alias to one another, and a form that changes the scope
+     makes every later type carry a unary `S (S …)`, so `WB` and `SW`
+     are quadratic in the size of the terms themselves. (2) The entries
+     of one form are still one search: a single form of 400 entries
+     takes 0.3 s short (`LS`), 2.3 s with payloads or renamings
+     (`LP`, `LR`) and 3.1 s in full form (`LF`, whose positional
+     indices are unary too), as before (0.3, 2.2, 3.6 s).
+   - **Measuring `names` on such goals.** The goals of the benchmark
+     families are hundreds of forms, and their old elaboration did a
+     great deal of allocation, so the major GC had done its work by the
+     time `names` ran; now that work falls in the tactic, and `run.sh`
+     shows VR 300, VT 300 and LE 100 15-25% slower. The tactic does the
+     same work: on VT 300 it allocates the same (262 M minor words,
+     586 k against 588 k promoted); with the major GC quiet
+     (`OCAMLRUNPARAM=o=10000`) the families take the same time within
+     noise (VR 300 is the exception at +20% of 0.24 s, with the same
+     allocation as before); and `names` takes the old time again after
+     any allocation-heavy command. The files are
+     much faster as a whole (VT 300: 5.3 s to 2.5 s).
+   - **Tried and dropped.** Canonical structures instead of classes:
+     keyed by the projected type (cc46ed5, reverted in db863f7), `names`
+     got slower (VR 300 +36%) through universe checks on the projected
+     types; parameterised by the types with a separate key field forced
+     by a bidirectionality hint, the types stay plain but a nested entry
+     is elaborated through a hole that is then unified with the whole
+     elaborated subterm, at every level: one form of 400 entries took
+     98 s.
+7c. **A substitution's family read off a beta-redex.** Not fixed: it
+   needs a change to how a family with a second, fixed index is
+   declared, so it is a proposal.
+   - **Cause.** In System F `rename r (tsubst a t)` does not elaborate.
+     `tsubst a t` is `subst_on a t` at the family `fun K => tm K N`, so
+     its type is `(fun K => tm K N) K'`, a beta-redex, and no one reduces
+     it: unifying it with `rename`'s `?T ?M` splits the application as
+     it stands (first-order, before any reduction), giving
+     `?T := fun K => tm K N`, the types' family, where `tm K'` is meant.
+     Any type `T K'` with `T` a `fun` is such a redex; a `Definition`
+     for the family (`tm_at N K := tm K N`) is split the same wrong way,
+     as `tm_at N` and `K'`.
+     The tests in `RenamingTests.v` still write `@subst (tm 0) _ _ _ _ …`.
+     (A payload `⟦ x := tsubst a t ⟧` is fine: its type is matched
+     against a bare evar, which Rocq beta-reduces first.)
+   - **Proposal.** A class for families with a second index that the
+     substitution keeps, stated on the two-index type itself:
+     `Class SubstAt A {tvA SA} (T : nat -> nat -> Type)` with
+     `subst_at : forall {K K' N}, adj A K K' -> T K N -> T K' N` and its
+     law, and an instance `SubstAt A T -> forall N, SubstOn A (fun K => T K N)`
+     so every law and lemma about `subst_on` applies. System F would
+     declare `Instance tm_tysubst : SubstAt ty tm` and
+     `tsubst := subst_at`; the type of `tsubst a t` is then `tm K' N`,
+     split as `tm K'` and `N`, and the casts go. `names` would read a
+     `subst_at` node as the `subst_on` node it unfolds to (one more head
+     where it recognises `subst_on`: `Renaming.v`, `SingleNames.v`).
+     The lighter variant keeps `SubstOn` as users state it and adds only
+     `subst_at {A T N} {_ : SubstOn A (fun K => T K N)} {K K'} :
+     adj A K K' -> T K N -> T K' N := subst_on`, for the user's
+     abbreviation (`tsubst := subst_at`), with the same reading in
+     `names`.
 8. **Tidy-ups**: done: one route for proving a normalisation (`sl_rel`
    and `adj_eq` share their plumbing, `shown_proof`; the materialised
    cases share theirs, `mat_proof`), and `names_apply`'s read-back shared

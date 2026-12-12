@@ -614,6 +614,10 @@ In `Indexed.v`; the syntax is described in `design.md`. Decisions:
   (type classes `CNil`, `CEnt`, `CBnd`, `CSub`, `CSubB`); after `\` they
   must be a full-form `ictx`, and otherwise the short form's `sctx`, which
   is a case (`OShort`, `OShortT`) of the full form's output context.
+  Each form `⟦ … ⟧` is elaborated on its own (the Ltac2 `elab_form` in
+  its notation), so its entries' instances are found when it is done,
+  not in one search with every other form of the term: that search is
+  quadratic in its number of goals.
 - **Payload contexts** `u⟨ … ⟩` say where a term's free names go; the
   default is the output tail, past the slots. They make single context
   forms complete.
