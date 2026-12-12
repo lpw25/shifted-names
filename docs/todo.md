@@ -179,6 +179,15 @@ the library's design and are to be agreed before they are started.
      grammar that tells full from short before the entries (the custom
      entries share their leftmost non-terminal, so this needs separate
      entries). Only goals with hundreds of entries are affected.
+7c. **A substitution's family read off a beta-redex.** In System F,
+   `rename r (tsubst a t)` does not elaborate: the type of `tsubst a t`
+   is `(fun K => tm K 0) N`, and instance search looks for
+   `Subst (fun K => tm K 0)` instead of `Subst (tm N)`. The tests in
+   `RenamingTests.v` write `@subst (tm 0) _ _ _ _ …` for it. Same root
+   as the payload half of 7b: the family is split off a type nobody
+   beta-reduced. Possible fixes: give `subst_on` (or the `tsubst`
+   abbreviation) a result type that is already reduced, or a hint that
+   reduces the family before the search.
 8. **Tidy-ups**: done: one route for proving a normalisation (`sl_rel`
    and `adj_eq` share their plumbing, `shown_proof`; the materialised
    cases share theirs, `mat_proof`), and `names_apply`'s read-back shared
