@@ -14,7 +14,7 @@ the library's design and are to be agreed before they are started.
    each monomial to all of the atom's tails; and `vshow` (a vector shown
    in normal form inside another proposition), which always
    canonicalises. [contexts.md, Scaling](contexts.md#scaling).
-3. **`names apply`, what is left** (`SingleNames.v`, `Tests/ApplyTests.v`).
+2. **`names apply`, what is left** (`SingleNames.v`, `Tests/ApplyTests.v`).
    - *Openings recognised*: `⟦ · \ x ⟧` and `⟦ ·; · \ x; y ⟧`, by
      pattern; more binders, or another invertible renaming (`⟦ x \ y ⟧`)
      in that place, are a pattern each, or a general inverse of a
@@ -28,7 +28,7 @@ the library's design and are to be agreed before they are started.
      `subst ρ (all A B)` (`FSubPure.v`, `FSubTyping.v`, the `T_TApp`
      case) still needs `cbn` on it, so a cast; and a goal with an evar
      (inside a `refine`) is not handled.
-4. **Completeness for renamings, what is left**
+3. **Completeness for renamings, what is left**
    ([names.md, Completeness](names.md#1-adjustments-mechanised);
    `RenComplete.v`, `RenScoped.v`).
      - *Scoped atoms:* the typing `aty` is stated on the
@@ -42,7 +42,7 @@ the library's design and are to be agreed before they are started.
        statement to prove there is relative to comprehension models
        with renaming atoms.
      - Term atoms are excluded by the type: a renaming has no terms.
-5. **Terms of a syntax only known by its `Subst` instance.** In a
+4. **Terms of a syntax only known by its `Subst` instance.** In a
    development generic over any syntax (`Context {T} {tv} {Sb : Subst
    T tv}`, as in `ScopedRel.v`), `names` proves equations between
    adjustments (`compose (lift a) ⟦ \ · as _ ⟧ = compose ⟦ \ · as _ ⟧ a`)
@@ -51,7 +51,7 @@ the library's design and are to be agreed before they are started.
    reads terms only of a syntax whose constructors it can see, and the
    laws of an abstract instance are not reflected. `ScopedRel.v` uses
    the laws by hand (`subst_lift_bvar0` and the like).
-7. **Substitutions under a binder that uses the bound variable**
+5. **Substitutions under a binder that uses the bound variable**
    (`map (fun z => subst ⟦ x := tvar z ⟧ t) l`), and `names in H` under
    the quantifiers of `H` when the nodes mention them, beyond what is
    handled (an operation with a congruence of `map_ext`'s shape, and
@@ -61,27 +61,8 @@ the library's design and are to be agreed before they are started.
    `fold_right`, `∃` in a proposition), and quantifiers of `H` after a
    premise (`∀ x, A x -> ∀ y, B x y`, its `y` not opened).
    [names.md](names.md#3-what-is-not-covered-and-why).
-7a. **Variables computed from an opaque one.** Done: a sort's variable
-   at `vshift_free x v`, `vshift_bound v` or `rn_var r v` is read as
-   `subst ⟦ \ x as _ ⟧ (tvar v)`, `subst ⟦ \ · as _ ⟧ (tvar v)`,
-   `rename r (tvar v)`, by lemmas (`Context.tv_shift_free`,
-   `tv_shift_bound`, `RenamingBase.tv_rn_var`), from a fixed list
-   (`SingleNames.var_laws`, no hook: the renaming definitions it needs
-   are in `Core/RenamingBase.v`, before `Names`, and `Renaming.v`
-   re-exports them; `Names.pmap_atom` is a fixed function too).
-   The other way, `names` shows a substitution by a renaming left on
-   such a variable as the variable (`SingleNames.var_show`): the
-   adjustment's normal form split at its composites, the first step
-   innermost, a weakening as `vshift_free x`/`vshift_bound`, an atom
-   `to_adj r` as `rn_var r`, any other renaming as `rn_var` of it
-   (`rename (⟦ \ x as _ ⟧ ⨾ r) (tvar v)` is
-   `tvar (rn_var r (vshift_free x v))`), each step proved by a lemma
-   (`RenamingBase.subst_wk_tv`, `rename_var`, `subst_ren_tv`,
-   `subst_compose_tv`). A function of the normal form, so one form per
-   meaning, read back to it, so `names` is idempotent and decides both
-   ways of writing. `NbE.v`, `Interp.v`, `DTT.v` and the FSub files
-   no longer rewrite with `rename_var` (`Tests/ShiftedVarTests.v`).
-   Left:
+6. **Variables computed from an opaque one, what is left**
+   (`SingleNames.var_laws`, `var_show`; `Tests/ShiftedVarTests.v`):
    - such a variable as an adjustment's entry
      (`⟦ y := tvar (vshift_free x v) ⟧`) is an opaque term: terms inside
      an adjustment are read by conversion only;
@@ -95,48 +76,17 @@ the library's design and are to be agreed before they are started.
      `subst ⟦ x as w ⟧ (tvar v)` stays a substitution (its equation with
      `to_adj ⟦ x as w ⟧` is not proved).
    [names.md](names.md#3-what-is-not-covered-and-why).
-7b. **Elaborating large adjustments is superlinear.** Done for chains
-   of forms; a single form with hundreds of entries is as before.
-   - **Cause.** The entry notations use class methods (`cnil`, `cent`,
-     ...), one class evar per entry, and Rocq solved the evars of the
-     whole term in one typeclass search at the end. The forms of a chain
-     `⟦ … ⟧ ⨾ ⟦ … ⟧ ⨾ …` share their scopes, so all their goals are one
-     component of that search, and each goal of a component is checked
-     against all the others (`Proofview.unifiable`): quadratic in the
-     number of entries of the chain.
-   - **Fix.** Each form `⟦ c ⟧` (and `⟦ c | g ⟧`, `⟦ c | g [ σ ] ⟧`) is
-     elaborated on its own, by the Ltac2 `elab_form` in its notation: a
-     nested elaboration with instance search for that form's evars only,
-     against the type the form is expected to have. The form's output
-     context (`\` or not) fixes the form of every entry, so its search
-     needs nothing from the rest of the term. The syntax is the same and
-     so is the term built; the notations are now parsing-only, with a
-     printing-only copy. A form is no longer a pattern (it is
-     elaborated): `NamesTac.divide` matches the terms it stands for,
-     and the tactics write the forms they build as terms. The entries'
-     instances take their family in the contexts' own universe
-     (`ctx_u`): with one of their own, each form elaborated before its
-     family is known added a constraint between the two universes to the
-     statement (the kind of local constraint `names` checked slowly in
-     the attempt with canonical structures below).
-     Chains of n forms, seconds (`Check` of `subst (chain) t`; `E`
-     `⟦ a ⟧`, `W` `⟦ \ a as _ ⟧`, `S` `⟦ b := t ⟧`, `R` `⟦ a as v ⟧`,
-     `SA` `⟦ b := t⟨| ⟦ ⟧ ⟩ ⟧`, `RF` `⟦ a as w \ b as w ⟧`, `WB`
-     `⟦ \ · as _ ⟧ ⨾ ⟦ · := t ⟧`, `SW` S then W):
-
-     | n | E | W | S | R | SA | RF | WB | SW |
-     |---|---|---|---|---|---|---|---|---|
-     | 100 | 0.35 → 0.20 | 0.29 → 0.22 | 0.42 → 0.24 | 0.45 → 0.22 | 0.40 → 0.22 | 0.44 → 0.24 | 1.34 → 0.33 | 1.32 → 0.33 |
-     | 200 | 1.64 → 0.32 | 1.05 → 0.32 | 1.70 → 0.38 | 1.63 → 0.34 | 1.68 → 0.39 | 1.75 → 0.42 | 6.43 → 0.82 | 6.59 → 0.84 |
-     | 400 | 8.27 → 0.84 | 4.77 → 0.77 | 9.22 → 0.89 | 8.20 → 0.91 | 8.69 → 0.80 | 9.23 → 1.05 | 47.92 → 2.18 | 48.20 → 1.94 |
-
-   - **Left.** (1) What superlinearity remains is Rocq's own: chains
+7. **Elaborating large adjustments, what is left.** Chains of forms
+   are no longer quadratic: each form is elaborated on its own
+   (`Indexed.elab_form`; [implementation-plan.md](implementation-plan.md)).
+   - What superlinearity remains is Rocq's own: chains
      written with the constructors, no class at all, grow the same way
      (`⟦ a ⟧` × 800: 1.5 s with constructors, 2.6 s now, 65 s before).
      Evar normalisation follows the chains of scope evars that the
      `compose`s alias to one another, and a form that changes the scope
      makes every later type carry a unary `S (S …)`, so `WB` and `SW`
-     are quadratic in the size of the terms themselves. (2) The entries
+     are quadratic in the size of the terms themselves.
+   - The entries
      of one form are still one search: a single form of 400 entries
      takes 0.3 s short (`LS`), 2.3 s with payloads or renamings
      (`LP`, `LR`) and 3.1 s in full form (`LF`, whose positional
@@ -163,7 +113,7 @@ the library's design and are to be agreed before they are started.
      is elaborated through a hole that is then unified with the whole
      elaborated subterm, at every level: one form of 400 entries took
      98 s.
-7c. **A substitution's family read off a beta-redex.** Not fixed: it
+8. **A substitution's family read off a beta-redex.** Not fixed: it
    needs a change to how a family with a second, fixed index is
    declared, so it is a proposal.
    - **Cause.** In System F `rename r (tsubst a t)` does not elaborate.
@@ -194,9 +144,8 @@ the library's design and are to be agreed before they are started.
      adj A K K' -> T K N -> T K' N := subst_on`, for the user's
      abbreviation (`tsubst := subst_at`), with the same reading in
      `names`.
-8. **Look-ups that keep a step, memoised per label and cell**:
-measured,
-   not done. No benchmark family had such look-ups (concrete labels keep
+9. **Look-ups that keep a step, memoised per label and cell**:
+   measured, not done. No benchmark family had such look-ups (concrete labels keep
    steps only at atoms); LE and LX (label variables) now do. A memo is
    hit only when several look-ups of one label keep their first step at
    one cell: about 4% of LX 100 in `names`, nothing on LE or any other
@@ -209,7 +158,7 @@ measured,
 
 ## Library
 
-9. **Closed terms (`closed_all`, `Core/ClosedAll.v`), what is left**
+10. **Closed terms (`closed_all`, `Core/ClosedAll.v`), what is left**
    ([contexts.md, Induction on closed terms](contexts.md#induction-on-closed-terms)).
    - *Mutual families* (CBPV's values and computations with one
      predicate each): a combined scheme, one generalised statement per
@@ -238,7 +187,7 @@ measured,
      terms 0.70 s (0.90), `Graded.v` 0.65 s (0.92), `Regions.v` terms
      1.73 s (2.16) and types 0.63 s (0.75), CBPV 0.36 s (0.46); a `Set`
      predicate on λ-terms 0.35 s.
-10. **Usage vectors, what is left** (`Usage.v`, `UsageRen.v`, `Examples/QTT.v`).
+11. **Usage vectors, what is left** (`Usage.v`, `UsageRen.v`, `Examples/QTT.v`).
     - `names` reads `uimg f u` as an atom: it does not push an image
       through sums, scalings and `ucons` (`uimg_uadd`, `uimg_ucons`, …),
       so goals at `lren r` other than `UsageRen`'s (identity, weakening,
@@ -255,7 +204,7 @@ measured,
       (so a type cannot be passed as an argument); with it, the β-rule
       needs a substitution by a term typed only at `0`.
     [contexts.md, Usage vectors](contexts.md#usage-vectors).
-11. **A Rocq 9.2 deprecation warning left:** a chain of three or more outputs after `\` in
+12. **A Rocq 9.2 deprecation warning left:** a chain of three or more outputs after `\` in
     `⟦ … ⟧` (`⟦ "z" \ "a"; "p"; "q" ⟧`) warns `level-tolerance` in the
     `adj_out` grammar (`o ; y` at level 4, left associative); the
     leftmost operand's level cannot be declared. Two uses, in
@@ -263,7 +212,7 @@ measured,
 
 ## Examples
 
-12. **NbE (`NbE.v`), what is left:**
+13. **NbE (`NbE.v`), what is left:**
     - *A cast in `NbE.ext`.* Evaluation recurses on a typing derivation
       in `Type` (`deriv`), as `STLC.types` is in `Prop`, with an
       environment `forall v A, Γ ∋ v ~ A -> sem A`. Extending it at `x⁰`
@@ -292,7 +241,7 @@ measured,
       are non-default by construction. Options: that split
       representation, or a raw form with the canonicity stated apart.
       **(design)**
-13. **Casts left after induction hypotheses and lemmas:** the `T_TApp` cases of
+14. **Casts left after induction hypotheses and lemmas:** the `T_TApp` cases of
     `FSubPure.v` and `FSubTyping.v` (item 3, the statement needs `cbn`);
     casts after a constructor applied to induction hypotheses where
     `names` cannot read the statement (`T_App`/`APP` in the
