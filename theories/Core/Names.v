@@ -226,7 +226,7 @@ Ltac2 Type rh := {
   h_SEmpty : constr; h_SLiftF : constr; h_SLiftB : constr; h_SSubF : constr; h_SSubB : constr; h_SRenF : constr;
   h_SRenB : constr; h_SSubFA : constr; h_SSubBA : constr; h_SLookF : constr; h_SLookB : constr;
   h_methods : (constr * int) list; h_insts : (constr * constr) list;
-  h_bvar : constr; h_bvar0 : constr; h_fvar : constr; h_lvar : constr; h_vshift_free : constr; h_vshift_bound : constr;
+  h_bvar : constr; h_bvar0 : constr; h_mkvar : constr; h_fvar : constr; h_lvar : constr; h_vshift_free : constr; h_vshift_bound : constr;
   h_O : constr; h_S : constr;
   r_NId : constr; r_NAtom : constr; r_NCompose : constr; r_NOuter : constr; r_NInner : constr;
   r_NVarE : constr; r_NBindE : constr; r_NShiftE : constr; r_NLookE : constr;
@@ -259,7 +259,7 @@ Ltac2 mk_rh () : rh := {
               (constr:(@crenb_full), constr:(@IRenB)); (constr:(@crenb_short), constr:(@SRenB));
               (constr:(@csuba_full), constr:(@ISubFA)); (constr:(@csuba_short), constr:(@SSubFA));
               (constr:(@csubba_full), constr:(@ISubBA)); (constr:(@csubba_short), constr:(@SSubBA))];
-  h_bvar := constr:(@bvar); h_bvar0 := constr:(@bvar0); h_fvar := constr:(@fvar); h_lvar := constr:(@lvar);
+  h_bvar := constr:(@bvar); h_bvar0 := constr:(@bvar0); h_mkvar := constr:(@Indexed.mk_var); h_fvar := constr:(@fvar); h_lvar := constr:(@lvar);
   h_vshift_free := constr:(@vshift_free); h_vshift_bound := constr:(@vshift_bound);
   h_O := constr:(O); h_S := constr:(S);
   r_NId := constr:(NId); r_NAtom := constr:(NAtom); r_NCompose := constr:(NCompose); r_NOuter := constr:(NOuter);
@@ -267,7 +267,20 @@ Ltac2 mk_rh () : rh := {
   r_NLookE := constr:(NLookE);
   r_LNone := constr:(LNone); r_N0 := constr:(N0); r_NoneN := constr:(@None N); r_SomeN := constr:(@Some N) }.
 
-Ltac2 Type st := { labs : tbl; terms : tbl; atoms : tbl; inds : tbl; ns : nats; lets : ident FSet.t;
+(** A bound variable [bvar K (S^n j) H] with [j] an index atom and
+    [K = S^a B]: the atom, [B], [a - n] and [H].  Steps change the index
+    and the scope of a bound variable together, so [H] proves any
+    [bvar K' (S^n' j) _] with [K' = S^a' B] and [a' - n' = a - n]: both
+    [Nat.ltb]s reduce to the same one. *)
+Ltac2 Type bprf := { bp_atom : int; bp_base : constr; bp_diff : int; bp_prf : constr }.
+
+(** The index atoms, and the proofs of the bound variables over them. *)
+Ltac2 Type itbl := { itab : tbl; mutable ibnd : bprf list }.
+
+(** The same, once read. *)
+Ltac2 Type ixs := { ix_terms : constr array; ix_bnd : bprf list }.
+
+Ltac2 Type st := { labs : tbl; terms : tbl; atoms : tbl; inds : itbl; ns : nats; lets : ident FSet.t;
                    heads : rh; mutable sdefs : (int, constr) FMap.t;
                    (* for a definition not proved by conversion: its proof,
                       given the label table, the term list and the atom
@@ -275,7 +288,7 @@ Ltac2 Type st := { labs : tbl; terms : tbl; atoms : tbl; inds : tbl; ns : nats; 
                    mutable sproofs : (int, constr -> constr -> constr -> constr -> constr) FMap.t }.
 
 Ltac2 new_st () : st :=
-  { labs := new_tbl (); terms := new_tbl (); atoms := new_tbl (); inds := new_tbl (); ns := new_nats ();
+  { labs := new_tbl (); terms := new_tbl (); atoms := new_tbl (); inds := { itab := new_tbl (); ibnd := [] }; ns := new_nats ();
     lets := List.fold_left (fun acc (id, b, _) => match b with Some _ => FSet.add id acc | None => acc end)
               (FSet.empty FSet.Tags.ident_tag) (Control.hyps ());
     heads := mk_rh ();
@@ -343,15 +356,42 @@ Ltac2 n_of_nat_lit (s : st) (i : constr) : constr :=
 (** The index of a named variable: [S] applied [n] times to [O], or to
     anything else, an index atom [j] (the same term, the same atom):
     [(None, n)] or [(Some j, n)]. *)
-Ltac2 reify_idx (s : st) (i : constr) : constr * constr :=
-  let h := s.(heads) in
+Ltac2 peel_s (c : constr) : constr * int :=
   let rec go c n :=
     let (f, a) := split_app c in
-    if Constr.equal f (h.(h_S)) then (if Int.equal (Array.length a) 1 then go (Array.get a 0) (Int.add n 1) else (c, n))
+    if Constr.equal f constr:(S) then (if Int.equal (Array.length a) 1 then go (Array.get a 0) (Int.add n 1) else (c, n))
     else (c, n) in
-  let (j, n) := go i 0 in
-  if Constr.equal j (h.(h_O)) then (h.(r_NoneN), n_lit n)
-  else (app (h.(r_SomeN)) [n_lit (tbl_add (s.(lets)) (s.(inds)) j)], n_lit n).
+  go c 0.
+
+(** [(atom, n)]: [None] for a numeral. *)
+Ltac2 idx_parts (s : st) (i : constr) : int option * int :=
+  let (j, n) := peel_s i in
+  if Constr.equal j (s.(heads).(h_O)) then (None, n)
+  else (Some (tbl_add (s.(lets)) (s.(inds).(itab)) j), n).
+
+Ltac2 idx_expr (s : st) (p : int option * int) : constr * constr :=
+  let h := s.(heads) in
+  match p with
+  | (None, n) => (h.(r_NoneN), n_lit n)
+  | (Some k, n) => (app (h.(r_SomeN)) [n_lit k], n_lit n)
+  end.
+
+Ltac2 reify_idx (s : st) (i : constr) : constr * constr := idx_expr s (idx_parts s i).
+
+(** The bound variable [· ^ i] in scope [k], with proof [p]: an index
+    atom in [i] records [p]. *)
+Ltac2 reify_bvar (s : st) (k : constr) (i : constr) (p : constr) : constr :=
+  let h := s.(heads) in
+  let ip := idx_parts s i in
+  (match ip with
+   | (Some j, n) =>
+       let (b, a) := peel_s k in
+       let it := s.(inds) in
+       it.(ibnd) := { bp_atom := j; bp_base := b; bp_diff := Int.sub a n; bp_prf := p } :: it.(ibnd)
+   | (None, _) => ()
+   end);
+  let (o, n) := idx_expr s ip in
+  app (h.(r_NVarE)) [h.(r_LNone); o; n].
 
 (** A variable as written: [x ^ i], [· ^ i], or one shifted.  Only a
     named variable has an index atom. *)
@@ -362,7 +402,16 @@ Ltac2 rec reify_var (s : st) (w : constr) : constr :=
     let (o, i) := reify_idx s (Array.get a 2) in
     app (h.(r_NVarE)) [reify_lab s (Array.get a 1); o; i]
   else if is_h f (h.(h_lvar)) then app (h.(r_NVarE)) [reify_lab s (Array.get a 1); h.(r_NoneN); h.(r_N0)]
-  else if is_h f (h.(h_bvar)) then app (h.(r_NVarE)) [h.(r_LNone); h.(r_NoneN); n_of_nat_lit s (Array.get a 1)]
+  else if is_h f (h.(h_bvar)) then reify_bvar s (Array.get a 0) (Array.get a 1) (Array.get a 2)
+  else if is_h f (h.(h_mkvar)) then
+    let (g, b) := split_app (Array.get a 1) in
+    if Int.equal (Array.length b) 2 then
+      let (oh, oa) := split_app (Array.get b 0) in
+      if Int.equal (Array.length oa) 2 then
+        let (o, i) := reify_idx s (Array.get b 1) in
+        app (h.(r_NVarE)) [reify_lab s (Array.get oa 1); o; i]
+      else reify_bvar s (Array.get a 0) (Array.get b 1) (Array.get a 2)
+    else Control.zero Not_found
   else if is_h f (h.(h_bvar0)) then app (h.(r_NVarE)) [h.(r_LNone); h.(r_NoneN); h.(r_N0)]
   else if is_h f (h.(h_vshift_free)) then app (h.(r_NShiftE)) [reify_lab s (Array.get a 1); reify_var s (Array.get a 2)]
   else if is_h f (h.(h_vshift_bound)) then app (h.(r_NShiftE)) [h.(r_LNone); reify_var s (Array.get a 1)]
@@ -370,13 +419,26 @@ Ltac2 rec reify_var (s : st) (w : constr) : constr :=
 
 (** An index [o + j] as a [nat]: the numeral [j], or [S] applied [j]
     times to the index atom [o]; whether it is the latter. *)
-Ltac2 idx_term (inds : constr array) (ns : nats) (o : constr) (j : constr) : constr * bool :=
+Ltac2 idx_term (inds : ixs) (ns : nats) (o : constr) (j : constr) : constr * int option :=
   let i := int_of_n j in
   let (_, a) := split_app o in
   if Int.equal (Array.length a) 2 then
     let rec go c n := if Int.equal n 0 then c else app constr:(S) [go c (Int.sub n 1)] in
-    (go (Array.get inds (int_of_n (Array.get a 1))) i, true)
-  else (nat_lit ns i, false).
+    let k := int_of_n (Array.get a 1) in
+    (go (Array.get (inds.(ix_terms)) k) i, Some k)
+  else (nat_lit ns i, None).
+
+(** The bound variable [· ^ (k + n)] in scope [m], [k] an index atom, as
+    [bvar m _ p] with a proof [p] recorded for [k], if one fits. *)
+Ltac2 bnd_sym (inds : ixs) (kbvar : constr) (m : constr) (jn : constr) (k : int) (n : int) : constr :=
+  let (b, a) := peel_s m in
+  let d := Int.sub a n in
+  match List.find_opt (fun p => if Int.equal (p.(bp_atom)) k then
+                                  if Int.equal (p.(bp_diff)) d then Constr.equal (p.(bp_base)) b else false
+                                else false) (inds.(ix_bnd)) with
+  | Some p => app kbvar [m; jn; p.(bp_prf)]
+  | None => Control.zero Not_found
+  end.
 
 (** The raw terms of a family [t]: [{K & t K}], as the indexed layer
     writes it. *)
@@ -864,7 +926,7 @@ Ltac2 univs_node (t : constr) : unit :=
 (** A builder: given the index of each shared definition at its root and
     the binders it is under, a term. *)
 Ltac2 Type rnd := {
-  rk : kc; rt : constr; rns : nats; mutable rctr : int; rlabs : constr array; rinds : constr array;
+  rk : kc; rt : constr; rns : nats; mutable rctr : int; rlabs : constr array; rinds : ixs;
   mutable rterm : int -> (int -> int) -> int -> constr; mutable rscope : int -> constr;
   mutable ratoms : (constr * (ix * int) * (ix * int)) array; rnb : int;
   rpos : (int, int) FMap.t; mutable rshty : ((ix * int) * (ix * int)) array; rdat : bool }.
@@ -935,8 +997,10 @@ Ltac2 rlab (r : rnd) (h : constr) : constr :=
 Ltac2 rvar (r : rnd) (g : constr) (o : constr) (j : constr) (m : constr) : constr :=
   let k := r.(rk) in
   match idx_term (r.(rinds)) (r.(rns)) o j with
-  | (jn, false) => if is_lnone' r g then app (k.(kbvar)) [m; jn; k.(kstt)] else app (k.(kfvar)) [m; rlab r g; jn]
-  | (jn, true) => if is_lnone' r g then Control.zero Not_found else app (k.(kfvar)) [m; rlab r g; jn]
+  | (jn, None) => if is_lnone' r g then app (k.(kbvar)) [m; jn; k.(kstt)] else app (k.(kfvar)) [m; rlab r g; jn]
+  | (jn, Some a) =>
+      if is_lnone' r g then bnd_sym (r.(rinds)) (k.(kbvar)) m jn a (int_of_n j)
+      else app (k.(kfvar)) [m; rlab r g; jn]
   end.
 
 (** [x ↦ g₀] over a pop of [g], [x] not [g]: [(x, g, b)], [b] under the pop. *)
@@ -1183,7 +1247,7 @@ Ltac2 Type rendered := {
     bound) and the expressions [roots] (with their scope indices), the
     last the root; [term_of] gives the terms, from the builders of the
     roots. *)
-Ltac2 render_all (t : constr) (ns : nats) (labs : constr array) (inds : constr array) (atoms : constr array) (nb : int)
+Ltac2 render_all (t : constr) (ns : nats) (labs : constr array) (inds : ixs) (atoms : constr array) (nb : int)
     (shs : (int * constr) list) (roots : (constr * constr option * constr) list)
     (scope_of : int -> constr)
     (term_of : ((int -> int) -> int -> constr) list -> int -> (int -> int) -> int -> constr) (dat : bool)
@@ -1240,7 +1304,7 @@ Ltac2 given_scopes (terms : constr array) : int -> constr := fun i => let (k, _)
 (** [render_term t ty labs terms atoms nb shd root]: the rendering of the
     shared definitions [shd] (the atoms from [nb] on) and [root], of type
     [ty]. *)
-Ltac2 render_term (t : constr) (ty : constr) (ns : nats) (labs : constr array) (inds : constr array) (terms : constr array) (atoms : constr array) (nb : int)
+Ltac2 render_term (t : constr) (ty : constr) (ns : nats) (labs : constr array) (inds : ixs) (terms : constr array) (atoms : constr array) (nb : int)
     (shd : constr list) (root : constr) (dat : bool) : rendered :=
   let (n, m) := adj_idx ty in
   let shs := List.mapi (fun i d => (Int.add nb i, d)) shd in
@@ -1441,7 +1505,7 @@ Ltac2 rec btree (ty : constr) (xs : constr list) : constr :=
 Ltac2 Type env := {
   e_le : constr; e_te : constr; e_ae : constr; e_l : constr; e_hl : constr;
   e_lt : constr; e_tt : constr; e_ie : constr; e_it : constr;
-  e_labs : constr array; e_inds : constr array; e_terms : constr list; e_atoms : constr array; e_nt : int; e_nb : int; e_ns : nats;
+  e_labs : constr array; e_inds : ixs; e_terms : constr list; e_atoms : constr array; e_nt : int; e_nb : int; e_ns : nats;
   e_defs : constr; e_defl : constr option list;
   e_sproofs : (int, constr -> constr -> constr -> constr -> constr) FMap.t }.
 
@@ -1451,7 +1515,7 @@ Ltac2 finish (s : st) (t : constr) : env :=
   let labs := List.rev ((s.(labs)).(items)) in
   let terms := List.rev ((s.(terms)).(items)) in
   let atoms := List.rev ((s.(atoms)).(items)) in
-  let inds := List.rev ((s.(inds)).(items)) in
+  let inds := List.rev ((s.(inds).(itab)).(items)) in
   let le := list_of constr:(label) labs in
   let te := list_of ty terms in
   let ae := list_of constr:(radj $ty) atoms in
@@ -1469,7 +1533,7 @@ Ltac2 finish (s : st) (t : constr) : env :=
   let hl := forall_proof lty pr (List.map (fun (x, y, _) => app pair [x; y]) fs) (List.map (fun (_, _, id) => Control.hyp id) fs) in
   { e_le := le; e_te := te; e_ae := ae; e_l := l; e_hl := hl;
     e_lt := lt; e_tt := btree ty terms; e_ie := list_of constr:(nat) inds; e_it := btree constr:(nat) inds;
-    e_labs := Array.of_list labs; e_inds := Array.of_list inds; e_terms := terms; e_atoms := Array.of_list atoms;
+    e_labs := Array.of_list labs; e_inds := { ix_terms := Array.of_list inds; ix_bnd := s.(inds).(ibnd) }; e_terms := terms; e_atoms := Array.of_list atoms;
     e_nt := (s.(terms)).(size); e_nb := (s.(atoms)).(size); e_ns := s.(ns);
     e_defs := list_of constr:(option aexpN) defl_c; e_defl := defl; e_sproofs := s.(sproofs) }.
 
@@ -2102,24 +2166,27 @@ Ltac2 vm_vshow (c : constr) : (vsh * constr) option :=
 (** The variable [v] at scope [k], from its reified label and index; the
     innermost bound variable as [bvar0] when [k] is written [S m], as
     the user would write it. *)
-Ltac2 mk_var (labs : constr array) (inds : constr array) (ns : nats) (k : constr) (h : constr) (o : constr) (j : constr) : constr :=
+Ltac2 mk_var (labs : constr array) (inds : ixs) (ns : nats) (k : constr) (h : constr) (o : constr) (j : constr) : constr :=
   let i := int_of_n j in
   let (jn, sym) := idx_term inds ns o j in
-  if sym then (if is_lnone h then Control.zero Not_found else let x := lab_env labs h in '(@fvar $k $x $jn))
-  else if is_lnone h then
-    let b0 :=
-      if Int.equal i 0 then
-        match Constr.Unsafe.kind k with
-        | Constr.Unsafe.App f a =>
-            if Constr.equal f constr:(S) then Some (Array.get a 0) else None
-        | _ => None
+  match sym with
+  | Some a => if is_lnone h then bnd_sym inds constr:(@bvar) k jn a i else let x := lab_env labs h in '(@fvar $k $x $jn)
+  | None =>
+      if is_lnone h then
+        let b0 :=
+          if Int.equal i 0 then
+            match Constr.Unsafe.kind k with
+            | Constr.Unsafe.App f a =>
+                if Constr.equal f constr:(S) then Some (Array.get a 0) else None
+            | _ => None
+            end
+          else None in
+        match b0 with
+        | Some m => '(@bvar0 $m)
+        | None => '(@bvar $k $jn stt)
         end
-      else None in
-    match b0 with
-    | Some m => '(@bvar0 $m)
-    | None => '(@bvar $k $jn stt)
-    end
-  else let x := lab_env labs h in '(@fvar $k $x $jn).
+      else let x := lab_env labs h in '(@fvar $k $x $jn)
+  end.
 
 (** ** Variables *)
 

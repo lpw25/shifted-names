@@ -63,8 +63,18 @@ label whatever `j` is, and an entry of `x` when `n` is not 0 (taking one
 off `n`); a weakening of `x` adds one to `n`. Met by `x ^ (j + 0)`, an
 entry of `x` stops the look-up, as a step on a label unordered with `x`
 does: the node is left as a look-up through that entry and the rest.
-Only named variables have index atoms; a bound variable `· ^ i` is read
-only with `i` a numeral (`bvar` carries a proof about `i`).
+Bound variables have index atoms too, with the same rules on `·`.
+`bvar i H` carries a proof `H : Nat.ltb i K` for its scope `K`. Steps
+change a bound variable's index and its scope together: a weakening of
+`·` adds one to both, an entry of `·` takes one from both, and other
+steps change neither. So `names` writes a result `· ^ (j + n')` in
+scope `K'` with the proof `H` it read for `· ^ (j + n)` in scope `K`,
+when `K = S^a B` and `K' = S^a' B` for the same `B` with
+`a' - n' = a - n`: both `Nat.ltb`s reduce to the same one, and the kernel
+checks it by conversion. The proofs are those read in the same node;
+when none fits (the variable's scope written other than as its
+adjustment's, say through a definition), the node is left unread. The record form
+`mk_var (mk_rvar None i) H` is read the same way.
 
 ## The steps
 
@@ -528,11 +538,15 @@ it builds check the first; the second is `Conv.conv_sound`.
     η rule for a redundant case. Labels are treated the same way: an
     equation that holds only by a case split is not decided.
   - *Workaround.* `destruct j` first; `names` decides each case.
-- **Bound variables with a symbolic index**, `· ^ i` with `i` not a
-  numeral: `bvar` carries a proof that `i` is in scope, so the variable
-  is not read, and its node is treated like a node on an opaque term.
-  `Examples/NbE.v`'s `esub_bvar` meets this; its `esub_fvar` is now one
-  `names`.
+- **Bound variables with a symbolic index in scopes written
+  differently.** A result `· ^ (j + n')` is written with a proof read in
+  the same node, which fits only when its scope is `S` applied to the
+  same base as that proof's (see "Variables and index atoms").
+  `bvar (S j) H` in scope `succ N`, `succ` a definition, under an
+  adjustment from `S N` is left unread (`IndexTests.bound_mismatch`),
+  its node treated like a node on an opaque term; with a numeral for
+  `S j` it is read. `Examples/NbE.v`'s `esub_bvar` and `esub_fvar` are
+  one `names` each.
 - **Index arithmetic other than `S`.** `j + 1` is an atom of its own,
   not `S j`: `x ^ (j + 1)` and `x ^ S j` are different variables to
   `names`.

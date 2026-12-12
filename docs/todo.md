@@ -22,9 +22,13 @@ the library's design and are to be agreed before they are started.
    with `csym`, of which concrete ones are instances, `Comp.cinst`), as
    for label atoms; an equation true at every `j` only by cases on `j`
    is not decided (`CComplete.opaque_instances`, `IndexTests.opaque`).
-   `NbE.esub_fvar` is now one `names`. Left:
-   - `· ^ i` with `i` symbolic (`bvar` needs a proof about `i`), as in
-     `NbE.esub_bvar`.
+   Bound variables `bvar (S^n j) H` too: `names` reuses the proof `H`
+   it read, which fits any result in a scope `S` applied to the same
+   base (index and scope change together). `NbE.esub_fvar` and
+   `NbE.esub_bvar` are now one `names` each. Left:
+   - A bound result whose scope is not `S` over the base of a proof read
+     in its node (`succ N` against `S N`) is left unread. Sharing proofs
+     between nodes would not help this case on its own and costs a pass.
    - `j + n` written with `Nat.add` is an atom of its own, not `j`
      with `n` added.
    - Case trees on index atoms, for completeness at every value.

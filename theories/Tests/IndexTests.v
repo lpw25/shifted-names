@@ -6,9 +6,10 @@
     index, and an entry of its own label when the number of [S] is not 0;
     a weakening on its label adds an [S].  Met by [x ^ j] itself, an
     entry on [x] stops the look-up: what [x ^ j] gives depends on whether
-    [j] is 0, and [names] leaves it. *)
+    [j] is 0, and [names] leaves it.  The same holds for a bound variable
+    [bvar i H], on [·]. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames.
+From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names Single SingleSubst SingleNames.
 From ShiftedNames.Examples Require Import Lambda.
 From ShiftedNames.Tests Require Import SameForm.
 Open Scope string_scope.
@@ -70,3 +71,53 @@ Proof.
   Fail (names; reflexivity).
   destruct j; names; reflexivity.
 Qed.
+
+(** ** Bound variables
+
+    In [bvar i H], [i] can have an index atom too.  Steps change a bound
+    variable's index and its scope together, so [names] writes the result
+    with the proof [H] it read: [Nat.ltb] of the new index and scope
+    reduces to that of the old. *)
+
+(** An entry on [·]: past it when the numeral is not 0. *)
+Example bound_own_entry {N} j (H : Is_true_s (Nat.ltb (S j) (S N))) (u : tm N) :
+  subst ⟦ · := u ⟧ (tvar (bvar (S j) H)) = tvar (bvar j H).
+Proof. names; same_form. Qed.
+
+(** A weakening of [·] adds one. *)
+Example bound_weaken {N} j (H : Is_true_s (Nat.ltb j N)) :
+  subst ⟦ \ · as _ ⟧ (tvar (bvar j H)) = tvar (@bvar (S N) (S j) H).
+Proof. names; same_form. Qed.
+
+(** Entries and weakenings of other labels change neither. *)
+Example bound_other {N} x j (H : Is_true_s (Nat.ltb j N)) (u : tm N) :
+  subst (⟦ x := u ⟧ ⨾ ⟦ \ x as _ ⟧) (tvar (bvar j H)) = tvar (bvar j H).
+Proof. names; same_form. Qed.
+
+(** Through a lift. *)
+Example bound_lift {N M} j (H : Is_true_s (Nat.ltb (S j) (S N))) (σ : sub N M) :
+  subst ⟦ · | σ ⟧ (tvar (bvar (S j) H)) = subst ⟦ \ · as _ ⟧ (subst σ (tvar (bvar j H))).
+Proof. names; same_form. Qed.
+
+(** Scopes that are not [S] of something are bases as well. *)
+Example bound_sum {N} j (H : Is_true_s (Nat.ltb (S j) (S (N + 1)))) (u : tm (N + 1)) :
+  subst ⟦ · := u ⟧ (tvar (bvar (S j) H)) = tvar (bvar j H).
+Proof. names; same_form. Qed.
+
+(** The record form, as [mk_var] writes it. *)
+Example bound_raw {N} j (H : Is_true_s (wf_var (S N) (mk_rvar None (S j)))) (u : tm N) :
+  subst ⟦ · := u ⟧ (tvar (@mk_var (S N) (mk_rvar None (S j)) H)) = tvar (bvar j H).
+Proof. names; same_form. Qed.
+
+(** Met by [· ^ j] itself, an entry on [·] stops the look-up. *)
+Example bound_stuck {N} j (H : Is_true_s (Nat.ltb j (S N))) (u : tm N) :
+  subst ⟦ · := u ⟧ (tvar (bvar j H)) = subst ⟦ · := u ⟧ (tvar (bvar j H)).
+Proof. names; same_form. Qed.
+
+(** A scope written through a definition: the proof read does not fit
+    the result, and the node is left. *)
+Definition succ n := S n.
+
+Example bound_mismatch {N} j (H : Is_true_s (Nat.ltb (S j) (succ N))) (u : tm N) :
+  subst ⟦ · := u ⟧ (tvar (@bvar (succ N) (S j) H)) = subst ⟦ · := u ⟧ (tvar (@bvar (succ N) (S j) H)).
+Proof. names; same_form. Qed.

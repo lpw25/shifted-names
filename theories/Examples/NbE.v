@@ -160,11 +160,7 @@ Definition nbe (t : tm 0) (n : tm 0) : Prop := exists d, eval enil t d /\ rb d n
 
 (** ** Variables under substitutions *)
 
-(** A variable of scope [S N] other than the new bound one is an old one
-    weakened past it. *)
-Lemma tvar_wk {N} (w : var N) : tvar (rn_var ⟦ \ · as _ ⟧ w) = subst ⟦ \ · as _ ⟧ (tvar w).
-Proof. rewrite <- (to_adj_weaken_bound (T := tm)); symmetry; apply rename_var. Qed.
-
+(** A variable shifted past a free binder is the variable weakened. *)
 Lemma tvar_wk_free {N} x (v : var N) : tvar (vshift_free x v) = subst ⟦ \ x as _ ⟧ (tvar v).
 Proof. symmetry; apply sub_tv_rename, apply_var_weaken. Qed.
 
@@ -180,14 +176,8 @@ Lemma esub_bvar {N} (ρ : env N) : forall i Hv d,
 Proof.
   induction ρ as [|N d0 ρ IH]; intros i Hv d Hl; [discriminate|].
   cbn [esub]; destruct i as [|i]; cbn in Hl.
-  - injection Hl as <-.
-    replace (@mk_var (S N) (mk_rvar None 0) Hv) with (@bvar0 N) by (apply var_eq; reflexivity).
-    transitivity (subst ⟦ · := (quote d0) ⟧ (subst (lift (esub ρ)) (tvar bvar0))); [names; same_form|].
-    rewrite (subst_lift_bvar0 (tv := @tvar)); exact (subst_single_bvar0 (tv := @tvar) _).
-  - assert (Hw : Is_true_s (wf_var N (mk_rvar None i))) by (apply Is_true_s_intro; cbn in *; exact (Is_true_s_elim Hv)).
-    replace (@mk_var (S N) (mk_rvar None (S i)) Hv) with (rn_var ⟦ \ · as _ ⟧ (@mk_var N (mk_rvar None i) Hw))
-      by (apply var_eq; reflexivity).
-    rewrite tvar_wk, <- (IH i Hw d Hl); names; same_form.
+  - injection Hl as <-; names; reflexivity.
+  - names; exact (IH i Hv d Hl).
 Qed.
 
 (** ** Substitutions equal at every variable *)
