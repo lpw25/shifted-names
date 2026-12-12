@@ -23,14 +23,26 @@ the library's design and are to be agreed before they are started.
      by cases on `j` (`IndexTests.opaque`). This is the index analogue
      of a case split on labels, which is not to be done; not attempted.
    [names.md, Completeness](names.md#3-what-is-not-covered-and-why).
-3. **A `names`-aware `apply`.** An induction hypothesis under an opened
-   binder concludes `subst ?σ (subst ⟦ · \ x ⟧ B)`, the goal
-   `subst ⟦ · | G \ x | G[σ] ⟧ B`: they meet only at `?σ := ⟦ x | σ ⟧`,
-   which unification cannot find (it is the goal's adjustment divided
-   by the opening, which is invertible). Today the user gives
-   `⟦ x | σ ⟧` and then `names in IH; names; apply IH` needs no cast.
-   Autosubst does not meet this, because its rules keep the body
-   unopened.
+3. **A `names`-aware `apply`.** *Done*: `names apply c`
+   (`SingleNames.v`, [design.md](design.md#the-names-tactic-corehnormv-corenamesv),
+   `Tests/ApplyTests.v`) applies `c` up to `names`, finding an adjustment
+   `σ` that `c` concludes with as `subst σ (subst o t)`, `o` an opening,
+   from the goal's `subst g t` as `o`'s inverse then `g`
+   (`⟦ x \ · ⟧ ⨾ g`, which `names` writes `⟦ x | σ ⟧`), and an argument
+   that stands alone from the goal's term there. What is left:
+   - *Openings recognised*: `⟦ · \ x ⟧` and `⟦ ·; · \ x; y ⟧`, by
+     pattern; more binders, or another invertible renaming (`⟦ x \ y ⟧`)
+     in that place, are a pattern each, or a general inverse of a
+     renaming written as a context form.
+   - *The opening's name* is given when it is an argument of the
+     hypothesis (`names apply (IH x)`): it could be read off `g` (what
+     `g` sends the bound variable to).
+   - *Arguments only premises mention* are given
+     (`Graded.v`, `Linear.v`: `names apply (IH x _ _ _ _ (env_under …))`).
+   - *The statement is not reduced*: an induction hypothesis concluding
+     `subst ρ (all A B)` (`FSubPure.v`, `FSubTyping.v`, the `T_TApp`
+     case) still needs `cbn` on it, so a cast; and a goal with an evar
+     (inside a `refine`) is not handled.
 4. **Renamings, what is left.**
    - *Completeness.* No proof. `tests/renaming/run.sh` tests it at
      random (about 3,100 goals over five seeds so far, all proved). A
@@ -114,10 +126,19 @@ the library's design and are to be agreed before they are started.
       are non-default by construction. Options: that split
       representation, or a raw form with the canonicity stated apart.
       **(design)**
-13. **Casts after induction hypotheses**: the examples use `sconv`,
-    `conv`, `refine (… _ _)` and `same_form` where
-    `specialize (IH … ⟦ x | σ ⟧); names in IH; names; apply IH` now
-    works without a cast (item 3).
+13. **Casts after induction hypotheses.** *Done* with `names apply`
+    (item 3) in `STLC.v`, `LambdaPi.v`, `DTT.v`, `FSubSub.v`,
+    `FSubPure.v`, `FSubTyping.v`, `SystemFTyping.v`, `Linear.v` and
+    `Graded.v` (`wconv` and `par_eq` gone). Left: the `T_TApp` cases of
+    `FSubPure.v` and `FSubTyping.v` (item 3, the statement needs `cbn`);
+    casts after a constructor applied to induction hypotheses where
+    `names` cannot read the statement (`T_App`/`APP` in the
+    `tsubstitution`s of `FSubPure.v`, `FSubTyping.v`, `SystemFTyping.v`:
+    `names: no SubstOn instance for a family's function`), and after the
+    constructors `T_Var`, `T_Abs`, `T_TAbs` there; and casts after
+    lemmas, not induction hypotheses (weakening and renaming
+    corollaries, `instantiate`, `sub_narrow`, `ctx_conv`), which
+    `names apply` may also replace.
 14. **Closed induction elsewhere**: once item 9 is done, `FSubPure.v`
     with a derived `ty_cind`, and the other inductions on types through
     every renaming (`FSubSub.trans_ren` at scope `N`).

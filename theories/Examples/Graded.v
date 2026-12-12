@@ -182,14 +182,9 @@ Proof.
     cbn; names; eapply PAIR; [exact H3|apply (IH1 σ Ψ Δ w1 Hσ H1)|apply (IH2 σ Ψ Δ w2 Hσ H2)].
   - destruct (split Hu Hw) as [w1 [w2 [H1 [H2 H3]]]].
     cbn; names; eapply LETPAIR; [exact H3|apply (IHe σ Ψ Δ w1 Hσ H1)|]; intros x.
-    refine (conv _ (IHb x _ _ (Δ & x ~ A & x ~ B) _
-      (env_under P _ _ _ _ x x B K (env_under P σ Ψ Γ Δ x x A K Hσ)) _) _).
-    + names; exact H2.
-    + names; same_form.
+    names apply (IHb x _ _ _ _ (env_under P _ _ _ _ x x B K (env_under P σ Ψ Γ Δ x x A K Hσ))); exact H2.
   - cbn; names; constructor; intros x.
-    refine (conv _ (IHb x _ _ (Δ & x ~ A) _ (env_under P σ Ψ Γ Δ x x A K Hσ) _) _).
-    + names; exact Hw.
-    + names; same_form.
+    names apply (IHb x _ _ _ _ (env_under P σ Ψ Γ Δ x x A K Hσ)); exact Hw.
   - destruct (lin_add Ψ u u1 (uscale r u2) w Hu Hw) as [w1 [w2' [H1 [H2 H3]]]].
     destruct (lin_scale Ψ (uscale r u2) r u2 w2' (ule_refl _) H2) as [w2 [H4 H5]].
     cbn; names; eapply APP; [|apply (IHf σ Ψ Δ w1 Hσ H1)|apply (IHe σ Ψ Δ w2 Hσ H4)].
@@ -198,9 +193,7 @@ Proof.
     cbn; names; eapply BOX; [exact H2|apply (IHe σ Ψ Δ w1 Hσ H1)].
   - destruct (split Hu Hw) as [w1 [w2 [H1 [H2 H3]]]].
     cbn; names; eapply LETBOX; [exact H3|apply (IHe σ Ψ Δ w1 Hσ H1)|]; intros x.
-    refine (conv _ (IHb x _ _ (Δ & x ~ A) _ (env_under P σ Ψ Γ Δ x x A K Hσ) _) _).
-    + names; exact H2.
-    + names; same_form.
+    names apply (IHb x _ _ _ _ (env_under P σ Ψ Γ Δ x x A K Hσ)); exact H2.
   - cbn; names; apply WITH; [apply (IH1 σ Ψ Δ w Hσ Hw)|apply (IH2 σ Ψ Δ w Hσ Hw)].
   - cbn; names; eapply FST; apply (IHe σ Ψ Δ w Hσ Hw).
   - cbn; names; eapply SND; apply (IHe σ Ψ Δ w Hσ Hw).
@@ -208,12 +201,8 @@ Proof.
   - cbn; names; apply INR; apply (IHe σ Ψ Δ w Hσ Hw).
   - destruct (split Hu Hw) as [w1 [w2 [H1 [H2 H3]]]].
     cbn; names; eapply CASE; [exact H3|apply (IHe σ Ψ Δ w1 Hσ H1)| |]; intros x.
-    + refine (conv _ (IHb1 x _ _ (Δ & x ~ A) _ (env_under P σ Ψ Γ Δ x x A K Hσ) _) _).
-      * names; exact H2.
-      * names; same_form.
-    + refine (conv _ (IHb2 x _ _ (Δ & x ~ B) _ (env_under P σ Ψ Γ Δ x x B K Hσ) _) _).
-      * names; exact H2.
-      * names; same_form.
+    + names apply (IHb1 x _ _ _ _ (env_under P σ Ψ Γ Δ x x A K Hσ)); exact H2.
+    + names apply (IHb2 x _ _ _ _ (env_under P σ Ψ Γ Δ x x B K Hσ)); exact H2.
 Qed.
 
 End Traverse.

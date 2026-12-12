@@ -39,8 +39,7 @@ Proof.
   intros HP Γ e A H; induction H as [Γ v A Hv|Γ k|Γ body A B _ IH|Γ f e A B _ IHf _ IHe]; intros σ Δ Hσ.
   - apply HP, Hσ, Hv.
   - constructor.
-  - cbn; constructor; intros x.
-    refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; first [assumption|same_form].
+  - cbn; constructor; intros x; names apply (IH x); assumption.
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
 Qed.
 

@@ -429,8 +429,10 @@ peels empty bindings, and closes empty, variable and identity goals.
 
 So going under a binder, weakening, renaming and a singleton
 substitution are each `names`, leaving a hypothesis or a term's
-judgement: STLC's LAM case is
-`refine (conv _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Δ & x ~ A) _) _); names; first [assumption|same_form]`,
+judgement: STLC's LAM case is `intros x; names apply (IH x); assumption`
+(`names apply` finds the substitution `⟦ x | σ ⟧` the induction
+hypothesis is used at, and `names` leaves `σ ∷ Γ ⇒[P] Δ` of the
+relation goal under the binder; see [design.md](design.md#the-names-tactic-corehnormv-corenamesv)),
 and `substitution1` is `apply (substitution He); names; exact He'`.
 
 So the one step that loses information is forgetting a value. With
@@ -460,8 +462,8 @@ binder maps a term substitution's payloads by a type substitution,
 `pmap_tsubst b (pmap_tsubst a σ)` to `pmap_tsubst (a ⨾ b) σ` (`pmap_fuse`, with
 `subst_on_comp`; the proof built from the two functions, not found by
 unification), before its pass (as the user wrote it) and after it (as
-it pushed a type substitution into a term substitution), and normalises
-the composite. Its pass reads a type substitution inside a term
+it pushed a type substitution into a term substitution, also when the
+goal had no map before), and normalises the composite. Its pass reads a type substitution inside a term
 substitution through the term's own substitution, so `tsubst w (subst σ t)`
 is `subst (pmap_tsubst w σ) (tsubst w t)` (`SingleNames`). This needs a syntax
 with several sorts, and `names` only looks for maps there.

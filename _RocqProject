@@ -92,3 +92,4 @@ theories/Tests/CtxTests.v
 theories/Tests/TeleNormTests.v
 theories/Tests/RelTests.v
 theories/Tests/RenamingTests.v
+theories/Tests/ApplyTests.v

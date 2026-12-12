@@ -87,12 +87,11 @@ Theorem trenaming Δ Γ :
 Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv σ Γ' Hσ; destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; apply T_Var, Hw.
-  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x.
-    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
+  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x; names apply (IH x); assumption.
   - intros Δ Γ t u A B _ IHt _ IHu σ Γ' Hσ; cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_TAbs; intros x.
-    refine (conv _ _ _ (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl);
-      [intros t A' [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu]|names; same_form].
+    names apply (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    intros t A' [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu].
   - intros Δ Γ t A B C _ IH HC σ Γ' Hσ; cbn; apply (T_TApp _ _ _ A); [apply IH, Hσ|exact HC].
   - intros Δ Γ σ Γ' Hσ; apply T_RNil.
   - intros Δ Γ l t r A R _ IHt _ IHr σ Γ' Hσ; cbn; apply T_RCons; [apply IHt|apply IHr]; exact Hσ.
@@ -100,9 +99,7 @@ Proof.
   - intros Δ Γ t k A B _ IHt _ IHk σ Γ' Hσ; cbn; apply (T_Let _ _ _ _ A); [apply IHt|apply IHk]; exact Hσ.
   - intros Δ Γ t A B _ IH HB σ Γ' Hσ; apply (T_Sub _ _ _ A); [apply IH, Hσ|exact HB].
   - intros Δ Γ k B _ IH σ Γ' Hσ; apply P_Body, IH, Hσ.
-  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x.
-    refine (pconv _ _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl eq_refl);
-      names; first [assumption|same_form].
+  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x; names apply (IH x); assumption.
   - intros Δ Γ fs k As B Hd _ IH σ Γ' Hσ; cbn; apply P_Rcd; [exact Hd|apply IH, Hσ].
 Qed.
 
@@ -146,12 +143,12 @@ Proof.
     refine (conv _ _ _ (T_Var _ _ v _ (has_ctx_subst ρ _ _ _ Hv)) eq_refl _ eq_refl); names; same_form.
   - intros Δ Γ A b B _ IH ρ Δ' Hρ.
     refine (conv _ _ _ (T_Abs _ _ (subst ρ A) (tsubst ρ b) (subst ρ B) _) eq_refl _ _); [|cbn; names; same_form..].
-    intros x; refine (conv _ _ _ (IH x ρ Δ' Hρ) _ _ eq_refl); names; same_form.
+    intros x; names apply (IH x ρ Δ' Hρ).
   - intros Δ Γ t u A B _ IHt _ IHu ρ Δ' Hρ.
     refine (conv _ _ _ (T_App _ _ _ _ (subst ρ A) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
   - intros Δ Γ A b B _ IH ρ Δ' Hρ.
     refine (conv _ _ _ (T_TAbs _ _ (subst ρ A) (tsubst (lift ρ) b) (subst (lift ρ) B) _) eq_refl _ _); [|cbn; names; same_form..].
-    intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (tcons Δ' x (subst ρ A)) _) _ _ _); names; first [assumption|same_form].
+    intros x; names apply (IH x); assumption.
   - intros Δ Γ t A B C _ IH HC ρ Δ' Hρ.
     refine (conv _ _ _ (T_TApp _ _ _ (subst ρ A) (subst (lift ρ) B) (subst ρ C) _ (sub_subst HC _ _ Hρ)) eq_refl _ _);
       [refine (conv _ _ _ (IH _ _ Hρ) eq_refl eq_refl _)|..]; cbn; names; same_form.
@@ -164,7 +161,7 @@ Proof.
   - intros Δ Γ A k As B _ IH ρ Δ' Hρ.
     refine (pconv _ _ _ _ (P_Var _ _ (subst ρ A) (tsubst ρ k) (map (subst ρ) As) (subst ρ B) _)
               eq_refl _ eq_refl eq_refl); [|cbn; names; same_form].
-    intros x; refine (pconv _ _ _ _ (IH x ρ Δ' Hρ) _ _ eq_refl eq_refl); names; same_form.
+    intros x; names apply (IH x ρ Δ' Hρ).
   - intros Δ Γ fs k As B Hd _ IH ρ Δ' Hρ.
     refine (pconv _ _ _ _ (P_Rcd _ _ (rsubst ρ fs) (tsubst ρ k) (map (subst ρ) As) (subst ρ B) _ _)
               eq_refl _ _ eq_refl).
@@ -195,14 +192,11 @@ Theorem substitution Δ Γ :
 Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv σ Γ' Hσ; exact (Hσ v A Hv).
-  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x.
-    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
+  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x; names apply (IH x); assumption.
   - intros Δ Γ t u A B _ IHt _ IHu σ Γ' Hσ; cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_TAbs; intros x.
-    refine (conv _ _ _ (IH x _ _ (crel_tsub (typesk Δ) (typesk (tcons Δ x A)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ))
-              eq_refl _ eq_refl).
-    + intros t A' H; exact (tweakening x A H).
-    + names; same_form.
+    names apply (IH x _ _ (crel_tsub (typesk Δ) (typesk (tcons Δ x A)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    intros t A' H; exact (tweakening x A H).
   - intros Δ Γ t A B C _ IH HC σ Γ' Hσ; cbn; apply (T_TApp _ _ _ A); [apply IH, Hσ|exact HC].
   - intros Δ Γ σ Γ' Hσ; apply T_RNil.
   - intros Δ Γ l t r A R _ IHt _ IHr σ Γ' Hσ; cbn; apply T_RCons; [apply IHt|apply IHr]; exact Hσ.
@@ -210,9 +204,7 @@ Proof.
   - intros Δ Γ t k A B _ IHt _ IHk σ Γ' Hσ; cbn; apply (T_Let _ _ _ _ A); [apply IHt|apply IHk]; exact Hσ.
   - intros Δ Γ t A B _ IH HB σ Γ' Hσ; apply (T_Sub _ _ _ A); [apply IH, Hσ|exact HB].
   - intros Δ Γ k B _ IH σ Γ' Hσ; apply P_Body, IH, Hσ.
-  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x.
-    refine (pconv _ _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl eq_refl);
-      names; first [assumption|same_form].
+  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x; names apply (IH x); assumption.
   - intros Δ Γ fs k As B Hd _ IH σ Γ' Hσ; cbn; apply P_Rcd; [exact Hd|apply IH, Hσ].
 Qed.
 

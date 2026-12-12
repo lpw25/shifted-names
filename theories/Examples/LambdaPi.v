@@ -75,12 +75,10 @@ Proof.
   induction H as [Γ v A Hv|Γ|Γ A B _ IHA _ IH|Γ A b B _ IHA _ IH|Γ t u A B _ IHt _ IHu]; intros σ Δ Hσ.
   - exact (HP _ _ _ (Hσ v A Hv)).
   - cbn; constructor.
-  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); cbn; names; first [assumption|same_form].
-  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); names; first [assumption|same_form].
+  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply (IH x); assumption].
+  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply (IH x); assumption].
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
-    refine (conv _ _ (APP _ _ _ _ _ Ht (IHu _ _ Hσ)) _ _); cbn; names; same_form.
+    cbn; names apply (APP _ _ _ _ _ Ht (IHu _ _ Hσ)).
 Qed.
 
 Theorem renaming {Γ t A} :
