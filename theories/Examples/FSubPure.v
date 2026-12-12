@@ -6,11 +6,11 @@
     telescope, term variables in an unordered context, as in
     [FSubSub.v] and [FSubTyping.v], whose proofs these are without
     records and patterns.  Reflexivity, which here is not a rule, and
-    transitivity are by induction on closed types ([ty_cind]). *)
+    transitivity are by induction on closed types ([ty_closed]). *)
 
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
-  Context Single SingleLaws SingleSubst SingleNamesLaws SingleNames TeleRel Renaming ClosedInd.
+  Context Single SingleLaws SingleSubst SingleNamesLaws SingleNames TeleRel Renaming ClosedAll.
 From ShiftedNames.Core Require TeleNorm.
 From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
@@ -75,9 +75,6 @@ Abbreviation tctx := (tele (T := ty)).
 Abbreviation tsubst a t := (@subst_on ty _ _ _ (tm_tysubst _) _ _ a t).
 Abbreviation pmap_tsubst b a := (@pmap (tm _) (tm _) (fun k u => tsubst b u) _ _ a).
 
-Lemma ren_tyvar {N M} (r : renaming N M) v : rename r (tyvar v) = tyvar (rn_var r v).
-Proof. apply rename_var. Qed.
-
 Lemma ren_arr {N M} (r : renaming N M) (A B : ty N) : rename r (arr A B) = arr (rename r A) (rename r B).
 Proof. names; cbn; names; reflexivity. Qed.
 
@@ -100,15 +97,18 @@ where "Δ ⊢ S <: T" := (subty Δ S T).
 Lemma sconv {Δ S T} S' T' : Δ ⊢ S <: T -> S = S' -> T = T' -> Δ ⊢ S' <: T'.
 Proof. intros H <- <-; exact H. Qed.
 
-(** Induction on closed types: a quantifier's body opened with every
-    name, as [Lambda.v]'s CPS example does for terms ([closed_ind]). *)
-Lemma ty_cind (P : ty 0 -> Prop) :
-  (forall v, P (tyvar v)) -> P top -> (forall A B, P A -> P B -> P (arr A B)) ->
-  (forall A B, P A -> (forall x, P (subst ⟦ · \ x ⟧ B)) -> P (all A B)) -> forall A, P A.
-Proof. closed_ind. Qed.
+(** Closed types, a quantifier's body opened with every name (as in
+    [examples/Lambda.v]'s CPS example): every type is one ([closed_all]). *)
+Inductive ty_closed : ty 0 -> Prop :=
+| tc_var v : ty_closed (tyvar v) | tc_top : ty_closed top
+| tc_arr A B : ty_closed A -> ty_closed B -> ty_closed (arr A B)
+| tc_all A B : ty_closed A -> (forall x, ty_closed (subst ⟦ · \ x ⟧ B)) -> ty_closed (all A B).
+
+Lemma ty_closed_all A : ty_closed A.
+Proof. closed_all. Qed.
 
 Lemma sub_refl Δ A : Δ ⊢ A <: A.
-Proof. revert Δ; induction A using ty_cind; intros Δ; constructor; auto. Qed.
+Proof. revert Δ; induction (ty_closed_all A); intros Δ; constructor; auto. Qed.
 
 (** Subtyping along a relation with a kit whose images are below
     what the entries' bounds are below. *)
@@ -212,8 +212,8 @@ Qed.
 
 Theorem trans_all (B : ty 0) : trans_ren B.
 Proof.
-  induction B as [v| |A B IHA IHB|A B IHA IHB] using ty_cind; intros r; apply trans_parts.
-  - rewrite ren_tyvar; exact I.
+  induction (ty_closed_all B) as [v| |A B _ IHA _ IHB|A B _ IHA _ IHB]; intros r; apply trans_parts.
+  - rewrite rename_var; exact I.
   - exact I.
   - rewrite ren_arr; split; apply trans_ren_rename; assumption.
   - rewrite ren_all; split; [apply trans_ren_rename; assumption|intros x].

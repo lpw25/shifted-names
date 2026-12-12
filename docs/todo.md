@@ -207,30 +207,48 @@ the library's design and are to be agreed before they are started.
 
 ## Library
 
-9. **Induction principles for closed terms, derived.** Done:
-   `closed_ind` (`Core/ClosedInd.v`) proves a principle for closed
-   terms, binders opened with every name, from its statement, by
-   induction through every renaming; several sorts (a family's scopes
-   read off its `Subst` and `SubstOn` instances), several binders
-   (`⟦ ·; · \ x; x ⟧`), a family no sort's own, cases in any order,
-   closed scopes other than 0. `Tests/ClosedIndTests.v` (λ, System F,
-   `Graded.v`, `Regions.v`, CBPV's computations). `names` leaves a
-   stack of renamings of several sorts normal in one pass, and shows a
-   renaming's payloads mapped (`to_adj s <&> h`, under another sort's
-   binder) as `to_adj s` (`Names.pmap_atom`, `pmap_noterm`), so
-   `closed_ind` runs it once, with no `pmap_to_adj` rewrite
-   ([names.md, step 2](names.md#the-steps); `Tests/RenamingTests.v`).
+9. **Every closed term has it: `closed_all`.** Done (decided: the
+   shape of `examples/Lambda.v`'s CPS example, replacing `closed_ind`):
+   the user defines a predicate on closed terms inductively, binders
+   opened with every name (`FSubPure.ty_closed`), `closed_all`
+   (`Core/ClosedAll.v`) proves `Lemma ty_closed_all A : ty_closed A` in
+   one line, and induction on closed terms is
+   `induction (ty_closed_all A)`. Several sorts (the family's scopes
+   read off its `Subst` and `SubstOn` instances), two variables bound at
+   once (`⟦ ·; · \ x; x ⟧`, `⟦ ·; · \ x; y ⟧`), a family no sort's own,
+   constructors in any order, closed scopes other than 0, predicates in
+   `Prop` and in `Set` (a function by recursion on it, `apps'`, with
+   its equations from `apps'_irr`). `Tests/ClosedAllTests.v` (λ, System
+   F, `Graded.v`, `Regions.v`, CBPV's computations).
    [contexts.md, Induction on closed terms](contexts.md#induction-on-closed-terms).
    Left:
    - *Mutual families* (CBPV's values and computations with one
      predicate each): a combined scheme, one generalised statement per
      family.
-   - *Cost.* A little over the proof by hand: 0.31 s for
-     `FSubPure.ty_cind` (0.25 s by hand), mostly `names` on the opened
-     bodies. With one pass of `names` (it used to repeat it up to the
-     number of sorts), `ClosedIndTests.v`'s System F terms take 1.0 s
-     (1.7 s before), `Regions.v`'s terms 2.8 s (4.6 s) and types 1.1 s
-     (1.5 s), on a machine where `FSubPure.ty_cind` takes 0.4 s.
+   - *Computation.* The proof transports along equations `names` proves,
+     so a function defined on a `Set` predicate does not compute on
+     concrete terms (with `Defined`, `apps (tconst 1)` does not finish);
+     its equations are lemmas, from the function not depending on the
+     proof (`apps'_irr`, six lines by hand). The tactic could prove that
+     for a given function, or the transports could be along a decided
+     equality; neither is done.
+   - *`cbn`.* Pushing the renamings through a constructor is `cbn` on
+     the renamed term (not the goal): under a binder the Kleisli
+     function's `up 0 (asub a)` is not convertible with a lifted
+     renaming's `asub`, so no form the tactic could write converts.
+     `names` pushing renamings through constructors itself (it knows
+     the syntax) would remove it.
+   - *`Set` goals.* `names` rewrites `Prop` goals only (`eq_ind_r`, a
+     `Prop` motive); in `Set` the tactic moves the goal along an
+     equation `names` proves, read off a `Prop` copy, two `names` on an
+     opened body where `Prop` takes one.
+   - *Cost.* Lower than `closed_ind` (minima of 3 runs, tactic + `Qed`,
+     against `closed_ind` on the same families at 9dcd910):
+     `FSubPure.ty_closed_all` 0.27 + 0.04 s (`ty_cind` 0.32 + 0.03);
+     `ClosedAllTests.v`: λ 0.24 s (0.29), System F types 0.15 s (0.26),
+     terms 0.70 s (0.90), `Graded.v` 0.65 s (0.92), `Regions.v` terms
+     1.73 s (2.16) and types 0.63 s (0.75), CBPV 0.36 s (0.46); a `Set`
+     predicate on λ-terms 0.35 s.
 10. **Usage vectors** (done: the fifth law, `lgreatest`; images along
     renamings, `uimg`/`limg`/`UsageRen.lren`, and `Linear.contraction`;
     rule descriptions for usages, `premises`/`psem`/`psem_lin`; QTT,
