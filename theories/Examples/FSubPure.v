@@ -131,8 +131,7 @@ Proof.
   - apply sub_refl.
   - exact (HP _ _ _ _ (Hσ v U Hv) (IH _ _ Hσ)).
   - cbn; apply SA_Arrow; [apply IH1|apply IH2]; exact Hσ.
-  - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x].
-    refine (sconv _ _ (IH2 x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ' x (subst σ T1)) _) _ _); names; first [assumption|same_form].
+  - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x; names apply (IH2 x); assumption].
 Qed.
 
 Theorem sub_rename {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel tis_var σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
@@ -281,12 +280,11 @@ Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ A b B _ IH|Δ Γ t A B C _ IH HC|Δ Γ t A B _ IH HB];
     intros σ Γ' Hσ.
   - destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; apply T_Var, Hw.
-  - cbn; apply T_Abs; intros x.
-    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
+  - cbn; apply T_Abs; intros x; names apply (IH x); assumption.
   - cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - cbn; apply T_TAbs; intros x.
-    refine (conv _ _ _ (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl);
-      [intros t A' [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu]|names; same_form].
+    names apply (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    intros t A' [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu].
   - cbn; apply (T_TApp _ _ _ A); [apply IH, Hσ|exact HC].
   - apply (T_Sub _ _ _ A); [apply IH, Hσ|exact HB].
 Qed.
@@ -302,10 +300,10 @@ Proof.
     intros ρ Δ' Hρ.
   - refine (conv _ _ _ (T_Var _ _ v _ (has_ctx_subst ρ _ _ _ Hv)) eq_refl _ eq_refl); names; same_form.
   - refine (conv _ _ _ (T_Abs _ _ (subst ρ A) (tsubst ρ b) (subst ρ B) _) eq_refl _ _); [|cbn; names; same_form..].
-    intros x; refine (conv _ _ _ (IH x ρ Δ' Hρ) _ _ eq_refl); names; same_form.
+    intros x; names apply (IH x ρ Δ' Hρ).
   - refine (conv _ _ _ (T_App _ _ _ _ (subst ρ A) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
   - refine (conv _ _ _ (T_TAbs _ _ (subst ρ A) (tsubst (lift ρ) b) (subst (lift ρ) B) _) eq_refl _ _); [|cbn; names; same_form..].
-    intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (tcons Δ' x (subst ρ A)) _) _ _ _); names; first [assumption|same_form].
+    intros x; names apply (IH x); assumption.
   - refine (conv _ _ _ (T_TApp _ _ _ (subst ρ A) (subst (lift ρ) B) (subst ρ C) _ (sub_subst HC _ _ Hρ)) eq_refl _ _);
       [refine (conv _ _ _ (IH _ _ Hρ) eq_refl eq_refl _)|..]; cbn; names; same_form.
   - apply (T_Sub _ _ _ (subst ρ A)); [apply IH, Hρ|apply (sub_subst HB _ _ Hρ)].
@@ -317,13 +315,11 @@ Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ A b B _ IH|Δ Γ t A B C _ IH HC|Δ Γ t A B _ IH HB];
     intros σ Γ' Hσ.
   - exact (Hσ v A Hv).
-  - cbn; apply T_Abs; intros x.
-    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
+  - cbn; apply T_Abs; intros x; names apply (IH x); assumption.
   - cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - cbn; apply T_TAbs; intros x.
-    refine (conv _ _ _ (IH x _ _ (crel_tsub (typesk Δ) (typesk (tcons Δ x A)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl).
-    + intros t A' H; apply (tsubstitution _ _ _ H); names.
-    + names; same_form.
+    names apply (IH x _ _ (crel_tsub (typesk Δ) (typesk (tcons Δ x A)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    intros t A' H; apply (tsubstitution _ _ _ H); names.
   - cbn; apply (T_TApp _ _ _ A); [apply IH, Hσ|exact HC].
   - apply (T_Sub _ _ _ A); [apply IH, Hσ|exact HB].
 Qed.

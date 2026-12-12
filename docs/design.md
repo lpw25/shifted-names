@@ -167,6 +167,26 @@ the payloads of a normal form are normal forms, so materialising makes only
 normal nodes. A second `names` changes nothing in the examples
 (`Examples/Lambda.v`, `Examples/STLC.v`, `Tests/NamesTests.v`).
 
+`names in H` does the same to a hypothesis. `names apply c`
+(`Core/SingleNames.v`, `Tests/ApplyTests.v`) is `apply c` up to
+`names`: the goal and `c`'s statement are each put in normal form, `c`
+is applied, and its premises are left as goals, after `names`. The
+arguments of `c` not given are found from the goal, walking `c`'s
+conclusion and the goal together while their heads agree: an argument
+that stands alone where the goal has a term (`Δ` in `Δ ⊢ …`) is that
+term, and an adjustment `σ` that `c` concludes with as
+`subst σ (subst o t)`, `o` an opening (`⟦ · \ x ⟧`, `⟦ ·; · \ x; y ⟧`),
+where the goal has `subst g t`, is `o`'s inverse followed by `g`. This
+is what an induction hypothesis under an opened binder needs: it
+concludes `subst σ (subst ⟦ · \ x ⟧ B)`, the goal (after `names`)
+`subst ⟦ · | G \ x | G[ρ] ⟧ B`, and they meet only at `σ := ⟦ x | ρ ⟧`,
+which unification cannot find; `⟦ x \ · ⟧ ⨾ ⟦ · | G \ x | G[ρ] ⟧` is it,
+opening being invertible, and `names` writes it so. A binder case is
+then `intros x; names apply (IH x); assumption`, with no substitution
+and no cast written. Arguments that only premises mention are given
+(`names apply (IH x _ _ _ _ (env_under …))`), and so is the name the
+hypothesis opens with when it is one of its arguments.
+
 The laws `sl_rel` and `sl_res` are about results related by `drel
 (lawbase tvar sub)` (`Conv`): a variable with a payload `W` against
 where `W` sends it, `subst c u` with a payload `W` against `u` with `W ∘ c`,

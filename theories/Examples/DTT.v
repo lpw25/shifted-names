@@ -66,9 +66,6 @@ Arguments par {N} t u.
 Lemma par_refl {N} (t : tm N) : par t t.
 Proof. induction t; constructor; assumption. Qed.
 
-Lemma par_eq {N} {t u : tm N} u' : par t u -> u = u' -> par t u'.
-Proof. intros H <-; exact H. Qed.
-
 Lemma par_rename {N} {t t' : tm N} : par t t' -> forall M (r : renaming N M), par (rename r t) (rename r t').
 Proof.
   induction 1 as [N v|N|N A A' B B' _ IHA _ IHB|N A A' b b' _ IHA _ IHb|N t t' u u' _ IHt _ IHu|N A b b' u u' _ IHb _ IHu];
@@ -78,7 +75,7 @@ Proof.
   - cbn; names; apply par_pi; [apply IHA|apply IHB].
   - cbn; names; apply par_lam; [apply IHA|apply IHb].
   - cbn; names; apply par_app; [apply IHt|apply IHu].
-  - cbn; names; refine (par_eq _ (par_beta _ _ _ _ _ _ (IHb _ ⟦ · | r ⟧) (IHu _ r)) _); names; same_form.
+  - cbn; names apply (par_beta _ _ _ _ _ _ (IHb _ ⟦ · | r ⟧) (IHu _ r)).
 Qed.
 
 (** Substitutions related pointwise by parallel reduction ([ScopedRel]). *)
@@ -106,7 +103,7 @@ Proof.
   - cbn; names; apply par_lam; [apply IHA, H|apply IHb, spar_lift, H].
   - cbn; names; apply par_app; [apply IHt, H|apply IHu, H].
   - pose proof (IHb _ _ _ (spar_lift _ _ H)) as Hb.
-    cbn; names; refine (par_eq _ (par_beta _ _ _ _ _ _ Hb (IHu _ _ _ H)) _); names; same_form.
+    cbn; names apply (par_beta _ _ _ _ _ _ Hb (IHu _ _ _ H)).
 Qed.
 
 Corollary par_inst {N} {b b' : tm (S N)} {u u'} : par b b' -> par u u' -> par (subst ⟦ · := u ⟧ b) (subst ⟦ · := u' ⟧ b').
@@ -265,12 +262,10 @@ Proof.
     intros σ Δ Hσ.
   - exact (HP _ _ _ (Hσ v A Hv)).
   - cbn; constructor.
-  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (retype _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); cbn; names; first [assumption|same_form].
-  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (retype _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); names; first [assumption|same_form].
+  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply (IH x); assumption].
+  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply (IH x); assumption].
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
-    refine (retype _ _ (APP _ _ _ _ _ Ht (IHu _ _ Hσ)) _ _); cbn; names; same_form.
+    cbn; names apply (APP _ _ _ _ _ Ht (IHu _ _ Hσ)).
   - apply (CONV _ _ (subst σ A)); [apply (IHt _ _ Hσ)|apply conv_subst, Hc|apply (IHB _ _ Hσ)].
 Qed.
 
@@ -340,7 +335,7 @@ Proof.
   - constructor.
   - constructor.
   - constructor; [exact HA|intros x].
-    refine (retype _ _ (IH x (twf_cons _ _ _ _ W HA)) eq_refl _); reflexivity.
+    exact (IH x (twf_cons _ _ _ _ W HA)).
   - destruct (gen_pi (IHt W)) as [_ HB].
     refine (retype _ _ (instantiate "x"%string u A (HB "x"%string) Hu) _ _); cbn; names; same_form.
   - exact HB.

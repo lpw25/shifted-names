@@ -177,8 +177,7 @@ Proof.
   - apply SA_Refl.
   - exact (HP _ _ _ _ (Hσ v U Hv) (IH _ _ Hσ)).
   - cbn; apply SA_Arrow; [apply IH1|apply IH2]; exact Hσ.
-  - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x].
-    refine (sconv _ _ (IH2 x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ' x (subst σ T1)) _) _ _); names; first [assumption|same_form].
+  - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x; names apply (IH2 x); assumption].
   - apply SA_RNil, is_rcd_subst, Hs.
   - change (Δ' ⊢ subst σ S <: trcons l (subst σ U) (subst σ R)).
     apply (SA_RCons _ _ _ _ _ (subst σ V)); [apply rlook_subst, Hl|apply IHV, Hσ|].

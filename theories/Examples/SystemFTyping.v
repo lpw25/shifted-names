@@ -33,9 +33,6 @@ Inductive wf (Δ : ctx unit) : ty 0 -> Prop :=
 (** As a judgement on the type context's entries, for [⇒[ wfk ]]. *)
 Definition wfk (Δ : ctx unit) (A : ty 0) (_ : unit) : Prop := wf Δ A.
 
-Lemma wconv {Δ} A {A'} : wf Δ A -> A = A' -> wf Δ A'.
-Proof. intros H <-; exact H. Qed.
-
 Lemma wfk_var Δ (v : var 0) k : Δ ∋ v ~ k -> wfk Δ (tyvar v) k.
 Proof. destruct k; apply WVAR. Qed.
 
@@ -48,8 +45,7 @@ Proof.
   intros HP Δ0 A0 [] H; induction H as [Δ v Hv|Δ A B _ IHA _ IHB|Δ B _ IH]; intros ρ Δ' Hρ.
   - exact (HP _ _ _ (Hρ v tt Hv)).
   - cbn; constructor; [apply IHA|apply IHB]; exact Hρ.
-  - cbn; constructor; intros x.
-    refine (wconv _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _); names; first [assumption|same_form].
+  - cbn; constructor; intros x; names apply (IH x); assumption.
 Qed.
 
 Lemma wfk_ren : stable_along wfk is_var wfk.
@@ -91,10 +87,10 @@ Proof.
   - refine (conv _ _ _ (VAR _ _ v _ (has_ctx_subst ρ _ _ _ Hv)) eq_refl _ eq_refl); names; same_form.
   - refine (conv _ _ _ (LAM _ _ (subst ρ A) (tsubst ρ b) (subst ρ B) (wf_subst HA _ _ Hρ) _) eq_refl _ _);
       [|cbn; names; same_form..].
-    intros x; refine (conv _ _ _ (IH x ρ Δ' Hρ) _ _ eq_refl); names; same_form.
+    intros x; names apply (IH x ρ Δ' Hρ).
   - refine (conv _ _ _ (APP _ _ _ _ (subst ρ A) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
   - refine (conv _ _ _ (TLAM _ _ (tsubst (lift ρ) b) (subst (lift ρ) B) _) eq_refl _ _); [|cbn; names; same_form..].
-    intros x; refine (conv _ _ _ (IH x ⟦ x | R \ x | R[ρ] ⟧ (Δ' & x ~ tt)%ctx _) _ _ _); names; first [assumption|same_form].
+    intros x; names apply (IH x); assumption.
   - refine (conv _ _ _ (TAPP _ _ _ _ (subst ρ A) (IH _ _ Hρ) (wf_subst HA _ _ Hρ)) eq_refl _ _);
       cbn; names; same_form.
 Qed.
@@ -152,12 +148,11 @@ Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B HA _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ b B _ IH|Δ Γ t B A _ IH HA];
     intros σ Γ' Hσ.
   - destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; constructor; exact Hw.
-  - cbn; constructor; [exact HA|intros x].
-    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
+  - cbn; constructor; [exact HA|intros x; names apply (IH x); assumption].
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
-    refine (conv _ _ _ (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl);
-      [intros t A [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu]|names; same_form].
+    names apply (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    intros t A [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu].
   - cbn; constructor; [apply IH, Hσ|exact HA].
 Qed.
 
@@ -177,13 +172,11 @@ Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B HA _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ b B _ IH|Δ Γ t B A _ IH HA];
     intros σ Γ' Hσ.
   - exact (Hσ v A Hv).
-  - cbn; constructor; [exact HA|intros x].
-    refine (conv _ _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (Γ' & x ~ A)%ctx _) eq_refl _ eq_refl); names; first [assumption|same_form].
+  - cbn; constructor; [exact HA|intros x; names apply (IH x); assumption].
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
-    refine (conv _ _ _ (IH x _ _ (crel_tsub (typesk Δ) (typesk (Δ & x ~ tt)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)) eq_refl _ eq_refl).
-    + intros t A H; exact (tweakening x H).
-    + names; same_form.
+    names apply (IH x _ _ (crel_tsub (typesk Δ) (typesk (Δ & x ~ tt)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    intros t A H; exact (tweakening x H).
   - cbn; constructor; [apply IH, Hσ|exact HA].
 Qed.
 
