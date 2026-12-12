@@ -110,7 +110,7 @@ Proof. unfold rapply_target; rewrite (khd_iter h i x 0); reflexivity. Qed.
 Lemma kname h o i X : @cname kmodel h o i X = rapply_target X (RRename (mk_rvar (lden h) (iden o i))).
 Proof.
   unfold cname; destruct o as [j|]; cbn [cvar kmodel chd csym cpop cU]; unfold khd, ksym, rapply_target;
-    rewrite khd_iter; cbn [Normalise.iden]; rewrite ?Nat.add_0_r, ?(Nat.add_comm i); reflexivity.
+    rewrite khd_iter; cbn [Normalise.iden]; rewrite ?Nat.add_0_r; reflexivity.
 Qed.
 
 (** An expression acts on [x] as [x] composed with its denotation. *)

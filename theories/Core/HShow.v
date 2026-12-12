@@ -43,10 +43,10 @@ Fixpoint asize (a : aexp) : nat :=
   end
 with tsize (t : texp) : nat :=
   match t with
-  | TVarE _ _ => 1
+  | TVarE _ _ _ => 1
   | TBindE _ p => S (asize p)
   | TShiftE _ t => S (tsize t)
-  | TLookE _ _ a => S (asize a)
+  | TLookE _ _ _ a => S (asize a)
   end.
 
 Definition dfuel (defs : list (option aexp)) (e : aexp) : nat :=
@@ -128,9 +128,10 @@ Qed.
 Section Show.
 
 Context {T : Type}.
-Variables (lenv : list label) (tenv : list T) (aenv rs : list (radj T)).
+Variables (lenv : list label) (tenv : list T) (aenv rs : list (radj T)) (ienv : list nat).
 
-Local Notation aeden := (aeden lenv tenv (aenv ++ rs)).
+Local Notation aeden := (aeden lenv tenv (aenv ++ rs) ienv).
+Local Notation iden := (iden ienv).
 
 Theorem hshow_sound l e sh r : lfacts_ok lenv l ->
   hshow (order_of l) (List.length tenv) (List.length aenv) e = Some (sh, r) ->
@@ -144,9 +145,9 @@ Proof.
   pose proof (proj1 (CRange.norm_ok _ _ (order_of l)) e [] Ar (Forall_nil _)) as Oc.
   pose proof (order_of_irrefl l lenv Hl) as Hirr; pose proof (order_of_trans l lenv Hl) as Htr.
   rename Ed into En.
-  set (K := kmodel lenv tenv (aenv ++ rs)).
-  pose proof (kcons lenv tenv (aenv ++ rs) _ (order_of_ok lenv l Hl)) as HM.
-  destruct (kden lenv tenv (aenv ++ rs) (List.length tenv) (le_n _)) as [Ka _].
+  set (K := kmodel lenv tenv (aenv ++ rs) ienv).
+  pose proof (kcons lenv tenv (aenv ++ rs) ienv _ (order_of_ok lenv l Hl)) as HM.
+  destruct (kden lenv tenv (aenv ++ rs) ienv (List.length tenv) (le_n _)) as [Ka _].
   destruct (proj1 (norm_spec_all (order_of l) Hirr Htr) e [] HNorm.st0 [] w T0 Inv_st0 (RWNil _) En) as [I1 [_ R1]].
   destruct (HDisplaySound.display_s_aok (order_of l) K HM (List.length aenv) (List.length tenv) true T0
               (HNorm.wid w) sh r _ I1 (RWord_RId _ _ _ R1) Oc E) as [Osh Or].
@@ -188,14 +189,14 @@ Proof.
     destruct (F2_nth_opt Hdefs k d Ek) as [x [Hx Ex]].
     rewrite app_nth1 by (apply nth_error_Some; rewrite Hx; discriminate).
     rewrite (nth_error_nth _ _ _ Hx); exact Ex. }
-  rewrite (proj1 (Exp_meaning lenv tenv (aenv ++ rs) defs Hm) e e' He).
+  rewrite (proj1 (Exp_meaning lenv tenv (aenv ++ rs) ienv defs Hm) e e' He).
   destruct (HNorm.normD (order_of l) defs (dfuel defs e) e [] HNorm.st0 (PositiveMap.empty _)) as [[[w T0] m0]|] eqn:En;
     [|discriminate].
   pose proof (proj1 (CRange.norm_ok _ _ (order_of l)) e' [] Ar' (Forall_nil _)) as Oc.
   pose proof (order_of_irrefl l lenv Hl) as Hirr; pose proof (order_of_trans l lenv Hl) as Htr.
-  set (K := kmodel lenv tenv (aenv ++ rs)).
-  pose proof (kcons lenv tenv (aenv ++ rs) _ (order_of_ok lenv l Hl)) as HM.
-  destruct (kden lenv tenv (aenv ++ rs) (List.length tenv) (le_n _)) as [Ka _].
+  set (K := kmodel lenv tenv (aenv ++ rs) ienv).
+  pose proof (kcons lenv tenv (aenv ++ rs) ienv _ (order_of_ok lenv l Hl)) as HM.
+  destruct (kden lenv tenv (aenv ++ rs) ienv (List.length tenv) (le_n _)) as [Ka _].
   destruct (proj1 (normD_spec (order_of l) Hirr Htr defs (dfuel defs e)) e e' He [] HNorm.st0 (PositiveMap.empty _) []
               w T0 m0 Inv_st0 (RWNil _) (MInv_empty _ defs _) En) as [I1 [_ [_ R1]]].
   destruct (HDisplaySound.display_s_aok (order_of l) K HM B n true T0
@@ -214,10 +215,10 @@ Qed.
 Lemma shares_model l n sh : lfacts_ok lenv l -> n <= List.length tenv ->
   Forall2 (fun x d => x = aeden d) rs sh -> Forall (fun d => aok n d = true) sh ->
   forall s d, nth_error sh s = Some d -> forall x,
-    @catom (kmodel lenv tenv (aenv ++ rs)) (List.length aenv + s) x = @ca (kmodel lenv tenv (aenv ++ rs)) d x.
+    @catom (kmodel lenv tenv (aenv ++ rs) ienv) (List.length aenv + s) x = @ca (kmodel lenv tenv (aenv ++ rs) ienv) d x.
 Proof.
   intros Hl Hn Hs Osh s d Hd x.
-  destruct (kden lenv tenv (aenv ++ rs) n Hn) as [Ka _].
+  destruct (kden lenv tenv (aenv ++ rs) ienv n Hn) as [Ka _].
   rewrite (Ka d) by (rewrite Forall_forall in Osh; apply Osh, (nth_error_In _ _ Hd)).
   cbn [kmodel catom]; f_equal; unfold aden; rewrite app_nth2 by lia.
   replace (List.length aenv + s - List.length aenv) with s by lia.
@@ -231,17 +232,17 @@ Qed.
     the rest of the word (shown). *)
 
 Inductive vshow : Type :=
-| VSVar (h : lexp) (j : nat)
+| VSVar (h : lexp) (o : option nat) (j : nat)
 | VSTerm (u : nat) (s : list aexp * aexp)
-| VSLook (g : lexp) (j : nat) (s : list aexp * aexp).
+| VSLook (g : lexp) (o : option nat) (j : nat) (s : list aexp * aexp).
 
-Definition hlook_show (F : order) (n base : nat) (e : aexp) (h : lexp) (i : nat) : option vshow :=
+Definition hlook_show (F : order) (n base : nat) (e : aexp) (h : lexp) (o : option nat) (i : nat) : option vshow :=
   if inp n base e then
     let '(w, T0) := HNorm.norm F e [] HNorm.st0 in
-    match HNorm.lookup F h i w T0 with
-    | (HNorm.VVar h' j, _) => Some (VSVar h' j)
+    match HNorm.lookup F h o i w T0 with
+    | (HNorm.VVar h' o' j, _) => Some (VSVar h' o' j)
     | (HNorm.VTerm u p, T1) => option_map (VSTerm u) (HDisplay.display F base T1 p)
-    | (HNorm.VLook g j x, T1) => option_map (VSLook g j) (HDisplay.display F base T1 x)
+    | (HNorm.VLook g o' j x, T1) => option_map (VSLook g o' j) (HDisplay.display F base T1 x)
     end
   else None.
 
@@ -254,54 +255,54 @@ Qed.
 
 (** The common start of the three proofs: what [follow] gives, related
     to the [CNorm] lookup, whose meaning [klookup] gives. *)
-Lemma hlook_show_spec l e h i r : lfacts_ok lenv l ->
-  hlook_show (order_of l) (List.length tenv) (List.length aenv) e h i = Some r ->
+Lemma hlook_show_spec l e h o i r : lfacts_ok lenv l ->
+  hlook_show (order_of l) (List.length tenv) (List.length aenv) e h o i = Some r ->
   exists v T1 cv, RVal T1 v cv /\ Inv T1
-    /\ CNorm.lookup (order_of l) h i (CNorm.norm (order_of l) e []) = cv
+    /\ CNorm.lookup (order_of l) h o i (CNorm.norm (order_of l) e []) = cv
     /\ CRange.VOk (List.length tenv) (List.length aenv) cv
-    /\ rapply_target (aeden e) (RRename (mk_rvar (lden lenv h) i)) = @vden (kmodel lenv tenv (aenv ++ rs)) cv ridentity
+    /\ rapply_target (aeden e) (RRename (mk_rvar (lden lenv h) (iden o i))) = @vden (kmodel lenv tenv (aenv ++ rs) ienv) cv ridentity
     /\ match v with
-       | HNorm.VVar h' j => r = VSVar h' j
+       | HNorm.VVar h' o' j => r = VSVar h' o' j
        | HNorm.VTerm u p => option_map (VSTerm u) (HDisplay.display (order_of l) (List.length aenv) T1 p) = Some r
-       | HNorm.VLook g j x => option_map (VSLook g j) (HDisplay.display (order_of l) (List.length aenv) T1 x) = Some r
+       | HNorm.VLook g o' j x => option_map (VSLook g o' j) (HDisplay.display (order_of l) (List.length aenv) T1 x) = Some r
        end.
 Proof.
   intros Hl H; unfold hlook_show, inp in H.
   destruct (aok _ e) eqn:Ha; [|discriminate]; destruct (CRange.inrange _ _ e) eqn:Ar; [|discriminate]; cbn [andb] in H.
   set (F := order_of l) in *.
-  destruct (HNorm.norm F e [] HNorm.st0) as [w T0] eqn:En; destruct (HNorm.lookup F h i w T0) as [v T1] eqn:El.
+  destruct (HNorm.norm F e [] HNorm.st0) as [w T0] eqn:En; destruct (HNorm.lookup F h o i w T0) as [v T1] eqn:El.
   pose proof (order_of_irrefl l lenv Hl) as Hirr; pose proof (order_of_trans l lenv Hl) as Htr.
   destruct (proj1 (norm_spec_all F Hirr Htr) e [] HNorm.st0 [] w T0 Inv_st0 (RWNil _) En) as [I1 [_ R1]].
-  destruct (lookup_spec F Hirr Htr T0 h w _ I1 R1 i _ T1 El) as [I2 [_ R2]].
-  pose proof (klookup lenv tenv (aenv ++ rs) l e h i Hl Ha) as Kl; fold F in Kl.
-  pose proof (CRange.lookup_ok _ _ F h i _ (proj1 (CRange.norm_ok _ _ F) e [] Ar (Forall_nil _))) as Ov.
-  exists v, T1, (CNorm.lookup F h i (CNorm.norm F e [])).
+  destruct (lookup_spec F Hirr Htr T0 h w _ I1 R1 o i _ T1 El) as [I2 [_ R2]].
+  pose proof (klookup lenv tenv (aenv ++ rs) ienv l e h o i Hl Ha) as Kl; fold F in Kl.
+  pose proof (CRange.lookup_ok _ _ F h o i _ (proj1 (CRange.norm_ok _ _ F) e [] Ar (Forall_nil _))) as Ov.
+  exists v, T1, (CNorm.lookup F h o i (CNorm.norm F e [])).
   split; [exact R2|split; [exact I2|split; [reflexivity|split; [exact Ov|split; [symmetry; exact Kl|]]]]].
   destruct v; [injection H as <-|exact H|exact H]; reflexivity.
 Qed.
 
-Theorem hlook_show_var l e h i h' j : lfacts_ok lenv l ->
-  hlook_show (order_of l) (List.length tenv) (List.length aenv) e h i = Some (VSVar h' j) ->
-  rapply (aeden e) (mk_rvar (lden lenv h) i) = inl (mk_rvar (lden lenv h') j).
+Theorem hlook_show_var l e h o i h' o' j : lfacts_ok lenv l ->
+  hlook_show (order_of l) (List.length tenv) (List.length aenv) e h o i = Some (VSVar h' o' j) ->
+  rapply (aeden e) (mk_rvar (lden lenv h) (iden o i)) = inl (mk_rvar (lden lenv h') (iden o' j)).
 Proof.
-  intros Hl H; destruct (hlook_show_spec l e h i _ Hl H) as [v [T1 [cv [R2 [_ [_ [_ [Kl Hv]]]]]]]].
-  destruct v as [g k| |]; [|destruct (HDisplay.display _ _ _ _) as [[? ?]|]; discriminate..].
-  injection Hv as <- <-.
-  rewrite (RVal_var _ _ _ _ R2), vden_var, kname in Kl; unfold rapply_target in Kl; rewrite rapply_identity in Kl.
+  intros Hl H; destruct (hlook_show_spec l e h o i _ Hl H) as [v [T1 [cv [R2 [_ [_ [_ [Kl Hv]]]]]]]].
+  destruct v as [g og k| |]; [|destruct (HDisplay.display _ _ _ _) as [[? ?]|]; discriminate..].
+  injection Hv as <- <- <-.
+  rewrite (RVal_var _ _ _ _ _ R2), vden_var, kname in Kl; unfold rapply_target in Kl; rewrite rapply_identity in Kl.
   destruct (rapply (aeden e) _) as [u|[u ρ]]; [injection Kl as <-; reflexivity|discriminate].
 Qed.
 
-Theorem hlook_show_term l e h i u sh r x : lfacts_ok lenv l ->
-  hlook_show (order_of l) (List.length tenv) (List.length aenv) e h i = Some (VSTerm u (sh, r)) ->
+Theorem hlook_show_term l e h o i u sh r x : lfacts_ok lenv l ->
+  hlook_show (order_of l) (List.length tenv) (List.length aenv) e h o i = Some (VSTerm u (sh, r)) ->
   Forall2 (fun y d => y = aeden d) rs sh -> nth_error tenv u = Some x ->
-  rapply (aeden e) (mk_rvar (lden lenv h) i) = inr (x, aeden r).
+  rapply (aeden e) (mk_rvar (lden lenv h) (iden o i)) = inr (x, aeden r).
 Proof.
-  intros Hl H Hs Hx; destruct (hlook_show_spec l e h i _ Hl H) as [v [T1 [cv [R2 [I2 [Ecv [Ov [Kl Hv]]]]]]]].
+  intros Hl H Hs Hx; destruct (hlook_show_spec l e h o i _ Hl H) as [v [T1 [cv [R2 [I2 [Ecv [Ov [Kl Hv]]]]]]]].
   destruct v as [|u' p|]; [discriminate| |destruct (HDisplay.display _ _ _ _) as [[? ?]|]; discriminate].
   destruct (HDisplay.display _ _ _ p) as [[sh0 r0]|] eqn:Ed; [|discriminate]; cbn [option_map] in Hv; injection Hv as -> -> ->.
-  set (F := order_of l) in *; set (K := kmodel lenv tenv (aenv ++ rs)).
-  pose proof (kcons lenv tenv (aenv ++ rs) _ (order_of_ok lenv l Hl)) as HM.
-  destruct (kden lenv tenv (aenv ++ rs) (List.length tenv) (le_n _)) as [Ka _].
+  set (F := order_of l) in *; set (K := kmodel lenv tenv (aenv ++ rs) ienv).
+  pose proof (kcons lenv tenv (aenv ++ rs) ienv _ (order_of_ok lenv l Hl)) as HM.
+  destruct (kden lenv tenv (aenv ++ rs) ienv (List.length tenv) (le_n _)) as [Ka _].
   destruct (RVal_term _ _ _ _ R2) as [cp [Ecp Rp]]; subst cv; rewrite Ecp in Kl, Ov.
   inversion Ov as [|? ? _ Op|]; subst.
   destruct (HDisplaySound.display_s_aok F K HM (List.length aenv) (List.length tenv) true T1 p sh r cp I2 Rp Op Ed)
@@ -314,21 +315,21 @@ Proof.
   destruct (rapply (aeden e) _) as [w'|[u' ρ]]; [discriminate|injection Kl as -> ->; reflexivity].
 Qed.
 
-Theorem hlook_show_look l e h i g j sh r : lfacts_ok lenv l ->
-  hlook_show (order_of l) (List.length tenv) (List.length aenv) e h i = Some (VSLook g j (sh, r)) ->
+Theorem hlook_show_look l e h o i g og j sh r : lfacts_ok lenv l ->
+  hlook_show (order_of l) (List.length tenv) (List.length aenv) e h o i = Some (VSLook g og j (sh, r)) ->
   Forall2 (fun y d => y = aeden d) rs sh ->
-  rapply (aeden e) (mk_rvar (lden lenv h) i) = rapply (aeden r) (mk_rvar (lden lenv g) j).
+  rapply (aeden e) (mk_rvar (lden lenv h) (iden o i)) = rapply (aeden r) (mk_rvar (lden lenv g) (iden og j)).
 Proof.
-  intros Hl H Hs; destruct (hlook_show_spec l e h i _ Hl H) as [v [T1 [cv [R2 [I2 [Ecv [Ov [Kl Hv]]]]]]]].
-  destruct v as [| |g' j' x]; [discriminate|destruct (HDisplay.display _ _ _ _) as [[? ?]|]; discriminate|].
-  destruct (HDisplay.display _ _ _ x) as [[sh0 r0]|] eqn:Ed; [|discriminate]; cbn [option_map] in Hv; injection Hv as -> -> -> ->.
-  set (F := order_of l) in *; set (K := kmodel lenv tenv (aenv ++ rs)).
-  pose proof (kcons lenv tenv (aenv ++ rs) _ (order_of_ok lenv l Hl)) as HM.
-  destruct (kden lenv tenv (aenv ++ rs) (List.length tenv) (le_n _)) as [Ka _].
-  assert (Ecx : exists cx, cv = CNorm.VLook g j cx /\ RId T1 x cx)
+  intros Hl H Hs; destruct (hlook_show_spec l e h o i _ Hl H) as [v [T1 [cv [R2 [I2 [Ecv [Ov [Kl Hv]]]]]]]].
+  destruct v as [| |g' og' j' x]; [discriminate|destruct (HDisplay.display _ _ _ _) as [[? ?]|]; discriminate|].
+  destruct (HDisplay.display _ _ _ x) as [[sh0 r0]|] eqn:Ed; [|discriminate]; cbn [option_map] in Hv; injection Hv as -> -> -> -> ->.
+  set (F := order_of l) in *; set (K := kmodel lenv tenv (aenv ++ rs) ienv).
+  pose proof (kcons lenv tenv (aenv ++ rs) ienv _ (order_of_ok lenv l Hl)) as HM.
+  destruct (kden lenv tenv (aenv ++ rs) ienv (List.length tenv) (le_n _)) as [Ka _].
+  assert (Ecx : exists cx, cv = CNorm.VLook g og j cx /\ RId T1 x cx)
     by (inversion R2; subst; eexists; split; [reflexivity|eassumption]).
   destruct Ecx as [cx [-> Hx]].
-  inversion Ov as [| |? ? ? Ox]; subst.
+  inversion Ov as [| |? ? ? ? Ox]; subst.
   destruct (HDisplaySound.display_s_aok F K HM (List.length aenv) (List.length tenv) true T1 x sh r cx I2 Hx Ox Ed)
     as [Osh Or].
   pose proof (HDisplaySound.display_sound F K HM (List.length aenv) (List.length tenv) T1 x sh r cx I2 Hx Ox Ed
@@ -352,10 +353,10 @@ Inductive aexpN : Type :=
 | NInner (h : lexp) (t : texpN) (a : aexpN)
 | NLift (h : lexp) (a : aexpN)
 with texpN : Type :=
-| NVarE (h : lexp) (i : N)
+| NVarE (h : lexp) (o : option N) (i : N)
 | NBindE (u : N) (p : aexpN)
 | NShiftE (h : lexp) (t : texpN)
-| NLookE (h : lexp) (i : N) (a : aexpN).
+| NLookE (h : lexp) (o : option N) (i : N) (a : aexpN).
 
 Fixpoint aenc (e : aexp) : aexpN :=
   match e with
@@ -368,10 +369,10 @@ Fixpoint aenc (e : aexp) : aexpN :=
   end
 with tenc (t : texp) : texpN :=
   match t with
-  | TVarE h i => NVarE h (N.of_nat i)
+  | TVarE h o i => NVarE h (option_map N.of_nat o) (N.of_nat i)
   | TBindE u p => NBindE (N.of_nat u) (aenc p)
   | TShiftE h t => NShiftE h (tenc t)
-  | TLookE h i a => NLookE h (N.of_nat i) (aenc a)
+  | TLookE h o i a => NLookE h (option_map N.of_nat o) (N.of_nat i) (aenc a)
   end.
 
 Definition enc_show (x : list aexp * aexp) : list aexpN * aexpN := (map aenc (fst x), aenc (snd x)).

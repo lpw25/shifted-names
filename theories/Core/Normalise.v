@@ -824,9 +824,9 @@ Variable ienv : list nat.
 
 Local Notation lden := (lden lenv).
 
-(** The index [o + i]. *)
+(** The index [o + i], numeral first: [S (S j)] for [j + 2]. *)
 Definition iden (o : option nat) (i : nat) : nat :=
-  match o with None => i | Some j => nth j ienv 0 + i end.
+  match o with None => i | Some j => i + nth j ienv 0 end.
 
 Definition aden (n : nat) : radj T := nth n aenv ridentity.
 
