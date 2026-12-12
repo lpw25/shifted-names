@@ -91,13 +91,23 @@ the library's design and are to be agreed before they are started.
 
 ## Examples
 
-12. **NbE proper, and `NbE.v` as the definitional interpreter.**
-    `NbE.v` is an environment-and-closure interpreter with a read-back:
-    the interpreter is most of it. NbE proper evaluates into Rocq's own
-    functions, Kripke-style (a function type's meaning quantifies over
-    renamings), and reifies at each type: typed STLC, its normal forms
-    and soundness. It is the natural user of first-class renamings. The
-    present file is then the definitional interpreter, renamed.
+12. **NbE proper, and the definitional interpreter.** Done: `NbE.v` is
+    NbE proper for STLC (Kripke model over `renaming 0 0`, reify and
+    reflect at each type, soundness up to βη with β-normal results by a
+    Kripke logical relation, every `STLC.v`-typed term normalised); the
+    former `NbE.v` is `Interp.v`. Left:
+    - *A cast in `NbE.ext`.* Evaluation recurses on a typing derivation
+      in `Type` (`deriv`), as `STLC.types` is in `Prop`, with an
+      environment `forall v A, Γ ∋ v ~ A -> sem A`. Extending it at `x⁰`
+      casts the value along `A = B` (`cons_view`, decided so that `nbe`
+      runs): `Γ ∋ v ~ A` is a `Prop` look-up, so no typing of variables
+      gives the value's type by construction. An environment that is a
+      context of typed values (`ctx {A & sem A}`, extended by `&`) moves
+      the cast to the look-up; it does not remove it.
+    - *Completeness* (βη-convertible typed terms have the same normal
+      form) is not attempted: it needs a typed conversion and a second,
+      binary, logical relation (the model's values equal at every
+      renaming).
     - *Environments of a library structure in a value type.* A closure
       cannot hold a context, a telescope or an adjustment of values:
       each is a record with a canonicity proof that reads the data
@@ -129,7 +139,7 @@ Ideas that might be done, after their uses are looked at further.
 15. **Extensionality for lawful syntaxes** (`subst_ext`: substitutions
     equal at every variable give equal substitutions), from the square
     law, as `SingleNamesLaws.asub_rv` does for results equal at every
-    depth. `NbE.v` proves it for its syntax (`subst_seq`, six lines).
+    depth. `Interp.v` proves it for its syntax (`subst_seq`, six lines).
     Where it is needed: weakening a closure, whose meaning is
     `tlam (subst ⟦ · | esub ρ ⟧ b)`, `names` leaves
     `tlam (subst ⟦ · | ⟦ \ x as _ ⟧ ⨾ esub (ewk x ρ) ⟧ b) =

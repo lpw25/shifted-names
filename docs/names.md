@@ -498,6 +498,13 @@ it builds check the first; the second is `Conv.conv_sound`.
     `subst a (tvar v) = subst b (tvar v)` is decided when `a` and `b` have the
     same normal form. It is not decided when they agree only on the one
     variable `v`.
+  - *Variables computed from one.* A variable written with the
+    library's functions on variables, `vshift_free x v` (what
+    `Context.has_cons_cases` gives) or `rn_var r v`, is an atom of its
+    own: `tvar (vshift_free x v) = subst ⟦ \ x as _ ⟧ (tvar v)` and
+    `rename r (tvar v) = tvar (rn_var r v)` are left. The examples prove
+    the first by hand (`tvar_wk_free` in `Interp.v` and `NbE.v`) and use
+    `Renaming.rename_var` for the second.
 - **Substitutions under a binder that uses the bound variable.**
   - *Example.* `map (fun z => subst ⟦ x := tvar z ⟧ t) l`. The node
     `subst ⟦ x := tvar z ⟧ t` mentions the bound `z`.
@@ -513,7 +520,7 @@ it builds check the first; the second is `Conv.conv_sound`.
     variables or to terms with payloads. So `names` does not prove them
     equal, and an equation between them is false. Inside `subst … t`
     the two are the same, and `names` proves `subst … t = subst … t`.
-    `Examples/NbE.v` met this. Weakening an environment of values
+    `Examples/Interp.v` met this. Weakening an environment of values
     weakens each value, so the substitution an environment means,
     `esub (ewk x ρ)`, has entries `subst ⟦ \ x as _ ⟧ q`, where
     `⟦ x | esub ρ ⟧` has `q` with a weakening payload.
@@ -545,7 +552,7 @@ it builds check the first; the second is `Conv.conv_sound`.
   `bvar (S j) H` in scope `succ N`, `succ` a definition, under an
   adjustment from `S N` is left unread (`IndexTests.bound_mismatch`),
   its node treated like a node on an opaque term; with a numeral for
-  `S j` it is read. `Examples/NbE.v`'s `esub_bvar` and `esub_fvar` are
+  `S j` it is read. `Examples/Interp.v`'s `esub_bvar` and `esub_fvar` are
   one `names` each.
 - **Index arithmetic other than `S`.** `j + 1` is an atom of its own,
   not `S j`: `x ^ (j + 1)` and `x ^ S j` are different variables to

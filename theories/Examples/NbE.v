@@ -1,43 +1,41 @@
-(** * Normalisation by evaluation, untyped
+(** * Normalisation by evaluation for the simply typed λ-calculus
 
-    [Lambda.v]'s terms evaluated in an environment of semantic values
-    and read back.  The semantic values ([dom]) are closures, constants
-    and neutral terms over free names.  The evaluator ([eval]) is a
-    definitional interpreter: a closure keeps its environment, and a free
-    name evaluates to itself, a neutral.
+    [STLC.v]'s terms and types, evaluated into Rocq's own functions and
+    read back as βη-normal forms.
 
-    Reading a closure back goes under its binder with one fixed name
-    [x]: the closure is weakened past [x] ([dwk]: every free name in it,
-    in its environment's values and in its body, shifted), applied to
-    [x⁰], and the result read back and closed over [x] ([⟦ x \ · ⟧]).
-    No name is chosen fresh.
+    The model is Kripke's over renamings: a function type's meaning takes
+    a renaming before its argument ([sem]), so that a value can be moved
+    past a new name ([sem_ren]).  Worlds are the free names: a value
+    means a term of scope [0], and a renaming [renaming 0 0] is a move
+    between worlds.  Reading a function back ([reify]) goes under its
+    binder with one fixed name [y]: the function is applied along
+    [⟦ \ y as _ ⟧], which shifts every [y] it holds to [y¹], to [y⁰]
+    reflected, and the result is closed over [y].  No name is chosen
+    fresh.
 
-    A value means a term ([quote]), an environment a substitution
-    ([esub]).  [nbe_sound]: the result is β-convertible to the term;
-    [nbe_normal]: it is normal.  [nbef] runs it, with fuel
-    ([nbef_sound]).  [interp_correct]: the interpreter agrees with the
-    big-step semantics by substitution.
+    Evaluation recurses on a typing derivation ([deriv], in [Type]),
+    into an environment of values for the derivation's context ([env]).
 
-    Every step about substitutions is [names], except that a fact about
-    what an environment means is stated at every variable ([seq]) and
-    used through [subst_seq]: adjustments are data, and
-    [⟦ · := (subst r u) | a ⟧] and [⟦ · := u⟨| r ⟩ | a ⟧] act alike
-    without being equal. *)
+    Soundness ([nbe_sound]): the normal form is βη-convertible to the
+    term, and β-normal.  The proof is a Kripke logical relation between
+    terms and values ([R]).  [normalise]: every term STLC types has a
+    normal form.  Every equation between substitutions is [names]. *)
 
-From Stdlib Require Import Arith List Lia Bool StrictProp String.
-From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws
-  Single SingleLaws SingleSubst SingleNamesLaws SingleNames Context Renaming ScopedRel.
-From ShiftedNames.Examples Require Import Lambda.
+From Stdlib Require Import Bool StrictProp String.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Context
+  Single SingleSubst SingleNames Renaming.
+From ShiftedNames.Examples Require Import Lambda STLC.
 From ShiftedNames.Tests Require Import SameForm.
-Import ListNotations.
+Open Scope ctx_scope.
 
-(** ** β-conversion, at any scope *)
+(** ** βη-conversion, at any scope *)
 
 Inductive conv (N : nat) : tm N -> tm N -> Prop :=
 | c_refl t : conv N t t
 | c_sym t u : conv N t u -> conv N u t
 | c_trans t u w : conv N t u -> conv N u w -> conv N t w
 | c_beta b u : conv N (tapp (tlam b) u) (subst ⟦ · := u ⟧ b)
+| c_eta t : conv N t (tlam (tapp (subst ⟦ \ · as _ ⟧ t) (tvar bvar0)))
 | c_app t t' u u' : conv N t t' -> conv N u u' -> conv N (tapp t u) (tapp t' u')
 | c_lam b b' : conv (S N) b b' -> conv N (tlam b) (tlam b').
 
@@ -46,241 +44,20 @@ Arguments conv {N} t u.
 Lemma conv_eq {N} {t u : tm N} u' : conv t u -> u = u' -> conv t u'.
 Proof. intros H <-; exact H. Qed.
 
-Lemma conv_eq_l {N} {t u : tm N} t' : t' = t -> conv t u -> conv t' u.
-Proof. intros -> H; exact H. Qed.
-
 Theorem conv_subst {N} {t u : tm N} : conv t u -> forall M (σ : sub N M), conv (subst σ t) (subst σ u).
 Proof.
-  induction 1 as [N t|N t u _ IH|N t u w _ IH1 _ IH2|N b u|N t t' u u' _ IHt _ IHu|N b b' _ IH]; intros M σ.
+  induction 1 as [N t|N t u _ IH|N t u w _ IH1 _ IH2|N b u|N t|N t t' u u' _ IHt _ IHu|N b b' _ IH];
+    intros M σ.
   - apply c_refl.
   - apply c_sym, IH.
   - eapply c_trans; [apply IH1|apply IH2].
   - cbn; names; refine (conv_eq _ (c_beta _ _ _) _); names; same_form.
+  - cbn; names; refine (conv_eq _ (c_eta _ _) _); cbn; names; same_form.
   - cbn; names; apply c_app; [apply IHt|apply IHu].
   - cbn; names; apply c_lam, IH.
 Qed.
 
-(** ** Semantic values *)
-
-Inductive dom : Type :=
-| dconst (n : nat)
-| dclo {N} (ρ : env N) (b : tm (S N))
-| dne (n : neu)
-with neu : Type :=
-| nvar (v : var 0)
-| napp (n : neu) (d : dom)
-with env : nat -> Type :=
-| enil : env 0
-| econs {N} (d : dom) (ρ : env N) : env (S N).
-
-Scheme dom_mind := Induction for dom Sort Prop
-  with neu_mind := Induction for neu Sort Prop
-  with env_mind := Induction for env Sort Prop.
-Combined Scheme dom_neu_env_mind from dom_mind, neu_mind, env_mind.
-
-Fixpoint elookup {N} (ρ : env N) (i : nat) : option dom :=
-  match ρ with
-  | enil => None
-  | econs d ρ => match i with 0 => Some d | S i => elookup ρ i end
-  end.
-
-(** What a value means: a closure is the abstraction with its
-    environment substituted; an environment, the substitution of its
-    values' meanings for the bound variables. *)
-Fixpoint quote (d : dom) : tm 0 :=
-  match d with
-  | dconst n => tconst n
-  | dclo ρ b => tlam (subst (lift (esub ρ)) b)
-  | dne n => qneu n
-  end
-with qneu (n : neu) : tm 0 :=
-  match n with
-  | nvar v => tvar v
-  | napp n d => tapp (qneu n) (quote d)
-  end
-with esub {N} (ρ : env N) : sub N 0 :=
-  match ρ with
-  | enil => identity
-  | econs d ρ => ⟦ · := (quote d) | esub ρ ⟧
-  end.
-
-(** Weakening past [x]: every free name, in neutrals and in closures'
-    bodies. *)
-Fixpoint dwk (x : label) (d : dom) : dom :=
-  match d with
-  | dconst n => dconst n
-  | dclo ρ b => dclo (ewk x ρ) (subst ⟦ \ x as _ ⟧ b)
-  | dne n => dne (nwk x n)
-  end
-with nwk (x : label) (n : neu) : neu :=
-  match n with
-  | nvar v => nvar (vshift_free x v)
-  | napp n d => napp (nwk x n) (dwk x d)
-  end
-with ewk (x : label) {N} (ρ : env N) : env N :=
-  match ρ with
-  | enil => enil
-  | econs d ρ => econs (dwk x d) (ewk x ρ)
-  end.
-
-(** ** Evaluation and read-back *)
-
-Inductive eval : forall N, env N -> tm N -> dom -> Prop :=
-| ev_bvar N (ρ : env N) i Hv d : elookup ρ i = Some d -> eval N ρ (tvar (@mk_var N (mk_rvar None i) Hv)) d
-| ev_fvar N (ρ : env N) x j : eval N ρ (tvar (fvar x j)) (dne (nvar (fvar x j)))
-| ev_const N (ρ : env N) n : eval N ρ (tconst n) (dconst n)
-| ev_lam N (ρ : env N) b : eval N ρ (tlam b) (dclo ρ b)
-| ev_app N (ρ : env N) t u f a d : eval N ρ t f -> eval N ρ u a -> dapp f a d -> eval N ρ (tapp t u) d
-with dapp : dom -> dom -> dom -> Prop :=
-| ap_clo N (ρ : env N) b a d : eval (S N) (econs a ρ) b d -> dapp (dclo ρ b) a d
-| ap_ne n a : dapp (dne n) a (dne (napp n a)).
-
-Arguments eval {N} ρ t d.
-
-Scheme eval_mind := Induction for eval Sort Prop
-  with dapp_mind := Induction for dapp Sort Prop.
-Combined Scheme eval_dapp_mind from eval_mind, dapp_mind.
-
-Definition xl : label := "x"%string.
-
-Inductive rb : dom -> tm 0 -> Prop :=
-| rb_const n : rb (dconst n) (tconst n)
-| rb_clo N (ρ : env N) b d n :
-    dapp (dwk xl (dclo ρ b)) (dne (nvar (fvar xl 0))) d -> rb d n -> rb (dclo ρ b) (tlam (subst ⟦ xl \ · ⟧ n))
-| rb_ne n m : rbn n m -> rb (dne n) m
-with rbn : neu -> tm 0 -> Prop :=
-| rbn_var v : rbn (nvar v) (tvar v)
-| rbn_app n d m t : rbn n m -> rb d t -> rbn (napp n d) (tapp m t).
-
-Scheme rb_mind := Induction for rb Sort Prop
-  with rbn_mind := Induction for rbn Sort Prop.
-Combined Scheme rb_rbn_mind from rb_mind, rbn_mind.
-
-Definition nbe (t : tm 0) (n : tm 0) : Prop := exists d, eval enil t d /\ rb d n.
-
-(** ** Variables under substitutions *)
-
-(** A variable shifted past a free binder is the variable weakened. *)
-Lemma tvar_wk_free {N} x (v : var N) : tvar (vshift_free x v) = subst ⟦ \ x as _ ⟧ (tvar v).
-Proof. symmetry; apply sub_tv_rename, apply_var_weaken. Qed.
-
-(** ** Environments as substitutions *)
-
-Lemma esub_fvar {N} (ρ : env N) x j : subst (esub ρ) (tvar (fvar x j)) = tvar (fvar x j).
-Proof.
-  induction ρ as [|N d ρ IH]; cbn [esub]; names; [reflexivity|exact IH].
-Qed.
-
-Lemma esub_bvar {N} (ρ : env N) : forall i Hv d,
-  elookup ρ i = Some d -> subst (esub ρ) (tvar (@mk_var N (mk_rvar None i) Hv)) = quote d.
-Proof.
-  induction ρ as [|N d0 ρ IH]; intros i Hv d Hl; [discriminate|].
-  cbn [esub]; destruct i as [|i]; cbn in Hl.
-  - injection Hl as <-; names; reflexivity.
-  - names; exact (IH i Hv d Hl).
-Qed.
-
-(** ** Substitutions equal at every variable *)
-
-(** [seq σ τ]: [σ] and [τ] agree on variables.  Adjustments are data:
-    [⟦ · := (subst r u) | a ⟧] and [⟦ · := u⟨| r ⟩ | a ⟧] act alike but
-    are different values, so a fact about what an environment means is
-    stated on variables, and used through [subst_seq]. *)
-Abbreviation seq := (@srel tm _ tm_subst (fun K => @eq (tm K))).
-
-Lemma seq_lift {N M} (σ τ : sub N M) : seq σ τ -> seq (lift σ) (lift τ).
-Proof. apply srel_lift; [intros K v; reflexivity|intros K t u ->; reflexivity]. Qed.
-
-Lemma subst_tlam {N M} (σ : sub N M) b : subst σ (tlam b) = tlam (subst (lift σ) b).
-Proof. cbn; names; same_form. Qed.
-
-Lemma subst_id {N} (t : tm N) : subst identity t = t.
-Proof. exact (sl_id _ _ _ tm_law _ t). Qed.
-
-Lemma subst_seq {N} (t : tm N) : forall M (σ τ : sub N M), seq σ τ -> subst σ t = subst τ t.
-Proof.
-  induction t as [N v|N n|N t1 IH1 t2 IH2|N b IH]; intros M σ τ H.
-  - apply H.
-  - reflexivity.
-  - cbn; names; erewrite IH1, IH2 by exact H; reflexivity.
-  - cbn; names; erewrite IH by (apply seq_lift, H); reflexivity.
-Qed.
-
-(** ** Weakening a value is weakening what it means
-
-    A weakened environment sends the old bound variables to weakened
-    values and the free names to themselves: [⟦ x | esub ρ ⟧]. *)
-Lemma wk_mind x :
-  (forall d, quote (dwk x d) = subst ⟦ \ x as _ ⟧ (quote d)) /\
-  (forall n, qneu (nwk x n) = subst ⟦ \ x as _ ⟧ (qneu n)) /\
-  (forall N (ρ : env N), seq (esub (ewk x ρ)) ⟦ x | esub ρ ⟧).
-Proof.
-  apply dom_neu_env_mind.
-  - intros n; cbn; names; same_form.
-  - intros N ρ IH b; cbn [dwk quote].
-    rewrite (subst_seq _ _ _ _ (seq_lift _ _ IH)); cbn; names; same_form.
-  - intros n IH; exact IH.
-  - intros v; cbn [nwk qneu]; apply tvar_wk_free.
-  - intros n IHn d IHd; cbn [nwk qneu]; rewrite IHn, IHd; cbn; names; same_form.
-  - intros v; cbn [ewk esub]; names; same_form.
-  - intros N d IHd ρ IHρ v; cbn [ewk esub]; destruct (tv_S_cases (tv := @tvar) v) as [->|[w ->]].
-    + names; rewrite IHd; same_form.
-    + names; rewrite IHρ; names; same_form.
-Qed.
-
-Lemma quote_wk x d : quote (dwk x d) = subst ⟦ \ x as _ ⟧ (quote d).
-Proof. apply wk_mind. Qed.
-
-(** ** Soundness: evaluation and read-back keep the meaning, up to β *)
-
-Theorem eval_sound :
-  (forall N (ρ : env N) t d, eval ρ t d -> conv (subst (esub ρ) t) (quote d)) /\
-  (forall f a d, dapp f a d -> conv (tapp (quote f) (quote a)) (quote d)).
-Proof.
-  apply eval_dapp_mind.
-  - intros N ρ i Hv d Hl; rewrite (esub_bvar ρ i Hv d Hl); apply c_refl.
-  - intros N ρ x j; rewrite esub_fvar; apply c_refl.
-  - intros N ρ n; cbn; names; apply c_refl.
-  - intros N ρ b; cbn; names; apply c_refl.
-  - intros N ρ t u f a d _ IHt _ IHu _ IHd; cbn; names.
-    exact (c_trans _ _ _ _ (c_app _ _ _ _ _ IHt IHu) IHd).
-  - intros N ρ b a d _ IH; cbn [quote].
-    refine (c_trans _ _ _ _ (c_beta _ _ _) (conv_eq_l _ _ IH)); cbn [esub]; names; same_form.
-  - intros n a; apply c_refl.
-Qed.
-
-(** [Q] and its η-expansion, if [Q] is an abstraction. *)
-Lemma conv_eta_lam {N} (B : tm (S N)) :
-  conv (tlam B) (tlam (tapp (subst ⟦ \ · as _ ⟧ (tlam B)) (tvar bvar0))).
-Proof.
-  apply c_lam, c_sym; refine (conv_eq _ (c_beta _ _ _) _); cbn; names; same_form.
-Qed.
-
-Theorem rb_sound :
-  (forall d n, rb d n -> conv (quote d) n) /\ (forall m n, rbn m n -> conv (qneu m) n).
-Proof.
-  apply rb_rbn_mind.
-  - intros n; apply c_refl.
-  - intros N ρ b d n Hap _ IH.
-    pose proof (proj2 eval_sound _ _ _ Hap) as H; rewrite quote_wk in H.
-    pose proof (conv_subst (c_trans _ _ _ _ H IH) _ ⟦ xl \ · ⟧) as H'.
-    cbn [quote qneu] in H' |- *.
-    refine (c_trans _ _ _ _ (conv_eta_lam _) (c_lam _ _ _ (conv_eq_l _ _ H'))).
-    cbn; names; same_form.
-  - intros n m _ IH; exact IH.
-  - intros v; apply c_refl.
-  - intros n d m t _ IHn _ IHd; exact (c_app _ _ _ _ _ IHn IHd).
-Qed.
-
-Theorem nbe_sound t n : nbe t n -> conv t n.
-Proof.
-  intros [d [He Hr]].
-  pose proof (proj1 eval_sound _ _ _ _ He) as H; cbn [esub] in H.
-  rewrite subst_id in H.
-  exact (c_trans _ _ _ _ H (proj1 rb_sound _ _ Hr)).
-Qed.
-
-(** ** The result is normal *)
+(** ** Normal and neutral forms *)
 
 Inductive nf : forall N, tm N -> Prop :=
 | nf_lam N b : nf (S N) b -> nf N (tlam b)
@@ -306,193 +83,237 @@ Proof.
   - intros N t u _ IHt _ IHu M r; cbn; names; apply ne_app; [apply IHt|apply IHu].
 Qed.
 
-Theorem rb_normal : (forall d n, rb d n -> nf 0 n) /\ (forall m n, rbn m n -> ne 0 n).
+(** ** The model
+
+    A value of base type is a normal form; of a function type, a
+    function from a renaming and a value.  A value moves along a
+    renaming: a normal form is renamed, a function composes the
+    renaming with the one it is given. *)
+Fixpoint sem (A : ty) : Type :=
+  match A with
+  | Base => tm 0
+  | Fn A B => forall r : renaming 0 0, sem A -> sem B
+  end.
+
+Definition sem_ren (A : ty) : renaming 0 0 -> sem A -> sem A :=
+  match A with
+  | Base => fun r n => rename r n
+  | Fn A B => fun r f s a => f (r ⨾ s) a
+  end.
+
+(** The name a function is read back under. *)
+Definition y : label := "y"%string.
+
+(** Reading back, and reflecting a neutral term. *)
+Fixpoint reify (A : ty) : sem A -> tm 0 :=
+  match A with
+  | Base => fun n => n
+  | Fn A B => fun f =>
+      tlam (rename ⟦ y \ · ⟧ (reify B (f ⟦ \ y as _ ⟧ (reflect A (tvar (fvar y 0))))))
+  end
+with reflect (A : ty) : tm 0 -> sem A :=
+  match A with
+  | Base => fun n => n
+  | Fn A B => fun n r a => reflect B (tapp (rename r n) (reify A a))
+  end.
+
+(** ** Evaluation
+
+    Typing derivations, in [Type]: evaluation recurses on them.  A
+    binder is typed by opening it with one name, which evaluation
+    binds. *)
+Inductive deriv (Γ : ctx ty) : tm 0 -> ty -> Type :=
+| dVAR v A : Γ ∋ v ~ A -> deriv Γ (tvar v) A
+| dBASE k : deriv Γ (tconst k) Base
+| dLAM x body A B : deriv (Γ & x ~ A) (subst ⟦ · \ x ⟧ body) B -> deriv Γ (tlam body) (Fn A B)
+| dAPP f e A B : deriv Γ f (Fn A B) -> deriv Γ e A -> deriv Γ (tapp f e) B.
+
+(** An environment: a value for each entry of the context. *)
+Definition env (Γ : ctx ty) : Type := forall (v : var 0) A, Γ ∋ v ~ A -> sem A.
+
+Definition env_ren {Γ} (r : renaming 0 0) (ρ : env Γ) : env Γ := fun v A h => sem_ren A r (ρ v A h).
+
+(** Extending an environment with a value for [x⁰].  A variable of
+    [Γ & x ~ A] is [x⁰], of type [A], or one of [Γ]'s shifted past [x],
+    which [⟦ x as x⁰ ⟧] shifts back.  Deciding which is a computation
+    (so that [nbe] runs); at [x⁰], the value is cast to the type the
+    context gives, which is [A]. *)
+Definition ty_eq_dec (A B : ty) : {A = B} + {A <> B}.
+Proof. decide equality. Defined.
+
+Lemma rn_var_contract_shift x (v : var 0) : rn_var ⟦ x as (fvar x 0) ⟧ (vshift_free x v) = v.
+Proof. unfold rn_var; rewrite apply_var_contract_shift; reflexivity. Qed.
+
+Definition cons_view {Γ : ctx ty} {x A} (v : var 0) {B} (h : Γ & x ~ A ∋ v ~ B) :
+  (A = B /\ v = fvar x 0) + {v' : var 0 | v = vshift_free x v' /\ Γ ∋ v' ~ B}.
 Proof.
-  apply rb_rbn_mind.
-  - intros n; apply nf_const.
-  - intros N ρ b d n _ _ IH; apply nf_lam.
-    rewrite <- (to_adj_close (T := tm)); apply (proj1 nf_rename _ _ IH).
-  - intros n m _ IH; apply nf_ne, IH.
-  - intros v; apply ne_var.
-  - intros n d m t _ IHn _ IHd; apply ne_app; assumption.
+  destruct (rvar_eqb (var_raw v) (mk_rvar (Some x) 0)) eqn:E.
+  - assert (e : v = fvar x 0) by (apply var_eq, (reflect_iff _ _ (rvar_eqb_spec _ _)), E).
+    destruct (ty_eq_dec A B) as [AB|n]; [left; split; assumption|exfalso].
+    pose proof (has_here (N := 0) Γ x A) as h'; subst v; unfold has in *; congruence.
+  - right; exists (rn_var ⟦ x as (fvar x 0) ⟧ v).
+    destruct (has_cons_cases _ _ _ _ _ h) as [[e _]|[v' [-> h']]].
+    + rewrite e, rvar_eqb_refl in E; discriminate.
+    + rewrite rn_var_contract_shift; split; [reflexivity|exact h'].
+Defined.
+
+Definition ext {Γ x A} (ρ : env Γ) (a : sem A) : env (Γ & x ~ A) :=
+  fun v B h =>
+    match cons_view v h with
+    | inl e => eq_rect A sem a B (match e with conj AB _ => AB end)
+    | inr (exist _ v' e) => ρ v' B (match e with conj _ h' => h' end)
+    end.
+
+(** A function's value, at a renaming and an argument, is its body's in
+    the environment moved along the renaming and extended. *)
+Fixpoint eval {Γ t A} (D : deriv Γ t A) : env Γ -> sem A :=
+  match D in deriv _ t A return env _ -> sem A with
+  | dVAR _ v A h => fun ρ => ρ v A h
+  | dBASE _ k => fun _ => tconst k
+  | dLAM _ x body A B D => fun ρ r a => eval D (ext (env_ren r ρ) a)
+  | dAPP _ f e A B Df De => fun ρ => eval Df ρ identity (eval De ρ)
+  end.
+
+(** Normalisation: evaluation in the environment of the context's
+    variables, reflected, then reading back. *)
+Definition nbe {Γ t A} (D : deriv Γ t A) : tm 0 := reify A (eval D (fun v B _ => reflect B (tvar v))).
+
+(** ** The logical relation
+
+    [R A t a]: the value [a] means the term [t].  At base type, [a] is a
+    normal form convertible to [t]; at a function type, [a] at any
+    renaming [r] sends a value meaning [u] to one meaning [t] renamed by
+    [r] applied to [u]. *)
+Fixpoint R (A : ty) : tm 0 -> sem A -> Prop :=
+  match A with
+  | Base => fun t n => conv t n /\ nf 0 n
+  | Fn A B => fun t f => forall r u a, R A u a -> R B (tapp (rename r t) u) (f r a)
+  end.
+
+Lemma R_conv A : forall t t' a, R A t a -> conv t' t -> R A t' a.
+Proof.
+  induction A as [|A _ B IHB]; cbn [R].
+  - intros t t' n [Hc Hn] H; split; [exact (c_trans _ _ _ _ H Hc)|exact Hn].
+  - intros t t' f H Ht r u a Ha; apply (IHB _ _ _ (H r u a Ha)).
+    apply c_app; [apply conv_subst, Ht|apply c_refl].
 Qed.
 
-Theorem nbe_normal t n : nbe t n -> nf 0 n.
-Proof. intros [d [_ Hr]]; exact (proj1 rb_normal _ _ Hr). Qed.
+(** Along a renaming. *)
+Lemma R_ren A r t a : R A t a -> R A (rename r t) (sem_ren A r a).
+Proof.
+  destruct A as [|A B]; cbn [R sem_ren].
+  - intros [Hc Hn]; split; [apply conv_subst, Hc|apply (proj1 nf_rename _ _ Hn)].
+  - intros H s u b Hb; specialize (H (r ⨾ s) u b Hb); names in H; names; exact H.
+Qed.
+
+(** Reading back gives a normal form convertible to the term; a neutral
+    term reflected means any term convertible to it. *)
+Lemma reify_reflect A :
+  (forall t a, R A t a -> conv t (reify A a) /\ nf 0 (reify A a)) /\
+  (forall t n, conv t n -> ne 0 n -> R A t (reflect A n)).
+Proof.
+  induction A as [|A [IHA IHA'] B [IHB IHB']]; cbn [R reify reflect].
+  - split; [intros t a H; exact H|intros t n Hc Hn; split; [exact Hc|apply nf_ne, Hn]].
+  - split.
+    + intros t f H.
+      assert (Hy : R A (tvar (fvar y 0)) (reflect A (tvar (fvar y 0)))) by (apply IHA'; [apply c_refl|apply ne_var]).
+      destruct (IHB _ _ (H ⟦ \ y as _ ⟧ _ _ Hy)) as [Hc Hn]; split.
+      * pose proof (conv_subst Hc _ (to_adj ⟦ y \ · ⟧)) as H'; cbn in H'; names in H'.
+        exact (c_trans _ _ _ _ (c_eta _ _) (c_lam _ _ _ H')).
+      * apply nf_lam, (proj1 nf_rename _ _ Hn).
+    + intros t n Hc Hn r u a Ha; destruct (IHA _ _ Ha) as [Hc' Hn'].
+      apply IHB'; [apply c_app; [apply conv_subst, Hc|exact Hc']|].
+      apply ne_app; [apply (proj2 nf_rename _ _ Hn)|exact Hn'].
+Qed.
+
+(** An environment means a substitution when each of its values means
+    the substitution's term at that variable. *)
+Definition Renv {Γ} (σ : sub 0 0) (ρ : env Γ) : Prop := forall (v : var 0) A h, R A (subst σ (tvar v)) (ρ v A h).
+
+(** A variable shifted past [x] is the variable weakened. *)
+Lemma tvar_wk_free x (v : var 0) : tvar (vshift_free x v) = subst ⟦ \ x as _ ⟧ (tvar v).
+Proof. symmetry; apply sub_tv_rename, apply_var_weaken. Qed.
+
+Lemma Renv_ext {Γ x A} σ (ρ : env Γ) (a : sem A) :
+  R A (subst σ (tvar (fvar x 0))) a ->
+  (forall v B h, R B (subst σ (subst ⟦ \ x as _ ⟧ (tvar v))) (ρ v B h)) ->
+  Renv σ (ext (x := x) ρ a).
+Proof.
+  intros Ha Hρ v B h; unfold ext.
+  destruct (cons_view v h) as [[AB ->]|[v' [-> h']]].
+  - destruct AB; exact Ha.
+  - rewrite tvar_wk_free; apply Hρ.
+Qed.
+
+(** The fundamental lemma: a typed term's value, in an environment
+    meaning [σ], means the term substituted by [σ]. *)
+Theorem fundamental {Γ t A} (D : deriv Γ t A) : forall σ ρ, Renv σ ρ -> R A (subst σ t) (eval D ρ).
+Proof.
+  induction D as [Γ v A h|Γ k|Γ x body A B D IH|Γ f e A B Df IHf De IHe]; intros σ ρ Hρ.
+  - apply Hρ.
+  - cbn; names; split; [apply c_refl|apply nf_const].
+  - intros r u a Ha.
+    refine (R_conv _ _ _ _ (IH ⟦ x := u | σ ⨾ to_adj r ⟧ _ _) _).
+    + apply Renv_ext; [names; exact Ha|].
+      intros v B' h; pose proof (R_ren _ r _ _ (Hρ v B' h)) as H.
+      unfold env_ren; names in H; names; exact H.
+    + cbn; names; refine (conv_eq _ (c_beta _ _ _) _); names; same_form.
+  - pose proof (IHf σ ρ Hρ identity _ _ (IHe σ ρ Hρ)) as H.
+    cbn; names; names in H; exact H.
+Qed.
+
+(** ** Soundness
+
+    The context's variables, reflected, mean the identity; so a typed
+    term's normal form is convertible to it, and normal. *)
+Theorem nbe_sound {Γ t A} (D : deriv Γ t A) : conv t (nbe D) /\ nf 0 (nbe D).
+Proof.
+  apply (proj1 (reify_reflect A)).
+  assert (H : Renv (Γ := Γ) identity (fun v B _ => reflect B (tvar v))).
+  { intros v B _; apply (proj2 (reify_reflect B)); [names; apply c_refl|apply ne_var]. }
+  pose proof (fundamental D identity _ H) as H'; names in H'; exact H'.
+Qed.
+
+(** Every term [STLC.v] types has a derivation, the binder opened with
+    [y]; so every typed term has a normal form. *)
+Lemma deriv_of_types {Γ t A} : Γ ⊢ t ~ A -> inhabited (deriv Γ t A).
+Proof.
+  induction 1 as [Γ v A h|Γ k|Γ body A B _ IH|Γ f e A B _ [Df] _ [De]].
+  - constructor; exact (dVAR _ v A h).
+  - constructor; apply dBASE.
+  - destruct (IH y) as [D]; constructor; exact (dLAM _ y body A B D).
+  - constructor; exact (dAPP _ f e A B Df De).
+Qed.
+
+Corollary normalise {Γ t A} : Γ ⊢ t ~ A -> exists n, conv t n /\ nf 0 n.
+Proof. intros H; destruct (deriv_of_types H) as [D]; exists (nbe D); apply nbe_sound. Qed.
 
 (** ** Running it
 
-    The relations as a function, with fuel: what it returns, the
-    relations give. *)
-Fixpoint evalf (fuel : nat) {N} (ρ : env N) (t : tm N) {struct fuel} : option dom :=
-  match fuel with
-  | 0 => None
-  | S fuel =>
-      match t with
-      | tvar v =>
-          match var_raw v with
-          | mk_rvar None i => elookup ρ i
-          | mk_rvar (Some x) j => Some (dne (nvar (fvar x j)))
-          end
-      | tconst n => Some (dconst n)
-      | tlam b => Some (dclo ρ b)
-      | tapp t u =>
-          match evalf fuel ρ t, evalf fuel ρ u with
-          | Some f, Some a => dappf fuel f a
-          | _, _ => None
-          end
-      end
-  end
-with dappf (fuel : nat) (f a : dom) {struct fuel} : option dom :=
-  match fuel with
-  | 0 => None
-  | S fuel =>
-      match f with
-      | dclo ρ b => evalf fuel (econs a ρ) b
-      | dne n => Some (dne (napp n a))
-      | dconst _ => None
-      end
-  end.
+    [f : Base → Base] is η-expanded, and [(λ g. λ z. g (g z)) f]
+    normalised. *)
+Definition f : label := "f"%string.
+Definition g : label := "g"%string.
+Definition z : label := "z"%string.
+Definition Γf : ctx ty := ∅ & f ~ Fn Base Base.
 
-Lemma evalf_sound fuel :
-  (forall N (ρ : env N) t d, evalf fuel ρ t = Some d -> eval ρ t d) /\
-  (forall f a d, dappf fuel f a = Some d -> dapp f a d).
-Proof.
-  induction fuel as [|fuel [IHe IHa]]; [split; discriminate|split].
-  - intros N ρ [[[[x|] j] Hv]|n|t u|b] d E; cbn in E.
-    + injection E as <-; apply ev_fvar.
-    + exact (ev_bvar _ ρ j Hv d E).
-    + injection E as <-; apply ev_const.
-    + destruct (evalf fuel ρ t) as [f|] eqn:Et; [|discriminate].
-      destruct (evalf fuel ρ u) as [a|] eqn:Eu; [|discriminate].
-      exact (ev_app _ _ _ _ _ _ _ (IHe _ _ _ _ Et) (IHe _ _ _ _ Eu) (IHa _ _ _ E)).
-    + injection E as <-; apply ev_lam.
-  - intros [n|M ρ b|m] a d E; cbn in E; [discriminate| |].
-    + exact (ap_clo _ ρ b a d (IHe _ _ _ _ E)).
-    + injection E as <-; apply ap_ne.
-Qed.
+Example nbe_eta :
+  nbe (dVAR Γf (fvar f 0) (Fn Base Base) (has_here _ _ _)) = tlam (tapp (tvar (fvar f 0)) (tvar bvar0)).
+Proof. reflexivity. Qed.
 
-Fixpoint rbf (fuel : nat) (d : dom) {struct fuel} : option (tm 0) :=
-  match fuel with
-  | 0 => None
-  | S fuel =>
-      match d with
-      | dconst n => Some (tconst n)
-      | dclo ρ b =>
-          match dappf fuel (dwk xl d) (dne (nvar (fvar xl 0))) with
-          | Some d' => match rbf fuel d' with Some n => Some (tlam (subst ⟦ xl \ · ⟧ n)) | None => None end
-          | None => None
-          end
-      | dne m => rbnf fuel m
-      end
-  end
-with rbnf (fuel : nat) (m : neu) {struct fuel} : option (tm 0) :=
-  match fuel with
-  | 0 => None
-  | S fuel =>
-      match m with
-      | nvar v => Some (tvar v)
-      | napp m d =>
-          match rbnf fuel m, rbf fuel d with
-          | Some m', Some t => Some (tapp m' t)
-          | _, _ => None
-          end
-      end
-  end.
-
-Lemma rbf_sound fuel : (forall d n, rbf fuel d = Some n -> rb d n) /\ (forall m n, rbnf fuel m = Some n -> rbn m n).
-Proof.
-  induction fuel as [|fuel [IHd IHn]]; [split; discriminate|split].
-  - intros [k|N ρ b|m] n E; cbn in E.
-    + injection E as <-; apply rb_const.
-    + destruct (dappf fuel _ _) as [d'|] eqn:Ea; [|discriminate].
-      destruct (rbf fuel d') as [n'|] eqn:Er; [|discriminate]; injection E as <-.
-      exact (rb_clo _ ρ b d' n' (proj2 (evalf_sound fuel) _ _ _ Ea) (IHd _ _ Er)).
-    + apply rb_ne, IHn, E.
-  - intros [v|m d] n E; cbn in E.
-    + injection E as <-; apply rbn_var.
-    + destruct (rbnf fuel m) as [m'|] eqn:Em; [|discriminate].
-      destruct (rbf fuel d) as [t|] eqn:Et; [|discriminate]; injection E as <-.
-      exact (rbn_app _ _ _ _ (IHn _ _ Em) (IHd _ _ Et)).
-Qed.
-
-Definition nbef (fuel : nat) (t : tm 0) : option (tm 0) :=
-  match evalf fuel enil t with Some d => rbf fuel d | None => None end.
-
-Theorem nbef_sound fuel t n : nbef fuel t = Some n -> conv t n /\ nf 0 n.
-Proof.
-  unfold nbef; destruct (evalf fuel enil t) as [d|] eqn:E; [|discriminate]; intros R.
-  assert (H : nbe t n) by (exists d; split; [exact (proj1 (evalf_sound fuel) _ _ _ _ E)|exact (proj1 (rbf_sound fuel) _ _ R)]).
-  split; [exact (nbe_sound _ _ H)|exact (nbe_normal _ _ H)].
-Qed.
-
-(** Church numerals: [two two] is four.  A read-back body is closed
-    over [x], so its variable is [·] again.  (Run by [reflexivity]:
-    [vm_compute] would also normalise the proofs in variables.) *)
-Definition church2 {N} : tm N :=
+Definition twice {N} : tm N :=
   tlam (tlam (tapp (tvar (@bvar (S (S N)) 1 stt)) (tapp (tvar (@bvar (S (S N)) 1 stt)) (tvar bvar0)))).
 
-Example nbe_two_two :
-  nbef 100 (tapp church2 church2)
-  = Some (tlam (tlam (tapp (tvar (@bvar (S (S _)) 1 stt)) (tapp (tvar (@bvar (S (S _)) 1 stt))
-            (tapp (tvar (@bvar (S (S _)) 1 stt)) (tapp (tvar (@bvar (S (S _)) 1 stt)) (tvar bvar0))))))).
+Definition twice_f : deriv Γf (tapp twice (tvar (fvar f 0))) (Fn Base Base).
+Proof.
+  refine (dAPP _ _ _ (Fn Base Base) _ (dLAM _ g (tlam (tapp (tvar (@bvar 2 1 stt)) (tapp (tvar (@bvar 2 1 stt)) (tvar bvar0)))) _ _
+    (dLAM _ z (tapp (tvar (fvar g 0)) (tapp (tvar (fvar g 0)) (tvar bvar0))) Base Base _)) (dVAR _ _ _ (has_here _ _ _))).
+  refine (dAPP _ (tvar (fvar g 0)) _ Base _ (dVAR _ _ _ _) (dAPP _ (tvar (fvar g 0)) (tvar (fvar z 0)) Base _ (dVAR _ _ _ _) (dVAR _ _ _ _)));
+    reflexivity.
+Defined.
+
+Example nbe_twice : nbe twice_f = tlam (tapp (tvar (fvar f 0)) (tapp (tvar (fvar f 0)) (tvar bvar0))).
 Proof. reflexivity. Qed.
 
-(** A free name stays: [(λ y. y) f] is [f]. *)
-Example nbe_free :
-  nbef 10 (tapp (tlam (tvar bvar0)) (tvar (fvar "f"%string 0))) = Some (tvar (fvar "f"%string 0)).
-Proof. reflexivity. Qed.
-
-(** ** The interpreter agrees with substitution
-
-    [eval] is a definitional interpreter: environments and closures,
-    no substitution.  Against the big-step semantics by substitution
-    (call by value, weak, with stuck applications of free names): what
-    the interpreter returns means what substitution evaluates the term
-    to. *)
-
-Inductive whne : tm 0 -> Prop :=
-| whne_var v : whne (tvar v)
-| whne_app n a : whne n -> whne (tapp n a).
-
-Inductive bs : tm 0 -> tm 0 -> Prop :=
-| bs_var v : bs (tvar v) (tvar v)
-| bs_const n : bs (tconst n) (tconst n)
-| bs_lam b : bs (tlam b) (tlam b)
-| bs_beta t u b a v : bs t (tlam b) -> bs u a -> bs (subst ⟦ · := a ⟧ b) v -> bs (tapp t u) v
-| bs_stuck t u n a : bs t n -> whne n -> bs u a -> bs (tapp t u) (tapp n a).
-
-Lemma quote_val :
-  (forall d, bs (quote d) (quote d)) /\
-  (forall n, whne (qneu n) /\ bs (qneu n) (qneu n)) /\
-  (forall N (ρ : env N), True).
-Proof.
-  apply dom_neu_env_mind; cbn [quote qneu]; try solve [constructor|auto].
-  - intros n [_ H]; exact H.
-  - intros v; split; constructor.
-  - intros n [Hw Hb] d Hd; split; [constructor; exact Hw|exact (bs_stuck _ _ _ _ Hb Hw Hd)].
-Qed.
-
-Theorem interp_correct :
-  (forall N (ρ : env N) t d, eval ρ t d -> bs (subst (esub ρ) t) (quote d)) /\
-  (forall f a d, dapp f a d -> forall t u, bs t (quote f) -> bs u (quote a) -> bs (tapp t u) (quote d)).
-Proof.
-  apply eval_dapp_mind.
-  - intros N ρ i Hv d Hl; rewrite (esub_bvar ρ i Hv d Hl); apply quote_val.
-  - intros N ρ x j; rewrite esub_fvar; apply bs_var.
-  - intros N ρ n; cbn; names; apply bs_const.
-  - intros N ρ b; cbn; names; apply bs_lam.
-  - intros N ρ t u f a d _ IHt _ IHu _ IHd; cbn; names; exact (IHd _ _ IHt IHu).
-  - intros N ρ b a d _ IH t u Ht Hu; cbn [quote] in Ht.
-    refine (bs_beta _ _ _ _ _ Ht Hu _).
-    replace (subst ⟦ · := (quote a) ⟧ (subst (lift (esub ρ)) b)) with (subst (esub (econs a ρ)) b)
-      by (cbn [esub]; names; same_form).
-    exact IH.
-  - intros n a t u Ht Hu; exact (bs_stuck _ _ _ _ Ht (proj1 (proj1 (proj2 quote_val) n)) Hu).
-Qed.
-
-Corollary interp_closed t d : eval enil t d -> bs t (quote d).
-Proof. intros H; pose proof (proj1 interp_correct _ _ _ _ H) as H'; cbn [esub] in H'; rewrite subst_id in H'; exact H'. Qed.
-
-Print Assumptions nbef_sound.
-Print Assumptions interp_closed.
+Print Assumptions nbe_sound.
+Print Assumptions normalise.
