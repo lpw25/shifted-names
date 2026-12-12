@@ -102,6 +102,16 @@ elif fam == 'MB':   # n opaque subterms under n binders, one 3-entry substitutio
     a = lnest(['⟦ %s := (tconst %d) ⟧' % (x(i), i) for i in range(1, 4)])
     print(hdrL + f'Lemma L (g : forall N, BinNums.N -> tm N) (P : tm 0 -> Prop) : P (subst ({a}) ({t} : tm 0)) -> True.\nProof.\n' + tail('Time cbn. '))
 
+elif fam == 'LE':   # label variables a0..a7, no facts: n entries a(k+1) := a(k), each followed by a weakening of a(k); every look-up keeps a step
+    labs = ' '.join('a%d' % k for k in range(8))
+    a = lnest(['⟦ a%d := (tvar (fvar a%d 0)) ⟧ ⨾ ⟦ \\ a%d as _ ⟧' % ((i + 1) % 8, i % 8, i % 8) for i in range(n)])
+    print(hdrL + f'Lemma L ({labs} : label) (M : tm 0) (P : tm 0 -> Prop) : P (subst ({a}) M) -> True.\nProof.\n' + tail())
+elif fam == 'LX':   # label variables, y_i < x: n entries y_i := x, then n weakenings on c_i; every look-up of x keeps the first weakening
+    ys = ['y%d' % i for i in range(n)]; cs = ['c%d' % i for i in range(n)]
+    a = lnest(['⟦ %s := (tvar (fvar x 0)) ⟧' % y for y in ys] + ['⟦ \\ %s as _ ⟧' % c for c in cs])
+    hs = ' '.join('(H%d : label_lt %s x)' % (i, y) for i, y in enumerate(ys))
+    print(hdrL + f'Lemma L (x {" ".join(ys)} {" ".join(cs)} : label) {hs} (M : tm 0) (P : tm 0 -> Prop) : P (subst ({a}) M) -> True.\nProof.\n' + tail())
+
 # Contexts, telescopes, relation goals, usage vectors, renamings.
 def cchain(base, ents):
     s = base

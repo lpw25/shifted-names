@@ -132,8 +132,18 @@ the library's design and are to be agreed before they are started.
    [names.md](names.md#3-what-is-not-covered-and-why).
 8. **Tidy-ups**: one route for proving a normalisation (`sl_rel` and
    `adj_eq` share their plumbing, about 40 lines each); `names_apply`'s
-   read-back shared with step 3.3 or dropped; look-ups that keep a step
-   memoised per label and cell. [names.md, What could be simpler](names.md#what-could-be-simpler),
+   read-back shared with step 3.3 or dropped.
+   [names.md, What could be simpler](names.md#what-could-be-simpler).
+   *Look-ups that keep a step memoised per label and cell*: measured,
+   not done. No benchmark family had such look-ups (concrete labels keep
+   steps only at atoms); LE and LX (label variables) now do. A memo is
+   hit only when several look-ups of one label keep their first step at
+   one cell: about 4% of LX 100 in `names`, nothing on LE or any other
+   family, so it does not pay for the proofs. Left, if goals with many
+   label variables ever matter: LE's time is the walk after the first
+   kept step, which needs a summary per cell of the labels still to come
+   (`hcost.py`'s `fast`), paid by every `hcons`.
+   [names.md, Look-ups that keep a step](names.md#look-ups-that-keep-a-step),
    [comprehension.md, Still open](comprehension.md#still-open).
 
 ## Library

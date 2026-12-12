@@ -121,6 +121,14 @@ def adv_nested_facts(n):
     F += [(f'g{k}', f'b{k}') for k in range(m)] + [(f'h{j}', f'g{j+1}') for j in range(m)]
     F += [('e', f'h{j}') for j in range(m)]
     return F
+def adv_same(n):
+    """m = n/2 entries on y_j (before x) with value x0, in front of weakenings on m labels c_j not
+    ordered against x: every lookup of x0 passes the entries and keeps the first weakening, the
+    same cell for each (the family names' LX mirrors).  The one family here where the payload
+    memo of 'fast' is hit more than once."""
+    m = n // 2
+    return word_expr([E(f'y{j}', 'x') for j in range(m)] + [W(f'c{j}') for j in range(m)])
+def adv_same_facts(n): return [(f'y{j}', 'x') for j in range(n // 2)]
 def many_blocks(n):
     """Few labels, many blocks: c1 and c2 are not ordered, both sort before h; y is not ordered
     against anything.  Weakenings alternating on c1 and c2 (each its own block), then n weakenings
@@ -150,6 +158,7 @@ FAMILIES = {
     'manyB':   (many_blocks, None),
     'advR':    (adv_rebuild, None),
     'advN':    (adv_nested, None),
+    'advX':    (adv_same, None),
 }
 
 # ---------------------------------------------------------------- the normaliser
