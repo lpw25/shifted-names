@@ -6,6 +6,7 @@
 From Stdlib Require Import String.
 From ShiftedNames.Core Require Import Label Var Indexed VMap Usage Names SingleNames.
 From ShiftedNames.Core Require UsageNorm.
+From ShiftedNames.Core Require Import Renaming UsageRen.
 Open Scope string_scope.
 
 Section T.
@@ -61,6 +62,30 @@ Proof.
   intros. names.
   lazymatch goal with |- ucons (ucons u x r) y s = ucons (ucons u y s) x r => idtac end.
 Abort.
+
+(** A renaming's map: [lrel] unfolded to [≤] the image, an atom. *)
+Goal forall (r : renaming 0 0) u, lrel (lren r) u (uimg (rn_var r) u).
+Proof. intros. names. Qed.
+
+(** Contraction adds the two usages. *)
+Goal forall (u : use) x p q, lrel (lren ⟦ x as (fvar x 0) ⟧) (ucons (ucons u x p) x q) (ucons u x (radd q p)).
+Proof. intros. eapply lin_mono; [apply ule_refl| |apply lrel_contract]; names. Qed.
+
+(** A rule's usages described: an application, [u ≤ u₁ + r · u₂]. *)
+Goal forall (u1 u2 : use) r, psem (pstar (pv 0) (pscale r (pv 1))) (u1 :: u2 :: nil) (uadd u1 (uscale r u2)).
+Proof. intros; cbn [psem List.nth]; exists u1, (uscale r u2); split; [names|split; [names|exists u2; split; names]]. Qed.
+
+(** Along a map with the fifth law, a split conclusion gives split premises. *)
+Goal forall Ψ (u1 u2 w : use) r, lgreatest Ψ -> lrel Ψ (uadd u1 (uscale r u2)) w ->
+  exists w1 w2, lrel Ψ u1 w1 /\ lrel Ψ u2 w2 /\ psem (pstar (pv 0) (pscale r (pv 1))) (w1 :: w2 :: nil) w.
+Proof.
+  intros Ψ u1 u2 w r HΨ Hw.
+  assert (Hp : psem (pstar (pv 0) (pscale r (pv 1))) (u1 :: u2 :: nil) (uadd u1 (uscale r u2))).
+  { cbn [psem List.nth]; exists u1, (uscale r u2); split; [names|split; [names|exists u2; split; names]]. }
+  destruct (psem_lin Ψ _ _ _ _ HΨ Hp Hw) as [b [Hb Hb']].
+  inversion Hb as [|? w1 ? b1 H1 Hb1]; subst; inversion Hb1 as [|? w2 ? b2 H2 Hb2]; subst; inversion Hb2; subst.
+  exists w1, w2; split; [exact H1|split; [exact H2|exact Hb']].
+Qed.
 
 End T.
 
