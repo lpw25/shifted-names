@@ -130,6 +130,12 @@ the library's design and are to be agreed before they are started.
    by hand and use `Renaming.rename_var`. `Context.has_cons_cases` gives
    `vshift_free`, so every judgement over contexts meets it.
    [names.md](names.md#3-what-is-not-covered-and-why).
+7b. **Elaborating large adjustments is superlinear.** Before `names`
+   runs, elaborating the statement of a long adjustment costs more than
+   `names` does: the LE family (`tests/bench/names/gen.py`) takes about
+   7 s at n = 200, 18 s at 280 and 198 s at 560; VT 280 takes 3.2 s.
+   Not yet looked at: the notations' elaboration (typeclass resolution
+   for the forms, coercions) is the likely cause.
 8. **Tidy-ups**: one route for proving a normalisation (`sl_rel` and
    `adj_eq` share their plumbing, about 40 lines each); `names_apply`'s
    read-back shared with step 3.3 or dropped.
