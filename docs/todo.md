@@ -7,43 +7,14 @@ the library's design and are to be agreed before they are started.
 
 ## `names`
 
-1. **Usage-vector sums with one atom and different tails.** Done when
-   the two sides agree with each atom and its tails taken as an atom of
-   its own: `vconds` tries `tfast_ok` before the canonical forms (UT is
-   n log n). Left, still superlinear: goals that hold only by relating
+1. **Usage-vector sums with one atom and different tails, still
+   superlinear:** goals that hold only by relating
    an atom's different tails (`u = ucons (utail x u) x (uhead x u)`
    summed with many other tails of `u`), which go to `canon` and expand
    each monomial to all of the atom's tails; and `vshow` (a vector shown
    in normal form inside another proposition), which always
    canonicalises. [contexts.md, Scaling](contexts.md#scaling).
-2. **Symbolic indices, what is left.** `fvar x (S^n j)` and
-   `bvar (S^n j) H` are read with `j` an opaque index atom.
-   - *`j + n` with `Nat.add`* is an atom of its own, not `j` with `n`
-     added: `x ^ (j + 1)` and `x ^ S j` are different variables.
-     **(design)** The two are not convertible for an opaque `j`
-     (`Nat.add` recurses on its first argument), so `names` cannot
-     read one as the other and prove the result by conversion, as it
-     does now. Two ways:
-     (a) a flag on a read variable saying its index is written `j + n`,
-     its meaning `j + n` rather than `n + j`; the proof layer relates
-     the two by `Nat.add_comm` wherever it uses an index's meaning
-     (every `idenB`), and the display writes the form that was read.
-     Everything stays inside the reflection; the cost is a pass over
-     the proof layer like the one that added index atoms.
-     (b) before reading, rewrite (Leibniz, at those occurrences) each
-     index `j + n` with `n` a numeral to `S^n j`. Small and local, but
-     the goal afterwards writes those indices as `S^n j`.
-   - *Case trees on index atoms*, for equations true at every `j` only
-     by cases on `j` (`IndexTests.opaque`). This is the index analogue
-     of a case split on labels, which is not to be done; not attempted.
-   [names.md, Completeness](names.md#3-what-is-not-covered-and-why).
-3. **A `names`-aware `apply`.** *Done*: `names apply c`
-   (`SingleNames.v`, [design.md](design.md#the-names-tactic-corehnormv-corenamesv),
-   `Tests/ApplyTests.v`) applies `c` up to `names`, finding an adjustment
-   `σ` that `c` concludes with as `subst σ (subst o t)`, `o` an opening,
-   from the goal's `subst g t` as `o`'s inverse then `g`
-   (`⟦ x \ · ⟧ ⨾ g`, which `names` writes `⟦ x | σ ⟧`), and an argument
-   that stands alone from the goal's term there. What is left:
+3. **`names apply`, what is left** (`SingleNames.v`, `Tests/ApplyTests.v`).
    - *Openings recognised*: `⟦ · \ x ⟧` and `⟦ ·; · \ x; y ⟧`, by
      pattern; more binders, or another invertible renaming (`⟦ x \ y ⟧`)
      in that place, are a pattern each, or a general inverse of a
@@ -57,28 +28,10 @@ the library's design and are to be agreed before they are started.
      `subst ρ (all A B)` (`FSubPure.v`, `FSubTyping.v`, the `T_TApp`
      case) still needs `cbn` on it, so a cast; and a goal with an evar
      (inside a `refine`) is not handled.
-4. **Renamings, what is left.**
-   - *Completeness.* Proved for atoms read as raw renamings
-     (`RenComplete.ren_complete`, `ren_complete_decision`): on concrete
-     labels, with entries that are variables possibly shifted, and no
-     index or term atoms, two expressions equal under every reading of
-     the atoms as raw renamings have the same normal word. The
-     separation lemma is `probe_eq`.
-     [names.md, Completeness](names.md#1-adjustments-mechanised).
-     What is left:
-     - *Scoped atoms* (done, `RenScoped.ren_complete_scoped`,
-       `ren_complete_renaming`). For expressions typed by the scopes of
-       their atoms (`aty`), equality under every instantiation of the
-       atoms by renamings of their types (`r : renaming N M` read as a
-       raw adjustment that is `scoped N M`) implies equal normal words,
-       so `names` proves them equal. No counterexample exists: a normal
-       word of a typed expression reads a variable in scope, through an
-       atom, only within that atom's scope, and the bound variables out
-       of scope only pass on to the next atom with their index shifted
-       (`wsc`, `norm_wsc`); the probing renamings are made scoped
-       (`srho`). A search before the proof (random and exhaustive small
-       typed expressions, comparing raw against scoped instantiations)
-       found none either. Left: the typing `aty` is stated on the
+4. **Completeness for renamings, what is left**
+   ([names.md, Completeness](names.md#1-adjustments-mechanised);
+   `RenComplete.v`, `RenScoped.v`).
+     - *Scoped atoms:* the typing `aty` is stated on the
        reflected syntax; that `names`'s reading of a well-typed Rocq
        term is `aty`-typed is by construction, not proved.
      - *`TLookE` entries* (an entry read through an adjustment). Its
@@ -89,11 +42,6 @@ the library's design and are to be agreed before they are started.
        statement to prove there is relative to comprehension models
        with renaming atoms.
      - Term atoms are excluded by the type: a renaming has no terms.
-   - *An equation between bare adjustments with `to_adj`* (done).
-     `names` took only adjustments headed by a form, `⨾`, `at_scope`
-     or `share` outside nodes, not a map `pmap h a`; a map of one of
-     those is now taken too (`Names.is_adj_head_in`), and the display
-     step proves `to_adj R = A` rather than the equation of whole nodes.
 5. **Terms of a syntax only known by its `Subst` instance.** In a
    development generic over any syntax (`Context {T} {tv} {Sb : Subst
    T tv}`, as in `ScopedRel.v`), `names` proves equations between
@@ -113,11 +61,9 @@ the library's design and are to be agreed before they are started.
    loaded with `TeleRel`.
 7. **Substitutions under a binder that uses the bound variable**
    (`map (fun z => subst ⟦ x := tvar z ⟧ t) l`), and `names in H` under
-   the quantifiers of `H` when the nodes mention them. Done for the
-   function argument of an operation with a congruence of `map_ext`'s
-   shape (`map`, `flat_map`, `filter`, and those a development adds to
-   `SingleNames.binder_congr`), and for `names in H` under the leading
-   variables of `H` (`Tests/BinderTests.v`). Left: any other binder, for
+   the quantifiers of `H` when the nodes mention them, beyond what is
+   handled (an operation with a congruence of `map_ext`'s shape, and
+   the leading variables of `H`): any other binder, for
    which a rewrite needs functional extensionality (a `fun` under an
    operation with no congruence, several binders at once as in
    `fold_right`, `∃` in a proposition), and quantifiers of `H` after a
@@ -188,12 +134,8 @@ the library's design and are to be agreed before they are started.
    beta-reduced. Possible fixes: give `subst_on` (or the `tsubst`
    abbreviation) a result type that is already reduced, or a hint that
    reduces the family before the search.
-8. **Tidy-ups**: done: one route for proving a normalisation (`sl_rel`
-   and `adj_eq` share their plumbing, `shown_proof`; the materialised
-   cases share theirs, `mat_proof`), and `names_apply`'s read-back shared
-   with step 3.3 (`look_var`, `look_term`), the feature kept.
-   [names.md, What could be simpler](names.md#what-could-be-simpler).
-   *Look-ups that keep a step memoised per label and cell*: measured,
+8. **Look-ups that keep a step, memoised per label and cell**:
+measured,
    not done. No benchmark family had such look-ups (concrete labels keep
    steps only at atoms); LE and LX (label variables) now do. A memo is
    hit only when several look-ups of one label keep their first step at
@@ -207,39 +149,17 @@ the library's design and are to be agreed before they are started.
 
 ## Library
 
-9. **Induction principles for closed terms, derived.** Done:
-   `closed_ind` (`Core/ClosedInd.v`) proves a principle for closed
-   terms, binders opened with every name, from its statement, by
-   induction through every renaming; several sorts (a family's scopes
-   read off its `Subst` and `SubstOn` instances), several binders
-   (`⟦ ·; · \ x; x ⟧`), a family no sort's own, cases in any order,
-   closed scopes other than 0. `Tests/ClosedIndTests.v` (λ, System F,
-   `Graded.v`, `Regions.v`, CBPV's computations). `names` leaves a
-   stack of renamings of several sorts normal in one pass, and shows a
-   renaming's payloads mapped (`to_adj s <&> h`, under another sort's
-   binder) as `to_adj s` (`Names.pmap_atom`, `pmap_noterm`), so
-   `closed_ind` runs it once, with no `pmap_to_adj` rewrite
-   ([names.md, step 2](names.md#the-steps); `Tests/RenamingTests.v`).
-   [contexts.md, Induction on closed terms](contexts.md#induction-on-closed-terms).
-   Left:
-   - *Mutual families* (CBPV's values and computations with one
-     predicate each): a combined scheme, one generalised statement per
-     family.
-   - *Cost.* A little over the proof by hand: 0.31 s for
-     `FSubPure.ty_cind` (0.25 s by hand), mostly `names` on the opened
-     bodies. With one pass of `names` (it used to repeat it up to the
-     number of sorts), `ClosedIndTests.v`'s System F terms take 1.0 s
-     (1.7 s before), `Regions.v`'s terms 2.8 s (4.6 s) and types 1.1 s
-     (1.5 s), on a machine where `FSubPure.ty_cind` takes 0.4 s.
-10. **Usage vectors** (done: the fifth law, `lgreatest`; images along
-    renamings, `uimg`/`limg`/`UsageRen.lren`, and `Linear.contraction`;
-    rule descriptions for usages, `premises`/`psem`/`psem_lin`; QTT,
-    `Examples/QTT.v`). Left:
-    - *(design)* the fifth law is a property (`lgreatest Ψ`), not a field
-      of `lin`: lemmas that need it take it as a hypothesis. Making it a
-      field (or a function `lmax : use → use` with `lrel Ψ u (lmax u)` and
-      `lrel Ψ u w → ule w (lmax u)`) changes `lin`'s definition and every
-      `Lin` built by a user.
+9. **Induction on closed terms** **(design)**: whether to keep
+   `closed_ind` (`Core/ClosedInd.v`), which proves a principle stated as
+   a lemma (`FSubPure.ty_cind`: the cases as hypotheses, a binder's body
+   opened with every name), or follow the CPS example of
+   `examples/Lambda.v`: an inductive predicate (`Vclosed`, its binder
+   case `forall n, Vclosed (open n t)`) and a proof that every closed
+   term has it, by a library tactic. Pending the user's decision (D3).
+   Left in either case: mutual families (CBPV's values and computations
+   with one predicate each); and `closed_ind` runs `cbn` on the goal to
+   push renamings into constructors.
+10. **Usage vectors, what is left** (`Usage.v`, `UsageRen.v`, `Examples/QTT.v`).
     - `names` reads `uimg f u` as an atom: it does not push an image
       through sums, scalings and `ucons` (`uimg_uadd`, `uimg_ucons`, …),
       so goals at `lren r` other than `UsageRen`'s (identity, weakening,
@@ -256,8 +176,7 @@ the library's design and are to be agreed before they are started.
       (so a type cannot be passed as an argument); with it, the β-rule
       needs a substitution by a term typed only at `0`.
     [contexts.md, Usage vectors](contexts.md#usage-vectors).
-11. **Rocq 9.2 deprecations** (abbreviations and the Ltac2 level
-    warnings done). Left: a chain of three or more outputs after `\` in
+11. **A Rocq 9.2 deprecation warning left:** a chain of three or more outputs after `\` in
     `⟦ … ⟧` (`⟦ "z" \ "a"; "p"; "q" ⟧`) warns `level-tolerance` in the
     `adj_out` grammar (`o ; y` at level 4, left associative); the
     leftmost operand's level cannot be declared. Two uses, in
@@ -265,11 +184,7 @@ the library's design and are to be agreed before they are started.
 
 ## Examples
 
-12. **NbE proper, and the definitional interpreter.** Done: `NbE.v` is
-    NbE proper for STLC (Kripke model over `renaming 0 0`, reify and
-    reflect at each type, soundness up to βη with β-normal results by a
-    Kripke logical relation, every `STLC.v`-typed term normalised); the
-    former `NbE.v` is `Interp.v`. Left:
+12. **NbE (`NbE.v`), what is left:**
     - *A cast in `NbE.ext`.* Evaluation recurses on a typing derivation
       in `Type` (`deriv`), as `STLC.types` is in `Prop`, with an
       environment `forall v A, Γ ∋ v ~ A -> sem A`. Extending it at `x⁰`
@@ -298,10 +213,7 @@ the library's design and are to be agreed before they are started.
       are non-default by construction. Options: that split
       representation, or a raw form with the canonicity stated apart.
       **(design)**
-13. **Casts after induction hypotheses.** *Done* with `names apply`
-    (item 3) in `STLC.v`, `LambdaPi.v`, `DTT.v`, `FSubSub.v`,
-    `FSubPure.v`, `FSubTyping.v`, `SystemFTyping.v`, `Linear.v` and
-    `Graded.v` (`wconv` and `par_eq` gone). Left: the `T_TApp` cases of
+13. **Casts left after induction hypotheses and lemmas:** the `T_TApp` cases of
     `FSubPure.v` and `FSubTyping.v` (item 3, the statement needs `cbn`);
     casts after a constructor applied to induction hypotheses where
     `names` cannot read the statement (`T_App`/`APP` in the
@@ -311,15 +223,27 @@ the library's design and are to be agreed before they are started.
     lemmas, not induction hypotheses (weakening and renaming
     corollaries, `instantiate`, `sub_narrow`, `ctx_conv`), which
     `names apply` may also replace.
-14. **Closed induction elsewhere.** Done: `FSubPure.ty_cind` is
-    `closed_ind` (11 lines to 1). `FSubSub.trans_all` stays an
-    induction through every renaming at scope `N` (`parts_rename`): the
-    property it carries, `trans_ren`, is itself about every renaming,
-    so the binder's case is the hypothesis at the lifted renaming, with
-    no name. Through a derived `ty_cind` (with records) it was tried: 3
-    lines more and 0.6 s slower (the principle stated, the opened body
-    brought back to a renaming with `names`), against `trans_ren_open`
-    saved. No other induction on types goes through every renaming.
+## Decisions to take
+
+D1. **`names apply`.**
+   - Its cost: the binder cases of `STLC.v`, `FSubTyping.v` and
+     `SystemFTyping.v` are shorter with it than with the rewrites and
+     casts they had, but those files take 8–18% longer to compile.
+   - When the hypothesis's conclusion has another head than the goal
+     (`wfk` against `wf` in `SystemFTyping.v`), it unfolds that head once
+     with hnf (never the goal's). The alternative is to state the
+     induction hypothesis with the goal's head.
+   - Whether it reads the opening's name off the goal, so that
+     `names apply IH` replaces `names apply (IH x)` (item 3).
+D2. **`lin` and its fifth law.** `lin` (`Usage.v`) is the record of
+   linear maps on usage vectors (Wood and Atkey 2022): a relation `lrel`
+   and four laws. The fifth law, `lgreatest Ψ` (each input has a
+   greatest output; QTT's substitution lemma needs it), is a separate
+   property that lemmas take as a hypothesis. Making it a field of
+   `lin` (or a function `lmax : use → use` with `lrel Ψ u (lmax u)` and
+   `lrel Ψ u w → ule w (lmax u)`) changes `lin`'s definition, and every
+   `lin` a user builds must then prove it.
+D3. **Induction on closed terms** (item 9).
 
 ## Possibilities
 

@@ -720,7 +720,8 @@ it builds check the first; the second is `Conv.conv_sound`.
   - *Workaround.* `destruct j` first; `names` decides each case.
 - **Index arithmetic other than `S`.** `j + 1` is an atom of its own,
   not `S j`: `x ^ (j + 1)` and `x ^ S j` are different variables to
-  `names`.
+  `names` (decided: not supported; `j + 1` does not compute to `S j` for an
+  opaque `j`, and `names` does not reason about `Nat.add`).
 - **Atoms equal only up to computation.**
   - *Example.* An atom `f (1 + 1)` against `f 2`.
   - *Why.* Atoms are compared syntactically: no reduction happens when
