@@ -110,13 +110,6 @@ the library's design and are to be agreed before they are started.
       rule, and no rule for an argument used `0` checked at usage `0`
       (so a type cannot be passed as an argument); with it, the β-rule
       needs a substitution by a term typed only at `0`.
-    - Found: after a look-up in a telescope whose value is not an evar,
-      `names` leaves the value's equation, even when both sides are the
-      same term (`tvar "A" = tvar "A"`, for
-      `thas (… & "A" ~ star & "x" ~ tvar "A") "x" (tvar "A")`), and when
-      one side is a closed constructor weakened
-      (`subst ⟦ \ "A" as _ ⟧ star = star`); `QTT.poly_id` closes both
-      by `reflexivity`.
     [contexts.md, Usage vectors](contexts.md#usage-vectors).
 11. **Rocq 9.2 deprecations** (abbreviations and the Ltac2 level
     warnings done). Left: a chain of three or more outputs after `\` in
