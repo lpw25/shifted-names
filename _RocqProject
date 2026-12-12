@@ -62,6 +62,7 @@ theories/Core/UsageNorm.v
 theories/Core/TeleRel.v
 theories/Core/TeleNorm.v
 theories/Core/Renaming.v
+theories/Core/RenComplete.v
 theories/Core/ScopedRel.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
