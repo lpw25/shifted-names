@@ -23,6 +23,17 @@ the library's design and are to be agreed before they are started.
    is an atom plus a numeral; a variable passes entries of other labels
    whatever its index, and an entry of its own label when the numeral
    is not 0.
+   **(design, awaiting a decision)** In `follow`, an entry on `h` met
+   by `h ^ (j + 0)` is kept, as a step on a label unordered with `h` is,
+   so the lookup is stuck with that payload; a weakening on `h` adds 1
+   to the numeral. Completeness: widen comprehension models with an
+   element `cvar h j` per index atom (law: it ignores pops of labels
+   known distinct from `h`); concrete models with a value for `j` are
+   instances, and the term model reads it as `lookup h (j, 0)`, so
+   `cn_complete` should go through. New proof needed: equality for
+   every natural `j` is no coarser than equality in the widened models
+   (a payload is determined by its lookups at all numerals). A
+   fresh-label reading of `x ^ j` was tried and reverted as a hack.
 3. **A `names`-aware `apply`.** An induction hypothesis under an opened
    binder concludes `subst ?σ (subst ⟦ · \ x ⟧ B)`, the goal
    `subst ⟦ · | G \ x | G[σ] ⟧ B`: they meet only at `?σ := ⟦ x | σ ⟧`,
