@@ -1,7 +1,8 @@
 (** * Substitutions on opaque terms: the normaliser is complete
 
     The second level of [docs/names.md]'s completeness: terms built from
-    opaque term atoms, named variables [hᵢ] and substitution [t [a]],
+    opaque term atoms, named variables [h ^ (o + i)] (with an index atom
+    [o] or none) and substitution [t [a]],
     with adjustments built from the identity, adjustment atoms,
     composition, the weakening [p_h] past a label and the pairing
     [⟨σ, t⟩_h] (an entry on [h]).  The equations every syntax satisfies
@@ -28,7 +29,7 @@ Import ListNotations.
 (** ** The free algebra's terms and adjustments *)
 
 Inductive fterm : Type :=
-| FVarT (h : lexp) (i : nat)
+| FVarT (h : lexp) (o : option nat) (i : nat)
 | FAtomT (u : nat)
 | FSubstT (a : fadj) (t : fterm)
 with fadj : Type :=
@@ -41,7 +42,7 @@ with fadj : Type :=
 (** [FComp a b]: [b] acts first on a variable, as [ACompose a b]; as a
     map of environments, [a] first.  The lift under a binder for [h] is
     derived: [⟨p_h ⨾ σ, h₀⟩_h]. *)
-Definition flift (h : lexp) (s : fadj) : fadj := FPair h (FComp (FWk h) s) (FVarT h 0).
+Definition flift (h : lexp) (s : fadj) : fadj := FPair h (FComp (FWk h) s) (FVarT h None 0).
 
 Section Free.
 
@@ -51,7 +52,9 @@ Variable F : order.
 
     The σ-calculus with names: projection and pairing are inverse, a
     pairing composed is the pairing of the composites, substitution is
-    an action of composition, and the labels the facts order commute. *)
+    an action of composition, and the labels the facts order commute.
+    Nothing is said of [h ^ (j + 0)] under a pairing on [h], [j] an
+    index atom: it is [t] only if [j] is 0. *)
 Inductive teq : fterm -> fterm -> Prop :=
 | teq_refl t : teq t t
 | teq_sym t u : teq t u -> teq u t
@@ -59,10 +62,10 @@ Inductive teq : fterm -> fterm -> Prop :=
 | teq_subst a a' t t' : seq a a' -> teq t t' -> teq (FSubstT a t) (FSubstT a' t')
 | teq_id t : teq (FSubstT FId t) t
 | teq_comp a b t : teq (FSubstT a (FSubstT b t)) (FSubstT (FComp a b) t)
-| teq_hd h s t : teq (FSubstT (FPair h s t) (FVarT h 0)) t
-| teq_wk h i : teq (FSubstT (FWk h) (FVarT h i)) (FVarT h (S i))
-| teq_wk_other g h i : lt_known F g h = true \/ lt_known F h g = true ->
-    teq (FSubstT (FWk g) (FVarT h i)) (FVarT h i)
+| teq_hd h s t : teq (FSubstT (FPair h s t) (FVarT h None 0)) t
+| teq_wk h o i : teq (FSubstT (FWk h) (FVarT h o i)) (FVarT h o (S i))
+| teq_wk_other g h o i : lt_known F g h = true \/ lt_known F h g = true ->
+    teq (FSubstT (FWk g) (FVarT h o i)) (FVarT h o i)
 with seq : fadj -> fadj -> Prop :=
 | seq_refl a : seq a a
 | seq_sym a b : seq a b -> seq b a
@@ -73,7 +76,7 @@ with seq : fadj -> fadj -> Prop :=
 | seq_id_r a : seq (FComp a FId) a
 | seq_assoc a b c : seq (FComp (FComp a b) c) (FComp a (FComp b c))
 | seq_pop h s t : seq (FComp (FPair h s t) (FWk h)) s
-| seq_eta h : seq (FPair h (FWk h) (FVarT h 0)) FId
+| seq_eta h : seq (FPair h (FWk h) (FVarT h None 0)) FId
 | seq_dist r h s t : seq (FComp r (FPair h s t)) (FPair h (FComp r s) (FSubstT r t))
 | seq_wk_comm g h : lt_known F g h = true -> seq (FComp (FWk h) (FWk g)) (FComp (FWk g) (FWk h)).
 
@@ -87,10 +90,10 @@ Combined Scheme teq_seq_mut from teq_mind, seq_mind.
     name through [a], [a] composed with a payload. *)
 Fixpoint push (a : aexp) (t : texp) : texp :=
   match t with
-  | TVarE h i => TLookE h i a
+  | TVarE h o i => TLookE h o i a
   | TBindE u p => TBindE u (ACompose a p)
   | TShiftE h t' => push (ACompose a (AOuter h AId)) t'
-  | TLookE h i b => TLookE h i (ACompose a b)
+  | TLookE h o i b => TLookE h o i (ACompose a b)
   end.
 
 Fixpoint conv_a (a : fadj) : aexp :=
@@ -103,7 +106,7 @@ Fixpoint conv_a (a : fadj) : aexp :=
   end
 with conv_t (t : fterm) : texp :=
   match t with
-  | FVarT h i => TVarE h i
+  | FVarT h o i => TVarE h o i
   | FAtomT u => TBindE u AId
   | FSubstT a t => push (conv_a a) (conv_t t)
   end.
@@ -116,21 +119,21 @@ Variable M : cmodel.
 Hypothesis HM : ccons F M.
 
 Lemma push_meaning t : forall a (x : cU M), ct (push a t) x = ct t (ca a x).
-Proof. induction t as [h i|u p|h t IH|h i b]; intros a x; cbn [push ct ca]; try reflexivity; rewrite IH; reflexivity. Qed.
+Proof. induction t as [h o i|u p|h t IH|h o i b]; intros a x; cbn [push ct ca]; try reflexivity; rewrite IH; reflexivity. Qed.
 
-Lemma cname_pop' h i (x : cU M) : cname h i (cpop h x) = cname h (S i) x.
+Lemma cname_pop' h o i (x : cU M) : cname h o i (cpop h x) = cname h o (S i) x.
 Proof.
   unfold cname; cbn [iter]; f_equal.
   induction i as [|i IH]; cbn [iter]; [reflexivity|rewrite IH; reflexivity].
 Qed.
 
-Lemma cname_pop_other g h i (x : cU M) : known_distinct F g h -> cname h i (cpop g x) = cname h i x.
+Lemma cname_pop_other g h o i (x : cU M) : known_distinct F g h -> cname h o i (cpop g x) = cname h o i x.
 Proof.
   intros D; unfold cname.
   assert (E : iter i (cpop h) (cpop g x) = cpop g (iter i (cpop h) x)).
   { induction i as [|i IH]; cbn [iter]; [reflexivity|rewrite IH].
     symmetry; apply (proj1 (kd_pops F M HM g h D _)). }
-  rewrite E; apply (kd_pops F M HM g h D _).
+  rewrite E; apply (kd_cvar_pop F M HM h g o (known_distinct_sym F _ _ D)).
 Qed.
 
 Theorem free_model_sound :
@@ -141,7 +144,7 @@ Proof.
     try reflexivity; try congruence.
   - unfold cname; cbn [iter]; apply chd_push.
   - apply cname_pop'.
-  - apply cname_pop_other; destruct o as [L|L]; [left|right]; exact L.
+  - apply cname_pop_other; destruct o0 as [L|L]; [left|right]; exact L.
   - apply cpop_push.
   - unfold cname; cbn [iter]; apply cpush_pop.
   - apply (proj1 (HM g h e x)).

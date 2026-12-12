@@ -2,8 +2,9 @@
 
     The normaliser's own operations on normal words form a comprehension
     model, the term model ([tmodel]): environments are normal words,
-    values are values, [cpop h] is [pushW h], [chd h] is [lookup h 0] and
-    [cpush h] is [pushE h].  An expression means its normal form there
+    values are values, [cpop h] is [pushW h], [chd h] is [lookup h 0],
+    [cpush h] is [pushE h], and [csym j h], [h ^ j] for an index atom
+    [j], is [lookup h (j + 0)].  An expression means its normal form there
     ([tm_norm]), so expressions equal in every model have the same normal
     form ([cn_complete]).  With [CSound.cn_sound]: [cn_eq] decides
     equality in comprehension models ([cn_eq_correct]).
@@ -119,8 +120,8 @@ Qed.
 
 (** ** Lookups pass a step on a label known distinct *)
 
-Lemma lookup_pass g i p q :
-  Forall (fun s => exists l, slabel s = Some l /\ kd F l g = true) p -> lookup F g i (p ++ q) = lookup F g i q.
+Lemma lookup_pass g o i p q :
+  Forall (fun s => exists l, slabel s = Some l /\ kd F l g = true) p -> lookup F g o i (p ++ q) = lookup F g o i q.
 Proof.
   unfold lookup; induction p as [|s p IH]; intros Hp; [reflexivity|].
   inversion Hp as [|? ? [l [El Kl]] Hp']; subst.
@@ -137,9 +138,9 @@ Proof. intros H; eapply Forall_impl; [|exact H]; intros s [l [E B]]; exists l; s
 
 (** [follow] passes a step on [h], known distinct from [g], behind steps
     sorting before [h]: those it keeps sort before [h]. *)
-Lemma follow_drop g h x r q : forall i kept,
+Lemma follow_drop g o h x r q : forall i kept,
   kd F g h = true -> slabel x = Some h -> forallb (sbef F h) kept = true -> Forall (sbefore h) q ->
-  follow F g i kept (q ++ x :: r) = follow F g i kept (q ++ r).
+  follow F g o i kept (q ++ x :: r) = follow F g o i kept (q ++ r).
 Proof.
   induction q as [|s q IH]; intros i kept K Ex Hk Hq.
   - cbn [app]; assert (P : passes F g h kept = true) by (unfold passes; rewrite K, Hk; reflexivity).
@@ -150,7 +151,7 @@ Proof.
     destruct s as [l' v|l'|a]; cbn in El; try discriminate; injection El as ->; cbn [app follow].
     + destruct (passes F g l kept); [apply IH; assumption|].
       destruct kept as [|t kept']; [|apply IH; assumption].
-      destruct (lexp_eqb l g); [destruct i as [|i]; [reflexivity|apply IH; auto]|apply IH; assumption].
+      destruct (lexp_eqb l g); [destruct i as [|i]; [destruct o; [apply IH; assumption|reflexivity]|apply IH; auto]|apply IH; assumption].
     + destruct (passes F g l kept); [apply IH; assumption|].
       destruct kept as [|t kept']; [|apply IH; assumption].
       destruct (lexp_eqb l g); apply IH; auto.
@@ -158,10 +159,10 @@ Qed.
 
 (** A lookup of [g] does not see a step on [h], known distinct from [g],
     behind steps sorting before [h]. *)
-Lemma lookup_drop g h x i q r :
+Lemma lookup_drop g o h x i q r :
   kd F g h = true -> slabel x = Some h -> Forall (sbefore h) q ->
-  lookup F g i (q ++ x :: r) = lookup F g i (q ++ r).
-Proof. intros K Ex Hq; apply (follow_drop g h x r q i []); auto. Qed.
+  lookup F g o i (q ++ x :: r) = lookup F g o i (q ++ r).
+Proof. intros K Ex Hq; apply (follow_drop g o h x r q i []); auto. Qed.
 
 (** ** Normal words
 
@@ -180,7 +181,7 @@ Definition okpair (s : cstep) (w : cword) : bool :=
       sorted_pair s s' &&
       match s, s' with
       | SW h, SE h' _ => negb (lexp_eqb h h')
-      | SE h v, SW h' => negb (lexp_eqb h h' && val_eqb v (lookup F h 0 r))
+      | SE h v, SW h' => negb (lexp_eqb h h' && val_eqb v (lookup F h None 0 r))
       | _, _ => true
       end
   end.
@@ -212,7 +213,7 @@ Proof.
   assert (Ins : pushW F h (p ++ SE h t :: r) = p ++ r).
   { unfold pushW; rewrite stop_app by (exact Hp || (cbn; apply before_irrefl)); rewrite lexp_eqb_refl; reflexivity. }
   destruct r as [|[g v|g|a] r']; try exact Ins.
-  destruct (lexp_eqb g h && val_eqb t (lookup F h 0 r')) eqn:G; [|exact Ins].
+  destruct (lexp_eqb g h && val_eqb t (lookup F h None 0 r')) eqn:G; [|exact Ins].
   apply andb_true_iff in G as [G _]; apply lexp_eqb_eq in G; subst g.
   pose proof (nfb_okpair p (SW h) r' Hw) as Hok.
   unfold pushW; rewrite stop_app by (exact Hp || exact (okpair_stops h (SW h) r' eq_refl Hok)).
@@ -221,24 +222,24 @@ Proof.
   reflexivity.
 Qed.
 
-Lemma lookup_pushE h t w : lookup F h 0 (pushE F h t w) = t.
+Lemma lookup_pushE h t w : lookup F h None 0 (pushE F h t w) = t.
 Proof.
   unfold pushE; destruct (stop F h w) as [p r] eqn:E.
   destruct (stop_parts h w p r E) as [-> [Hp _]].
-  assert (Ins : lookup F h 0 (p ++ SE h t :: r) = t)
+  assert (Ins : lookup F h None 0 (p ++ SE h t :: r) = t)
     by (rewrite lookup_pass by (apply sbefore_kd, Hp); unfold lookup; cbn [follow]; rewrite passes_self, lexp_eqb_refl; reflexivity).
   destruct r as [|[g v|g|a] r']; try exact Ins.
-  destruct (lexp_eqb g h && val_eqb t (lookup F h 0 r')) eqn:G; [|exact Ins].
+  destruct (lexp_eqb g h && val_eqb t (lookup F h None 0 r')) eqn:G; [|exact Ins].
   apply andb_true_iff in G as [_ G]; apply val_eqb_eq in G; subst t.
   rewrite lookup_pass by (apply sbefore_kd, Hp); reflexivity.
 Qed.
 
-Lemma pushE_pushW h w : nfb w = true -> pushE F h (lookup F h 0 w) (pushW F h w) = w.
+Lemma pushE_pushW h w : nfb w = true -> pushE F h (lookup F h None 0 w) (pushW F h w) = w.
 Proof.
   intros Hw; unfold pushW; destruct (stop F h w) as [p r] eqn:E.
   destruct (stop_parts h w p r E) as [-> [Hp Hr]].
   rewrite lookup_pass by (apply sbefore_kd, Hp).
-  assert (Ins : pushE F h (lookup F h 0 r) (p ++ SW h :: r) = p ++ r).
+  assert (Ins : pushE F h (lookup F h None 0 r) (p ++ SW h :: r) = p ++ r).
   { unfold pushE; rewrite stop_app by (exact Hp || (cbn; apply before_irrefl)).
     rewrite lexp_eqb_refl, val_eqb_refl; reflexivity. }
   destruct r as [|[g v|g|a] r']; try exact Ins.
@@ -252,11 +253,11 @@ Proof.
 Qed.
 
 (** Names: [hᵢ] is [h₀] after [i] weakenings on [h]. *)
-Lemma lookup_pushW_same h j w : lookup F h j (pushW F h w) = lookup F h (S j) w.
+Lemma lookup_pushW_same h o j w : lookup F h o j (pushW F h w) = lookup F h o (S j) w.
 Proof.
   unfold pushW; destruct (stop F h w) as [p r] eqn:E.
   destruct (stop_parts h w p r E) as [-> [Hp _]].
-  assert (Ins : lookup F h j (p ++ SW h :: r) = lookup F h (S j) (p ++ r)).
+  assert (Ins : lookup F h o j (p ++ SW h :: r) = lookup F h o (S j) (p ++ r)).
   { rewrite !lookup_pass by (apply sbefore_kd, Hp); unfold lookup; cbn [follow]; rewrite passes_self, lexp_eqb_refl; reflexivity. }
   destruct r as [|[g v|g|a] r']; try exact Ins.
   destruct (lexp_eqb g h) eqn:G; [|exact Ins].
@@ -266,24 +267,24 @@ Qed.
 
 (** A lookup of [g] does not see a weakening or an entry on [h] known
     distinct from [g]. *)
-Lemma lookup_pushW_other g h i w : kd F g h = true -> lookup F g i (pushW F h w) = lookup F g i w.
+Lemma lookup_pushW_other g h o i w : kd F g h = true -> lookup F g o i (pushW F h w) = lookup F g o i w.
 Proof.
   intros K; unfold pushW; destruct (stop F h w) as [p r] eqn:E.
   destruct (stop_parts h w p r E) as [-> [Hp _]].
-  assert (Ins : lookup F g i (p ++ SW h :: r) = lookup F g i (p ++ r)) by (apply (lookup_drop g h); auto).
+  assert (Ins : lookup F g o i (p ++ SW h :: r) = lookup F g o i (p ++ r)) by (apply (lookup_drop g o h); auto).
   destruct r as [|[g' v|g'|a] r']; try exact Ins.
   destruct (lexp_eqb g' h) eqn:G; [|exact Ins].
-  apply lexp_eqb_eq in G; subst g'; symmetry; apply (lookup_drop g h); auto.
+  apply lexp_eqb_eq in G; subst g'; symmetry; apply (lookup_drop g o h); auto.
 Qed.
 
-Lemma lookup_pushE_other g h t i w : kd F g h = true -> lookup F g i (pushE F h t w) = lookup F g i w.
+Lemma lookup_pushE_other g h t o i w : kd F g h = true -> lookup F g o i (pushE F h t w) = lookup F g o i w.
 Proof.
   intros K; unfold pushE; destruct (stop F h w) as [p r] eqn:E.
   destruct (stop_parts h w p r E) as [-> [Hp _]].
-  assert (Ins : lookup F g i (p ++ SE h t :: r) = lookup F g i (p ++ r)) by (apply (lookup_drop g h); auto).
+  assert (Ins : lookup F g o i (p ++ SE h t :: r) = lookup F g o i (p ++ r)) by (apply (lookup_drop g o h); auto).
   destruct r as [|[g' v|g'|a] r']; try exact Ins.
-  destruct (lexp_eqb g' h && val_eqb t (lookup F h 0 r')) eqn:G; [|exact Ins].
-  apply andb_true_iff in G as [G _]; apply lexp_eqb_eq in G; subst g'; symmetry; apply (lookup_drop g h); auto.
+  destruct (lexp_eqb g' h && val_eqb t (lookup F h None 0 r')) eqn:G; [|exact Ins].
+  apply andb_true_iff in G as [G _]; apply lexp_eqb_eq in G; subst g'; symmetry; apply (lookup_drop g o h); auto.
 Qed.
 
 (** ** Normal words stay normal *)
@@ -292,7 +293,7 @@ Qed.
 Lemma nf_change h z z' :
   nfb z' = true ->
   (forall s, sbefore h s -> okpair s z = true -> okpair s z' = true) ->
-  (forall l i q, before F l h = true -> Forall (sbefore h) q -> lookup F l i (q ++ z) = lookup F l i (q ++ z')) ->
+  (forall l i q, before F l h = true -> Forall (sbefore h) q -> lookup F l None i (q ++ z) = lookup F l None i (q ++ z')) ->
   forall p, Forall (sbefore h) p -> nfb (p ++ z) = true -> nfb (p ++ z') = true.
 Proof.
   intros Hz' J L; induction p as [|s p IH]; intros Hp Hw; [exact Hz'|].
@@ -345,7 +346,7 @@ Proof.
         (destruct Hn as [Hn|[s' [r'' [Es Hs]]]]; [discriminate|injection Es as <- _];
          destruct (lexp_eqb h g) eqn:G; [apply lexp_eqb_eq in G; subst g; exfalso; apply (Hs v); reflexivity|reflexivity]).
     - intros s Hs _; apply (okpair_before_new h s (SW h) r Hs eq_refl).
-    - intros l i q Bl Hq; symmetry; apply (lookup_drop l h); auto; apply before_kd, Bl. }
+    - intros l i q Bl Hq; symmetry; apply (lookup_drop l None h); auto; apply before_kd, Bl. }
   destruct r as [|[g v|g|a] r']; try (apply Ins; first [left; reflexivity|right; eexists; eexists; split; [reflexivity|intros v' Ev; discriminate]]).
   destruct (lexp_eqb g h) eqn:G.
   - apply lexp_eqb_eq in G; subst g.
@@ -353,7 +354,7 @@ Proof.
     apply (nf_change h (SE h v :: r') r'); auto.
     + exact (nfb_app_r (p ++ [SE h v]) r' ltac:(rewrite <- app_assoc; exact Hw)).
     + intros s Hs _; apply (okpair_junction h s (SE h v) r' Hs eq_refl Hok).
-    + intros l i q Bl Hq; apply (lookup_drop l h); auto; apply before_kd, Bl.
+    + intros l i q Bl Hq; apply (lookup_drop l None h); auto; apply before_kd, Bl.
   - apply Ins; right; eexists; eexists; split; [reflexivity|intros v' Ev; injection Ev as -> _].
     rewrite lexp_eqb_refl in G; discriminate.
 Qed.
@@ -362,7 +363,7 @@ Lemma pushE_nf h t w : nfb w = true -> nfb (pushE F h t w) = true.
 Proof.
   intros Hw; unfold pushE; destruct (stop F h w) as [p r] eqn:E.
   destruct (stop_parts h w p r E) as [-> [Hp Hr]].
-  assert (Ins : (forall r', r = SW h :: r' -> val_eqb t (lookup F h 0 r') = false) -> nfb (p ++ SE h t :: r) = true).
+  assert (Ins : (forall r', r = SW h :: r' -> val_eqb t (lookup F h None 0 r') = false) -> nfb (p ++ SE h t :: r) = true).
   { intros Hn; apply (nf_change h r (SE h t :: r)); auto.
     - cbn [nfb]; rewrite (nfb_app_r p r Hw), andb_true_r.
       destruct r as [|s r']; [reflexivity|]; cbn [stops] in Hr.
@@ -373,15 +374,15 @@ Proof.
       destruct (lexp_eqb h g) eqn:G; [|reflexivity].
       apply lexp_eqb_eq in G; subst g; rewrite (Hn r' eq_refl); reflexivity.
     - intros s Hs _; apply (okpair_before_new h s (SE h t) r Hs eq_refl).
-    - intros l i q Bl Hq; symmetry; apply (lookup_drop l h); auto; apply before_kd, Bl. }
+    - intros l i q Bl Hq; symmetry; apply (lookup_drop l None h); auto; apply before_kd, Bl. }
   destruct r as [|[g v|g|a] r']; try (apply Ins; intros r'' Er; discriminate).
-  destruct (lexp_eqb g h && val_eqb t (lookup F h 0 r')) eqn:G.
+  destruct (lexp_eqb g h && val_eqb t (lookup F h None 0 r')) eqn:G.
   - apply andb_true_iff in G as [G _]; apply lexp_eqb_eq in G; subst g.
     pose proof (nfb_okpair p (SW h) r' Hw) as Hok.
     apply (nf_change h (SW h :: r') r'); auto.
     + exact (nfb_app_r (p ++ [SW h]) r' ltac:(rewrite <- app_assoc; exact Hw)).
     + intros s Hs _; apply (okpair_junction h s (SW h) r' Hs eq_refl Hok).
-    + intros l i q Bl Hq; apply (lookup_drop l h); auto; apply before_kd, Bl.
+    + intros l i q Bl Hq; apply (lookup_drop l None h); auto; apply before_kd, Bl.
   - apply Ins; intros r'' Er; injection Er as -> <-; rewrite lexp_eqb_refl in G; exact G.
 Qed.
 
@@ -473,10 +474,11 @@ Lemma atom_nf n w : nfb w = true -> nfb (SA n :: w) = true.
 Proof. intros H; cbn [nfb]; rewrite H, andb_true_r; destruct w; reflexivity. Qed.
 
 Definition tpop (h : lexp) (x : TU) : TU := exist _ (pushW F h (proj1_sig x)) (pushW_nf h _ (proj2_sig x)).
-Definition thd (h : lexp) (x : TU) : cval := lookup F h 0 (proj1_sig x).
+Definition thd (h : lexp) (x : TU) : cval := lookup F h None 0 (proj1_sig x).
 Definition tpush (h : lexp) (x : TU) (t : cval) : TU := exist _ (pushE F h t (proj1_sig x)) (pushE_nf h t _ (proj2_sig x)).
 Definition tatom (n : nat) (x : TU) : TU := exist _ (SA n :: proj1_sig x) (atom_nf n _ (proj2_sig x)).
 Definition tterm (u : nat) (x : TU) : cval := VTerm u (proj1_sig x).
+Definition tsym (j : nat) (h : lexp) (x : TU) : cval := lookup F h (Some j) 0 (proj1_sig x).
 
 Lemma tpop_push h x t : tpop h (tpush h x t) = x.
 Proof. apply TU_eq; apply pushW_pushE, proj2_sig. Qed.
@@ -487,7 +489,7 @@ Proof. apply lookup_pushE. Qed.
 Lemma tpush_pop h x : tpush h (tpop h x) (thd h x) = x.
 Proof. apply TU_eq; apply pushE_pushW, proj2_sig. Qed.
 
-Definition tmodel : cmodel := mk_cmodel TU cval tpop thd tpush tpop_push thd_push tpush_pop tatom tterm.
+Definition tmodel : cmodel := mk_cmodel TU cval tpop thd tpush tpop_push thd_push tpush_pop tatom tterm tsym.
 
 Lemma tm_ccons : ccons F tmodel.
 Proof.
@@ -499,12 +501,17 @@ Proof.
   - apply TU_eq; cbn; apply pushW_comm; [exact B|apply proj2_sig].
   - unfold thd; cbn; apply lookup_pushW_other, K.
   - unfold thd; cbn; apply lookup_pushW_other; rewrite kd_sym; exact K.
+  - unfold tsym; cbn; apply lookup_pushW_other, K.
+  - unfold tsym; cbn; apply lookup_pushW_other; rewrite kd_sym; exact K.
 Qed.
+
+Lemma tcvar h o (y : TU) : @cvar tmodel h o y = lookup F h o 0 (proj1_sig y).
+Proof. destruct o; reflexivity. Qed.
 
 Lemma iter_tpop h i (x : TU) : proj1_sig (iter i (tpop h) x) = iter i (pushW F h) (proj1_sig x).
 Proof. induction i as [|i IH]; cbn; [reflexivity|rewrite IH; reflexivity]. Qed.
 
-Lemma lookup_iter h i : forall j w, lookup F h j (iter i (pushW F h) w) = lookup F h (j + i) w.
+Lemma lookup_iter h o i : forall j w, lookup F h o j (iter i (pushW F h) w) = lookup F h o (j + i) w.
 Proof.
   induction i as [|i IH]; intros j w; cbn [iter]; [rewrite Nat.add_0_r; reflexivity|].
   rewrite lookup_pushW_same, IH; f_equal; lia.
@@ -522,10 +529,10 @@ Proof.
   - rewrite H; reflexivity.
   - cbn [cpush tmodel tpush proj1_sig]; rewrite H, H0; reflexivity.
   - cbn [cpush tmodel tpush proj1_sig]; rewrite H; reflexivity.
-  - unfold cname; cbn [chd tmodel]; unfold thd; rewrite iter_tpop, lookup_iter; reflexivity.
+  - unfold cname; rewrite tcvar, iter_tpop, lookup_iter; reflexivity.
   - cbn [cterm tmodel]; unfold tterm; rewrite H; reflexivity.
   - rewrite H; reflexivity.
-  - unfold cname; cbn [chd tmodel]; unfold thd; rewrite iter_tpop, H, lookup_iter; reflexivity.
+  - unfold cname; rewrite tcvar, iter_tpop, H, lookup_iter; reflexivity.
 Qed.
 
 (** Equal in every comprehension model, same normal form. *)
@@ -542,3 +549,29 @@ Proof.
 Qed.
 
 End Complete.
+
+(** ** Where an index atom is opaque
+
+    [h ^ j] through [⟨id, h ^ j⟩_h] and through [⟨id, h ^ 0⟩_h] agree
+    whatever number [j] stands for (at [0] both are [h ^ 0]), but not in
+    every model: nothing says [csym j h] is [h ^ 0] when [j] is [0].  So
+    they have different normal forms, as they must ([cn_complete] says
+    no more than equality in every model). *)
+Section Opaque.
+
+Let h : lexp := LNone.
+Let t1 : texp := TLookE h (Some 0) 0 (AInner h (TVarE h (Some 0) 0) AId).
+Let t2 : texp := TLookE h (Some 0) 0 (AInner h (TVarE h None 0) AId).
+
+Example opaque_instances (M : cmodel) ρ (x : cU M) : @ct (cinst M ρ) t1 x = @ct (cinst M ρ) t2 x.
+Proof.
+  unfold t1, t2; cbn [ct ca]; rewrite !cinst_name; cbn [cpush cinst].
+  destruct (ρ 0) as [|k]; cbn [Nat.add].
+  - rewrite !cname_push0; reflexivity.
+  - rewrite !cname_push; reflexivity.
+Qed.
+
+Example opaque_normal_forms F : tval F t1 [] <> tval F t2 [].
+Proof. vm_compute; discriminate. Qed.
+
+End Opaque.

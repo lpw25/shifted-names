@@ -14,9 +14,9 @@ Section Range.
 Variables (n b : nat).
 
 Inductive VOk : cval -> Prop :=
-| VOkVar h i : VOk (VVar h i)
+| VOkVar h o i : VOk (VVar h o i)
 | VOkTerm u p : u < n -> Forall SOk p -> VOk (VTerm u p)
-| VOkLook h i w : Forall SOk w -> VOk (VLook h i w)
+| VOkLook h o i w : Forall SOk w -> VOk (VLook h o i w)
 with SOk : cstep -> Prop :=
 | SOkE h v : VOk v -> SOk (SE h v)
 | SOkW h : SOk (SW h)
@@ -34,10 +34,10 @@ Fixpoint inrange (e : aexp) : bool :=
   end
 with tinrange (t : texp) : bool :=
   match t with
-  | TVarE _ _ => true
+  | TVarE _ _ _ => true
   | TBindE u p => Nat.ltb u n && inrange p
   | TShiftE _ t => tinrange t
-  | TLookE _ _ x => inrange x
+  | TLookE _ _ _ x => inrange x
   end.
 
 End Range.
@@ -69,7 +69,7 @@ Local Notation tinrange := (tinrange n b).
 
 Variable F : order.
 
-Lemma follow_ok h : forall w i kept, Forall SOk kept -> WOk w -> VOk (follow F h i kept w).
+Lemma follow_ok h o : forall w i kept, Forall SOk kept -> WOk w -> VOk (follow F h o i kept w).
 Proof.
   induction w as [|s w IH]; intros i kept Hk Hw; cbn [follow].
   - destruct kept; [constructor|constructor; apply Forall_rev, Hk].
@@ -78,7 +78,7 @@ Proof.
     + destruct (passes F h g kept); [apply IH; assumption|].
       destruct kept as [|k kept].
       * destruct (lexp_eqb g h); [|apply IH; [constructor; [exact Hs|constructor]|exact Hw']].
-        destruct i; [inversion Hs; assumption|apply IH; [constructor|exact Hw']].
+        destruct i; [destruct o; [apply IH; [constructor; [exact Hs|constructor]|exact Hw']|inversion Hs; assumption]|apply IH; [constructor|exact Hw']].
       * apply IH; [constructor; assumption|exact Hw'].
     + destruct (passes F h g kept); [apply IH; assumption|].
       destruct kept as [|k kept].
@@ -87,7 +87,7 @@ Proof.
     + constructor; apply Forall_rev_append; [exact Hk|exact Hw].
 Qed.
 
-Lemma lookup_ok h i w : WOk w -> VOk (lookup F h i w).
+Lemma lookup_ok h o i w : WOk w -> VOk (lookup F h o i w).
 Proof. intros H; apply follow_ok; [constructor|exact H]. Qed.
 
 Lemma stop_ok h : forall w p r, WOk w -> stop F h w = (p, r) -> WOk p /\ WOk r.
@@ -118,7 +118,7 @@ Proof.
   intros Hv Hw; unfold pushE; destruct (stop F h w) as [p r] eqn:E.
   destruct (stop_ok h w p r Hw E) as [Hp Hr]; unfold WOk in *.
   destruct r as [|[g v'|g|a] r']; try (apply Forall_app; split; [exact Hp|constructor; [constructor; exact Hv|exact Hr]]).
-  inversion Hr; subst; destruct (lexp_eqb g h && val_eqb v (lookup F h 0 r')); apply Forall_app; split;
+  inversion Hr; subst; destruct (lexp_eqb g h && val_eqb v (lookup F h None 0 r')); apply Forall_app; split;
     try exact Hp; try assumption; constructor; [constructor; exact Hv|exact Hr].
 Qed.
 

@@ -28,9 +28,9 @@ Fixpoint vden (v : cval) (x : U) {struct v} : A :=
         end
     end in
   match v with
-  | VVar h i => cname h i x
+  | VVar h o i => cname h o i x
   | VTerm u p => cterm u (wd p x)
-  | VLook h i w => cname h i (wd w x)
+  | VLook h o i w => cname h o i (wd w x)
   end.
 
 (** One step, in front of the environment [y], values read at [x]. *)
@@ -64,13 +64,13 @@ Definition wdv : cword -> U -> U :=
 Lemma wdv_wden w x : wdv w x = wden w x.
 Proof. induction w as [|s w IH]; [reflexivity|]; destruct s; cbn [wden sden]; rewrite <- IH; reflexivity. Qed.
 
-Lemma vden_look h i w x : vden (VLook h i w) x = cname h i (wden w x).
+Lemma vden_look h o i w x : vden (VLook h o i w) x = cname h o i (wden w x).
 Proof. rewrite <- wdv_wden; reflexivity. Qed.
 
 Lemma vden_term u w x : vden (VTerm u w) x = cterm u (wden w x).
 Proof. rewrite <- wdv_wden; reflexivity. Qed.
 
-Lemma vden_var h i x : vden (VVar h i) x = cname h i x.
+Lemma vden_var h o i x : vden (VVar h o i) x = cname h o i x.
 Proof. reflexivity. Qed.
 
 Lemma wden_app p q x : wden (p ++ q) x = wpre p (wden q x) x.
@@ -82,16 +82,16 @@ Proof. induction p as [|s p IH]; cbn; [reflexivity|rewrite IH; reflexivity]. Qed
 Lemma iter_succ_r {B} n (f : B -> B) z : iter (S n) f z = iter n f (f z).
 Proof. induction n as [|n IH]; cbn; [reflexivity|]; cbn in IH; rewrite IH; reflexivity. Qed.
 
-Lemma cname_push h i (y : U) t : cname h (S i) (cpush h y t) = cname h i y.
+Lemma cname_push h o i (y : U) t : cname h o (S i) (cpush h y t) = cname h o i y.
 Proof. unfold cname; rewrite iter_succ_r, cpop_push; reflexivity. Qed.
 
-Lemma cname_push0 h (y : U) t : cname h 0 (cpush h y t) = t.
+Lemma cname_push0 h (y : U) t : cname h None 0 (cpush h y t) = t.
 Proof. unfold cname; cbn; apply chd_push. Qed.
 
-Lemma cname_pop h i (y : U) : cname h i (cpop h y) = cname h (S i) y.
+Lemma cname_pop h o i (y : U) : cname h o i (cpop h y) = cname h o (S i) y.
 Proof. unfold cname; rewrite iter_succ_r; reflexivity. Qed.
 
-Lemma cname0 h (y : U) : cname h 0 y = chd h y.
+Lemma cname0 h (y : U) : cname h None 0 y = chd h y.
 Proof. reflexivity. Qed.
 
 (** ** Steps on labels the facts show distinct *)
@@ -138,11 +138,18 @@ Proof.
   - apply (kd_pops F M HM l h D).
 Qed.
 
+Lemma sdist_cvar h o s y x : sdist h s -> cvar h o (sden s y x) = cvar h o y.
+Proof.
+  intros [l [E D]]; destruct s as [g v|g|a]; cbn in E |- *; try discriminate; injection E as ->.
+  - apply (kd_cvar_push F M HM h l o (known_distinct_sym F _ _ D)).
+  - apply (kd_cvar_pop F M HM h l o (known_distinct_sym F _ _ D)).
+Qed.
+
 Lemma sdist_pops h s i y x : sdist h s -> iter i (cpop h) (sden s y x) = sden s (iter i (cpop h) y) x.
 Proof. intros D; induction i as [|i IH]; cbn; [reflexivity|rewrite IH; apply sdist_pop, D]. Qed.
 
-Lemma sdist_cname h s i y x : sdist h s -> cname h i (sden s y x) = cname h i y.
-Proof. intros D; unfold cname; rewrite sdist_pops by exact D; apply sdist_chd, D. Qed.
+Lemma sdist_cname h o s i y x : sdist h s -> cname h o i (sden s y x) = cname h o i y.
+Proof. intros D; unfold cname; rewrite sdist_pops by exact D; apply sdist_cvar, D. Qed.
 
 Lemma wpre_pop h p y x : Forall (sdist h) p -> cpop h (wpre p y x) = wpre p (cpop h y) x.
 Proof.
@@ -156,7 +163,7 @@ Proof.
   inversion D; subst; rewrite sdist_push by assumption; rewrite IH by assumption; reflexivity.
 Qed.
 
-Lemma wpre_cname h i p y x : Forall (sdist h) p -> cname h i (wpre p y x) = cname h i y.
+Lemma wpre_cname h o i p y x : Forall (sdist h) p -> cname h o i (wpre p y x) = cname h o i y.
 Proof.
   induction p as [|s p IH]; intros D; cbn; [reflexivity|].
   inversion D; subst; rewrite sdist_cname by assumption; apply IH; assumption.
@@ -184,9 +191,9 @@ Qed.
 
 (** A step [follow] passes does not affect [hᵢ] behind the kept steps
     [pre]. *)
-Lemma pass_sound h i pre s l y x :
+Lemma pass_sound h o i pre s l y x :
   slabel s = Some l -> kd F h l = true -> Forall (sdist l) pre ->
-  cname h i (wpre pre (sden s y x) x) = cname h i (wpre pre y x).
+  cname h o i (wpre pre (sden s y x) x) = cname h o i (wpre pre y x).
 Proof.
   intros Es K D; rewrite (wpre_comm s l pre y x Es D).
   apply sdist_cname; exists l; split; [exact Es|apply known_distinct_sym, kd_known, K].
@@ -199,25 +206,26 @@ Proof.
   exists m; split; [exact Em|apply before_known, Hk].
 Qed.
 
-Lemma follow_sound h w : forall i kept x,
-  vden (follow F h i kept w) x = cname h i (wden (rev kept ++ w) x).
+Lemma follow_sound h o w : forall i kept x,
+  vden (follow F h o i kept w) x = cname h o i (wden (rev kept ++ w) x).
 Proof.
   induction w as [|s w IH]; intros i kept x.
   - destruct kept as [|t kept]; [reflexivity|]; cbn [follow]; rewrite vden_look, app_nil_r; reflexivity.
   - assert (Pass : forall l, slabel s = Some l -> passes F h l kept = true ->
-      vden (follow F h i kept w) x = cname h i (wden (rev kept ++ s :: w) x)).
+      vden (follow F h o i kept w) x = cname h o i (wden (rev kept ++ s :: w) x)).
     { intros l El P; unfold passes in P; apply andb_true_iff in P as [P1 P2].
-      rewrite IH, !wden_app; cbn [wden]; symmetry; apply (pass_sound h i _ s l); [exact El|exact P1|].
+      rewrite IH, !wden_app; cbn [wden]; symmetry; apply (pass_sound h o i _ s l); [exact El|exact P1|].
       apply forallb_sbef_sdist, P2. }
-    assert (Keep : vden (follow F h i (s :: kept) w) x = cname h i (wden (rev kept ++ s :: w) x)).
+    assert (Keep : vden (follow F h o i (s :: kept) w) x = cname h o i (wden (rev kept ++ s :: w) x)).
     { rewrite IH; cbn [rev]; rewrite <- app_assoc; reflexivity. }
     destruct s as [g v|g|a]; cbn [follow].
     + destruct (passes F h g kept) eqn:P; [apply (Pass g eq_refl P)|].
       destruct kept as [|t kept']; [|exact Keep].
       destruct (lexp_eqb g h) eqn:E; [|exact Keep].
-      apply lexp_eqb_eq in E; subst g; cbn [rev app wden sden]; destruct i as [|i].
-      * rewrite cname_push0; reflexivity.
-      * rewrite cname_push, IH; reflexivity.
+      apply lexp_eqb_eq in E; subst g; destruct i as [|i]; [destruct o as [j|]|].
+      * exact Keep.
+      * cbn [rev app wden sden]; rewrite cname_push0; reflexivity.
+      * cbn [rev app wden sden]; rewrite cname_push, IH; reflexivity.
     + destruct (passes F h g kept) eqn:P; [apply (Pass g eq_refl P)|].
       destruct kept as [|t kept']; [|exact Keep].
       destruct (lexp_eqb g h) eqn:E; [|exact Keep].
@@ -227,8 +235,8 @@ Qed.
 
 (** ** Lookups *)
 
-Lemma lookup_sound h w i x : vden (lookup F h i w) x = cname h i (wden w x).
-Proof. apply (follow_sound h w i [] x). Qed.
+Lemma lookup_sound h o w i x : vden (lookup F h o i w) x = cname h o i (wden w x).
+Proof. apply (follow_sound h o w i [] x). Qed.
 
 (** ** Pushing steps *)
 
@@ -270,7 +278,7 @@ Proof.
   apply before_sdist in Hp; rewrite wden_app, wpre_push by exact Hp.
   assert (D : wden (p ++ SE h v :: r) x = wpre p (cpush h (wden r x) (vden v x)) x) by (rewrite wden_app; reflexivity).
   destruct r as [|[g v'|g|a] r']; try exact D.
-  destruct (lexp_eqb g h && val_eqb v (lookup F h 0 r')) eqn:G; [|exact D].
+  destruct (lexp_eqb g h && val_eqb v (lookup F h None 0 r')) eqn:G; [|exact D].
   apply andb_true_iff in G as [G1 G2]; apply lexp_eqb_eq in G1; apply val_eqb_eq in G2; subst g v.
   rewrite wden_app; cbn [wden sden]; f_equal.
   rewrite lookup_sound, cname0; symmetry; apply cpush_pop.

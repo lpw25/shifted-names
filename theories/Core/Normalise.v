@@ -791,10 +791,26 @@ Inductive aexp : Type :=
 | AInner (h : lexp) (t : texp) (a : aexp)
 | ALift (h : lexp) (a : aexp)
 with texp : Type :=
-| TVarE (h : lexp) (i : nat)
+| TVarE (h : lexp) (o : option nat) (i : nat)
 | TBindE (u : nat) (p : aexp)
 | TShiftE (h : lexp) (t : texp)
-| TLookE (h : lexp) (i : nat) (a : aexp).
+| TLookE (h : lexp) (o : option nat) (i : nat) (a : aexp).
+
+(** A variable [h ^ (o + i)]: its index is the numeral [i] after the
+    index atom [o], if any.  Nothing is known of an index atom: it may
+    stand for any number. *)
+
+Definition oeqb (a b : option nat) : bool :=
+  match a, b with None, None => true | Some x, Some y => Nat.eqb x y | _, _ => false end.
+
+Lemma oeqb_eq a b : oeqb a b = true <-> a = b.
+Proof.
+  destruct a as [x|], b as [y|]; cbn; try (split; intros H; congruence).
+  rewrite Nat.eqb_eq; split; [intros ->|intros E; injection E]; auto.
+Qed.
+
+Lemma oeqb_refl a : oeqb a a = true.
+Proof. apply oeqb_eq; reflexivity. Qed.
 
 (** ** Denotation of expressions *)
 
@@ -804,8 +820,13 @@ Context {T : Type}.
 Variable lenv : list label.
 Variable tenv : list T.
 Variable aenv : list (radj T).
+Variable ienv : list nat.
 
 Local Notation lden := (lden lenv).
+
+(** The index [o + i]. *)
+Definition iden (o : option nat) (i : nat) : nat :=
+  match o with None => i | Some j => nth j ienv 0 + i end.
 
 Definition aden (n : nat) : radj T := nth n aenv ridentity.
 
@@ -820,10 +841,10 @@ Fixpoint aeden (e : aexp) : radj T :=
   end
 with teden (t : texp) : rtarget T :=
   match t with
-  | TVarE h i => RRename (mk_rvar (lden h) i)
+  | TVarE h o i => RRename (mk_rvar (lden h) (iden o i))
   | TBindE u p => match nth_error tenv u with Some x => RBind x (aeden p) | None => RRename (mk_rvar None 0) end
   | TShiftE h t => rshift_target (lden h) (teden t)
-  | TLookE h i a => rapply_target (aeden a) (RRename (mk_rvar (lden h) i))
+  | TLookE h o i a => rapply_target (aeden a) (RRename (mk_rvar (lden h) (iden o i)))
   end.
 
 Scheme aexp_mind := Induction for aexp Sort Prop
@@ -849,10 +870,10 @@ Inductive Exp : aexp -> aexp -> Prop :=
 | ExInner h t a t' a' : TExp t t' -> Exp a a' -> Exp (AInner h t a) (AInner h t' a')
 | ExLift h a a' : Exp a a' -> Exp (ALift h a) (ALift h a')
 with TExp : texp -> texp -> Prop :=
-| ExVar h i : TExp (TVarE h i) (TVarE h i)
+| ExVar h o i : TExp (TVarE h o i) (TVarE h o i)
 | ExBind u p p' : Exp p p' -> TExp (TBindE u p) (TBindE u p')
 | ExShift h t t' : TExp t t' -> TExp (TShiftE h t) (TShiftE h t')
-| ExLook h i a a' : Exp a a' -> TExp (TLookE h i a) (TLookE h i a').
+| ExLook h o i a a' : Exp a a' -> TExp (TLookE h o i a) (TLookE h o i a').
 
 Scheme Exp_mind := Induction for Exp Sort Prop
 with TExp_mind := Induction for TExp Sort Prop.
