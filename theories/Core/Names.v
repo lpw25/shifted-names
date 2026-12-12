@@ -437,7 +437,30 @@ Ltac2 bnd_sym (inds : ixs) (kbvar : constr) (m : constr) (jn : constr) (k : int)
                                   if Int.equal (p.(bp_diff)) d then Constr.equal (p.(bp_base)) b else false
                                 else false) (inds.(ix_bnd)) with
   | Some p => app kbvar [m; jn; p.(bp_prf)]
-  | None => Control.zero Not_found
+  | None =>
+      (* Only when no base is written alike: the bases up to head
+         reduction (a definition of [S], say), which the kernel's check
+         of the proof does as well.  Scope terms only, never the goal. *)
+      let rec whd_peel c a :=
+        let (b, a') := peel_s c in
+        let b' := Std.eval_hnf b in
+        if Constr.equal b b' then (b, Int.add a a') else whd_peel b' (Int.add a a') in
+      let wp c := Control.once (fun () => Control.plus (fun () => Some (whd_peel c 0)) (fun _ => None)) in
+      match wp m with
+      | Some (b, a) =>
+          let d := Int.sub a n in
+          match List.find_opt (fun p =>
+                  if Int.equal (p.(bp_atom)) k then
+                    match wp (p.(bp_base)) with
+                    | Some (pb, pa) => if Int.equal (Int.add (p.(bp_diff)) pa) d then Constr.equal pb b else false
+                    | None => false
+                    end
+                  else false) (inds.(ix_bnd)) with
+          | Some p => app kbvar [m; jn; p.(bp_prf)]
+          | None => Control.zero Not_found
+          end
+      | None => Control.zero Not_found
+      end
   end.
 
 (** The raw terms of a family [t]: [{K & t K}], as the indexed layer

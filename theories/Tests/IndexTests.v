@@ -114,10 +114,10 @@ Example bound_stuck {N} j (H : Is_true_s (Nat.ltb j (S N))) (u : tm N) :
   subst ⟦ · := u ⟧ (tvar (bvar j H)) = subst ⟦ · := u ⟧ (tvar (bvar j H)).
 Proof. names; same_form. Qed.
 
-(** A scope written through a definition: the proof read does not fit
-    the result, and the node is left. *)
+(** A scope written through a definition: no proof read has the same
+    base as written, but one has up to head reduction of the bases. *)
 Definition succ n := S n.
 
-Example bound_mismatch {N} j (H : Is_true_s (Nat.ltb (S j) (succ N))) (u : tm N) :
-  subst ⟦ · := u ⟧ (tvar (@bvar (succ N) (S j) H)) = subst ⟦ · := u ⟧ (tvar (@bvar (succ N) (S j) H)).
+Example bound_unfold {N} j (H : Is_true_s (Nat.ltb (S j) (succ N))) (u : tm N) :
+  subst ⟦ · := u ⟧ (tvar (@bvar (succ N) (S j) H)) = tvar (@bvar N j H).
 Proof. names; same_form. Qed.

@@ -71,9 +71,12 @@ steps change neither. So `names` writes a result `· ^ (j + n')` in
 scope `K'` with the proof `H` it read for `· ^ (j + n)` in scope `K`,
 when `K = S^a B` and `K' = S^a' B` for the same `B` with
 `a' - n' = a - n`: both `Nat.ltb`s reduce to the same one, and the kernel
-checks it by conversion. The proofs are those read in the same node;
-when none fits (the variable's scope written other than as its
-adjustment's, say through a definition), the node is left unread. The record form
+checks it by conversion. The proofs are those read in the same node,
+their bases compared as written and, failing that, up to head reduction
+of the scope terms (a scope `succ N`, `succ` a definition, against
+`S N`; the goal itself is not reduced). When none fits, the node is
+left unread; as a variable's scope is convertible with its
+adjustment's, that needs bases equal only by more than head reduction. The record form
 `mk_var (mk_rvar None i) H` is read the same way.
 
 ## The steps
@@ -538,15 +541,6 @@ it builds check the first; the second is `Conv.conv_sound`.
     η rule for a redundant case. Labels are treated the same way: an
     equation that holds only by a case split is not decided.
   - *Workaround.* `destruct j` first; `names` decides each case.
-- **Bound variables with a symbolic index in scopes written
-  differently.** A result `· ^ (j + n')` is written with a proof read in
-  the same node, which fits only when its scope is `S` applied to the
-  same base as that proof's (see "Variables and index atoms").
-  `bvar (S j) H` in scope `succ N`, `succ` a definition, under an
-  adjustment from `S N` is left unread (`IndexTests.bound_mismatch`),
-  its node treated like a node on an opaque term; with a numeral for
-  `S j` it is read. `Examples/NbE.v`'s `esub_bvar` and `esub_fvar` are
-  one `names` each.
 - **Index arithmetic other than `S`.** `j + 1` is an atom of its own,
   not `S j`: `x ^ (j + 1)` and `x ^ S j` are different variables to
   `names`.

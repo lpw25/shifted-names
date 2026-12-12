@@ -13,12 +13,21 @@ the library's design and are to be agreed before they are started.
    n log n). [contexts.md, Scaling](contexts.md#scaling).
 2. **Symbolic indices, what is left.** `fvar x (S^n j)` and
    `bvar (S^n j) H` are read with `j` an opaque index atom.
-   - *Bound results in scopes written differently.* A result on `·` is
-     written with a proof read in its node, which fits only when its
-     scope is `S` over the same base (`succ N` against `S N` does not,
-     `IndexTests.bound_mismatch`).
    - *`j + n` with `Nat.add`* is an atom of its own, not `j` with `n`
      added: `x ^ (j + 1)` and `x ^ S j` are different variables.
+     **(design)** The two are not convertible for an opaque `j`
+     (`Nat.add` recurses on its first argument), so `names` cannot
+     read one as the other and prove the result by conversion, as it
+     does now. Two ways:
+     (a) a flag on a read variable saying its index is written `j + n`,
+     its meaning `j + n` rather than `n + j`; the proof layer relates
+     the two by `Nat.add_comm` wherever it uses an index's meaning
+     (every `idenB`), and the display writes the form that was read.
+     Everything stays inside the reflection; the cost is a pass over
+     the proof layer like the one that added index atoms.
+     (b) before reading, rewrite (Leibniz, at those occurrences) each
+     index `j + n` with `n` a numeral to `S^n j`. Small and local, but
+     the goal afterwards writes those indices as `S^n j`.
    - *Case trees on index atoms*, for equations true at every `j` only
      by cases on `j` (`IndexTests.opaque`). This is the index analogue
      of a case split on labels, which is not to be done; not attempted.
