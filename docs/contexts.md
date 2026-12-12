@@ -725,36 +725,75 @@ substituted under the binder against the substituted body opened) is a
 ### Induction on closed terms
 
 A judgement on closed terms is proved by induction on them with the
-binders opened as the rules open them, with every name: the body opened
-is not a subterm (where de Bruijn's body is), so the principle is
-proved by induction through every renaming. `closed_ind`
-(`Core/ClosedInd.v`) proves it from its statement, as `lawful` proves a
-syntax's laws:
+binders opened as the rules open them, with every name. The body opened
+is not a subterm (where de Bruijn's body is), so structural induction on
+the terms does not give it. As in `examples/Lambda.v`'s CPS example, the
+user defines which closed terms are "closed" inductively, the binder's
+case quantified over every name with the body opened, and `closed_all`
+(`Core/ClosedAll.v`) proves that every closed term is one, as `lawful`
+proves a syntax's laws. Three steps:
 
-    Lemma ty_cind (P : ty 0 -> Prop) :
-      (forall v, P (tyvar v)) -> P top -> (forall A B, P A -> P B -> P (arr A B)) ->
-      (forall A B, P A -> (forall x, P (subst ⟦ · \ x ⟧ B)) -> P (all A B)) -> forall A, P A.
-    Proof. closed_ind. Qed.
+    Inductive ty_closed : ty 0 -> Prop :=
+    | tc_var v : ty_closed (tyvar v) | tc_top : ty_closed top
+    | tc_arr A B : ty_closed A -> ty_closed B -> ty_closed (arr A B)
+    | tc_all A B : ty_closed A -> (forall x, ty_closed (subst ⟦ · \ x ⟧ B)) -> ty_closed (all A B).
 
-The statement ends with the term (`forall A, P A`), at the scopes it
-gives (`0` as a rule); before it come the cases, in any order, each
-concluding `P` of a constructor, with `P` of the parts as premises, a
-body opened under `forall x` (`subst ⟦ · \ x ⟧ b`, `tsubst ⟦ · \ x ⟧ b`
-for a type binder in a term, `subst ⟦ ·; · \ x; x ⟧ b` for two
-variables bound at once). The tactic reads the family's scopes off its
-type: each is its own sort's (the family's `Subst` instance) or another
-sort's (a `SubstOn` instance), so the family may have several sorts
-(System F's terms, with type and term variables; `Regions.v`'s, with
-three) or be no sort's own (CBPV's computations). It proves, by
-induction at any scopes, that `P` holds of every renaming of a term to
-the statement's scopes (`P (rename s (tsubst (to_adj r) t))` for
-`t : tm N K`); at each constructor the renamings are pushed in
-(`names`, `cbn`), the case applied, and each premise is the induction
-hypothesis at the renamings `names` shows (an opened body of a renamed
-body is a renaming of the body, `rename ⟦ · | G \ x | G[r] ⟧ b`). The
+    Lemma ty_closed_all A : ty_closed A.
+    Proof. closed_all. Qed.
+
+    Lemma sub_refl Δ A : Δ ⊢ A <: A.
+    Proof. revert Δ; induction (ty_closed_all A); intros Δ; constructor; auto. Qed.
+
+`induction (ty_closed_all A) as [v| |A B HA IHA HB IHB|A B HA IHA HB IHB]`
+replaces `A` by each constructor's term; the binder's case has
+`HB : forall x, ty_closed (subst ⟦ · \ x ⟧ B)` and
+`IHB : forall x, P (subst ⟦ · \ x ⟧ B)`. Hypotheses that mention `A` are
+reverted first, as with any induction on a term.
+
+The predicate has one constructor for each of the family's, in any
+order, at the scopes it gives (`0` as a rule; `tm 1` works too), each
+concluding the predicate of a constructor with the predicate of the
+parts as premises, a body opened under `forall x`
+(`subst ⟦ · \ x ⟧ b`, `tsubst ⟦ · \ x ⟧ b` for a type binder in a term,
+`subst ⟦ ·; · \ x; x ⟧ b` or `subst ⟦ ·; · \ x; y ⟧ b` for two variables
+bound at once). It may be in `Prop`, or in `Set` or `Type`, so that a
+function is defined by recursion on it, as `cps'` is on `Vclosed`
+(`Tests/ClosedAllTests.v`, `apps'`). The proof does not compute: it
+transports along equations `names` proves (with `Defined`, evaluating
+`apps'` on a closed term does not finish), so `f t := f' (X_all t)`'s
+equations (`apps (tapp t u) = S (apps t + apps u)`) are lemmas, each
+`f'` at a proof built from the parts, given that `f'` does not depend
+on the proof (`apps'_irr`: `apps' p = apps' q` for `p : X t`,
+`q : X t'`, `t = t'`, by induction on `p` and cases on `q`; a body is
+compared at the name `f'` opens it with, so no extensionality).
+
+The tactic reads the family's scopes off its type: each is its own
+sort's (the family's `Subst` instance) or another sort's (a `SubstOn`
+instance), so the family may have several sorts (System F's terms, with
+type and term variables; `Regions.v`'s, with three) or be no sort's own
+(CBPV's computations). It proves, by induction at any scopes, that the
+predicate holds of every renaming of a term to the statement's scopes
+(`I (rename s (tsubst (to_adj r) t))` for `t : tm N K`). At each
+constructor the renamings are pushed in, a constructor of the predicate
+applies (found by the shape of its conclusion), and each premise is the
+induction hypothesis: a part as it is (`I (rename r A)`), an opened
+body at the renamings `names` shows (an opened body of a renamed body
+is a renaming of the body, `rename ⟦ · | G \ x | G[r] ⟧ b`). The
 statement's terms are the identity's renamings of themselves.
-`Tests/ClosedIndTests.v` has the examples. Not covered: mutual families
-with one predicate each (CBPV's values and computations together).
+
+Pushing a renaming through a constructor is computation, not a `names`
+step: `cbn` on the renamed term alone (never on the goal, so the
+predicate and its parameters are left alone), whose result `names` reads
+as the parts renamed. It cannot be done by conversion to forms the
+tactic writes: under a binder the Kleisli function goes under with
+`up 0 (asub a)`, which is equal to `asub ⟦ · | a ⟧` but not convertible
+with it, and a variable's image is not convertible with
+`tyvar (rn_var r v)`. A variable is left to `names` and `rename_var`,
+with no `cbn`. `names` rewrites `Prop` goals only, so in `Set` or `Type`
+the goal is moved along an equation `names` proves (`ClosedAll.names_goal`),
+which costs a second `names` on opened bodies. Not covered: mutual
+families with one predicate each (CBPV's values and computations
+together).
 
 ## Usage vectors
 
@@ -1144,7 +1183,7 @@ Autosubst's solutions cover 1A and 2A, without records or patterns, in
 about 400 (ssreflect) and 500 (plain) lines, with de Bruijn indices and
 contexts as lists. `Examples/FSubPure.v` proves exactly those parts, with
 the ssreflect solution's rules (reflexivity at type variables, no
-well-formedness, its evaluation), in one file of 393 lines that checks in
+well-formedness, its evaluation), in one file of 389 lines that checks in
 4 s. Counting lines of code (no comments or blank lines) and tokens:
 
 | | ours | Autosubst ssreflect | Autosubst plain |
@@ -1158,10 +1197,10 @@ functions are written out where Autosubst derives them; subtyping
 113 (2357) against 102 (1615); typing's renaming and substitution
 lemmas 74 (1941) against 123 (1876); inversion, progress and
 preservation 55 (1350) against 82 (1289). Our lines are longer: fewer of
-them, more tokens. The subtyping part states the induction principle of closed types
-(`ty_cind`: a quantifier's body opened with every name, as
-`examples/Lambda.v`'s CPS example does for terms), which `closed_ind`
-proves ([Induction on closed terms](#induction-on-closed-terms)), and
+them, more tokens. The subtyping part defines closed types
+(`ty_closed`: a quantifier's body opened with every name, as
+`examples/Lambda.v`'s CPS example does for terms), which every type is
+by `closed_all` ([Induction on closed terms](#induction-on-closed-terms)), and
 pays for the kit of the narrowing relation. With it reflexivity is one line and every induction is on
 closed types; the typing
 part gains from one proof per judgement along a relation, where

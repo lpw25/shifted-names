@@ -83,7 +83,7 @@ the library's design and are to be agreed before they are started.
    - `names` leaves the substitution, not the variable: a proof that
      needs `tvar (rn_var r v)` (a constructor for variables, as
      `ne_var` in `NbE.v` and `Interp.v`, `par_var` in `DTT.v`, the
-     variable case of `ClosedInd.closed_ind`) still rewrites with
+     variable case of `ClosedAll.closed_all`) still rewrites with
      `rename_var`;
    - generic proofs over an abstract `Subst T tv` (`TeleRel.v`,
      `Usage.v`, `ScopedRel.v`) are not read by `names` at all, and keep
@@ -149,16 +149,35 @@ measured,
 
 ## Library
 
-9. **Induction on closed terms** **(design)**: whether to keep
-   `closed_ind` (`Core/ClosedInd.v`), which proves a principle stated as
-   a lemma (`FSubPure.ty_cind`: the cases as hypotheses, a binder's body
-   opened with every name), or follow the CPS example of
-   `examples/Lambda.v`: an inductive predicate (`Vclosed`, its binder
-   case `forall n, Vclosed (open n t)`) and a proof that every closed
-   term has it, by a library tactic. Pending the user's decision (D3).
-   Left in either case: mutual families (CBPV's values and computations
-   with one predicate each); and `closed_ind` runs `cbn` on the goal to
-   push renamings into constructors.
+9. **Closed terms (`closed_all`, `Core/ClosedAll.v`), what is left**
+   ([contexts.md, Induction on closed terms](contexts.md#induction-on-closed-terms)).
+   - *Mutual families* (CBPV's values and computations with one
+     predicate each): a combined scheme, one generalised statement per
+     family.
+   - *Computation.* The proof transports along equations `names` proves,
+     so a function defined on a `Set` predicate does not compute on
+     concrete terms (with `Defined`, `apps (tconst 1)` does not finish);
+     its equations are lemmas, from the function not depending on the
+     proof (`apps'_irr`, six lines by hand). The tactic could prove that
+     for a given function, or the transports could be along a decided
+     equality; neither is done.
+   - *`cbn`.* Pushing the renamings through a constructor is `cbn` on
+     the renamed term (not the goal): under a binder the Kleisli
+     function's `up 0 (asub a)` is not convertible with a lifted
+     renaming's `asub`, so no form the tactic could write converts.
+     `names` pushing renamings through constructors itself (it knows
+     the syntax) would remove it.
+   - *`Set` goals.* `names` rewrites `Prop` goals only (`eq_ind_r`, a
+     `Prop` motive); in `Set` the tactic moves the goal along an
+     equation `names` proves, read off a `Prop` copy, two `names` on an
+     opened body where `Prop` takes one.
+   - *Cost.* Lower than `closed_ind` (minima of 3 runs, tactic + `Qed`,
+     against `closed_ind` on the same families at 9dcd910):
+     `FSubPure.ty_closed_all` 0.27 + 0.04 s (`ty_cind` 0.32 + 0.03);
+     `ClosedAllTests.v`: λ 0.24 s (0.29), System F types 0.15 s (0.26),
+     terms 0.70 s (0.90), `Graded.v` 0.65 s (0.92), `Regions.v` terms
+     1.73 s (2.16) and types 0.63 s (0.75), CBPV 0.36 s (0.46); a `Set`
+     predicate on λ-terms 0.35 s.
 10. **Usage vectors, what is left** (`Usage.v`, `UsageRen.v`, `Examples/QTT.v`).
     - `names` reads `uimg f u` as an atom: it does not push an image
       through sums, scalings and `ucons` (`uimg_uadd`, `uimg_ucons`, …),
@@ -243,7 +262,6 @@ D2. **`lin` and its fifth law.** `lin` (`Usage.v`) is the record of
    `lin` (or a function `lmax : use → use` with `lrel Ψ u (lmax u)` and
    `lrel Ψ u w → ule w (lmax u)`) changes `lin`'s definition, and every
    `lin` a user builds must then prove it.
-D3. **Induction on closed terms** (item 9).
 
 ## Possibilities
 
