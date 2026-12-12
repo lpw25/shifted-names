@@ -17,11 +17,11 @@ Import ListNotations.
 
 Lemma hval_eqb_eq a b : HNorm.val_eqb a b = true <-> a = b.
 Proof.
-  destruct a as [h i|u p|h i x], b as [h' i'|u' p'|h' i' x']; cbn; try (split; intros H; congruence);
-    rewrite ?andb_true_iff, ?lexp_eqb_eq, ?Nat.eqb_eq, ?Pos.eqb_eq.
-  - split; [intros [-> ->]; reflexivity|intros E; injection E as -> ->; auto].
-  - split; [intros [-> ->]; reflexivity|intros E; injection E as -> ->; auto].
+  destruct a as [h o i|u p|h o i x], b as [h' o' i'|u' p'|h' o' i' x']; cbn; try (split; intros H; congruence);
+    rewrite ?andb_true_iff, ?lexp_eqb_eq, ?oeqb_eq, ?Nat.eqb_eq, ?Pos.eqb_eq.
   - split; [intros [[-> ->] ->]; reflexivity|intros E; injection E as -> -> ->; auto].
+  - split; [intros [-> ->]; reflexivity|intros E; injection E as -> ->; auto].
+  - split; [intros [[[-> ->] ->] ->]; reflexivity|intros E; injection E as -> -> -> ->; auto].
 Qed.
 
 Lemma hstep_eqb_eq a b : HNorm.step_eqb a b = true <-> a = b.
@@ -57,9 +57,9 @@ with RStep (S : HNorm.st) : HNorm.step -> CNorm.cstep -> Prop :=
 | RSW h : RStep S (HNorm.SW h) (CNorm.SW h)
 | RSA a : RStep S (HNorm.SA a) (CNorm.SA a)
 with RVal (S : HNorm.st) : HNorm.val -> CNorm.cval -> Prop :=
-| RVVar h i : RVal S (HNorm.VVar h i) (CNorm.VVar h i)
+| RVVar h o i : RVal S (HNorm.VVar h o i) (CNorm.VVar h o i)
 | RVTerm u p cw : RId S p cw -> RVal S (HNorm.VTerm u p) (CNorm.VTerm u cw)
-| RVLook h i x cw : RId S x cw -> RVal S (HNorm.VLook h i x) (CNorm.VLook h i cw).
+| RVLook h o i x cw : RId S x cw -> RVal S (HNorm.VLook h o i x) (CNorm.VLook h o i cw).
 
 Scheme RId_mind := Induction for RId Sort Prop
 with RStep_mind := Induction for RStep Sort Prop
@@ -377,10 +377,10 @@ Qed.
 Lemma Forall2_skipn {A B} (R : A -> B -> Prop) n : forall p q, Forall2 R p q -> Forall2 R (skipn n p) (skipn n q).
 Proof. induction n as [|n IH]; intros p q H; [exact H|destruct H; [constructor|apply IH, H0]]. Qed.
 
-Lemma follow_stuck S h i kept ckept n mark cmark cw v S' :
+Lemma follow_stuck S h o i kept ckept n mark cmark cw v S' :
   Inv S -> Forall2 (RStep S) kept ckept -> RWord S mark cmark -> cmark = rev (firstn n ckept) ++ cw ->
-  HNorm.payload h i kept n mark S = (v, S') ->
-  Inv S' /\ Ext S S' /\ RVal S' v (CNorm.VLook h i (rev ckept ++ cw)).
+  HNorm.payload h o i kept n mark S = (v, S') ->
+  Inv S' /\ Ext S S' /\ RVal S' v (CNorm.VLook h o i (rev ckept ++ cw)).
 Proof.
   intros I Hk Hm Em E; unfold HNorm.payload in E.
   destruct (HNorm.rebuild (rev (skipn n kept)) mark S) as [r S1] eqn:Er; injection E as <- <-.
@@ -390,30 +390,30 @@ Proof.
   rewrite Em, app_assoc, <- rev_app_distr, firstn_skipn in H1; exact H1.
 Qed.
 
-Lemma follow_spec S h w cw : Inv S -> RWord S w cw -> forall i kept ckept fr pend n mark cmark v S',
+Lemma follow_spec S h o w cw : Inv S -> RWord S w cw -> forall i kept ckept fr pend n mark cmark v S',
   Forall2 (RStep S) kept ckept -> FrOf (pend ++ fr) ckept -> RWord S mark cmark -> cmark = rev (firstn n ckept) ++ cw ->
-  HNorm.follow F h i kept fr pend n mark w S = (v, S') ->
-  Inv S' /\ Ext S S' /\ RVal S' v (CNorm.follow F h i ckept cw).
+  HNorm.follow F h o i kept fr pend n mark w S = (v, S') ->
+  Inv S' /\ Ext S S' /\ RVal S' v (CNorm.follow F h o i ckept cw).
 Proof.
   intros I H; induction H as [|s x w cs cw Hc Hs Hw IH]; intros i kept ckept fr pend n mark cmark v S' Hk Hl Hm Em E.
   - destruct Hk as [|t ct kept ckept Ht Hk']; cbn [HNorm.follow CNorm.follow] in E |- *.
     + injection E as <- <-; split; [exact I|split; [apply Ext_refl|constructor]].
-    + pose proof (follow_stuck S h i (t :: kept) (ct :: ckept) n mark cmark [] v S' I (Forall2_cons _ _ Ht Hk') Hm Em E) as R.
+    + pose proof (follow_stuck S h o i (t :: kept) (ct :: ckept) n mark cmark [] v S' I (Forall2_cons _ _ Ht Hk') Hm Em E) as R.
       rewrite app_nil_r in R; exact R.
   - assert (Next : forall i' kept' ckept' fr' pend', Forall2 (RStep S) kept' ckept' -> FrOf (pend' ++ fr') ckept' ->
-      HNorm.follow F h i' kept' fr' pend' 0 w w S = (v, S') -> Inv S' /\ Ext S S' /\ RVal S' v (CNorm.follow F h i' ckept' cw))
+      HNorm.follow F h o i' kept' fr' pend' 0 w w S = (v, S') -> Inv S' /\ Ext S S' /\ RVal S' v (CNorm.follow F h o i' ckept' cw))
       by (intros i' kept' ckept' fr' pend' Hk2 Hl2 E2; apply (IH i' kept' ckept' fr' pend' 0 w cw v S' Hk2 Hl2 Hw eq_refl E2)).
     assert (Atom : forall a, s = HNorm.SA a -> cs = CNorm.SA a ->
-      HNorm.payload h i kept n mark S = (v, S') -> Inv S' /\ Ext S S' /\ RVal S' v (CNorm.VLook h i (rev_append ckept (cs :: cw)))).
-    { intros a -> -> E2; rewrite rev_append_rev; apply (follow_stuck S h i kept ckept n mark cmark _ v S' I Hk Hm Em E2). }
-    assert (First : forall g, CNorm.slabel cs = Some g -> HNorm.follow F h i [s] [] [g] 1 mark w S = (v, S') ->
-      ckept = [] -> Inv S' /\ Ext S S' /\ RVal S' v (CNorm.follow F h i [cs] cw)).
+      HNorm.payload h o i kept n mark S = (v, S') -> Inv S' /\ Ext S S' /\ RVal S' v (CNorm.VLook h o i (rev_append ckept (cs :: cw)))).
+    { intros a -> -> E2; rewrite rev_append_rev; apply (follow_stuck S h o i kept ckept n mark cmark _ v S' I Hk Hm Em E2). }
+    assert (First : forall g, CNorm.slabel cs = Some g -> HNorm.follow F h o i [s] [] [g] 1 mark w S = (v, S') ->
+      ckept = [] -> Inv S' /\ Ext S S' /\ RVal S' v (CNorm.follow F h o i [cs] cw)).
     { intros g Eg E2 ->; apply (IH i _ _ [] [g] 1 mark cmark v S' (Forall2_cons _ _ Hs (Forall2_nil _)) (FrOf_cons _ _ g cs FrOf_nil Eg) Hm);
         [|exact E2].
       rewrite Em; destruct n; reflexivity. }
     assert (Keep : forall g fr1 pend1, CNorm.slabel cs = Some g -> FrOf (pend1 ++ fr1) ckept ->
-      HNorm.follow F h i (s :: kept) fr1 (g :: pend1) (Datatypes.S n) mark w S = (v, S') ->
-      Inv S' /\ Ext S S' /\ RVal S' v (CNorm.follow F h i (cs :: ckept) cw)).
+      HNorm.follow F h o i (s :: kept) fr1 (g :: pend1) (Datatypes.S n) mark w S = (v, S') ->
+      Inv S' /\ Ext S S' /\ RVal S' v (CNorm.follow F h o i (cs :: ckept) cw)).
     { intros g fr1 pend1 Eg Hl1 E2.
       apply (IH i _ _ fr1 (g :: pend1) (Datatypes.S n) mark cmark v S' (Forall2_cons _ _ Hs Hk) (FrOf_cons _ _ g cs Hl1 Eg) Hm);
         [|exact E2].
@@ -426,14 +426,14 @@ Proof.
       (destruct Hk as [|t ct kept' ckept' Ht Hk'];
        [|apply (Keep g fr1 pend1 eq_refl Hl1 E)]).
     + destruct (lexp_eqb g h); [|apply (First g eq_refl E eq_refl)].
-      destruct i as [|i]; [injection E as <- <-; split; [exact I|split; [apply Ext_refl|exact Hv]]|].
+      destruct i as [|i]; [destruct o; [apply (First g eq_refl E eq_refl)|injection E as <- <-; split; [exact I|split; [apply Ext_refl|exact Hv]]]|].
       apply (Next i [] [] [] [] (Forall2_nil _) FrOf_nil E).
     + destruct (lexp_eqb g h); [apply (Next (Datatypes.S i) [] [] [] [] (Forall2_nil _) FrOf_nil E)|apply (First g eq_refl E eq_refl)].
 Qed.
 
-Lemma lookup_spec S h w cw : Inv S -> RWord S w cw -> forall i v S',
-  HNorm.lookup F h i w S = (v, S') -> Inv S' /\ Ext S S' /\ RVal S' v (CNorm.lookup F h i cw).
-Proof. intros I H i v S' E; apply (follow_spec S h w cw I H i [] [] [] [] 0 w cw v S' (Forall2_nil _) FrOf_nil H eq_refl E). Qed.
+Lemma lookup_spec S h w cw : Inv S -> RWord S w cw -> forall o i v S',
+  HNorm.lookup F h o i w S = (v, S') -> Inv S' /\ Ext S S' /\ RVal S' v (CNorm.lookup F h o i cw).
+Proof. intros I H o i v S' E; apply (follow_spec S h o w cw I H i [] [] [] [] 0 w cw v S' (Forall2_nil _) FrOf_nil H eq_refl E). Qed.
 
 Lemma pushW_spec S h w cw w' S' : Inv S -> RWord S w cw -> HNorm.pushW F h w S = (w', S') ->
   Inv S' /\ Ext S S' /\ RWord S' w' (CNorm.pushW F h cw).
@@ -469,10 +469,10 @@ Proof.
     inversion Hs as [g v0 cv0 Hv0|g|a]; subst.
     + apply (Pl S _ _ I (Ext_refl S) Hr E).
     + destruct (lexp_eqb g h) eqn:G; cbn [andb]; [|apply (Pl S _ _ I (Ext_refl S) Hr E)].
-      destruct (HNorm.lookup F h 0 r' S) as [v' S1] eqn:El.
-      destruct (lookup_spec S h r' cr' I Hr' 0 v' S1 El) as [I1 [X1 Hv']].
+      destruct (HNorm.lookup F h None 0 r' S) as [v' S1] eqn:El.
+      destruct (lookup_spec S h r' cr' I Hr' None 0 v' S1 El) as [I1 [X1 Hv']].
       assert (Hv1 : RVal S1 v cv) by (apply (proj2 (proj2 (R_mono _ _ X1))), Hv).
-      assert (B : HNorm.val_eqb v v' = CNorm.val_eqb cv (CNorm.lookup F h 0 cr')).
+      assert (B : HNorm.val_eqb v v' = CNorm.val_eqb cv (CNorm.lookup F h None 0 cr')).
       { apply eq_iff_eq_true; rewrite hval_eqb_eq, CNorm.val_eqb_eq; split.
         - intros <-; apply (proj2 (proj2 (R_func S1 I1)) _ _ Hv1 _ Hv').
         - intros Ec; rewrite <- Ec in Hv'; apply (proj2 (proj2 (R_inj S1 I1)) _ _ Hv1 _ Hv'). }
@@ -509,8 +509,8 @@ Proof.
     destruct (H0 K S1 cK K1 S2 I1 (RWord_mono _ _ X1 _ _ H2) E2) as [I2 [X2 R2]].
     destruct (pushE_spec S2 h v _ K1 _ w' S' I2 (proj2 (proj2 (R_mono _ _ X2)) _ _ R1) R2 H3) as [I3 [X3 R3]].
     split; [exact I3|split; [apply (Ext_trans _ _ _ X1 (Ext_trans _ _ _ X2 X3))|exact R3]].
-  - destruct (HNorm.lookup F h 0 K S) as [v S0] eqn:E0.
-    destruct (lookup_spec S h K cK H0 H1 0 v S0 E0) as [I0 [X0 R0]].
+  - destruct (HNorm.lookup F h None 0 K S) as [v S0] eqn:E0.
+    destruct (lookup_spec S h K cK H0 H1 None 0 v S0 E0) as [I0 [X0 R0]].
     destruct (HNorm.pushW F h K S0) as [K1 S1] eqn:E1.
     destruct (pushW_spec S0 h K cK K1 S1 I0 (RWord_mono _ _ X0 _ _ H1) E1) as [I1 [X1 R1]].
     destruct (HNorm.norm F a K1 S1) as [K2 S2] eqn:E2.
@@ -518,7 +518,7 @@ Proof.
     pose proof (Ext_trans _ _ _ X1 X2) as X12.
     destruct (pushE_spec S2 h v _ K2 _ w' S' I2 (proj2 (proj2 (R_mono _ _ X12)) _ _ R0) R2 H2) as [I3 [X3 R3]].
     split; [exact I3|split; [apply (Ext_trans _ _ _ X0 (Ext_trans _ _ _ X12 X3))|exact R3]].
-  - apply (lookup_spec S h K cK H H0 i v S' H1).
+  - apply (lookup_spec S h K cK H H0 o i v S' H1).
   - destruct (HNorm.norm F p K S) as [P S1] eqn:E1.
     destruct (H K S cK P S1 H0 H1 E1) as [I1 [X1 R1]].
     injection H2 as <- <-; split; [exact I1|split; [exact X1|constructor; apply RWord_RId, R1]].
@@ -528,7 +528,7 @@ Proof.
     split; [exact I2|split; [apply (Ext_trans _ _ _ X1 X2)|exact R2]].
   - destruct (HNorm.norm F a K S) as [K1 S1] eqn:E1.
     destruct (H K S cK K1 S1 H0 H1 E1) as [I1 [X1 R1]].
-    destruct (lookup_spec S1 h K1 _ I1 R1 i v S' H2) as [I2 [X2 R2]].
+    destruct (lookup_spec S1 h K1 _ I1 R1 o i v S' H2) as [I2 [X2 R2]].
     split; [exact I2|split; [apply (Ext_trans _ _ _ X1 X2)|exact R2]].
 Qed.
 
@@ -597,7 +597,7 @@ Lemma normD_S f e K S m : HNorm.normD F defs (Datatypes.S f) e K S m =
           | None => None
           end
       | ALift h a =>
-          let '(v, S0) := HNorm.lookup F h 0 K S in
+          let '(v, S0) := HNorm.lookup F h None 0 K S in
           let '(K1, S1) := HNorm.pushW F h K S0 in
           match HNorm.normD F defs f a K1 S1 m with
           | Some (K2, S2, m2) => let '(w, S3) := HNorm.pushE F h v K2 S2 in Some (w, S3, m2)
@@ -609,16 +609,16 @@ Proof. reflexivity. Qed.
 Lemma tvalD_S f t K S m : HNorm.tvalD F defs (Datatypes.S f) t K S m =
 
       match t with
-      | TVarE h i => let '(v, S1) := HNorm.lookup F h i K S in Some (v, S1, m)
+      | TVarE h o i => let '(v, S1) := HNorm.lookup F h o i K S in Some (v, S1, m)
       | TBindE u p =>
           match HNorm.normD F defs f p K S m with
           | Some (P, S1, m1) => Some (HNorm.VTerm u (HNorm.wid P), S1, m1)
           | None => None
           end
       | TShiftE h t' => let '(K1, S1) := HNorm.pushW F h K S in HNorm.tvalD F defs f t' K1 S1 m
-      | TLookE h i a =>
+      | TLookE h o i a =>
           match HNorm.normD F defs f a K S m with
-          | Some (K1, S1, m1) => let '(v, S2) := HNorm.lookup F h i K1 S1 in Some (v, S2, m1)
+          | Some (K1, S1, m1) => let '(v, S2) := HNorm.lookup F h o i K1 S1 in Some (v, S2, m1)
           | None => None
           end
       end.
@@ -675,8 +675,8 @@ Proof.
     split; [exact I3|split; [apply (Ext_trans _ _ _ X1 (Ext_trans _ _ _ X2 X3))|split; [|exact R3]]].
     apply (MInv_mono S2 S3 m2 X3 M2).
   - (* a lift *)
-    destruct (HNorm.lookup F h 0 K S) as [v S0] eqn:E0.
-    destruct (lookup_spec S h K cK H0 H1 0 v S0 E0) as [I0 [X0 R0]].
+    destruct (HNorm.lookup F h None 0 K S) as [v S0] eqn:E0.
+    destruct (lookup_spec S h K cK H0 H1 None 0 v S0 E0) as [I0 [X0 R0]].
     destruct (HNorm.pushW F h K S0) as [K1 S1] eqn:E1.
     destruct (pushW_spec S0 h K cK K1 S1 I0 (RWord_mono _ _ X0 _ _ H1) E1) as [I1 [X1 R1]].
     destruct (HNorm.normD F defs f a K1 S1 m) as [[[K2 S2] m2]|] eqn:E2; [|discriminate].
@@ -688,8 +688,8 @@ Proof.
     split; [exact I3|split; [apply (Ext_trans _ _ _ X0 (Ext_trans _ _ _ X12 X3))|split; [|exact R3]]].
     apply (MInv_mono S2 S3 m2 X3 M2).
   - (* a variable *)
-    destruct (HNorm.lookup F h i K S) as [v1 S1] eqn:E1; injection H2 as <- <- <-.
-    destruct (lookup_spec S h K cK H H0 i v1 S1 E1) as [I1 [X1 R1]].
+    destruct (HNorm.lookup F h o i K S) as [v1 S1] eqn:E1; injection H2 as <- <- <-.
+    destruct (lookup_spec S h K cK H H0 o i v1 S1 E1) as [I1 [X1 R1]].
     split; [exact I1|split; [exact X1|split; [apply (MInv_mono S S1 m X1 H1)|exact R1]]].
   - (* a term *)
     destruct (HNorm.normD F defs f p K S m) as [[[P S1] m1]|] eqn:E1; [|discriminate].
@@ -704,8 +704,8 @@ Proof.
   - (* a lookup *)
     destruct (HNorm.normD F defs f a K S m) as [[[K1 S1] m1]|] eqn:E1; [|discriminate].
     destruct (IHa a a' e K S m cK K1 S1 m1 H0 H1 H2 E1) as [I1 [X1 [M1 R1]]].
-    destruct (HNorm.lookup F h i K1 S1) as [v1 S2] eqn:E2; injection H3 as <- <- <-.
-    destruct (lookup_spec S1 h K1 _ I1 R1 i v1 S2 E2) as [I2 [X2 R2]].
+    destruct (HNorm.lookup F h o i K1 S1) as [v1 S2] eqn:E2; injection H3 as <- <- <-.
+    destruct (lookup_spec S1 h K1 _ I1 R1 o i v1 S2 E2) as [I2 [X2 R2]].
     split; [exact I2|split; [apply (Ext_trans _ _ _ X1 X2)|split; [apply (MInv_mono S1 S2 m1 X2 M1)|exact R2]]].
 Qed.
 

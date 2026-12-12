@@ -27,10 +27,10 @@ Fixpoint aok (n : nat) (a : aexp) : bool :=
   end
 with tok (n : nat) (t : texp) : bool :=
   match t with
-  | TVarE _ _ => true
+  | TVarE _ _ _ => true
   | TBindE u p => Nat.ltb u n && aok n p
   | TShiftE _ t => tok n t
-  | TLookE _ _ a => aok n a
+  | TLookE _ _ _ a => aok n a
   end.
 
 (** The decision used by the [names] tactic. *)
@@ -39,11 +39,12 @@ Definition hn_eq_t (F : order) (n : nat) (e1 e2 : aexp) : bool := aok n e1 && ao
 Section Concrete.
 
 Context {T : Type}.
-Variables (lenv : list label) (tenv : list T) (aenv : list (radj T)).
+Variables (lenv : list label) (tenv : list T) (aenv : list (radj T)) (ienv : list nat).
 
 Local Notation lden := (lden lenv).
-Local Notation aeden := (aeden lenv tenv aenv).
-Local Notation teden := (teden lenv tenv aenv).
+Local Notation aeden := (aeden lenv tenv aenv ienv).
+Local Notation teden := (teden lenv tenv aenv ienv).
+Local Notation iden := (iden ienv).
 
 Definition kpop (h : lexp) (x : radj T) : radj T := rcompose x (Laws.rshift (lden h)).
 Definition khd (h : lexp) (x : radj T) : rtarget T := rapply_target x (RRename (mk_rvar (lden h) 0)).
@@ -69,9 +70,12 @@ Qed.
 Definition kterm (u : nat) (x : radj T) : rtarget T :=
   match nth_error tenv u with Some w => RBind w x | None => RRename (mk_rvar None 0) end.
 
+(** [h ^ j] for an index atom [j]: [h] at the number [j] stands for. *)
+Definition ksym (j : nat) (h : lexp) (x : radj T) : rtarget T := rapply_target x (RRename (mk_rvar (lden h) (nth j ienv 0))).
+
 Definition kmodel : cmodel :=
   mk_cmodel (radj T) (rtarget T) kpop khd kpush kpop_push khd_push kpush_pop
-    (fun n x => rcompose x (aden aenv n)) kterm.
+    (fun n x => rcompose x (aden aenv n)) kterm ksym.
 
 (** Reading [hᵢ] after projections. *)
 Lemma khd_iter h i x : forall j,
@@ -103,6 +107,12 @@ Lemma khd_target_iter h i x :
   rapply_target (iter i (kpop h) x) (RRename (mk_rvar (lden h) 0)) = rapply_target x (RRename (mk_rvar (lden h) (i + 0))).
 Proof. unfold rapply_target; rewrite (khd_iter h i x 0); reflexivity. Qed.
 
+Lemma kname h o i X : @cname kmodel h o i X = rapply_target X (RRename (mk_rvar (lden h) (iden o i))).
+Proof.
+  unfold cname; destruct o as [j|]; cbn [cvar kmodel chd csym cpop cU]; unfold khd, ksym, rapply_target;
+    rewrite khd_iter; cbn [Normalise.iden]; rewrite ?Nat.add_0_r, ?(Nat.add_comm i); reflexivity.
+Qed.
+
 (** An expression acts on [x] as [x] composed with its denotation. *)
 Lemma kden n : n <= List.length tenv ->
   (forall a, aok n a = true -> forall x, @ca kmodel a x = rcompose x (aeden a))
@@ -119,14 +129,12 @@ Proof.
     rewrite (IHa Ha), (IHt Ht), rcompose_push_inner_r; reflexivity.
   - intros h a IH H x; rewrite (IH H); cbn [kmodel cpop chd cpush]; unfold kpop, khd, kpush.
     unfold rlift; rewrite rcompose_push_inner_r, rpush_outer_as_compose, rcompose_assoc; reflexivity.
-  - intros h i _ x; unfold cname; cbn [kmodel chd cpop cU]; unfold khd, rapply_target.
-    rewrite (khd_iter h i x 0), Nat.add_0_r; reflexivity.
+  - intros h o i _ x; apply kname.
   - intros u p IH H x; apply andb_true_iff in H as [Hu Hp]; apply Nat.ltb_lt in Hu.
     cbn [kmodel cterm]; unfold kterm; destruct (nth_error tenv u) as [w|] eqn:E; [|apply nth_error_None in E; lia].
     rewrite (IH Hp); reflexivity.
   - intros h t IH H x; rewrite (IH H); cbn [kmodel cpop]; unfold kpop; apply rapply_target_shift.
-  - intros h i a IH H x; unfold cname; cbn [kmodel chd cpop cU]; unfold khd.
-    rewrite (khd_target_iter h i), (IH H), Nat.add_0_r; apply rapply_target_compose.
+  - intros h o i a IH H x; rewrite kname, (IH H); apply rapply_target_compose.
 Qed.
 
 Lemma shift_other l l' j : l' <> l -> shift_rvar (mk_rvar l 0) (mk_rvar l' j) = mk_rvar l' j.
@@ -140,8 +148,10 @@ Lemma kcons F : facts_ok lenv F -> ccons F kmodel.
 Proof.
   intros HF g h L x; pose proof (lt_known_sound lenv F HF g h L) as Lt.
   assert (Ne : lden g <> lden h) by (intros E; rewrite E in Lt; exact (olabel_lt_irrefl _ Lt)).
-  cbn [kmodel cpop chd]; unfold kpop, khd, rapply_target; split; [|split].
+  cbn [kmodel cpop chd csym]; unfold kpop, khd, ksym, rapply_target; split; [|split; [|split; [|intros j; split]]].
   - rewrite <- !rcompose_assoc, rcompose_shift_comm; reflexivity.
+  - rewrite rapply_compose, Laws.rapply_shift, shift_other by exact Ne; reflexivity.
+  - rewrite rapply_compose, Laws.rapply_shift, shift_other by (intros E; apply Ne; symmetry; exact E); reflexivity.
   - rewrite rapply_compose, Laws.rapply_shift, shift_other by exact Ne; reflexivity.
   - rewrite rapply_compose, Laws.rapply_shift, shift_other by (intros E; apply Ne; symmetry; exact E); reflexivity.
 Qed.
@@ -157,19 +167,16 @@ Proof.
   rewrite (Ka e1 H1), (Ka e2 H2), !rcompose_identity_l in E; exact E.
 Qed.
 
-Lemma RVal_var S g k cv : RVal S (HNorm.VVar g k) cv -> cv = CNorm.VVar g k.
+Lemma RVal_var S g o k cv : RVal S (HNorm.VVar g o k) cv -> cv = CNorm.VVar g o k.
 Proof. intros H; inversion H; reflexivity. Qed.
 
 Lemma RVal_term S u p cv : RVal S (HNorm.VTerm u p) cv -> exists cp, cv = CNorm.VTerm u cp /\ RId S p cp.
 Proof. intros H; inversion H; subst; eexists; split; [reflexivity|eassumption]. Qed.
 
-Lemma kname h i X : @cname kmodel h i X = rapply_target X (RRename (mk_rvar (lden h) i)).
-Proof. unfold cname; cbn [kmodel chd cpop cU]; unfold khd, rapply_target; rewrite (khd_iter h i X 0), Nat.add_0_r; reflexivity. Qed.
-
 (** The meaning of the [CNorm] lookup in [e]'s normal form. *)
-Lemma klookup l e h i : lfacts_ok lenv l -> aok (List.length tenv) e = true ->
-  @vden kmodel (CNorm.lookup (order_of l) h i (CNorm.norm (order_of l) e [])) ridentity
-  = rapply_target (aeden e) (RRename (mk_rvar (lden h) i)).
+Lemma klookup l e h o i : lfacts_ok lenv l -> aok (List.length tenv) e = true ->
+  @vden kmodel (CNorm.lookup (order_of l) h o i (CNorm.norm (order_of l) e [])) ridentity
+  = rapply_target (aeden e) (RRename (mk_rvar (lden h) (iden o i))).
 Proof.
   intros Hl Ha; pose proof (kcons _ (order_of_ok lenv l Hl)) as HM.
   rewrite (lookup_sound kmodel _ HM), (norm_meaning kmodel _ HM), kname.

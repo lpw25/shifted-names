@@ -61,7 +61,7 @@ Qed.
 (** References to shared definitions, [base + k], read through [ρ]. *)
 Definition upd (ρ : nat -> U -> U) : cmodel :=
   mk_cmodel U (cA M) (@cpop M) (@chd M) (@cpush M) (cpop_push M) (chd_push M) (cpush_pop M)
-    (fun n x => if Nat.leb base n then ρ (n - base) x else catom n x) (@cterm M).
+    (fun n x => if Nat.leb base n then ρ (n - base) x else catom n x) (@cterm M) (@csym M).
 
 Definition dden (ρ : nat -> U -> U) (d : aexp) (c : U) : U := @ca (upd ρ) d c.
 
@@ -92,10 +92,10 @@ Fixpoint alt (n : nat) (d : aexp) : Prop :=
   end
 with tlt (n : nat) (t : texp) : Prop :=
   match t with
-  | TVarE _ _ => True
+  | TVarE _ _ _ => True
   | TBindE _ p => alt n p
   | TShiftE _ t => tlt n t
-  | TLookE _ _ a => alt n a
+  | TLookE _ _ _ a => alt n a
   end.
 
 Lemma alt_mono n n' : n <= n' ->
@@ -323,9 +323,9 @@ Proof. reflexivity. Qed.
 
 Lemma dval_S f v D : dval (S f) v D =
   match v with
-  | HNorm.VVar g j => Some (TVarE g j, D)
+  | HNorm.VVar g o j => Some (TVarE g o j, D)
   | HNorm.VTerm u p => match dref f p D with Some (r, D1) => Some (TBindE u r, D1) | None => None end
-  | HNorm.VLook g j x => match dref f x D with Some (r, D1) => Some (TLookE g j r, D1) | None => None end
+  | HNorm.VLook g o j x => match dref f x D with Some (r, D1) => Some (TLookE g o j r, D1) | None => None end
   end.
 Proof. reflexivity. Qed.
 
@@ -399,7 +399,7 @@ Proof.
       rewrite (S1 ρ A cw0 Ht c); reflexivity.
   - (* dval *)
     intros v cv D t D' DI Hv Ov E; rewrite dval_S in E.
-    destruct v as [g j|u p|g j x].
+    destruct v as [g o j|u p|g o j x].
     + injection E as <- <-; inversion Hv; subst.
       split; [exact DI|split; [apply DExt_refl|split; [exact Logic.I|split; [reflexivity|intros; reflexivity]]]].
     + inversion Hv as [|u0 p0 cp Hp|]; subst; inversion Ov as [|? ? Lu Op|]; subst.
@@ -409,11 +409,11 @@ Proof.
       * cbn [tok]; rewrite K1; apply andb_true_iff; split; [apply Nat.ltb_lt, Lu|reflexivity].
       * intros ρ A c; rewrite CSound.vden_term; change (cterm u (dden ρ r1 c) = cterm u (wden cp c)).
         rewrite (S1 ρ A cp Hp); reflexivity.
-    + inversion Hv as [| |g0 j0 x0 cx Hx]; subst; inversion Ov as [| |? ? ? Ox]; subst.
+    + inversion Hv as [| |g0 o0 j0 x0 cx Hx]; subst; inversion Ov as [| |? ? ? ? Ox]; subst.
       destruct (dref f x D) as [[r1 D1]|] eqn:Er; [|discriminate]; injection E as <- <-.
       destruct (IHr x D r1 D1 DI (ex_intro _ cx (conj Hx Ox)) Er) as [DI1 [X1 [A1 [K1 S1]]]].
       split; [exact DI1|split; [exact X1|split; [exact A1|split; [exact K1|]]]].
-      intros ρ A c; rewrite CSound.vden_look; change (cname g j (dden ρ r1 c) = cname g j (wden cx c)).
+      intros ρ A c; rewrite CSound.vden_look; change (cname g o j (dden ρ r1 c) = cname g o j (wden cx c)).
       rewrite (S1 ρ A cx Hx); reflexivity.
 Qed.
 
@@ -465,19 +465,19 @@ Proof.
   destruct (lt_known F h g) eqn:L2; [right; exact L2|discriminate].
 Qed.
 
-Lemma cname_pop_same h i (x : U) : cname h (S i) x = cname h i (cpop h x).
+Lemma cname_pop_same h o i (x : U) : cname h o (S i) x = cname h o i (cpop h x).
 Proof.
   unfold cname; cbn [iter]; f_equal; symmetry.
   induction i as [|i IH]; cbn [iter]; [reflexivity|rewrite IH; reflexivity].
 Qed.
 
-Lemma cname_pop_kd g h i (x : U) : known_distinct F g h -> cname g i (cpop h x) = cname g i x.
+Lemma cname_pop_kd g h o i (x : U) : known_distinct F g h -> cname g o i (cpop h x) = cname g o i x.
 Proof.
   intros D; apply known_distinct_sym in D; unfold cname.
   assert (E : iter i (cpop g) (cpop h x) = cpop h (iter i (cpop g) x)).
   { induction i as [|i IH]; cbn [iter]; [reflexivity|rewrite IH].
     symmetry; apply (proj1 (kd_pops F M HM h g D _)). }
-  rewrite E; apply (kd_pops F M HM h g D _).
+  rewrite E; apply (kd_cvar_pop F M HM g h o (known_distinct_sym F _ _ D)).
 Qed.
 
 Lemma unwk_ca h :
@@ -562,10 +562,10 @@ Proof.
 Qed.
 
 Lemma tlook_ct t (c : U) : @ct M (HDisplay.tlook t) c = @ct M t c.
-Proof. destruct t as [| | |h j [| | | | |]]; reflexivity. Qed.
+Proof. destruct t as [| | |h o j [| | | | |]]; reflexivity. Qed.
 
 Lemma tlook_tok t : tok nt t = true -> tok nt (HDisplay.tlook t) = true.
-Proof. destruct t as [| | |h j [| | | | |]]; cbn; auto. Qed.
+Proof. destruct t as [| | |h o j [| | | | |]]; cbn; auto. Qed.
 
 Lemma lifts_ca : forall n, (forall d (c : U), @ca M (HDisplay.lifts F n d) c = @ca M d c)
                          /\ (forall t (c : U), @ct M (HDisplay.tlifts F n t) c = @ct M t c).
@@ -574,7 +574,7 @@ Proof.
   - intros d c; destruct d as [| |x y|g b|g t b|g b]; cbn [HDisplay.lifts ca]; rewrite ?IHa; try reflexivity.
     { pose proof (pushin_ca x y c) as P; cbn [ca] in P.
       destruct (HDisplay.pushin F x y); cbn [ca] in *; rewrite ?IHa; exact P. }
-    rewrite <- (tlook_ct t c); destruct (HDisplay.tlook t) as [h [|j]|u p|h t'|h j p];
+    rewrite <- (tlook_ct t c); destruct (HDisplay.tlook t) as [h [o|] [|j]|u p|h t'|h o j p];
       cbn [ca ct]; rewrite ?IHa, ?IHt; try reflexivity.
     destruct (HDisplay.unwk_small F h b) as [b'|] eqn:E; cbn [ca]; rewrite IHa; [|reflexivity].
     rewrite <- (unwk_small_ca h b b' E c); reflexivity.
@@ -608,10 +608,10 @@ Proof.
     cbn [tok]; apply (H a' eq_refl H1).
 Qed.
 
-Lemma aok_io g h x : aok nt (AInner g (TVarE h 0) (AOuter h x)) = aok nt x.
+Lemma aok_io g h x : aok nt (AInner g (TVarE h None 0) (AOuter h x)) = aok nt x.
 Proof. reflexivity. Qed.
 
-Lemma aok_i0 g h x : aok nt (AInner g (TVarE h 0) x) = aok nt x.
+Lemma aok_i0 g h x : aok nt (AInner g (TVarE h None 0) x) = aok nt x.
 Proof. reflexivity. Qed.
 
 Lemma lifts_aok : forall n, (forall d, aok nt d = true -> aok nt (HDisplay.lifts F n d) = true)
@@ -626,7 +626,7 @@ Proof.
       destruct (HDisplay.pushin F x y) as [| |x' y'| | |]; cbn beta iota; try (apply IHa; exact Q).
       cbn [aok] in Q |- *; rewrite andb_true_iff in Q |- *; destruct Q; split; apply IHa; assumption.
     + apply IHa, K.
-    + destruct K as [Kt Kb]; apply tlook_tok in Kt; destruct (HDisplay.tlook t) as [h [|j]|u p|h t'|h j p] eqn:Et;
+    + destruct K as [Kt Kb]; apply tlook_tok in Kt; destruct (HDisplay.tlook t) as [h [o|] [|j]|u p|h t'|h o j p] eqn:Et;
         cbn beta iota; try (cbn [aok]; rewrite (IHt _ Kt), (IHa b Kb); reflexivity).
       destruct (HDisplay.unwk_small F h b) as [b'|] eqn:E.
       * rewrite aok_io; apply IHa, (proj1 (unwk_aok h) b b' (unwk_small_some h b b' E) Kb).

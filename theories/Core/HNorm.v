@@ -25,9 +25,9 @@ From ShiftedNames.Core Require Import Label Normalise.
 Import ListNotations.
 
 Inductive val : Type :=
-| VVar (h : lexp) (i : nat)
+| VVar (h : lexp) (o : option nat) (i : nat)
 | VTerm (u : nat) (p : positive)
-| VLook (h : lexp) (i : nat) (x : positive).
+| VLook (h : lexp) (o : option nat) (i : nat) (x : positive).
 
 Inductive step : Type :=
 | SE (h : lexp) (v : val)
@@ -36,9 +36,9 @@ Inductive step : Type :=
 
 Definition val_eqb (a b : val) : bool :=
   match a, b with
-  | VVar h i, VVar h' i' => lexp_eqb h h' && Nat.eqb i i'
+  | VVar h o i, VVar h' o' i' => lexp_eqb h h' && oeqb o o' && Nat.eqb i i'
   | VTerm u p, VTerm u' p' => Nat.eqb u u' && Pos.eqb p p'
-  | VLook h i x, VLook h' i' x' => lexp_eqb h h' && Nat.eqb i i' && Pos.eqb x x'
+  | VLook h o i x, VLook h' o' i' x' => lexp_eqb h h' && oeqb o o' && Nat.eqb i i' && Pos.eqb x x'
   | _, _ => false
   end.
 
@@ -93,7 +93,8 @@ Definition before (a b : lexp) : bool := match lcmp F a b with Some Lt => true |
     As [CNorm.follow]: [hᵢ] is followed through [w], first step first.  A
     step that cannot affect it is passed: one on a label known distinct
     from [h] and sorting after the label of every step kept so far.  Until a step
-    is kept, a step on [h] moves the index or gives the value.  Any other
+    is kept, a step on [h] moves the index or gives the value; an entry
+    on [h] met at [h ^ (j + 0)], [j] an index atom, is kept.  Any other
     step is kept, and the value is then [hᵢ] with the kept steps as its
     payload, hash-consed; an atom is kept with the rest of the word.
     The kept steps since the last step not kept are shared, as they
@@ -135,38 +136,42 @@ Definition decide (h l : lexp) (fr pend : list lexp) : bool * list lexp * list l
 
 (** The payload: the kept steps up to [mark], rebuilt, on [mark], which
     is shared: [mark] starts with the last [n] kept steps. *)
-Definition payload (h : lexp) (i : nat) (kept : list step) (n : nat) (mark : word) (Z : st) : val * st :=
-  let '(r, S1) := rebuild (rev (skipn n kept)) mark Z in (VLook h i (wid r), S1).
+Definition payload (h : lexp) (o : option nat) (i : nat) (kept : list step) (n : nat) (mark : word) (Z : st) : val * st :=
+  let '(r, S1) := rebuild (rev (skipn n kept)) mark Z in (VLook h o i (wid r), S1).
 
 (** [mark] is the word from the first of the last [n] kept steps, all
     contiguous; it moves on past every step that is not kept. *)
-Fixpoint follow (h : lexp) (i : nat) (kept : list step) (fr pend : list lexp) (n : nat) (mark : word) (w : word)
+Fixpoint follow (h : lexp) (o : option nat) (i : nat) (kept : list step) (fr pend : list lexp) (n : nat) (mark : word) (w : word)
   (Z : st) : val * st :=
   match w with
-  | [] => match kept with [] => (VVar h i, Z) | _ => payload h i kept n mark Z end
+  | [] => match kept with [] => (VVar h o i, Z) | _ => payload h o i kept n mark Z end
   | (s, _) :: w' =>
       match s with
       | SE g v =>
           let '(p, fr1, pend1) := decide h g fr pend in
-          if p then follow h i kept fr1 pend1 0 w' w' Z
+          if p then follow h o i kept fr1 pend1 0 w' w' Z
           else match kept with
-               | [] => if lexp_eqb g h then match i with 0 => (v, Z) | S i' => follow h i' [] [] [] 0 w' w' Z end
-                       else follow h i [s] [] [g] 1 mark w' Z
-               | _ => follow h i (s :: kept) fr1 (g :: pend1) (S n) mark w' Z
+               | [] => if lexp_eqb g h then
+                         match i with
+                         | 0 => match o with None => (v, Z) | Some _ => follow h o i [s] [] [g] 1 mark w' Z end
+                         | S i' => follow h o i' [] [] [] 0 w' w' Z
+                         end
+                       else follow h o i [s] [] [g] 1 mark w' Z
+               | _ => follow h o i (s :: kept) fr1 (g :: pend1) (S n) mark w' Z
                end
       | SW g =>
           let '(p, fr1, pend1) := decide h g fr pend in
-          if p then follow h i kept fr1 pend1 0 w' w' Z
+          if p then follow h o i kept fr1 pend1 0 w' w' Z
           else match kept with
-               | [] => if lexp_eqb g h then follow h (S i) [] [] [] 0 w' w' Z else follow h i [s] [] [g] 1 mark w' Z
-               | _ => follow h i (s :: kept) fr1 (g :: pend1) (S n) mark w' Z
+               | [] => if lexp_eqb g h then follow h o (S i) [] [] [] 0 w' w' Z else follow h o i [s] [] [g] 1 mark w' Z
+               | _ => follow h o i (s :: kept) fr1 (g :: pend1) (S n) mark w' Z
                end
-      | SA _ => payload h i kept n mark Z
+      | SA _ => payload h o i kept n mark Z
       end
   end.
 
-(** The variable [hᵢ] at the start of [w], followed to its value. *)
-Definition lookup (h : lexp) (i : nat) (w : word) (Z : st) : val * st := follow h i [] [] [] 0 w w Z.
+(** The variable [h ^ (o + i)] at the start of [w], followed to its value. *)
+Definition lookup (h : lexp) (o : option nat) (i : nat) (w : word) (Z : st) : val * st := follow h o i [] [] [] 0 w w Z.
 
 (** Where a step on [h] stops: the steps it passes and the rest,
     starting at the stopping step.  It passes steps on labels that sort
@@ -223,7 +228,7 @@ Definition pushE (h : lexp) (v : val) (w : word) (S : st) : word * st :=
   match stop h w with
   | (p, (SW g, _) :: r) as pr =>
       if lexp_eqb g h then
-        let '(v', S1) := lookup h 0 r S in
+        let '(v', S1) := lookup h None 0 r S in
         if val_eqb v v' then rebuild p r S1 else place (SE h v) p (snd pr) S1
       else place (SE h v) p (snd pr) S
   | (p, r) => place (SE h v) p r S
@@ -241,17 +246,17 @@ Fixpoint norm (e : aexp) (K : word) (S : st) {struct e} : word * st :=
       let '(K1, S2) := norm a K S1 in
       pushE h v K1 S2
   | ALift h a =>
-      let '(v, S0) := lookup h 0 K S in
+      let '(v, S0) := lookup h None 0 K S in
       let '(K1, S1) := pushW h K S0 in
       let '(K2, S2) := norm a K1 S1 in
       pushE h v K2 S2
   end
 with tval (t : texp) (K : word) (S : st) {struct t} : val * st :=
   match t with
-  | TVarE h i => lookup h i K S
+  | TVarE h o i => lookup h o i K S
   | TBindE u p => let '(P, S1) := norm p K S in (VTerm u (wid P), S1)
   | TShiftE h t' => let '(K1, S1) := pushW h K S in tval t' K1 S1
-  | TLookE h i a => let '(K1, S1) := norm a K S in lookup h i K1 S1
+  | TLookE h o i a => let '(K1, S1) := norm a K S in lookup h o i K1 S1
   end.
 
 (** ** With shared definitions
@@ -305,7 +310,7 @@ Fixpoint normD (fuel : nat) (e : aexp) (K : word) (S : st) (m : dmemo) {struct f
           | None => None
           end
       | ALift h a =>
-          let '(v, S0) := lookup h 0 K S in
+          let '(v, S0) := lookup h None 0 K S in
           let '(K1, S1) := pushW h K S0 in
           match normD f a K1 S1 m with
           | Some (K2, S2, m2) => let '(w, S3) := pushE h v K2 S2 in Some (w, S3, m2)
@@ -318,16 +323,16 @@ with tvalD (fuel : nat) (t : texp) (K : word) (S : st) (m : dmemo) {struct fuel}
   | 0 => None
   | S f =>
       match t with
-      | TVarE h i => let '(v, S1) := lookup h i K S in Some (v, S1, m)
+      | TVarE h o i => let '(v, S1) := lookup h o i K S in Some (v, S1, m)
       | TBindE u p =>
           match normD f p K S m with
           | Some (P, S1, m1) => Some (VTerm u (wid P), S1, m1)
           | None => None
           end
       | TShiftE h t' => let '(K1, S1) := pushW h K S in tvalD f t' K1 S1 m
-      | TLookE h i a =>
+      | TLookE h o i a =>
           match normD f a K S m with
-          | Some (K1, S1, m1) => let '(v, S2) := lookup h i K1 S1 in Some (v, S2, m1)
+          | Some (K1, S1, m1) => let '(v, S2) := lookup h o i K1 S1 in Some (v, S2, m1)
           | None => None
           end
       end
@@ -349,7 +354,7 @@ End Norm.
     and through the words that values refer to. *)
 
 Definition val_refs (v : val) : list positive :=
-  match v with VVar _ _ => [] | VTerm _ p => [p] | VLook _ _ x => [x] end.
+  match v with VVar _ _ _ => [] | VTerm _ p => [p] | VLook _ _ _ x => [x] end.
 
 Definition step_refs (s : step) : list positive := match s with SE _ v => val_refs v | _ => [] end.
 
@@ -410,13 +415,13 @@ Fixpoint renorm (fuel : nat) (i : positive) (M : PositiveMap.t word) (T : st) {s
                 | SE h v =>
                     let '(v', M2, S2) :=
                       match v with
-                      | VVar _ _ => (v, M1, S1)
+                      | VVar _ _ _ => (v, M1, S1)
                       | VTerm u p =>
                           let '(wp, M2, S2) := renorm f p M1 S1 in
                           (VTerm u (wid wp), M2, S2)
-                      | VLook g j x =>
+                      | VLook g o j x =>
                           let '(wx, M2, S2) := renorm f x M1 S1 in
-                          let '(v', S3) := lookup F g j wx S2 in
+                          let '(v', S3) := lookup F g o j wx S2 in
                           (v', M2, S3)
                       end in
                     let '(w, S3) := pushE F h v' wt S2 in (w, M2, S3)

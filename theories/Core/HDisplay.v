@@ -31,7 +31,7 @@ Definition cell (i : positive) : option (step * positive) := PositiveMap.find i 
 
 (** ** How often each cell is referred to *)
 
-Definition vrefs (v : val) : list positive := match v with VVar _ _ => [] | VTerm _ p => [p] | VLook _ _ x => [x] end.
+Definition vrefs (v : val) : list positive := match v with VVar _ _ _ => [] | VTerm _ p => [p] | VLook _ _ _ x => [x] end.
 
 (** The references of the cell [i]: its rest, and its value's, except a
     payload that is absorbed into a run ([grp], below). *)
@@ -129,7 +129,7 @@ Fixpoint small (n : nat) (d : aexp) : bool :=
       | AId | AAtom _ => true
       | ACompose a b => small n a && small n b
       | AOuter _ a | ALift _ a => small n a
-      | AInner _ (TVarE _ _) a => small n a
+      | AInner _ (TVarE _ _ _) a => small n a
       | AInner _ _ _ => false
       end
   end.
@@ -189,9 +189,9 @@ with dval (fuel : nat) (v : val) (D : dstate) {struct fuel} : option (texp * dst
   | 0 => None
   | S f =>
       match v with
-      | VVar g j => Some (TVarE g j, D)
+      | VVar g o j => Some (TVarE g o j, D)
       | VTerm u p => match dref f p D with Some (r, D1) => Some (TBindE u r, D1) | None => None end
-      | VLook g j x => match dref f x D with Some (r, D1) => Some (TLookE g j r, D1) | None => None end
+      | VLook g o j x => match dref f x D with Some (r, D1) => Some (TLookE g o j r, D1) | None => None end
       end
   end.
 
@@ -220,10 +220,10 @@ with lassoc_to (d : aexp) (y : aexp) : aexp :=
   end
 with tlassoc (t : texp) : texp :=
   match t with
-  | TVarE h i => TVarE h i
+  | TVarE h o i => TVarE h o i
   | TBindE u p => TBindE u (lassoc p)
   | TShiftE h t => TShiftE h (tlassoc t)
-  | TLookE h i a => TLookE h i (lassoc a)
+  | TLookE h o i a => TLookE h o i (lassoc a)
   end.
 
 (** ** Lifts and renamings shown as such
@@ -262,11 +262,11 @@ Fixpoint unwk (h : lexp) (d : aexp) : option aexp :=
   end
 with untv (h : lexp) (t : texp) : option texp :=
   match t with
-  | TVarE g j =>
-      if lexp_eqb g h then match j with 0 => None | S j' => Some (TVarE g j') end
-      else if HNorm.kd F g h then Some (TVarE g j) else None
+  | TVarE g o j =>
+      if lexp_eqb g h then match j with 0 => None | S j' => Some (TVarE g o j') end
+      else if HNorm.kd F g h then Some (TVarE g o j) else None
   | TBindE u p => option_map (TBindE u) (unwk h p)
-  | TLookE g j p => option_map (TLookE g j) (unwk h p)
+  | TLookE g o j p => option_map (TLookE g o j) (unwk h p)
   | TShiftE _ _ => None
   end.
 
@@ -287,8 +287,8 @@ with tsmall (n : nat) (t : texp) : bool :=
   | 0 => false
   | S n =>
       match t with
-      | TVarE _ _ => true
-      | TBindE _ p | TLookE _ _ p => asmall n p
+      | TVarE _ _ _ => true
+      | TBindE _ p | TLookE _ _ _ p => asmall n p
       | TShiftE _ t => tsmall n t
       end
   end.
@@ -325,7 +325,7 @@ Definition pushin (x y : aexp) : aexp :=
 (** A variable looked up through the identity is the variable. *)
 Definition tlook (t : texp) : texp :=
   match t with
-  | TLookE h j AId => TVarE h j
+  | TLookE h o j AId => TVarE h o j
   | _ => t
   end.
 
@@ -341,10 +341,10 @@ Fixpoint lifts (fuel : nat) (d : aexp) : aexp :=
           end
       | AInner g t b =>
           match tlook t with
-          | TVarE h 0 =>
+          | TVarE h None 0 =>
               match unwk_small h b with
-              | Some b' => AInner g (TVarE h 0) (AOuter h (lifts f b'))
-              | None => AInner g (TVarE h 0) (lifts f b)
+              | Some b' => AInner g (TVarE h None 0) (AOuter h (lifts f b'))
+              | None => AInner g (TVarE h None 0) (lifts f b)
               end
           | t' => AInner g (tlifts f t') (lifts f b)
           end
@@ -359,9 +359,9 @@ with tlifts (fuel : nat) (t : texp) : texp :=
   | S f =>
       match t with
       | TBindE u p => TBindE u (lifts f p)
-      | TLookE g j p => TLookE g j (lifts f p)
+      | TLookE g o j p => TLookE g o j (lifts f p)
       | TShiftE g t' => TShiftE g (tlifts f t')
-      | TVarE _ _ => t
+      | TVarE _ _ _ => t
       end
   end.
 
@@ -374,8 +374,8 @@ Fixpoint asize (d : aexp) : nat :=
   end
 with tsize (t : texp) : nat :=
   match t with
-  | TVarE _ _ => 1
-  | TBindE _ p | TLookE _ _ p => S (asize p)
+  | TVarE _ _ _ => 1
+  | TBindE _ p | TLookE _ _ _ p => S (asize p)
   | TShiftE _ t => S (tsize t)
   end.
 
