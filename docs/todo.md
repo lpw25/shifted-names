@@ -142,6 +142,9 @@ the library's design and are to be agreed before they are started.
    - generic proofs over an abstract `Subst T tv` (`TeleRel.v`,
      `Usage.v`, `ScopedRel.v`) are not read by `names` at all, and keep
      `sub_tv_rename` with `apply_var_weaken`.
+   - a contraction onto an opaque variable, `⟦ \ x as _ ⟧ ⨾ ⟦ x as w ⟧`
+     with `w` not written out, is not normalised to the identity: the
+     form is read as an atom.
    [names.md](names.md#3-what-is-not-covered-and-why).
 7b. **Elaborating large adjustments is superlinear.** Partly done.
    - **Cause.** The entry notations used class methods (`cnil`, `cent`,
