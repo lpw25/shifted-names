@@ -30,10 +30,16 @@ the library's design and are to be agreed before they are started.
    element `cvar h j` per index atom (law: it ignores pops of labels
    known distinct from `h`); concrete models with a value for `j` are
    instances, and the term model reads it as `lookup h (j, 0)`, so
-   `cn_complete` should go through. New proof needed: equality for
-   every natural `j` is no coarser than equality in the widened models
-   (a payload is determined by its lookups at all numerals). A
-   fresh-label reading of `x ^ j` was tried and reverted as a hack.
+   `cn_complete` should go through. But equality for every natural `j`
+   *is* coarser than equality in the widened models:
+   `x ^ j` through `⟦ x := x ^ j ⟧` and through `⟦ x := x ^ 0 ⟧` are
+   equal for every `j` (at `j = 0` both give `x ^ 0`), with different
+   stuck forms. Full completeness needs case trees on `j` (the `k`-th
+   entry's value read at `j = k`, the rest at `j ≥ m`, and an η for a
+   redundant case), so normalising instances inside the normaliser.
+   Decision needed: completeness for `j` opaque (the widened models),
+   or case trees. A fresh-label reading of `x ^ j` was tried and
+   reverted as a hack.
 3. **A `names`-aware `apply`.** An induction hypothesis under an opened
    binder concludes `subst ?σ (subst ⟦ · \ x ⟧ B)`, the goal
    `subst ⟦ · | G \ x | G[σ] ⟧ B`: they meet only at `?σ := ⟦ x | σ ⟧`,
