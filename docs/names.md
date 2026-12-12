@@ -126,7 +126,19 @@ goal, and its output needs nothing from the steps before it.
      (see `docs/sorts.md`). The normaliser is given the stack level by
      level, with one proof for the top, in which each stack its steps
      mention is bound once by a `let` (`share_stack`, through
-     `let_sharing`, which `term_sharing` also uses).
+     `let_sharing`, which `term_sharing` also uses). Two things keep a
+     stack normal after one pass (`stack_views`):
+     - a level read by conversion has as its node's term the level under
+       it as the goal has it (not as the reader reads it at the root), so
+       what the level is rewritten to (its term, when its adjustment shows
+       as the identity) contains the level under it as written, and that
+       level's own rewrite still applies: `rename ⟦⟧ (tsubst (to_adj ⟦⟧) t)`
+       is `t`, not `tsubst (to_adj ⟦⟧) t`;
+     - a level on a variable it leaves as it is (a variable of another
+       sort) is that variable, so the level over it is on the variable
+       (passive in its turn, or a node on a variable, evaluated), and is
+       rewritten to its node even when normal: `rename r (tsubst (to_adj s)
+       (rsubst_tm (to_adj s') (tmvar v)))` is `rename r (tmvar v)`.
 
    Nothing is written in the goal first. The normaliser composes each
    reading's proof with its own (`eq_trans`, and `f_equal` through a
@@ -195,11 +207,18 @@ goal, and its output needs nothing from the steps before it.
    conversion, as a shared definition's is, but `aedenB_map` (the
    denotation commutes with the map), with the tables checked by the
    kernel. Inside it, a `share` or another `pmap` leaves it an atom.
+   An atom `x` of `a` mapped is shown as `pmap h x`, or as
+   `Names.pmap_atom` says: `Renaming` shows a renaming mapped by any `h`
+   (it has no payloads) as `to_adj x` (`pmap_noterm`), so a renaming's
+   payloads mapped by another sort's substitution (pushed in by the
+   commuting law, or weakened under another sort's binder,
+   `to_adj s <&> h`) are `to_adj s`, and the node is a `rename`.
 
    An adjustment outside a node, such as one side of `a ⨾ b = c`, is
    reified, normalised and displayed the same way; so is a map
-   `pmap h a` of one (`to_adj` of a renaming written with forms), but
-   not a map of an atom alone, which is its own normal form. It is not converted
+   `pmap h a` of one (`to_adj` of a renaming written with forms) or of
+   a map (`to_adj s <&> h`, shown as `to_adj s`), but not a map of an
+   atom alone, which is its own normal form. It is not converted
    or materialised, because it has no law to justify that, and it is
    rewritten by equality (`adj_eq`). The proof is built by the same
    code as a node's, with no conversion and equality for the relation

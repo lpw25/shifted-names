@@ -297,6 +297,12 @@ Ltac2 new_st () : st :=
 (** For an adjustment [reify_adj] does not know: an expression for it, or
     none (it is an atom).  [PMap] reads [pmap h a] with it. *)
 
+(** An atom [x : adj T N M] mapped, [pmap h x] ([T U h N M x]), shown
+    otherwise: the form, and a proof that it is [pmap h x].  [Renaming]
+    shows a renaming mapped by any [h] as [to_adj x]. *)
+Ltac2 mutable pmap_atom : constr -> constr -> constr -> constr -> constr -> constr -> (constr * constr) option :=
+  fun _ _ _ _ _ _ => None.
+
 Ltac2 reify_lab (s : st) (x : constr) : constr :=
   if is_string_lit x then app constr:(LCon) [x]
   else let n := n_lit (tbl_add (s.(lets)) (s.(labs)) x) in app constr:(LAtom) [n].
@@ -735,6 +741,13 @@ with reify_pmap (s : st) (t : constr) (n : constr) (m : constr) (a : constr) : c
       List.iter (fun y => let (_, ya) := split_app y in
                           let (n', m', x) := (Array.get ya 1, Array.get ya 2, Array.get ya 3) in
                           let (shown, pf) :=
+                            match pmap_atom tT tU h n' m' x with
+                            | Some (sh, q) =>
+                                (sh, Some (app constr:(@f_equal)
+                                             [app constr:(@adj) [tU; n'; m']; app constr:(@radj) [raw_ty tU];
+                                              app constr:(@adj_raw) [tU; n'; m']; sh;
+                                              app constr:(@pmap) [tT; tU; h; n'; m'; x]; q]))
+                            | None =>
                             match nested_eq n' m' x with
                             | Some q =>
                                 let nx := nested_of n' m' x in
@@ -743,6 +756,7 @@ with reify_pmap (s : st) (t : constr) (n : constr) (m : constr) (a : constr) : c
                                               app constr:(@adj_raw) [tU; n'; m']; nx;
                                               app constr:(@pmap) [tT; tU; h; n'; m'; x]; q]))
                             | None => (app constr:(@pmap) [tT; tU; h; n'; m'; x], None)
+                            end
                             end in
                           let ra := app constr:(@adj_raw) [tU; n'; m'; shown] in
                           ha.(contents) := (ra, app constr:(@rmap) [raw_ty tT; raw_ty tU; app constr:(@pmapf) [tT; tU; h];
@@ -2192,15 +2206,21 @@ Ltac2 adj_heads () : heads :=
 
 (** An adjustment expression's head: [⨾], a context form, [at_scope] or
     [share]; or a map [pmap h a] of one ([to_adj] of a renaming written
-    with forms, say), which [reify_pmap] reads.  A map of an atom alone
-    is left: it is its own normal form. *)
+    with forms, say), or of a map ([to_adj r <&> h], [to_adj r] as
+    [Renaming] shows it), which [reify_pmap] reads.  A map of an atom
+    alone is left: it is its own normal form. *)
 Ltac2 rec is_adj_head_in (hs : heads) (c : constr) : bool :=
   match Constr.Unsafe.kind c with
   | Constr.Unsafe.App f a =>
       if Constr.equal f (hs.(h_pm)) then
         (if Int.equal (Array.length a) 6 then
            let rec uncast x := match Constr.Unsafe.kind x with Constr.Unsafe.Cast y _ _ => uncast y | _ => x end in
-           is_adj_head_in hs (uncast (Array.get a 5))
+           let x := uncast (Array.get a 5) in
+           match Constr.Unsafe.kind x with
+           | Constr.Unsafe.App g b => if (if Constr.equal g (hs.(h_pm)) then Int.equal (Array.length b) 6 else false) then true
+                                      else is_adj_head_in hs x
+           | _ => false
+           end
          else false) else
       let (f, _) := match Constr.Unsafe.kind f with Constr.Unsafe.App g a => (g, a) | _ => (f, Array.make 0 f) end in
       if Constr.equal f (hs.(h_comp)) then true
