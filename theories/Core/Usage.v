@@ -4,12 +4,15 @@
     systems ("A Linear Algebra Approach to Linear Metatheory", 2021; "A
     Framework for Substructural Type Systems", 2022): usages in a
     partially ordered semiring, usage vectors over the labelled variables
-    ([vmap], default [0]), relational linear maps between vectors, and
-    environments (an adjustment with a linear map, [env]) with the lemmas
-    a substitution lemma needs, for any judgement with a kit.  A typing
+    ([vmap], default [0]), relational linear maps between vectors (and
+    their fifth law, [lgreatest]), the image of a vector along a map of
+    variables ([uimg], [limg]), descriptions of a rule's usages
+    ([premises], [psem]), and environments (an adjustment with a linear
+    map, [env]) with the lemmas a substitution lemma needs, for any
+    judgement with a kit.  A typing
     context and a usage vector are separate: rules share the context and
     split the usages.  See [docs/contexts.md]. *)
-From Stdlib Require Import List String Bool StrictProp Arith Lia.
+From Stdlib Require Import List String Bool StrictProp Arith Lia Permutation.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Indexed VMap NamesLaws Context.
 
 (** ** Partially ordered semirings *)
@@ -283,6 +286,47 @@ Proof. apply vmap_ext; intros; rewrite !vget_uadd; apply radd_assoc. Qed.
 Lemma uadd_swap a b c d : uadd (uadd a b) (uadd c d) = uadd (uadd a c) (uadd b d).
 Proof. rewrite <- !uadd_assoc; f_equal; rewrite !uadd_assoc; f_equal; apply uadd_comm. Qed.
 
+Lemma uadd_zero_r u : uadd u uzero = u.
+Proof. rewrite uadd_comm; apply uadd_zero_l. Qed.
+
+Lemma uscale_uzero r : uscale r uzero = uzero.
+Proof. apply vmap_ext; intros; rewrite vget_uscale, vget_uzero; apply rmul_zero_r. Qed.
+
+(** *** Finite sums *)
+
+Fixpoint usum {A} (f : A -> use) (l : list A) : use :=
+  match l with nil => uzero | cons x l' => uadd (f x) (usum f l') end.
+
+Lemma usum_cons {A} (f : A -> use) x l : usum f (x :: l) = uadd (f x) (usum f l).
+Proof. reflexivity. Qed.
+
+Lemma usum_nil {A} (f : A -> use) : usum f nil = uzero.
+Proof. reflexivity. Qed.
+
+Lemma usum_app {A} (f : A -> use) l1 l2 : usum f (app l1 l2) = uadd (usum f l1) (usum f l2).
+Proof. induction l1 as [|x l1 IH]; cbn; [rewrite uadd_zero_l; reflexivity|rewrite IH; apply uadd_assoc]. Qed.
+
+Lemma usum_map {A B} (f : B -> use) (g : A -> B) l : usum f (map g l) = usum (fun x => f (g x)) l.
+Proof. induction l as [|x l IH]; cbn; congruence. Qed.
+
+Lemma usum_ext {A} (f g : A -> use) l : (forall x, In x l -> f x = g x) -> usum f l = usum g l.
+Proof. induction l as [|x l IH]; cbn; intros H; [reflexivity|rewrite H, IH; auto]. Qed.
+
+Lemma usum_perm {A} (f : A -> use) l1 l2 : Permutation l1 l2 -> usum f l1 = usum f l2.
+Proof.
+  induction 1; cbn; try congruence.
+  rewrite !uadd_assoc, (uadd_comm (f y)); reflexivity.
+Qed.
+
+Lemma usum_uadd {A} (f g : A -> use) l : usum (fun k => uadd (f k) (g k)) l = uadd (usum f l) (usum g l).
+Proof. induction l as [|k l IH]; cbn; [rewrite uadd_zero_l; reflexivity|rewrite IH, uadd_swap; reflexivity]. Qed.
+
+Lemma usum_uscale {A} r (f : A -> use) l : usum (fun k => uscale r (f k)) l = uscale r (usum f l).
+Proof. induction l as [|k l IH]; cbn; [rewrite uscale_uzero; reflexivity|rewrite IH, uscale_uadd; reflexivity]. Qed.
+
+Lemma usum_mono {A} (f g : A -> use) l : (forall k, ule (f k) (g k)) -> ule (usum f l) (usum g l).
+Proof. intros H; induction l as [|k l IH]; cbn; [apply ule_refl|apply ule_add; [apply H|exact IH]]. Qed.
+
 End Vectors.
 
 (** ** Linear maps
@@ -392,7 +436,318 @@ Proof.
     exists w'; split; [exists v'; split; assumption|exact G1].
 Defined.
 
+(** *** The fifth law: a greatest related vector
+
+    Wood and Atkey's fifth law of linear maps, kept as a property of a
+    map rather than a field of [lin]: for every [u], a greatest [w] with
+    [lrel Ψ u w].  Every map the library builds has one; [psem_lin]
+    (rule descriptions, below) uses it to give each premise of a rule one
+    usage in the result. *)
+Definition lgreatest (Ψ : lin) : Prop :=
+  forall u, exists w, lrel Ψ u w /\ forall w', lrel Ψ u w' -> ule w' w.
+
+(** A map with the fifth law is [≤] its greatest vector, at each [u]. *)
+Lemma lgreatest_iff Ψ : lgreatest Ψ -> forall u, exists m, forall w, lrel Ψ u w <-> ule w m.
+Proof.
+  intros H u; destruct (H u) as [m [Hm Hg]]; exists m; intros w; split; [apply Hg|].
+  intros Hw; exact (lin_mono Ψ u u m w (ule_refl u) Hw Hm).
+Qed.
+
+Lemma lgreatest_lid : lgreatest lid.
+Proof. intros u; exists u; split; [apply ule_refl|exact (fun w' H => H)]. Qed.
+
+Lemma lgreatest_lunder x y Ψ : lgreatest Ψ -> lgreatest (lunder x y Ψ).
+Proof.
+  intros H u; destruct (H (utail x u)) as [m [Hm Hg]]; exists (ucons m y (uhead x u)).
+  split; [split; [rewrite utail_ucons; exact Hm|rewrite uhead_ucons; apply rle_refl]|].
+  intros w' [H1 H2]; apply (ule_ucons_iff _ _ y); rewrite utail_ucons, uhead_ucons; split; [apply Hg, H1|exact H2].
+Qed.
+
+Lemma lgreatest_lsingle x p : lgreatest (lsingle x p).
+Proof. intros u; exists (uadd (utail x u) (uscale (uhead x u) p)); split; [apply ule_refl|exact (fun w' H => H)]. Qed.
+
+Lemma lgreatest_lwk y : lgreatest (lwk y).
+Proof. intros u; exists (ucons u y rzero); split; [apply ule_refl|exact (fun w' H => H)]. Qed.
+
+Lemma lgreatest_lcomp Ψ Φ : lgreatest Ψ -> lgreatest Φ -> lgreatest (lcomp Ψ Φ).
+Proof.
+  intros H1 H2 u; destruct (H1 u) as [m1 [Hm1 Hg1]]; destruct (H2 m1) as [m2 [Hm2 Hg2]].
+  exists m2; split; [exists m1; split; assumption|].
+  intros w' [v [Hv Hw]]; apply Hg2; exact (lin_mono Φ v m1 w' w' (Hg1 v Hv) (ule_refl _) Hw).
+Qed.
+
 End Linear.
+
+(** ** The image of a vector along a map of variables
+
+    [uimg f u] adds the usages of the variables [f] sends to the same
+    place: its value at [y] is the sum of [u]'s values at the [v] with
+    [f v = y].  It is the sum of [uᵥ · δ (f v)] over [u]'s support (any
+    list of [u]'s variables with no repetition that has its support gives
+    the same sum, [uimg_any]), linear and monotone.  Along a renaming
+    ([UsageRen.lren]) it is Wood and Atkey's [I_{f×id}]: contraction
+    adds the two usages, weakening gives the new variable [0]. *)
+
+Section Image.
+
+Context {R : Type} {RS : PoSemiring R} {RL : PoSemiringLaws R}.
+
+Definition key_dec (a b : label * nat) : {a = b} + {a <> b}.
+Proof. decide equality; [apply Nat.eq_dec|apply String.string_dec]. Defined.
+
+(** The variables where [u] is not [0], once each. *)
+Definition ukeys (u : use) : list (label * nat) :=
+  nodup key_dec (map (fun e => match e with (x, i, _) => (x, i) end) (vsupport u)).
+
+Lemma In_ukeys u x i : In (x, i) (ukeys u) <-> vget u x i <> rzero.
+Proof.
+  unfold ukeys; rewrite nodup_In, in_map_iff; split.
+  - intros [[[y j] a] [E Hin]]; injection E as -> ->; apply In_vsupport in Hin as [-> Ha]; exact Ha.
+  - intros H; exists (x, i, vget u x i); split; [reflexivity|apply In_vsupport; split; [reflexivity|exact H]].
+Qed.
+
+Lemma NoDup_ukeys u : NoDup (ukeys u).
+Proof. apply NoDup_nodup. Qed.
+
+Definition uimg_at (f : var 0 -> var 0) (u : use) (k : label * nat) : use :=
+  uscale (vget u (fst k) (snd k)) (udelta (f (fvar (fst k) (snd k)))).
+
+Definition uimg (f : var 0 -> var 0) (u : use) : use := usum (uimg_at f u) (ukeys u).
+
+(** The sum leaves out the variables where [u] is [0]. *)
+Lemma usum_filter f u l :
+  usum (uimg_at f u) l = usum (uimg_at f u) (filter (fun k => if req_dec (vget u (fst k) (snd k)) rzero then false else true) l).
+Proof.
+  induction l as [|k l IH]; [reflexivity|]; cbn [filter]; rewrite ?usum_cons.
+  destruct (req_dec (vget u (fst k) (snd k)) rzero) as [E|E]; [|rewrite IH; reflexivity].
+  unfold uimg_at at 1; rewrite E, uscale_zero, uadd_zero_l; exact IH.
+Qed.
+
+(** Any list of variables without repetition that has [u]'s support. *)
+Theorem uimg_any f u l : NoDup l -> (forall x i, vget u x i <> rzero -> In (x, i) l) ->
+  uimg f u = usum (uimg_at f u) l.
+Proof.
+  intros Hl Hin; unfold uimg; rewrite (usum_filter f u l), (usum_filter f u (ukeys u)).
+  apply usum_perm, NoDup_Permutation; [apply NoDup_filter, NoDup_ukeys|apply NoDup_filter, Hl|].
+  intros [x i]; rewrite !filter_In; cbn [fst snd].
+  destruct (req_dec (vget u x i) rzero) as [E|E]; [split; intros [_ H]; discriminate H|].
+  rewrite In_ukeys; split; intros [H _]; split; [apply Hin, E|reflexivity|exact E|reflexivity].
+Qed.
+
+(** The keys of two vectors together. *)
+Lemma ukeys2 u w : NoDup (nodup key_dec (app (ukeys u) (ukeys w))) /\
+  (forall x i, vget u x i <> rzero -> In (x, i) (nodup key_dec (app (ukeys u) (ukeys w)))) /\
+  (forall x i, vget w x i <> rzero -> In (x, i) (nodup key_dec (app (ukeys u) (ukeys w)))).
+Proof.
+  split; [apply NoDup_nodup|split; intros x i H; apply nodup_In, in_or_app; [left|right]; apply In_ukeys, H].
+Qed.
+
+Lemma uimg_uzero f : uimg f uzero = uzero.
+Proof. rewrite (uimg_any f uzero nil); [reflexivity|constructor|intros x i H; rewrite vget_uzero in H; congruence]. Qed.
+
+Lemma uimg_uadd f u w : uimg f (uadd u w) = uadd (uimg f u) (uimg f w).
+Proof.
+  destruct (ukeys2 u w) as [Hn [Hu Hw]].
+  rewrite (uimg_any f u _ Hn Hu), (uimg_any f w _ Hn Hw), (uimg_any f (uadd u w) _ Hn), <- usum_uadd.
+  - apply usum_ext; intros k _; unfold uimg_at; rewrite vget_uadd, uadd_scale_l; reflexivity.
+  - intros x i H; rewrite vget_uadd in H; destruct (req_dec (vget u x i) rzero) as [E|E]; [|apply Hu, E].
+    apply Hw; rewrite E, radd_zero_l in H; exact H.
+Qed.
+
+Lemma uimg_uscale f r u : uimg f (uscale r u) = uscale r (uimg f u).
+Proof.
+  rewrite (uimg_any f (uscale r u) (ukeys u)); [|apply NoDup_ukeys|].
+  - unfold uimg; rewrite <- usum_uscale; apply usum_ext; intros k _; unfold uimg_at; rewrite vget_uscale, uscale_uscale; reflexivity.
+  - intros x i H; apply In_ukeys; intros E; rewrite vget_uscale, E, rmul_zero_r in H; congruence.
+Qed.
+
+Lemma uimg_udelta f v : uimg f (udelta v) = udelta (f v).
+Proof.
+  destruct v as [[[y|] j] Hv]; [|exfalso; apply Is_true_s_elim in Hv; destruct j; discriminate].
+  change (mk_var (mk_rvar (Some y) j) Hv) with (@fvar 0 y j).
+  rewrite (uimg_any f _ ((y, j) :: nil)); [|repeat constructor; intros []|].
+  - rewrite ?usum_cons, ?usum_nil; unfold uimg_at; cbn [fst snd].
+    rewrite vget_udelta, String.eqb_refl, Nat.eqb_refl, uadd_zero_r; apply uscale_one.
+  - intros x i H; rewrite vget_udelta in H.
+    destruct (String.eqb_spec y x) as [<-|]; [destruct (Nat.eqb_spec i j) as [<-|]|]; cbn in H; [left; reflexivity|congruence..].
+Qed.
+
+Lemma uimg_ext f g u : (forall v, f v = g v) -> uimg f u = uimg g u.
+Proof. intros H; apply usum_ext; intros k _; unfold uimg_at; rewrite H; reflexivity. Qed.
+
+Lemma uimg_mono f u w : ule u w -> ule (uimg f u) (uimg f w).
+Proof.
+  intros H; destruct (ukeys2 u w) as [Hn [Hu Hw]]; rewrite (uimg_any f u _ Hn Hu), (uimg_any f w _ Hn Hw).
+  apply usum_mono; intros k; apply ule_scale; [apply H|apply ule_refl].
+Qed.
+
+(** The image of any combination of basis vectors. *)
+Lemma uimg_usum f (c : label * nat -> R) (h : label * nat -> var 0) l :
+  uimg f (usum (fun k => uscale (c k) (udelta (h k))) l) = usum (fun k => uscale (c k) (udelta (f (h k)))) l.
+Proof.
+  induction l as [|k l IH]; rewrite ?usum_cons, ?usum_nil; [apply uimg_uzero|].
+  rewrite uimg_uadd, uimg_uscale, uimg_udelta, IH; reflexivity.
+Qed.
+
+Lemma vget_usum_delta (c : label * nat -> R) l x i : NoDup l ->
+  vget (usum (fun k => uscale (c k) (udelta (fvar (fst k) (snd k)))) l) x i = if in_dec key_dec (x, i) l then c (x, i) else rzero.
+Proof.
+  induction 1 as [|[y j] l Hy _ IH]; rewrite ?usum_cons, ?usum_nil; [apply vget_uzero|].
+  rewrite vget_uadd, vget_uscale, vget_udelta, IH; cbn [fst snd].
+  destruct (in_dec key_dec (x, i) ((y, j) :: l)) as [[E|Hin]|Hn].
+  - injection E as -> ->; rewrite String.eqb_refl, Nat.eqb_refl; cbn [andb]; rewrite rmul_one_r.
+    destruct (in_dec key_dec (x, i) l); [contradiction|rewrite radd_comm; apply radd_zero_l].
+  - destruct (in_dec key_dec (x, i) l) as [_|]; [|contradiction].
+    destruct (String.eqb_spec y x) as [<-|]; [destruct (Nat.eqb_spec i j) as [<-|]|]; cbn [andb];
+      [contradiction|rewrite rmul_zero_r, radd_zero_l; reflexivity..].
+  - destruct (in_dec key_dec (x, i) l) as [Hin|]; [exfalso; apply Hn; right; exact Hin|].
+    destruct (String.eqb_spec y x) as [<-|]; [destruct (Nat.eqb_spec i j) as [<-|]|]; cbn [andb];
+      [exfalso; apply Hn; left; reflexivity|rewrite rmul_zero_r, radd_zero_l; reflexivity..].
+Qed.
+
+(** Every vector is the sum of its values times basis vectors. *)
+Lemma uimg_id u : uimg (fun v => v) u = u.
+Proof.
+  apply vmap_ext; intros x i.
+  pose proof (vget_usum_delta (fun k => vget u (fst k) (snd k)) (ukeys u) x i (NoDup_ukeys u)) as E.
+  etransitivity; [exact E|]; clear E.
+  destruct (in_dec key_dec (x, i) (ukeys u)) as [_|Hn]; [reflexivity|].
+  destruct (req_dec (vget u x i) rzero) as [E|E]; [symmetry; exact E|exfalso; apply Hn, In_ukeys, E].
+Qed.
+
+Lemma uimg_comp f g u : uimg g (uimg f u) = uimg (fun v => g (f v)) u.
+Proof. exact (uimg_usum g (fun k => vget u (fst k) (snd k)) (fun k => f (fvar (fst k) (snd k))) (ukeys u)). Qed.
+
+
+(** A vector extended by [x] is its shift past [x] plus [x⁰]'s usage. *)
+Lemma uimg_shift x u : uimg (vshift_free x) u = ucons u x rzero.
+Proof.
+  transitivity (ucons (uimg (fun v => v) u) x rzero); [|rewrite uimg_id; reflexivity].
+  unfold uimg; induction (ukeys u) as [|k l IH]; rewrite ?usum_cons, ?usum_nil; [symmetry; apply ucons_uzero|].
+  rewrite IH; unfold uimg_at; cbv beta; rewrite udelta_shift, uscale_ucons, rmul_zero_r, uadd_ucons, radd_zero_l; reflexivity.
+Qed.
+
+Lemma uimg_ucons f u x q :
+  uimg f (ucons u x q) = uadd (uimg (fun v => f (vshift_free x v)) u) (uscale q (udelta (f (fvar x 0)))).
+Proof.
+  assert (E : ucons u x q = uadd (ucons u x rzero) (uscale q (udelta (fvar x 0)))).
+  { rewrite udelta_here, uscale_ucons, uscale_uzero, rmul_one_r, uadd_ucons, uadd_zero_r, radd_zero_l; reflexivity. }
+  rewrite E, uimg_uadd, uimg_uscale, uimg_udelta, <- uimg_shift, uimg_comp; reflexivity.
+Qed.
+
+End Image.
+
+(** The linear map of the image along [f]. *)
+Section ImageMap.
+
+Context {R : Type} {RS : PoSemiring R} {RL : PoSemiringLaws R}.
+
+Definition limg (f : var 0 -> var 0) : lin.
+Proof.
+  refine (Lin (fun u w => ule w (uimg f u)) _ _ _ _).
+  - intros u u' w w' Hu Hw H; eapply ule_trans; [exact Hw|eapply ule_trans; [exact H|apply uimg_mono, Hu]].
+  - intros u w Hu H; eapply ule_trans; [exact H|rewrite <- (uimg_uzero f); apply uimg_mono, Hu].
+  - intros u u0 u1 w Hu H; exists (uimg f u0), (uimg f u1); split; [apply ule_refl|split; [apply ule_refl|]].
+    rewrite <- uimg_uadd; eapply ule_trans; [exact H|apply uimg_mono, Hu].
+  - intros u r u' w Hu H; exists (uimg f u'); split; [apply ule_refl|].
+    rewrite <- uimg_uscale; eapply ule_trans; [exact H|apply uimg_mono, Hu].
+Defined.
+
+Lemma lgreatest_limg f : lgreatest (limg f).
+Proof. intros u; exists (uimg f u); split; [apply ule_refl|exact (fun w' H => H)]. Qed.
+
+End ImageMap.
+
+(** ** Rule descriptions
+
+    Wood and Atkey's [Premises] (2022), for the usages of a rule: how the
+    conclusion's usage [u] is made of its premises', [a] (the [i]th
+    premise's usage is [nth i a uzero]).  [pv i] is the [i]th premise;
+    [ptop] asks nothing ([⊤]); [punit] asks [u ≤ 0] ([I∗]); [pand p q]
+    gives [u] to both ([×̇], additive); [pstar p q] splits it,
+    [u ≤ u₁ + u₂] ([∗], multiplicative); [pscale r p] scales it,
+    [u ≤ r · u₁] ([r ·]).  A rule states its usages as one [psem], and its
+    other premises as usual at [nth i a uzero]; e.g. an application
+    [psem (pstar (pv 0) (pscale r (pv 1))) [u₁; u₂] u], for
+    [u ≤ u₁ + r · u₂].
+
+    What the traversal needs from a rule's usages is then one lemma for
+    every rule ([psem_lin]): along a linear map with the fifth law, a
+    conclusion related to [w] has premises related to [b] with [w]
+    described by [b] as [u] by [a].  Subusaging is [psem_sub].  The
+    premises themselves (subterms, binders) are the user's: the
+    description is of usages only, so that the rules stay ordinary
+    constructors with the usual induction principle. *)
+
+Section Premises.
+
+Context {R : Type} {RS : PoSemiring R} {RL : PoSemiringLaws R}.
+
+Inductive premises : Type :=
+| pv (i : nat)
+| ptop
+| punit
+| pand (p q : premises)
+| pstar (p q : premises)
+| pscale (r : R) (p : premises).
+
+Fixpoint psem (p : premises) (a : list use) (u : use) : Prop :=
+  match p with
+  | pv i => ule u (nth i a uzero)
+  | ptop => True
+  | punit => ule u uzero
+  | pand p q => psem p a u /\ psem q a u
+  | pstar p q => exists u1 u2, ule u (uadd u1 u2) /\ psem p a u1 /\ psem q a u2
+  | pscale r p => exists u1, ule u (uscale r u1) /\ psem p a u1
+  end.
+
+(** Subusaging: a description holds of less. *)
+Lemma psem_sub p a u w : ule w u -> psem p a u -> psem p a w.
+Proof.
+  revert u w; induction p as [i| | |p IHp q IHq|p _ q _|r p _]; cbn [psem]; intros u w Hw H.
+  - eapply ule_trans; eassumption.
+  - exact I.
+  - eapply ule_trans; eassumption.
+  - destruct H as [H1 H2]; split; [eapply IHp|eapply IHq]; eassumption.
+  - destruct H as [u1 [u2 [Hu [H1 H2]]]]; exists u1, u2; split; [eapply ule_trans; eassumption|split; assumption].
+  - destruct H as [u1 [Hu H1]]; exists u1; split; [eapply ule_trans; eassumption|exact H1].
+Qed.
+
+(** Each vector of [a] related to its greatest by [Ψ]. *)
+Lemma lgreatest_list Ψ : lgreatest Ψ -> forall a,
+  exists b, Forall2 (fun u w => lrel Ψ u w /\ forall w', lrel Ψ u w' -> ule w' w) a b.
+Proof.
+  intros H a; induction a as [|u a [b IH]]; [exists nil; constructor|].
+  destruct (H u) as [m Hm]; exists (m :: b); constructor; assumption.
+Qed.
+
+(** Along [Ψ]: the premises' usages related to [b], with [w] described
+    by [b] as [u] is by [a]. *)
+Theorem psem_lin Ψ p a u w : lgreatest Ψ -> psem p a u -> lrel Ψ u w ->
+  exists b, Forall2 (lrel Ψ) a b /\ psem p b w.
+Proof.
+  intros HΨ Hp Hw; destruct (lgreatest_list Ψ HΨ a) as [b Hb]; exists b.
+  split; [eapply Forall2_impl; [|exact Hb]; intros ? ? []; assumption|].
+  revert u w Hp Hw; induction p as [i| | |p IHp q IHq|p IHp q IHq|r p IHp]; cbn [psem]; intros u w Hp Hw.
+  - assert (Hi : forall a b, Forall2 (fun u w => lrel Ψ u w /\ forall w', lrel Ψ u w' -> ule w' w) a b -> forall i,
+                   (lrel Ψ (nth i a uzero) (nth i b uzero) /\ forall w', lrel Ψ (nth i a uzero) w' -> ule w' (nth i b uzero))
+                   \/ (nth i a uzero = uzero /\ nth i b uzero = uzero)).
+    { clear; induction 1 as [|u w a b H _ IH]; intros [|i]; cbn [nth]; [right; split; reflexivity..|left; exact H|apply IH]. }
+    destruct (Hi a b Hb i) as [[_ Hg]|[Ea Eb]].
+    + apply Hg; exact (lin_mono Ψ u _ w w Hp (ule_refl w) Hw).
+    + rewrite Eb; rewrite Ea in Hp; exact (lin_zero Ψ u w Hp Hw).
+  - exact I.
+  - exact (lin_zero Ψ u w Hp Hw).
+  - destruct Hp as [H1 H2]; split; [eapply IHp|eapply IHq]; eassumption.
+  - destruct Hp as [u1 [u2 [Hu [H1 H2]]]].
+    destruct (lin_add Ψ u u1 u2 w Hu Hw) as [w1 [w2 [G1 [G2 G]]]].
+    exists w1, w2; split; [exact G|split; [eapply IHp|eapply IHq]; eassumption].
+  - destruct Hp as [u1 [Hu H1]].
+    destruct (lin_scale Ψ u r u1 w Hu Hw) as [w1 [G1 G]].
+    exists w1; split; [exact G|eapply IHp; eassumption].
+Qed.
+
+End Premises.
 
 (** ** Environments
 

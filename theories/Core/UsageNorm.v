@@ -106,12 +106,6 @@ Proof. intros; pw. Qed.
 Lemma uhead_ucons0 y v : uhead y (ucons v y rzero) = rzero.
 Proof. apply uhead_ucons. Qed.
 
-Lemma uadd_zero_r u : uadd u uzero = u.
-Proof. rewrite uadd_comm; apply uadd_zero_l. Qed.
-
-Lemma uscale_uzero r : uscale r uzero = uzero.
-Proof. apply vmap_ext; intros; rewrite vget_uscale, vget_uzero; apply rmul_zero_r. Qed.
-
 Lemma ucons0_uzero y : ucons uzero y rzero = uzero.
 Proof. apply ucons_uzero. Qed.
 
@@ -1120,8 +1114,6 @@ Fixpoint pden (p : poly) : R := match p with [] => rzero | w :: p' => radd (wden
 Fixpoint resid (τ : list lexp) (v : use) : use := match τ with [] => v | y :: τ' => utail (lab y) (resid τ' v) end.
 Fixpoint shifts (κ : list lexp) (v : use) : use := match κ with [] => v | y :: κ' => ucons (shifts κ' v) (lab y) rzero end.
 
-Fixpoint usum {A} (f : A -> use) (l : list A) : use := match l with [] => uzero | x :: l' => uadd (f x) (usum f l') end.
-
 (** A monomial, its residual atom (the base atom after its tails) given
     by [ρ]. *)
 Definition mden' (ρ : batom -> list lexp -> use) (m : mono) : use := uscale (pden (mc m)) (shifts (mk m) (ρ (ma m) (mt m))).
@@ -1177,22 +1169,7 @@ Proof. cbn; apply radd_zero_r'. Qed.
 Lemma pden_atom s : pden [[s]] = saden s.
 Proof. cbn; rewrite rmul_one_r; apply radd_zero_r'. Qed.
 
-(** *** Sums of vectors *)
-
-Lemma usum_app {A} (f : A -> use) l1 l2 : usum f (l1 ++ l2) = uadd (usum f l1) (usum f l2).
-Proof. induction l1 as [|x l1 IH]; cbn; [rewrite uadd_zero_l; reflexivity|rewrite IH; apply uadd_assoc]. Qed.
-
-Lemma usum_map {A B} (f : B -> use) (g : A -> B) l : usum f (map g l) = usum (fun x => f (g x)) l.
-Proof. induction l as [|x l IH]; cbn; congruence. Qed.
-
-Lemma usum_ext {A} (f g : A -> use) l : (forall x, In x l -> f x = g x) -> usum f l = usum g l.
-Proof. induction l as [|x l IH]; cbn; intros H; [reflexivity|rewrite H, IH; auto]. Qed.
-
-Lemma usum_perm {A} (f : A -> use) l1 l2 : Permutation l1 l2 -> usum f l1 = usum f l2.
-Proof.
-  induction 1; cbn; try congruence.
-  rewrite !uadd_assoc, (uadd_comm (f y)); reflexivity.
-Qed.
+(** *** Sums of vectors ([Usage.usum]) *)
 
 (** [(a + b) + c = (a + c) + b] *)
 Lemma uadd_rot a b c : uadd (uadd a b) c = uadd (uadd a c) b.
@@ -3284,6 +3261,9 @@ Proof. exact (fun H => H). Qed.
 Lemma lrel_lwk y u w : ule w (ucons u y rzero) -> lrel (lwk y) u w.
 Proof. exact (fun H => H). Qed.
 
+Lemma lrel_limg f u w : ule w (uimg f u) -> lrel (limg f) u w.
+Proof. exact (fun H => H). Qed.
+
 (** Closed scalars, decided by computation. *)
 Lemma rle_decide (a b : R) : (if rle_dec a b then True else False) -> rle a b.
 Proof. destruct (rle_dec a b); [intros _; assumption|intros []]. Qed.
@@ -3296,8 +3276,9 @@ End Lin.
 (** ** The tactic
 
     [use_pass] works on the goal:
-    - [lrel Ψ u w] for [Ψ] the identity, [lunder], [lsingle] or [lwk]: the
-      relation unfolded, and each part worked on;
+    - [lrel Ψ u w] for [Ψ] the identity, [lunder], [lsingle], [lwk] or
+      [limg f] (a renaming's, [UsageRen.lren]): the relation unfolded, and
+      each part worked on ([uimg f u] is an atom);
     - [ule u w] and [u = w] at vectors: closed when the coefficient
       conditions are all trivial ([vconds] gives [Some nil]), else both sides
       shown in normal form.  The conditions are never left as goals: they are
@@ -3319,7 +3300,7 @@ Ltac2 Type uh := {
   u_zero : constr; u_add : constr; u_scale : constr; u_cons : constr; u_tail : constr; u_head : constr; u_delta : constr;
   s_zero : constr; s_one : constr; s_add : constr; s_mul : constr; x_fvar : constr; x_shift : constr;
   h_ule : constr; h_lrel : constr; h_rle : constr; h_eq : constr; h_use : constr;
-  h_lid : constr; h_lunder : constr; h_lsingle : constr; h_lwk : constr }.
+  h_lid : constr; h_lunder : constr; h_lsingle : constr; h_lwk : constr; h_limg : constr }.
 
 Ltac2 mk_uh () : uh := {
   u_zero := constr:(@uzero); u_add := constr:(@uadd); u_scale := constr:(@uscale); u_cons := constr:(@ucons);
@@ -3327,7 +3308,7 @@ Ltac2 mk_uh () : uh := {
   s_zero := constr:(@rzero); s_one := constr:(@rone); s_add := constr:(@radd); s_mul := constr:(@rmul);
   x_fvar := constr:(@fvar); x_shift := constr:(@vshift_free);
   h_ule := constr:(@ule); h_lrel := constr:(@lrel); h_rle := constr:(@rle); h_eq := constr:(@eq); h_use := constr:(@use);
-  h_lid := constr:(@lid); h_lunder := constr:(@lunder); h_lsingle := constr:(@lsingle); h_lwk := constr:(@lwk) }.
+  h_lid := constr:(@lid); h_lunder := constr:(@lunder); h_lsingle := constr:(@lsingle); h_lwk := constr:(@lwk); h_limg := constr:(@limg) }.
 
 Ltac2 Type ust := { ls : Names.st; hs : uh; rr : constr; rs : constr;
                     va : Names.tbl; xa : Names.tbl; sa : Names.tbl; ulets : ident FSet.t }.
@@ -3601,6 +3582,7 @@ Ltac2 rec use_goal (h : uh) : unit :=
     else if Constr.equal pf (h.(h_lunder)) then (apply lrel_lunder; Control.enter (fun () => use_goal h))
     else if Constr.equal pf (h.(h_lsingle)) then (apply lrel_lsingle; Control.enter (fun () => use_goal h))
     else if Constr.equal pf (h.(h_lwk)) then (apply lrel_lwk; Control.enter (fun () => use_goal h))
+    else if Constr.equal pf (h.(h_limg)) then (apply lrel_limg; Control.enter (fun () => use_goal h))
     else in_place h
   else if is_h f (h.(h_ule)) a 4 then vec_rel h false (Array.get a 0) (Array.get a 1) (Array.get a 2) (Array.get a 3)
   else if is_h f (h.(h_rle)) a 4 then sc_rel h false (Array.get a 0) (Array.get a 1) (Array.get a 2) (Array.get a 3)

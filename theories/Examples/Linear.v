@@ -3,12 +3,14 @@
     The λ-calculus of [Lambda.v] with usages from a partially ordered
     semiring [R] (Wood and Atkey): a function type records how its
     argument is used.  Subusaging, renaming, weakening and the
-    substitution lemma, by environments ([Usage.v]); over the
+    substitution lemma, by environments ([Usage.v]); contraction, by
+    the image of usages along a renaming ([UsageRen.v]); over the
     one-element semiring, the system is STLC. *)
 
 From Stdlib Require Import String StrictProp.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names VMap Context Usage Single SingleSubst SingleNames.
 From ShiftedNames.Core Require UsageNorm.
+From ShiftedNames.Core Require Import Renaming UsageRen.
 From ShiftedNames.Tests Require Import SameForm.
 From ShiftedNames.Examples Require Import Lambda.
 From ShiftedNames.Examples Require STLC.
@@ -89,6 +91,15 @@ Proof.
   refine (conv _ (renaming H _ _ _ _ (env_weaken uis_var identity lid Γ Γ y B uis_var_kit (env_id uis_var Γ uis_var_kit)) _) _).
   - exists u; split; [apply ule_refl|apply ule_refl].
   - names; same_form.
+Qed.
+
+(** Contraction: [x¹] and [x⁰], of the same type, made one ([⟦ x as x⁰ ⟧])
+    by a renaming whose linear map adds their usages ([lren]). *)
+Corollary contraction {Γ u b A B} x p q :
+  Γ & x ~ A & x ~ A ; ucons (ucons u x p) x q ⊢ b ~ B ->
+  Γ & x ~ A ; ucons u x (radd p q) ⊢ rename ⟦ x as (fvar x 0) ⟧ b ~ B.
+Proof.
+  intros H; refine (renaming H _ _ _ _ (env_ren uis_var _ _ _ uis_var_kit _) (lrel_contract x u p q)); names.
 Qed.
 
 (** ** The substitution lemma *)

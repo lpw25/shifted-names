@@ -59,6 +59,7 @@ theories/Core/SingleEmpty.v
 theories/Core/Chain.v
 theories/Core/SingleNames.v
 theories/Core/UsageNorm.v
+theories/Core/UsageRen.v
 theories/Core/TeleRel.v
 theories/Core/TeleNorm.v
 theories/Core/Renaming.v
@@ -74,6 +75,7 @@ theories/Examples/DTT.v
 theories/Examples/NbE.v
 theories/Examples/Linear.v
 theories/Examples/Graded.v
+theories/Examples/QTT.v
 theories/Examples/FSub.v
 theories/Examples/FSubSub.v
 theories/Examples/FSubTyping.v

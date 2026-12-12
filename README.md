@@ -63,7 +63,9 @@ condition.
     weakenings), and the relation an adjustment makes between two of
     them, with its lemmas (`twf`: well-formed telescopes); `ScopedRel.v`:
     two substitutions related pointwise, under binders; `Usage.v`: usage vectors over a partially
-    ordered semiring, linear maps and environments (Wood and Atkey).
+    ordered semiring, linear maps and environments, images of vectors
+    and rule descriptions (Wood and Atkey); `UsageRen.v`: a renaming's
+    linear map (contraction, weakening).
     See `docs/contexts.md`.
 - `theories/Examples/Lambda.v`: the λ-calculus as a client of the library;
   `STLC.v`: its simply typed version, weakening and the substitution
@@ -75,9 +77,12 @@ condition.
   same with conversion, confluence, `⊢ Γ`, validity and subject reduction; `NbE.v`:
   untyped normalisation by evaluation, sound and giving normal forms, with its
   environment interpreter proved against substitution; `Linear.v`: a
-  linear λ-calculus over any semiring of usages, STLC over the trivial one;
+  linear λ-calculus over any semiring of usages, STLC over the trivial one,
+  and contraction;
   `Graded.v`: the graded calculus with `⊗`, `&`, `⊕`, `!r` and `1`, subject
   reduction, and concrete derivations typed with every split found;
+  `QTT.v`: quantitative type theory, a dependent calculus with usages
+  whose types are checked by a second judgement at usage 0;
   `Regions.v`: System F with regions
   (three sorts); `CBPV.v`: call-by-push-value (mutually inductive
   families).
