@@ -384,5 +384,13 @@ at run time (`HConcrete.hn_eq_t_sound` is no longer used by `names`).
 
 ## Still open
 
-- **Cost:** lookups that keep a step could be made cheaper, for example
-  by memoising their payloads per label and cell.
+- **Cost:** lookups that keep a step scan the rest of their word.
+  Memoising their payloads per label and cell was measured and not
+  adopted: it is hit only when several lookups of one label keep their
+  first step at one cell (`advL`, `advX` in `hcost.py`; `advL` at
+  `m` = 66 goes from 0.48 s to 0.013 s), and in `names` that saves
+  about 4% of the LX family at 100 and nothing elsewhere. What costs
+  time in LE (`renU`) is the walk after the first kept step, which only
+  a summary per cell of the labels still to come would shorten, at a
+  cost to every `hcons`.
+  [names.md, Look-ups that keep a step](names.md#look-ups-that-keep-a-step).

@@ -830,3 +830,57 @@ RN 240's tactic is the one difference above noise, and it is not a
 cost that grows: RN 120 and RN 300 are unchanged or faster, and the
 step that takes RN's time, the VM run of `hshowDN` on the node, takes
 the same time in both on the same term (0.70 s), read back or not.
+
+### Look-ups that keep a step
+
+A look-up keeps a step when it meets a step it cannot pass: one on a
+label not known distinct from the looked-up one, that is, a label
+variable with no order fact. With concrete labels only, no look-up keeps
+a step except at an atom, where the payload is the rest of the word,
+built at once, so none of the families above has one. Two families with
+label variables do:
+
+- **LE**: eight label variables `a0`…`a7` with no facts, `n` entries
+  `a(k+1) := a(k)` each followed by a weakening of `a(k)`. Every look-up
+  keeps a step and walks to the end of the word to build its payload
+  (`renU` in `proto/comprehension/hcost.py`), so `HNorm` is quadratic.
+- **LX**: label variables `x`, `yᵢ` and `cᵢ` with facts `yᵢ < x`; `n`
+  entries `yᵢ := x`, then `n` weakenings on the `cᵢ`. Every look-up of
+  `x` passes the entries and keeps the same weakening, the first, with
+  the same payload (`advX` in `hcost.py`).
+
+| family | n | tactic + `Qed` |
+|---|---|---|
+| LE | 100 / 200 | 0.38 + 0.23 / 0.70 + 0.50 s |
+| LX | 50 / 100 | 0.17 + 0.17 / 0.32 + 0.20 s |
+
+(Elaborating the statements themselves takes longer than `names`: LE
+200 about 7 s, LX 100 about 9 s; this is not counted.)
+
+**Memoising payloads per label and cell (measured, not done).** A
+look-up's payload depends only on its label and on the cell where it
+keeps its first step, not on the index, so it can be memoised on that
+pair. A prototype (`follow` with the memo in the hash-consing table, a
+map from the cell's id to the payloads found there, unverified, outside
+the library) gives the same normal forms as `HNorm`; its cost under
+`vm_compute`, against `HNorm`'s (user time, seconds):
+
+| family (`hcost.py`) | n | `HNorm` | memoised |
+|---|---|---|---|
+| `advX` (as LX) | 200 / 400 / 800 | 0.018 / 0.09 / 0.31 | 0.008 / 0.04 / 0.14 |
+| `advL` (`m` labels each of three kinds, `m²` facts) | 99 / 198 | 0.06 / 0.48 | 0.004 / 0.013 |
+| `renU` (as LE) | 200 / 1000 | 0.044 / 1.1 | 0.044 / 1.1 |
+| `chain`, `blocked`, `absorbL`, `wideWE`, `payL`, `advC`, `advN`, `manyB` | | | unchanged |
+
+The memo is hit only when several look-ups of one label keep their first
+step at one cell: in `hcost.py`'s families that happens in `advL` and
+`advX` alone, in every other family each such look-up keeps its first
+step at a cell of its own. In `names`, LX 100's two runs of the
+normaliser (the tactic's and `Qed`'s) would save about 0.02 s of
+0.52 s, and LE nothing. Where look-ups that keep a step cost time, as
+in LE, the time is the walk to the end of the word after the first kept
+step, to find steps that can still be passed; a memo per label and cell
+does not shorten it. Shortening it needs a summary per cell of the
+labels still to come (the `fast` lookups of `hcost.py`), which every
+`hcons` would pay for, in families with no such look-up too. So neither
+is in `HNorm`.
