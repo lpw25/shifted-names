@@ -174,6 +174,7 @@ irreflexive and transitive.
 | `HRefine.v` | hash-consed words read as `CNorm` words; `hn_eq_cn : hn_eq F a b = cn_eq F a b`; `hn_eq_correct : hn_eq F a b = true <-> cequal F a b`; `hn_eq_order_correct`, the same for `F = order_of l` with no hypothesis on the order |
 | `HConcrete.v` | the library's adjustments form a comprehension model consistent with facts that hold, so `HNorm` is sound for them (`hn_eq_t_sound`) |
 | `KnownOrder.v` | the order `order_of l` builds is transitive and irreflexive when the facts `l` hold under some interpretation of the labels (`order_of_trans`, `order_of_irrefl`) |
+| `RenComplete.v` | completeness for atoms read as raw renamings, on concrete labels: `ren_complete`, `ren_complete_decision` ([names.md, Completeness](names.md#1-adjustments-mechanised)) |
 
 **The term model.** Environments are normal words, values are values:
 
