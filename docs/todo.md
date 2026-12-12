@@ -70,13 +70,32 @@ the library's design and are to be agreed before they are started.
 
 ## Library
 
-9. **Induction principles for closed terms, derived.** The CPS
-   example's technique (`examples/Lambda.v`, `Vclosed`): a binder's
-   body opened with every name. `FSubPure.ty_cind` is proved by hand
-   through every renaming (11 lines); a tactic proving such principles
-   from their statement, as `lawful` proves the laws, would make it
-   free. It should handle several sorts and binders (FSub's terms bind
-   types and terms; `Graded.v`'s pair eliminator binds two).
+9. **Induction principles for closed terms, derived.** Done:
+   `closed_ind` (`Core/ClosedInd.v`) proves a principle for closed
+   terms, binders opened with every name, from its statement, by
+   induction through every renaming; several sorts (a family's scopes
+   read off its `Subst` and `SubstOn` instances), several binders
+   (`⟦ ·; · \ x; x ⟧`), a family no sort's own, cases in any order,
+   closed scopes other than 0. `Tests/ClosedIndTests.v` (λ, System F,
+   `Graded.v`, `Regions.v`, CBPV's computations).
+   [contexts.md, Induction on closed terms](contexts.md#induction-on-closed-terms).
+   Left:
+   - *Mutual families* (CBPV's values and computations with one
+     predicate each): a combined scheme, one generalised statement per
+     family.
+   - *Two gaps of `names` it works around.* A stack of renamings of
+     several sorts is not normal after one pass: the identity, or a
+     renaming of another sort at a variable, is left inside
+     (`rename ⟦⟧ (tsubst (to_adj ⟦⟧) t)` gives `tsubst (to_adj ⟦⟧) t`,
+     the next pass `t`); `closed_ind` repeats `names` up to the number of
+     sorts. And a renaming's payloads mapped (under another sort's
+     binder, `to_adj s <&> h`) are shown as they are, not as `to_adj s`;
+     `closed_ind` rewrites with `pmap_to_adj`. With both in `names`, the
+     repetition and the rewrite go.
+   - *Cost.* A little over the proof by hand: 0.31 s for
+     `FSubPure.ty_cind` (0.25 s by hand), 2 s for F<:'s terms (1.4 s),
+     6 s for `Regions.v`'s terms (three sorts), mostly `names` on the
+     opened bodies.
 10. **Usage vectors**: the fifth law (a greatest related vector), the
     image of a vector along a renaming (`lren`, for contraction), the
     rule description language (`Premises`), and usages in dependent
@@ -118,9 +137,15 @@ the library's design and are to be agreed before they are started.
     `conv`, `refine (… _ _)` and `same_form` where
     `specialize (IH … ⟦ x | σ ⟧); names in IH; names; apply IH` now
     works without a cast (item 3).
-14. **Closed induction elsewhere**: once item 9 is done, `FSubPure.v`
-    with a derived `ty_cind`, and the other inductions on types through
-    every renaming (`FSubSub.trans_ren` at scope `N`).
+14. **Closed induction elsewhere.** Done: `FSubPure.ty_cind` is
+    `closed_ind` (11 lines to 1). `FSubSub.trans_all` stays an
+    induction through every renaming at scope `N` (`parts_rename`): the
+    property it carries, `trans_ren`, is itself about every renaming,
+    so the binder's case is the hypothesis at the lifted renaming, with
+    no name. Through a derived `ty_cind` (with records) it was tried: 3
+    lines more and 0.6 s slower (the principle stated, the opened body
+    brought back to a renaming with `names`), against `trans_ren_open`
+    saved. No other induction on types goes through every renaming.
 
 ## Possibilities
 

@@ -158,6 +158,12 @@ Lemma to_adj_compose {N M K} (r : renaming M K) (s : renaming N M) :
   to_adj (compose r s) = (compose (to_adj r) (to_adj s) : adj T N K).
 Proof. apply pmap_compose. Qed.
 
+(** A renaming's payloads mapped (as a substitution going under another
+    sort's binder maps them): the renaming.  [names] shows them mapped. *)
+Lemma pmap_to_adj {U : nat -> Type} (h : forall K, T K -> U K) {N M} (r : renaming N M) :
+  pmap h (to_adj r) = to_adj r.
+Proof. rewrite pmap_pmap; apply pmap_ext; intros k []. Qed.
+
 End ToAdj.
 
 (** ** Applying a renaming *)
