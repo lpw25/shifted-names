@@ -10,7 +10,7 @@
 
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
-  Context Single SingleLaws SingleSubst SingleNamesLaws SingleNames TeleRel Renaming.
+  Context Single SingleLaws SingleSubst SingleNamesLaws SingleNames TeleRel Renaming ClosedInd.
 From ShiftedNames.Core Require TeleNorm.
 From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
@@ -101,21 +101,11 @@ Lemma sconv {Δ S T} S' T' : Δ ⊢ S <: T -> S = S' -> T = T' -> Δ ⊢ S' <: T
 Proof. intros H <- <-; exact H. Qed.
 
 (** Induction on closed types: a quantifier's body opened with every
-    name, as [Lambda.v]'s CPS example does for terms.  Proved once, by
-    induction through every renaming. *)
+    name, as [Lambda.v]'s CPS example does for terms ([closed_ind]). *)
 Lemma ty_cind (P : ty 0 -> Prop) :
   (forall v, P (tyvar v)) -> P top -> (forall A B, P A -> P B -> P (arr A B)) ->
   (forall A B, P A -> (forall x, P (subst ⟦ · \ x ⟧ B)) -> P (all A B)) -> forall A, P A.
-Proof.
-  intros Hv Ht Ha Hl.
-  assert (H : forall N (A : ty N) (r : renaming N 0), P (rename r A)).
-  { induction A as [? v|?|? A IA B IB|? A IA B IB]; intros r.
-    - rewrite ren_tyvar; apply Hv.
-    - apply Ht.
-    - cbn; names; apply Ha; [apply IA|apply IB].
-    - cbn; names; apply Hl; [apply IA|intros x; names; apply IB]. }
-  intros A; assert (E : rename identity A = A) by (names; reflexivity); rewrite <- E; apply H.
-Qed.
+Proof. closed_ind. Qed.
 
 Lemma sub_refl Δ A : Δ ⊢ A <: A.
 Proof. revert Δ; induction A using ty_cind; intros Δ; constructor; auto. Qed.

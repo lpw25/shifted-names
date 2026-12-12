@@ -63,6 +63,7 @@ theories/Core/UsageRen.v
 theories/Core/TeleRel.v
 theories/Core/TeleNorm.v
 theories/Core/Renaming.v
+theories/Core/ClosedInd.v
 theories/Core/ScopedRel.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
@@ -96,3 +97,4 @@ theories/Tests/TeleNormTests.v
 theories/Tests/RelTests.v
 theories/Tests/RenamingTests.v
 theories/Tests/ApplyTests.v
+theories/Tests/ClosedIndTests.v

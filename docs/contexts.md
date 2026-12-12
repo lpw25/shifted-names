@@ -715,6 +715,40 @@ its `LAM'`.) In the substitution lemma the LAM case is "under" for
 substituted under the binder against the substituted body opened) is a
 `names` goal, as it is now.
 
+### Induction on closed terms
+
+A judgement on closed terms is proved by induction on them with the
+binders opened as the rules open them, with every name: the body opened
+is not a subterm (where de Bruijn's body is), so the principle is
+proved by induction through every renaming. `closed_ind`
+(`Core/ClosedInd.v`) proves it from its statement, as `lawful` proves a
+syntax's laws:
+
+    Lemma ty_cind (P : ty 0 -> Prop) :
+      (forall v, P (tyvar v)) -> P top -> (forall A B, P A -> P B -> P (arr A B)) ->
+      (forall A B, P A -> (forall x, P (subst ⟦ · \ x ⟧ B)) -> P (all A B)) -> forall A, P A.
+    Proof. closed_ind. Qed.
+
+The statement ends with the term (`forall A, P A`), at the scopes it
+gives (`0` as a rule); before it come the cases, in any order, each
+concluding `P` of a constructor, with `P` of the parts as premises, a
+body opened under `forall x` (`subst ⟦ · \ x ⟧ b`, `tsubst ⟦ · \ x ⟧ b`
+for a type binder in a term, `subst ⟦ ·; · \ x; x ⟧ b` for two
+variables bound at once). The tactic reads the family's scopes off its
+type: each is its own sort's (the family's `Subst` instance) or another
+sort's (a `SubstOn` instance), so the family may have several sorts
+(System F's terms, with type and term variables; `Regions.v`'s, with
+three) or be no sort's own (CBPV's computations). It proves, by
+induction at any scopes, that `P` holds of every renaming of a term to
+the statement's scopes (`P (rename s (tsubst (to_adj r) t))` for
+`t : tm N K`); at each constructor the renamings are pushed in
+(`names`, `cbn`), the case applied, and each premise is the induction
+hypothesis at the renamings `names` shows (an opened body of a renamed
+body is a renaming of the body, `rename ⟦ · | G \ x | G[r] ⟧ b`). The
+statement's terms are the identity's renamings of themselves.
+`Tests/ClosedIndTests.v` has the examples. Not covered: mutual families
+with one predicate each (CBPV's values and computations together).
+
 ## Usage vectors
 
 This follows Wood and Atkey: the algebra and the matrices of *A Linear
@@ -992,7 +1026,8 @@ Differences from the proposal above:
 - **The fifth law** is not a field of `lin` (that would change `lin`):
   lemmas that need it take `lgreatest Ψ`.
 - **`names` on vectors is in `Core/UsageNorm.v`**, which installs itself
-  in `names` (`SingleNames.names_hook`) when loaded, so developments
+  in `names` (`SingleNames.names_hook`, after the passes installed
+  before it, such as `Renaming.v`'s display) when loaded, so developments
   without usage vectors do not pay for it. The example's linear-map goals
   after `env_under` and `env_single` are `names` (`Tests/UsageTests.v`
   has more).
@@ -1102,27 +1137,25 @@ Autosubst's solutions cover 1A and 2A, without records or patterns, in
 about 400 (ssreflect) and 500 (plain) lines, with de Bruijn indices and
 contexts as lists. `Examples/FSubPure.v` proves exactly those parts, with
 the ssreflect solution's rules (reflexivity at type variables, no
-well-formedness, its evaluation), in one file of 409 lines that checks in
+well-formedness, its evaluation), in one file of 393 lines that checks in
 4 s. Counting lines of code (no comments or blank lines) and tokens:
 
 | | ours | Autosubst ssreflect | Autosubst plain |
 |---|---|---|---|
-| Lines of code | 313 | 346 (331 + 15 in `Context.v`) | 660 (443 + 217 in `Context.v`, `Size.v`, `Decidable.v`) |
-| Tokens | 6673 | 5233 | 7121 |
+| Lines of code | 304 | 346 (331 + 15 in `Context.v`) | 660 (443 + 217 in `Context.v`, `Size.v`, `Decidable.v`) |
+| Tokens | 6543 | 5233 | 7121 |
 
 By part, ours against the ssreflect solution, in lines (tokens): the
 syntax and its substitutions 62 (895) against 24 (242), as the Kleisli
 functions are written out where Autosubst derives them; subtyping
-122 (2487) against 102 (1615); typing's renaming and substitution
+113 (2357) against 102 (1615); typing's renaming and substitution
 lemmas 74 (1941) against 123 (1876); inversion, progress and
 preservation 55 (1350) against 82 (1289). Our lines are longer: fewer of
-them, more tokens. The subtyping part pays for the induction principle of closed types
+them, more tokens. The subtyping part states the induction principle of closed types
 (`ty_cind`: a quantifier's body opened with every name, as
-`examples/Lambda.v`'s CPS example does for terms; it is proved through
-every renaming, as a body opened with a name is not a subterm, where
-de Bruijn's body is already a type), 11 lines that the library could
-derive as `lawful` derives the laws, and for the kit of the narrowing
-relation. With it reflexivity is one line and every induction is on
+`examples/Lambda.v`'s CPS example does for terms), which `closed_ind`
+proves ([Induction on closed terms](#induction-on-closed-terms)), and
+pays for the kit of the narrowing relation. With it reflexivity is one line and every induction is on
 closed types; the typing
 part gains from one proof per judgement along a relation, where
 Autosubst proves renaming, type substitution, term substitution and

@@ -3608,5 +3608,6 @@ Ltac2 use_pass () : unit :=
   let h := mk_uh () in
   if use_relevant h then use_goal h else ().
 
-(** Loading this file makes [names] run [use_pass] on each goal it leaves. *)
-#[global] Ltac2 Set SingleNames.names_hook := fun () => Control.enter use_pass.
+(** Loading this file makes [names] run [use_pass] on each goal it
+    leaves, after the passes installed before (as [Renaming]'s). *)
+#[global] Ltac2 Set SingleNames.names_hook as prev := fun () => prev (); Control.enter use_pass.
