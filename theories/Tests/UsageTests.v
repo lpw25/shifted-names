@@ -4,7 +4,7 @@
     usage vectors, unfold [lrel] at the linear maps the library builds, and
     show vector expressions elsewhere in normal form. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Indexed VMap Usage Names SingleNames NamesTac.
+From ShiftedNames.Core Require Import Label Var Indexed VMap Usage Names NamesTac.
 From ShiftedNames.Core Require Import Renaming UsageRen.
 Open Scope string_scope.
 

@@ -297,7 +297,7 @@ Ltac2 rn_nodes () : (constr * constr * constr * constr) list :=
     | Constr.Unsafe.Cast x _ _ => go x
     | _ => ()
     end in
-  go (Control.goal ());
+  go (Names.goal_now ());
   List.rev (acc.(contents)).
 
 (** Each substitution that is a renaming's, shown as one: its

@@ -23,7 +23,7 @@
 
 From Stdlib Require Import Bool StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Context
-  Single SingleSubst SingleNames NamesTac Renaming.
+  Single SingleSubst NamesTac Renaming.
 From ShiftedNames.Examples Require Import Lambda STLC.
 From ShiftedNames.Tests Require Import SameForm.
 Open Scope ctx_scope.

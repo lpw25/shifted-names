@@ -11,7 +11,7 @@
 
 From Stdlib Require Import Arith List Lia Bool StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
-  Single SingleLaws SingleSubst SingleNamesLaws SingleNames NamesTac TeleRel.
+  Single SingleLaws SingleSubst SingleNamesLaws NamesTac TeleRel.
 From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
 

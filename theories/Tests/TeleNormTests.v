@@ -4,7 +4,7 @@
     variables the context orders, shifts, look-ups stuck at an atom or a
     variable, and [names in H]. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Tele TeleRel Names SingleNames NamesTac TeleNorm.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Tele TeleRel Names NamesTac TeleNorm.
 Open Scope string_scope.
 
 Section T.

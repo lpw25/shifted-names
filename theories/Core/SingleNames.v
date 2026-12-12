@@ -1935,8 +1935,9 @@ Ltac2 comm_one (sc : ((constr * constr) * syn) list ref) (c : constr) : (constr 
 
 (** The syntax [n sig] of a substitution in the goal (along [asub] or
     [gsub], or a sort's declared [subst]): the matcher's traversals,
-    each ended by its first match. *)
-Ltac2 first_sub () : (constr * constr * syn option) option :=
+    each ended by its first match.  [any] is set when the goal has a
+    [subst] or [subst_on], one of a syntax or not. *)
+Ltac2 first_sub (any : bool ref) : (constr * constr * syn option) option :=
   let r := { contents := None } in
   let grab p f :=
     match r.(contents) with
@@ -1947,13 +1948,15 @@ Ltac2 first_sub () : (constr * constr * syn option) option :=
     end in
   (* the user's [subst] first: what goals are written with *)
   grab pat:(@NamesLaws.subst _ _ ?s _ _ _ _)
-    (fun b => match subst_args (Array.get b 0) with Some x => Some (Array.get x 0, Array.get x 1, Some (syn_mk x)) | None => None end);
+    (fun b => any.(contents) := true;
+              match subst_args (Array.get b 0) with Some x => Some (Array.get x 0, Array.get x 1, Some (syn_mk x)) | None => None end);
   grab pat:(@asub ?a ?b _ _ _ _ _ _ _ _ _) (fun b => Some (Array.get b 0, Array.get b 1, None));
   grab pat:(@gsub ?a ?b _ _ _ _ _ _ _ _ _ _) (fun b => Some (Array.get b 0, Array.get b 1, None));
   (* a substitution on another family, only when nothing else is there
      (what [cbn] leaves of it is along [gsub]) *)
   grab pat:(@NamesLaws.subst_on _ _ _ _ ?s _ _ _ _)
-    (fun b => match subst_on_args (Array.get b 0) with Some x => Some (Array.get x 0, Array.get x 1, Some (syn_mk x)) | None => None end);
+    (fun b => any.(contents) := true;
+              match subst_on_args (Array.get b 0) with Some x => Some (Array.get x 0, Array.get x 1, Some (syn_mk x)) | None => None end);
   r.(contents).
 
 (** ** Back: the nodes as the user's substitutions *)
@@ -3004,7 +3007,7 @@ Ltac2 var_show (prove : unit -> unit) : unit :=
         else (go f; Array.iter go a)
     | _ => Constr.Unsafe.iter go c
     end in
-  go (Control.goal ());
+  go (Names.goal_now ());
   match occs.(contents) with
   | [] => ()
   | _ =>
@@ -3067,10 +3070,16 @@ Ltac2 var_show (prove : unit -> unit) : unit :=
     read and normalised ([names_norm_with] with [read_sub]), variables
     evaluated ([names_apply]), the nodes written back as the
     laws' substitutions ([names_post]) and in the syntax's notations
-    ([post]). *)
-Ltac2 rec names_pass () : unit :=
+    ([post]).  [names_pass_rn] says also whether the goal had a
+    renaming's family ([noterm]) where the pass reads ([single], or a
+    substitution of no syntax): only then can a substitution by a
+    renaming be left to show ([Renaming.rn_show]).  The goal it looks in
+    is the one before the pass, which the pass reads anyway: the one
+    after it can be much larger (payloads shown). *)
+Ltac2 rec names_pass_rn () : bool :=
   let av := occurs pat:(@var_at) constr:(@var_at) in
-  let fs := first_sub () in
+  let any := { contents := false } in
+  let fs := first_sub any in
   let rs := match fs with Some _ => true | None => false end in
   let rm := occurs pat:(@amorph) constr:(@amorph) in
   (* no substitution of the core: nothing to read or [post]
@@ -3083,6 +3092,7 @@ Ltac2 rec names_pass () : unit :=
   let multi := if single then (match fs with Some (n, _, _) => (match int_of_nat n with Some k => Int.lt 1 k | None => false end) | None => false end) else false in
   (* maps of substitutions on another family: only with several sorts *)
   let pm := if multi then occurs pat:(@pmap) constr:(@pmap) else false in
+  let rn := if (if single then true else any.(contents)) then occurs pat:(@noterm) constr:(@noterm) else false in
   let phase := Names.phase in
   (if pm then phase "pmap" (fun () => let _ := pmap_fuse () in pmap_norm ()) else ());
   let st := new_rstate multi fs in
@@ -3095,7 +3105,10 @@ Ltac2 rec names_pass () : unit :=
   (if (if pm then true else if multi then occurs pat:(@pmap) constr:(@pmap) else false)
    then (if pmap_fuse () then pmap_norm () else ()) else ());
   (if single then phase "refold" (fun () => refold_subst st) else ());
-  (if single then phase "vars" (fun () => var_show names_pass) else ()).
+  (if single then phase "vars" (fun () => var_show names_pass) else ());
+  rn
+
+with names_pass () : unit := let _ := names_pass_rn () in ().
 
 (** ** Relation goals
 
@@ -3569,7 +3582,7 @@ Ltac2 id_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
 (** [fill]: with the steps that need strengthening; [spl]: over the
     source's entries. *)
 Ltac2 rec names_rel (ks : relk list) (kits : kit_cache) (fill : bool) (spl : bool) : unit :=
-  match kind_of ks (Control.goal ()) with
+  match kind_of ks (Names.goal_now ()) with
   | Some (k, a) =>
       let (f, ga) := Names.split_app (Array.get a (Int.add (k.(r_p)) 2)) in
       if Constr.equal f (k.(r_empty)) then k.(r_nil) () else
@@ -3597,14 +3610,14 @@ Ltac2 entry_kit (fwd : unit -> unit) (kits : kit_cache) (p : constr) : unit :=
 
 (** After the pass: relation goals again (their adjustments now
     normalised), without splitting, and, with no kit, the identity's
-    variable case; entries unmarked, and by the variable rule. *)
-Ltac2 names_rel_post (ks : relk list) (fwd : unit -> unit) (kits : kit_cache) (fill : bool) : unit :=
-  let g := Control.goal () in
+    variable case; entries unmarked, and by the variable rule.  [g] is
+    the goal. *)
+Ltac2 names_rel_post (ks : relk list) (fwd : unit -> unit) (kits : kit_cache) (fill : bool) (g : constr) : unit :=
   match kind_of ks g with
   | Some _ =>
       names_rel ks kits fill false;
       Control.enter (fun () =>
-        match kind_of ks (Control.goal ()) with
+        match kind_of ks (Names.goal_now ()) with
         | Some (k, a) =>
             let pi := k.(r_p) in
             let idn := Names.app constr:(@identity) [Array.get a 0; constr:(0)] in
@@ -3719,7 +3732,7 @@ Ltac2 binder_pass (body : unit -> unit) : unit :=
       | _ => false
       end in
     if hit then () else Constr.Unsafe.iter go c in
-  go (Control.goal ());
+  go (Names.goal_now ());
   let eqs := List.flat_map (fun (c, l, p, a, bd, b) =>
     let z := Fresh.in_goal (match Constr.Binder.name bd with Some n => n | None => @z end) in
     let res := { contents := None } in

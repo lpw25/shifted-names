@@ -53,7 +53,8 @@ condition.
     rewrites adjustments to their normal forms, shown as context forms,
     and the laws its proofs use; the tactic itself is defined in
     `NamesTac.v`, from the passes of the files it imports, and a
-    development gets it by importing `NamesTac`.
+    development gets it by importing `NamesTac` (which exports
+    `SingleNames`).
   - `GApply.v`, `GPMap.v`: an adjustment's morphism, generic in the
     syntax, and maps over an adjustment's payloads.
   - `Single.v` and `Single*.v`: syntaxes with any number of sorts of

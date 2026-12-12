@@ -20,7 +20,7 @@ the same pass). The files, in order:
   built from them (`lawful_subst`, `lawful_subst_on`); `Core/SingleSyn.v`:
   the syntax's definition (`syn`, `Syn`);
 - `Core/NamesTac.v`: the tactic `names` itself, from every file's
-  passes, which a development imports.
+  passes, which a development imports (it exports `SingleNames`).
 
 The examples are `Lambda.v`, `STLC.v`, `SystemF.v` (with its typing in
 `SystemFTyping.v`), `Regions.v` (three

@@ -3788,12 +3788,16 @@ Ltac2 rec use_goal (h : uh) : unit :=
           end)
   else in_place h.
 
-(** Whether the goal is one [use_goal] works on, looked at shallowly. *)
-Ltac2 use_relevant (h : uh) : bool :=
-  let (f, a) := Names.split_app (Control.goal ()) in
+(** Whether the goal [g] is one [use_goal] works on, looked at shallowly. *)
+Ltac2 use_relevant (h : uh) (g : constr) : bool :=
+  let (f, a) := Names.split_app g in
   if List.exist (fun o => Constr.equal f o) [h.(h_ule); h.(h_lrel); h.(h_rle)] then true
   else Array.exist (fun x => match is_vop h x with Some _ => true | None => match is_sop h x with Some _ => true | None => false end end) a.
 
-Ltac2 use_pass () : unit :=
+(** On the goal [g]: a goal it does not work on costs a look at [g]'s
+    head and arguments. *)
+Ltac2 use_pass_on (g : constr) : unit :=
   let h := mk_uh () in
-  if use_relevant h then use_goal h else ().
+  if use_relevant h g then use_goal h else ().
+
+Ltac2 use_pass () : unit := use_pass_on (Names.goal_now ()).

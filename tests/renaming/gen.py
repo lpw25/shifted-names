@@ -133,7 +133,7 @@ for (N,M,fp),es in groups.items():
 random.shuffle(pairs)
 print(len(pairs), file=sys.stderr)
 out=['From Stdlib Require Import String StrictProp.',
-'From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames NamesTac Renaming.',
+'From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst NamesTac Renaming.',
 'From ShiftedNames.Tests Require Import SameForm.','Open Scope string_scope.','Section S.',
 'Variables (r s : renaming 0 0) (t : renaming 1 0).']
 for k,(N,M,a,b) in enumerate(pairs[:int(sys.argv[3]) if len(sys.argv)>3 else 300]):

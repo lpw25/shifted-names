@@ -9,7 +9,7 @@
     [j] is 0, and [names] leaves it.  The same holds for a bound variable
     [bvar i H], on [·]. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names Single SingleSubst SingleNames NamesTac.
+From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names Single SingleSubst NamesTac.
 From ShiftedNames.Examples Require Import Lambda.
 From ShiftedNames.Tests Require Import SameForm.
 Open Scope string_scope.

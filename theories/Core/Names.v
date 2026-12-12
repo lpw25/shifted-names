@@ -1587,6 +1587,18 @@ Ltac2 vm_eq (ty : constr) (lhs : constr) (rhs : constr) : constr :=
 
 Ltac2 concl () : Std.clause := { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences }.
 
+(** The goal as it is, for a look at it: [Control.goal] first puts it
+    in normal form for the evars, a walk over the whole of it (about
+    ten milliseconds for a goal of 10^5 nodes), where [change] at the
+    pattern [?g] matches the goal itself at once.  Its evars are seen
+    through by the functions that take it apart ([Constr.Unsafe.kind],
+    [Constr.equal]). *)
+Ltac2 goal_now () : constr :=
+  let r := { contents := None } in
+  let _ := Control.case (fun () =>
+    Std.change (Some pat:(?g)) (fun b => r.(contents) := Some (Array.get b 0); Control.zero Not_found) (concl ())) in
+  match r.(contents) with Some g => g | None => Control.goal () end.
+
 Ltac2 assert_by (id : ident) (t : constr) (tac : unit -> unit) : unit :=
   Std.assert (Std.AssertType (Some (Std.IntroNaming (Std.IntroIdentifier id))) t (Some tac)).
 

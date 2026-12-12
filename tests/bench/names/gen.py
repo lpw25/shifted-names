@@ -3,43 +3,43 @@ import sys
 fam, n = sys.argv[1], int(sys.argv[2])
 def x(i): return '"x%04d"' % i
 hdrA = '''From Stdlib Require Import String StrictProp NArith.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names SingleNames NamesTac.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names NamesTac.
 Open Scope string_scope.
 Section S. Context {T : nat -> Type}.
 '''
 hdrL = '''From Stdlib Require Import String StrictProp NArith.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames NamesTac.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst NamesTac.
 From ShiftedNames.Examples Require Import Lambda.
 Open Scope string_scope.
 Section S.
 '''
 hdrC = '''From Stdlib Require Import String StrictProp NArith.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names VMap Context Single SingleSubst SingleNames NamesTac.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names VMap Context Single SingleSubst NamesTac.
 From ShiftedNames.Core Require CtxNorm.
 From ShiftedNames.Examples Require Import Lambda.
 Open Scope string_scope.
 Section S.
 '''
-hdrK = hdrC.replace('SingleNames NamesTac.', 'SingleNames NamesTac Renaming.')
+hdrK = hdrC.replace('NamesTac.', 'NamesTac Renaming.')
 hdrT = '''From Stdlib Require Import String StrictProp NArith.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Tele TeleRel Single SingleSubst SingleNames NamesTac.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Tele TeleRel Single SingleSubst NamesTac.
 From ShiftedNames.Examples Require Import Lambda.
 Open Scope string_scope.
 Section S.
 '''
 hdrU = '''From Stdlib Require Import String StrictProp NArith.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names VMap Usage SingleNames NamesTac.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names VMap Usage NamesTac.
 Open Scope string_scope.
 Section S.
 '''
 hdrR = '''From Stdlib Require Import String StrictProp NArith.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames NamesTac Renaming.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst NamesTac Renaming.
 From ShiftedNames.Examples Require Import Lambda.
 Open Scope string_scope.
 Section S.
 '''
 hdrF = '''From Stdlib Require Import String StrictProp NArith.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames NamesTac.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst NamesTac.
 From ShiftedNames.Examples Require Import SystemF.
 Open Scope string_scope.
 Section S.

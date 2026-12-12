@@ -25,7 +25,7 @@ Example get_x2 : tget G0 "x" 2 = None.
 Proof. vm_compute; reflexivity. Qed.
 
 (** Values as terms, through the syntax's laws. *)
-From ShiftedNames.Core Require Import Names SingleNames NamesTac.
+From ShiftedNames.Core Require Import Names NamesTac.
 From ShiftedNames.Examples Require Import Lambda.
 
 Example tval_lam (A B : tm 0) :
