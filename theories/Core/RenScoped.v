@@ -794,7 +794,7 @@ End Main.
     the hypothesis is that the two sides are equal however their atoms
     are read as renamings of their types. *)
 Corollary ren_complete_renaming lenv l sc e1 e2 N M : lfacts_ok lenv l -> aty sc e1 N M -> aty sc e2 N M ->
-  (forall aenv : list (radj {K & Renaming.noterm K}),
+  (forall aenv : list (radj {K & RenamingBase.noterm K}),
      Forall2 (fun s a => @scoped _ Indexed.sig_scope (fst s) (snd s) a = true) sc aenv ->
      aeden lenv [] aenv [] e1 = aeden lenv [] aenv [] e2) ->
   hn_eq_t (order_of l) 0 e1 e2 = true.

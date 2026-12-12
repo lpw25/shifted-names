@@ -39,9 +39,9 @@
 
 From Stdlib Require Import NArith List String Arith Bool StrictProp.
 Open Scope bool_scope.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Indexed Syntax Normalise HConcrete HShow Braun HShowB Conv MatShow GPMap.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Indexed Syntax Normalise HConcrete HShow Braun HShowB Conv MatShow GPMap RenamingBase.
 From ShiftedNames.Core Require Export NamesLaws.
-From ShiftedNames.Core Require HNorm Single SingleNamesLaws.
+From ShiftedNames.Core Require HNorm Single SingleNamesLaws SingleSyn.
 Import ListNotations.
 
 (** ** Ltac2 *)
@@ -298,10 +298,14 @@ Ltac2 new_st () : st :=
     none (it is an atom).  [PMap] reads [pmap h a] with it. *)
 
 (** An atom [x : adj T N M] mapped, [pmap h x] ([T U h N M x]), shown
-    otherwise: the form, and a proof that it is [pmap h x].  [Renaming]
-    shows a renaming mapped by any [h] as [to_adj x]. *)
-Ltac2 mutable pmap_atom : constr -> constr -> constr -> constr -> constr -> constr -> (constr * constr) option :=
-  fun _ _ _ _ _ _ => None.
+    otherwise: the form, and a proof that it is [pmap h x].  A renaming
+    mapped by any [h] is [to_adj x] ([pmap_noterm]). *)
+Ltac2 pmap_atom (tT : constr) (tU : constr) (h : constr) (n : constr) (m : constr) (x : constr) : (constr * constr) option :=
+  if Constr.equal tT constr:(noterm) then
+    let neU := app constr:(@noterm_elim) [tU] in
+    if Constr.equal h neU then None else
+    Some (app constr:(@pmap) [tT; tU; neU; n; m; x], app constr:(@pmap_noterm) [tU; h; n; m; x])
+  else None.
 
 Ltac2 reify_lab (s : st) (x : constr) : constr :=
   if is_string_lit x then app constr:(LCon) [x]
@@ -1657,10 +1661,21 @@ Ltac2 const_body (k : constant) (c : constr) : constr :=
   Std.eval_lazy { Std.rStrength := Std.Head; Std.rBeta := false; Std.rMatch := false; Std.rFix := false;
                   Std.rCofix := false; Std.rZeta := false; Std.rDelta := false; Std.rConst := [Std.ConstRef k] } c.
 
-(** A tuple named through a record the user defined (a syntax's
-    functions, [sy_ks sysF]): the tuple written there; set by the
-    syntax's library. *)
-Ltac2 mutable tuple_src : constr -> constr := fun t => t.
+(** A tuple named through the syntax the user defined ([sy_ks sysF],
+    [sy_cs sysF], [sysF := Syn sig ks cs]): the tuple written there. *)
+Ltac2 tuple_src (t : constr) : constr :=
+  let (h, a) := split_app t in
+  if Int.equal (Array.length a) 3 then
+    let i := if Constr.equal h constr:(@SingleSyn.sy_ks) then 2 else if Constr.equal h constr:(@SingleSyn.sy_cs) then 3 else 0 in
+    if Int.equal i 0 then t else
+    let s := Array.get a 2 in
+    let b := match Constr.Unsafe.kind s with
+      | Constr.Unsafe.Constant k _ => const_body k s
+      | Constr.Unsafe.Var id => (match local_body id with Some b => b | None => s end)
+      | _ => s end in
+    let (sh, sa) := split_app b in
+    if (if Constr.equal sh constr:(@SingleSyn.Syn) then Int.equal (Array.length sa) 4 else false) then Array.get sa i else t
+  else t.
 
 (** The entries of a tuple [(a, b, c)], [((a, b), c)], after unfolding
     the constant or local definition it is: no entry (a function, a
@@ -1721,18 +1736,21 @@ Ltac2 rec user_funs (c : constr) : constr :=
   | None => Constr.Unsafe.map user_funs c
   end.
 
-(** A sort's substitution as the user declared it ([SingleNames]): for
-    [lsub …] on terms of family [fam], its body under [N M a t], when it
-    has one. *)
-Ltac2 mutable sub_render : constr -> constr -> constr option := fun _ _ => None.
+(** How a sort's substitution is written back ([render]): for [lsub …]
+    on terms of family [fam], its body under [N M a t] as the user
+    declared it, when it has one ([SingleNames.sub_render]); [names]'s
+    entry points take it. *)
+Ltac2 Type render := constr -> constr -> constr option.
+
+Ltac2 no_render : render := fun _ _ => None.
 
 (** [sub]'s body under its four binders, [N M a t]: the constant
     unfolded, a syntax's ([lsub], [gfsub]) with the user's functions
-    ([user_funs]), or as the user declared it ([sub_render]), on terms
+    ([user_funs]), or as the user declared it ([render]), on terms
     of family [fam]. *)
-Ltac2 sub_body (fam : constr) (sub : constr) : constr option :=
+Ltac2 sub_body (render : render) (fam : constr) (sub : constr) : constr option :=
   let (h, _) := split_app sub in
-  match (if (if Constr.equal h constr:(@SingleNamesLaws.lsub) then true else Constr.equal h constr:(@SingleNamesLaws.gfsub)) then sub_render fam sub else None) with
+  match (if (if Constr.equal h constr:(@SingleNamesLaws.lsub) then true else Constr.equal h constr:(@SingleNamesLaws.gfsub)) then render fam sub else None) with
   | Some b => Some b
   | None =>
   match Constr.Unsafe.kind h with
@@ -1801,27 +1819,29 @@ Ltac2 rec strip_lams (m : int) (b : constr) : int * constr :=
   | _ => (m, b)
   end.
 
-(** A cache of [sub_body]s. *)
-Ltac2 new_sub_cache () : (constr * constr option) list ref := Ref.ref [].
+(** A cache of [sub_body]s, with the [render] they use. *)
+Ltac2 Type sub_cache := { sc_render : render; mutable sc_tab : (constr * constr option) list }.
+
+Ltac2 new_sub_cache (r : render) : sub_cache := { sc_render := r; sc_tab := [] }.
 
 (** [sub] at [N M a t] ([args]), with [sub] unfolded when it is a
     constant ([sub_body], remembered in [cache]).  A node [csubst L a t]
     ([c]) as the law's [sub] at its [N M a t], which it is by
     conversion; a node [fsubst FL a t] as the family's [tsub] likewise. *)
-Ltac2 sub_at (cache : (constr * constr option) list ref) (fam : constr) (sub : constr) (args : constr list) : constr :=
+Ltac2 sub_at (cache : sub_cache) (fam : constr) (sub : constr) (args : constr list) : constr :=
   let body :=
-    match List.find_opt (fun (s, _) => Constr.equal s sub) (cache.(contents)) with
+    match List.find_opt (fun (s, _) => Constr.equal s sub) (cache.(sc_tab)) with
     | Some (_, b) => b
     | None =>
-        let b := sub_body fam sub in
-        cache.(contents) := (sub, b) :: cache.(contents); b
+        let b := sub_body (cache.(sc_render)) fam sub in
+        cache.(sc_tab) := (sub, b) :: cache.(sc_tab); b
     end in
   match body with
   | Some b => Constr.Unsafe.substnl (List.rev args) 0 b
   | None => app sub args
   end.
 
-Ltac2 node_to_sub (cache : (constr * constr option) list ref) (c : constr) : constr :=
+Ltac2 node_to_sub (cache : sub_cache) (c : constr) : constr :=
   let (_, a) := split_app c in
   let o := node_off c in
   let (fam, sub) := if Int.equal o 7 then (Array.get a 4, Array.get a 5) else (Array.get a 0, Array.get a 2) in
@@ -1831,8 +1851,8 @@ Ltac2 node_to_sub (cache : (constr * constr option) list ref) (c : constr) : con
     conversion: [change] with the pattern of a node, each match replaced
     by [node_to_sub].  [change] does not look inside what it replaces,
     so a node in another's term is changed in a further round. *)
-Ltac2 names_post () : unit :=
-  let cache := new_sub_cache () in
+Ltac2 names_post (r : render) : unit :=
+  let cache := new_sub_cache r in
   let rec go node h :=
     match Control.case (fun () => Pattern.matches_subterm node (Control.goal ())) with
     | Err _ => ()
@@ -1983,9 +2003,9 @@ Ltac2 Type rb := { mutable rb_eqs : (constr * constr * constr) list; mutable rb_
                    mutable rb_as : (constr * (constr * constr)) list;
                    mutable rb_nodes : constr list option;
                    mutable rb_sb : ((constr * constr) * constr option) list;
-                   mutable rb_copies : constr list }.
+                   mutable rb_copies : constr list; rb_render : render }.
 
-Ltac2 new_rb () : rb := { rb_eqs := []; rb_hyps := []; rb_as := []; rb_nodes := None; rb_sb := []; rb_copies := [] }.
+Ltac2 new_rb (r : render) : rb := { rb_eqs := []; rb_hyps := []; rb_as := []; rb_nodes := None; rb_sb := []; rb_copies := []; rb_render := r }.
 
 (** [sub_body fam sub], once per pass: the user's form of a
     substitution can take a type class search to find. *)
@@ -1993,7 +2013,7 @@ Ltac2 rb_sub_body (b : rb) (fam : constr) (sub : constr) : constr option :=
   match List.find_opt (fun ((f, s), _) => if Constr.equal s sub then Constr.equal f fam else false) (b.(rb_sb)) with
   | Some (_, r) => r
   | None =>
-      let r := sub_body fam sub in
+      let r := sub_body (b.(rb_render)) fam sub in
       b.(rb_sb) := ((fam, sub), r) :: b.(rb_sb); r
   end.
 
@@ -3130,7 +3150,7 @@ Ltac2 node_rw (bt : rb) (grp : view list) (b : constr) (h : constr) : unit :=
      assert_by eid '(forall t, @csubst $term $vr $sub $lw $n $m $a t = @csubst $term $vr $sub $lw $n $m $b t)
        (fun () => Std.exact_no_check
           (app '(fun (h0 : $a = $b) t => f_equal (fun x => @csubst $term $vr $sub $lw $n $m x t) h0) [h])));
-  let cache := new_sub_cache () in
+  let cache := new_sub_cache (bt.(rb_render)) in
   List.iter (fun v =>
     let t := node_tm (v.(v_node)) in
     push_view bt v (node_to_sub cache (node_with node n m b t)) (app (Control.hyp eid) [t])) grp;
@@ -3156,7 +3176,7 @@ Ltac2 node_key (c : constr) : constr :=
     substitution is rewritten from its form in the goal, its reading's
     proof composed with the normal form's; one read with a proof but
     already normal is rewritten to its node, as the user's substitution. *)
-Ltac2 names_norm_with (rd : reader) : unit :=
+Ltac2 names_norm_with (rd : reader) (r : render) : unit :=
   let cs := node_heads () in
   let items := phase "read" (fun () => List.rev (outer_v (lit_inds ()) cs (adj_heads ()) rd (Control.goal ()) [])) in
   let views := List.flat_map (fun it => match it with INode v => [v] | _ => [] end) items in
@@ -3167,7 +3187,7 @@ Ltac2 names_norm_with (rd : reader) : unit :=
   let fams := List.fold_left (fun acc v => let t := Array.get (snd (split_app (v.(v_node)))) 0 in
                                 if List.exist (Constr.equal t) acc then acc else t :: acc) [] views in
   phase "univs" (fun () => List.iter univs_node fams);
-  let bt := new_rb () in
+  let bt := new_rb r in
   bt.(rb_copies) := copies;
   List.iter (fun v =>
     rb_push_as bt (v.(v_occ)) (v.(v_as)) (v.(v_ty)) (v.(v_node))
@@ -3192,7 +3212,7 @@ Ltac2 names_norm_with (rd : reader) : unit :=
   phase "groups" (fun () => each run groups);
   phase "adjs" (fun () => each (fun a => let _ := show_adj_with (rb_push bt a) a in ()) adjs);
   (* read with a proof, and normal already: as the node is *)
-  let cache := new_sub_cache () in
+  let cache := new_sub_cache r in
   List.iter (fun v =>
     match v.(v_pf) with
     | Some p =>
@@ -3202,7 +3222,7 @@ Ltac2 names_norm_with (rd : reader) : unit :=
     end) views;
   phase "flush" (fun () => rb_flush bt).
 
-Ltac2 names_norm () : unit := names_norm_with no_reader.
+Ltac2 names_norm () : unit := names_norm_with no_reader no_render.
 
 (** ** The steps
 

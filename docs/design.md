@@ -111,6 +111,11 @@ compute, so closed equations hold by `vm_compute` (`Tests/CoreTests.v`).
 
 ### The `names` tactic (`Core/HNorm.v`, `Core/Names.v`)
 
+A development gets `names` by importing `Core/NamesTac.v`, which defines
+it once from the passes of the files it imports (the core's, contexts',
+telescopes', renamings' and usage vectors'), called in a fixed order;
+none of them is a hook another file sets.
+
 `names` normalises; it does not close goals (`names; reflexivity` or
 `names; easy` does; the examples and tests use `names; same_form`, from
 `theories/Tests/SameForm.v`, which closes `x = y` only when both sides
@@ -168,7 +173,7 @@ normal nodes. A second `names` changes nothing in the examples
 (`Examples/Lambda.v`, `Examples/STLC.v`, `Tests/NamesTests.v`).
 
 `names in H` does the same to a hypothesis. `names apply c`
-(`Core/SingleNames.v`, `Tests/ApplyTests.v`) is `apply c` up to
+(`Core/NamesTac.v`, `Tests/ApplyTests.v`) is `apply c` up to
 `names`: the goal and `c`'s statement are each put in normal form, `c`
 is applied, and its premises are left as goals, after `names`. The
 arguments of `c` not given are found from the goal, walking `c`'s

@@ -22,7 +22,10 @@
     empty elimination), and [rename r t] and [rename_on r t] apply one
     through the family's [Subst] and [SubstOn] instances: they are
     [subst (to_adj r) t] and [subst_on (to_adj r) t], by name only.
-    [rn_var r v] is where [r] sends [v] ([apply_var_to_adj]).
+    [rn_var r v] is where [r] sends [v] ([apply_var_to_adj]).  These
+    definitions, and the lemmas [names] uses on them, are in
+    [RenamingBase], which this file re-exports: [names] comes before this
+    file and uses them directly.
 
     [r ∷ Γ ⇒ Δ]: [r] sends each entry of [Γ] to an entry of [Δ] with the
     same value.  It is [Context.vrel] at [r]: read off [apply_var], it
@@ -32,43 +35,14 @@
     as a mapped adjustment ([GPMap.pmap]); an equation between renamings
     is one between adjustments.  It shows a renaming mapped (its
     payloads, of which it has none, mapped by another sort's
-    substitution, under that sort's binder say) as the renaming, and a
+    substitution, under that sort's binder say) as the renaming, a
+    substitution by a renaming on a variable as the variable
+    ([tv (rn_var r v)], [SingleNames.var_show]), and any other
     substitution whose adjustment is a renaming of renaming atoms as
     [rename]. *)
 From Stdlib Require Import String StrictProp List Bool Arith.
 From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed GPMap NamesLaws VMap Context SingleNames.
-
-(** The family with no terms. *)
-Definition noterm (K : nat) : Set := Empty_set.
-
-Abbreviation renaming N M := (adj noterm N M).
-
-(** ** Where a variable goes *)
-
-Definition rn_var {N M} (r : renaming N M) (v : var N) : var M :=
-  match apply_var r v with Rename w => w | Bind u _ => match u with end end.
-
-Lemma apply_var_rn {N M} (r : renaming N M) (v : var N) : apply_var r v = Rename (rn_var r v).
-Proof. unfold rn_var; destruct (apply_var r v) as [w|K u ρ]; [reflexivity|destruct u]. Qed.
-
-Lemma apply_rn_var {N M} (r : renaming N M) (v : var N) : apply r v = inl (var_raw (rn_var r v)).
-Proof. rewrite <- to_target_apply_var, apply_var_rn; reflexivity. Qed.
-
-(** ** As adjustments of any family *)
-
-Definition noterm_elim {T : nat -> Type} (K : nat) (u : noterm K) : T K := match u with end.
-
-Abbreviation to_adj r := (pmap (@noterm_elim _) r).
-
-Theorem apply_var_to_adj {T : nat -> Type} {N M} (r : renaming N M) (v : var N) :
-  apply_var (pmap (@noterm_elim T) r) v = Rename (rn_var r v).
-Proof.
-  apply apply_var_rename.
-  assert (Ep : adj_raw (pmap (@noterm_elim T) r) = rmap (pmapf (@noterm_elim T)) (adj_raw r))
-    by reflexivity.
-  rewrite Ep, rapply_rmap.
-  pose proof (apply_rn_var r v) as A; unfold apply in A; rewrite A; reflexivity.
-Qed.
+From ShiftedNames.Core Require Export RenamingBase.
 
 (** [pmap] on the primitive constructors, and the forms of renamings as
     primitives. *)
@@ -168,36 +142,7 @@ Lemma pmap_to_adj {U : nat -> Type} (h : forall K, T K -> U K) {N M} (r : renami
   pmap h (to_adj r) = to_adj r.
 Proof. rewrite pmap_pmap; apply pmap_ext; intros k []. Qed.
 
-(** Any map of a renaming's payloads, of which it has none: the
-    renaming. *)
-Lemma pmap_noterm {U : nat -> Type} (h : forall K, noterm K -> U K) {N M} (r : renaming N M) :
-  to_adj r = pmap h r.
-Proof. apply pmap_ext; intros k []. Qed.
-
 End ToAdj.
-
-(** ** Applying a renaming *)
-
-Abbreviation rename r := (subst (to_adj r)).
-
-Abbreviation rename_on r := (subst_on (to_adj r)).
-
-(** A variable goes where the renaming sends it. *)
-Lemma rename_var {T tv} {Sb : Subst T tv} {N M} (r : renaming N M) (v : var N) : rename r (tv N v) = tv M (rn_var r v).
-Proof.
-  rewrite (sl_var _ _ _ (@subst_law T tv Sb)); unfold Indexed.eval; rewrite apply_var_to_adj; reflexivity.
-Qed.
-
-(** A variable a renaming sends somewhere is the variable renamed:
-    [names] reads [tv M (rn_var r v)] as [rename r (tv N v)]
-    ([SingleNames.var_laws]). *)
-Lemma tv_rn_var {T tv} {Sb : Subst T tv} {N M} (r : renaming N M) (v : var N) : tv M (rn_var r v) = rename r (tv N v).
-Proof. symmetry; apply rename_var. Qed.
-
-From Ltac2 Require Import Ltac2.
-Set Default Proof Mode "Classic".
-
-#[global] Ltac2 Set SingleNames.var_laws as prev := fun () => (pat:(@rn_var), constr:(@rn_var), constr:(@tv_rn_var)) :: prev ().
 
 (** ** Renamings between contexts *)
 
@@ -329,63 +274,6 @@ End Kits.
 From Ltac2 Require Import Ltac2.
 Set Default Proof Mode "Classic".
 
-(** A renaming mapped, [pmap h r] (as [names] reads [to_adj r <&> h],
-    a map of [to_adj r]): shown as [to_adj r]. *)
-#[global] Ltac2 Set Names.pmap_atom as prev := fun tT tU h n m x =>
-  if Constr.equal tT constr:(noterm) then
-    let ne := constr:(@noterm_elim) in
-    let neU := Names.app ne [tU] in
-    if Constr.equal h neU then None else
-    Some (Names.app constr:(@pmap) [tT; tU; neU; n; m; x], Names.app constr:(@pmap_noterm) [tU; h; n; m; x])
-  else prev tT tU h n m x.
-
-(** [x] is [to_adj r] at the family [t]: [Some r]. *)
-Ltac2 rn_atom (t : constr) (x : constr) : constr option :=
-  let (f, a) := Names.split_app x in
-  if (if Constr.equal f constr:(@pmap) then Int.equal (Array.length a) 6 else false) then
-    let (hf, ha) := Names.split_app (Array.get a 2) in
-    if (if Constr.equal hf constr:(@noterm_elim) then Int.equal (Array.length ha) 1 else false)
-    then (if Constr.equal (Array.get ha 0) t then Some (Array.get a 5) else None)
-    else None
-  else None.
-
-(** [a], an adjustment of the family [t], as a renaming: its atoms
-    [to_adj r] made [r] and [t] made [noterm]; [None] when it has no such
-    atom, is one, or is not a renaming (it does not type check). *)
-Ltac2 rn_unmap (t : constr) (a : constr) : constr option :=
-  match rn_atom t a with
-  | Some _ => None
-  | None =>
-      let li := Names.lit_inds () in
-      let ne := constr:(@noterm_elim) in
-      (* a look for [noterm_elim] first, labels skipped: most nodes have
-         no renaming atom *)
-      let rec has x :=
-        if Names.is_lit li x then false else
-        if Constr.equal x ne then true else
-        match Constr.Unsafe.kind x with
-        | Constr.Unsafe.App f b => if has f then true else Array.exist has b
-        | Constr.Unsafe.Lambda bd b => if has (Constr.Binder.type bd) then true else has b
-        | Constr.Unsafe.Prod bd b => if has (Constr.Binder.type bd) then true else has b
-        | _ => false
-        end in
-      if Bool.neg (has a) then None else
-      let found := { contents := false } in
-      let rec go x :=
-        if Names.is_lit li x then x else
-        if Constr.equal x t then constr:(noterm) else
-        match rn_atom t x with
-        | Some r => found.(contents) := true; r
-        | None => Constr.Unsafe.map go x
-        end in
-      let r := go a in
-      if found.(contents) then
-        (* a renaming only if it type checks: a term entry, or an atom of
-           the family, does not at [noterm] *)
-        match Constr.Unsafe.check r with Val r => Some r | Err _ => None end
-      else None
-  end.
-
 (** The adjustments of the substitutions in the goal, closed and not
     under a binder: for each, its family, scopes and itself, once. *)
 Ltac2 rn_nodes () : (constr * constr * constr * constr) list :=
@@ -413,13 +301,14 @@ Ltac2 rn_nodes () : (constr * constr * constr * constr) list :=
   List.rev (acc.(contents)).
 
 (** Each substitution that is a renaming's, shown as one: its
-    adjustment [A] made [to_adj R], their equation proved by [names] on
-    it alone (an equation between adjustments, [to_adj] of forms read as
-    the forms mapped). *)
-Ltac2 rn_show () : unit :=
+    adjustment [A] made [to_adj R], their equation proved by [fwd] (the
+    pass of [names]) on it alone (an equation between adjustments,
+    [to_adj] of forms read as the forms mapped).  [names] runs it on
+    each goal it leaves ([NamesTac]). *)
+Ltac2 rn_show (fwd : unit -> unit) : unit :=
   if Bool.neg (SingleNames.occurs pat:(@noterm_elim) constr:(@noterm_elim)) then () else
   let eqs := List.fold_left (fun eqs (t, n, m, a) =>
-    match rn_unmap t a with
+    match SingleNames.rn_unmap true t a with
     | None => eqs
     | Some r =>
         let e := Fresh.in_goal @rn_e in
@@ -427,7 +316,7 @@ Ltac2 rn_show () : unit :=
         match Control.case (fun () =>
           let goal := '(@eq (adj $t $n $m) $a' $a) in
           Std.assert (Std.AssertType (Some (Std.IntroNaming (Std.IntroIdentifier e))) goal
-            (Some (fun () => SingleNames.names_fwd (); Control.enter SingleNames.eq_same; Control.enter (fun () => Control.zero Not_found)))))
+            (Some (fun () => fwd (); Control.enter SingleNames.eq_same; Control.enter (fun () => Control.zero Not_found)))))
         with
         | Val _ => let pe := Control.hyp e in (a, a', '(eq_sym $pe), e) :: eqs
         | Err _ => eqs
@@ -439,8 +328,6 @@ Ltac2 rn_show () : unit :=
       Names.rewrite_many (List.map (fun (l, r, p, _) => (l, r, p)) eqs);
       Control.enter (fun () => Std.clear (List.map (fun (_, _, _, e) => e) eqs))
   end.
-
-#[global] Ltac2 Set SingleNames.names_hook as prev := fun () => prev (); Control.enter rn_show.
 
 (** *** Relation goals on contexts
 
@@ -476,8 +363,6 @@ Ltac2 crel_kind () : SingleNames.relk := {
   SingleNames.r_evar := (fun p kt => '(@kit_var _ _ _ _ $p $kt _ _ _ _))
 }.
 
-#[global] Ltac2 Set SingleNames.rel_kinds as prev := fun () => crel_kind () :: prev ().
-
 (** *** Renamings between contexts
 
     [vrel] ([r ∷ Γ ⇒ Δ])
@@ -504,5 +389,3 @@ Ltac2 vrel_kind () : SingleNames.relk := {
   SingleNames.r_noid := (fun () => apply vrel_id);
   SingleNames.r_evar := (fun _ _ => '(@vhas_rename _ _ _ _ _ _))
 }.
-
-#[global] Ltac2 Set SingleNames.rel_kinds as prev := fun () => vrel_kind () :: prev ().

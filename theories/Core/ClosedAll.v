@@ -40,7 +40,7 @@
     mutual families (one predicate each). *)
 
 From Stdlib Require Import List StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed GPMap NamesLaws Names SingleNames Renaming.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed GPMap NamesLaws Names SingleNames NamesTac Renaming.
 From Ltac2 Require Import Ltac2 RedFlags.
 Set Default Proof Mode "Classic".
 
@@ -199,8 +199,8 @@ Ltac2 names_goal () : unit :=
     convertible to [subst ⟦ · | a ⟧ B], nor the variable's image to
     [rn_var r v], and [names] reads the [kl] functions as [cbn] leaves
     them, their scopes computed.  A variable (a constructor whose one
-    part is a [var]: the syntax's variable) is left to [names] and
-    [rename_var], with no [cbn]. *)
+    part is a [var]: the syntax's variable) is left to [names], with no
+    [cbn]. *)
 
 (** The term under the renamings: the innermost last argument. *)
 Ltac2 rec inner (c : constr) : constr :=
@@ -231,9 +231,9 @@ Ltac2 push () : unit :=
   let (ih, iargs) := Names.split_app g in
   let n := Int.sub (Array.length iargs) 1 in
   if is_var_con (inner (Array.get iargs n)) then
-    (* the renamings of the other sorts drop ([names]), and the
-       variable's goes to it ([rename r (tv v)] is [tv (rn_var r v)]) *)
-    (try (names_goal ()); ltac1:(rewrite ?rename_var))
+    (* the renamings of the other sorts drop, and the variable's goes
+       to it: [names] shows [rename r (tv v)] as [tv (rn_var r v)] *)
+    try (names_goal ())
   else
     let iargs' := Array.copy iargs in
     Array.set iargs' n (Std.eval_cbn RedFlags.all (Array.get iargs n));

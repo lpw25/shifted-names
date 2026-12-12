@@ -22,8 +22,7 @@
 
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
-  Context Single SingleSubst SingleNames TeleRel Renaming.
-From ShiftedNames.Core Require TeleNorm.
+  Context Single SingleSubst SingleNames NamesTac TeleRel Renaming.
 From ShiftedNames.Tests Require Import SameForm.
 From ShiftedNames.Examples Require Import FSub FSubSub.
 Import ListNotations.

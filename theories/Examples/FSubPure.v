@@ -10,8 +10,7 @@
 
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
-  Context Single SingleLaws SingleSubst SingleNamesLaws SingleNames TeleRel Renaming ClosedAll.
-From ShiftedNames.Core Require TeleNorm.
+  Context Single SingleLaws SingleSubst SingleNamesLaws SingleNames NamesTac TeleRel Renaming ClosedAll.
 From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
 
@@ -213,7 +212,7 @@ Qed.
 Theorem trans_all (B : ty 0) : trans_ren B.
 Proof.
   induction (ty_closed_all B) as [v| |A B _ IHA _ IHB|A B _ IHA _ IHB]; intros r; apply trans_parts.
-  - rewrite rename_var; exact I.
+  - names; exact I.
   - exact I.
   - rewrite ren_arr; split; apply trans_ren_rename; assumption.
   - rewrite ren_all; split; [apply trans_ren_rename; assumption|intros x].

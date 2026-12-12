@@ -15,9 +15,12 @@ the same pass). The files, in order:
   adjustment (`asub`, `gsub`) and its laws;
 - `Core/SingleNamesLaws.v`: the laws `names` takes (`SubstLaw`,
   `FamLaw`);
-- `Core/SingleNames.v`: `names` (its passes for the core around `Names.v`'s
-  steps), the syntax's laws `Lawful`, and the substitution instances
-  built from them (`lawful_subst`, `lawful_subst_on`).
+- `Core/SingleNames.v`: `names`'s passes for the core around `Names.v`'s
+  steps, the syntax's laws `Lawful`, and the substitution instances
+  built from them (`lawful_subst`, `lawful_subst_on`); `Core/SingleSyn.v`:
+  the syntax's definition (`syn`, `Syn`);
+- `Core/NamesTac.v`: the tactic `names` itself, from every file's
+  passes, which a development imports.
 
 The examples are `Lambda.v`, `STLC.v`, `SystemF.v` (with its typing in
 `SystemFTyping.v`), `Regions.v` (three
@@ -238,7 +241,7 @@ its substitution then a shift (`lroot`).
 
 ## `names`
 
-`names` is defined in `SingleNames.v`: its own passes for the core around
+`names` is defined in `NamesTac.v`, from `SingleNames.v`'s passes for the core around
 `Names.v`'s steps, which use the core's laws directly (a node is written
 back as the body of `lsub` or `gfsub`, with the user's functions and
 family for the laws' tuple's and the syntax's, `user_funs`: the form

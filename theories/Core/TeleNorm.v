@@ -425,6 +425,7 @@ Ltac2 tnorm_one (e : CtxNorm.tenv) (k : tcand) : (tback * constr) option :=
   Some (b, Names.app constr:(@eq_trans) [oT; orig; at_v; bv; Names.app constr:(@eq_sym) [oT; at_v; orig; e]; p]).
 
 Ltac2 tele_pass () : unit :=
+  if Bool.neg (SingleNames.occurs pat:(@tval) constr:(@tval)) then () else
   let cs := CtxNorm.collect_with tcand_of (fun k => k.(t_orig)) (Control.goal ()) in
   match cs with
   | [] => ()
@@ -497,8 +498,6 @@ Ltac2 tele_hyp (id : ident) : unit :=
   | _ => ()
   end.
 
-#[global] Ltac2 Set SingleNames.names_pre_hook as prev := fun () => prev (); Control.enter (fun () => tele_goal (); Control.enter tele_pass).
-#[global] Ltac2 Set SingleNames.names_hyp_hook as prev := fun id => prev id; Control.enter (fun () => tele_hyp id).
 
 (** *** Relation goals on telescopes
 
@@ -533,5 +532,3 @@ Ltac2 trel_kind () : SingleNames.relk := {
   SingleNames.r_noid := (fun () => apply trel_id);
   SingleNames.r_evar := (fun p kt => '(@tkit_var _ _ _ $p $kt _ _ _ _))
 }.
-
-#[global] Ltac2 Set SingleNames.rel_kinds as prev := fun () => trel_kind () :: prev ().

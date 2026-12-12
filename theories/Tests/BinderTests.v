@@ -1,11 +1,11 @@
 (** * Nodes under binders that use the bound variable
 
     Under the function argument of an operation with a congruence for
-    pointwise equal functions ([map], [flat_map], [filter], and those a
-    development adds to [SingleNames.binder_congr]), and under the
+    pointwise equal functions ([map], [flat_map], [filter]: the fixed
+    list [SingleNames.binder_congr]), and under the
     quantifiers of a hypothesis ([names in H]). *)
 From Stdlib Require Import String List.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames Renaming.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames NamesTac Renaming.
 From ShiftedNames.Examples Require Lambda.
 Open Scope string_scope.
 Import Lambda.

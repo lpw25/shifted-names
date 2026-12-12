@@ -1,7 +1,7 @@
 (** * Tests of the context-form notation and the [names] tactic *)
 
 From Stdlib Require Import String StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names SingleNames.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names SingleNames NamesTac.
 From ShiftedNames.Tests Require Import SameForm.
 Open Scope string_scope.
 

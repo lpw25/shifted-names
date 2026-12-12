@@ -51,13 +51,15 @@ condition.
     `RenScoped.v`: its completeness for renamings, raw and scoped.
   - `Names.v`, `NamesLaws.v`: the steps of the `names` tactic, which
     rewrites adjustments to their normal forms, shown as context forms,
-    and the laws its proofs use; the tactic itself is in `SingleNames.v`.
+    and the laws its proofs use; the tactic itself is defined in
+    `NamesTac.v`, from the passes of the files it imports, and a
+    development gets it by importing `NamesTac`.
   - `GApply.v`, `GPMap.v`: an adjustment's morphism, generic in the
     syntax, and maps over an adjustment's payloads.
   - `Single.v` and `Single*.v`: syntaxes with any number of sorts of
     variable, a substitution acting on one sort; the user's Kleisli
     functions and their laws (`SingleLaws.v`), substitution by an
-    adjustment and its laws, and `names` on it (`SingleNames.v`).  See
+    adjustment and its laws, and `names`'s passes on it (`SingleNames.v`).  See
     `docs/sorts.md`.
   - `VMap.v`, `Tele.v`, `Context.v`, `TeleRel.v`: contexts, unordered
     (finite maps keyed by labels) and telescopes (entries with delayed
