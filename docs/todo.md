@@ -266,6 +266,19 @@ D2. **`lin` and its fifth law.** `lin` (`Usage.v`) is the record of
    `lrel Ψ u w → ule w (lmax u)`) changes `lin`'s definition, and every
    `lin` a user builds must then prove it.
 
+D3. **The cost of always loading the usage pass.** `NamesTac` loads
+   every pass, so every development loads `Usage` and `UsageNorm`
+   (1.4 MB of `.vo`, about 5% more live words). The major GC then does
+   more marking inside `names`: PN 60's `names` is +0.77% in callgrind
+   instructions (11921M against 11830M), its wall-clock time with
+   `Optimize Heap` at or below base; without the usage libraries the gap
+   is +0.04%. Splitting `UsageNorm`'s lemmas out does not help (the
+   theorems the pass applies depend on nearly all of them). The way to
+   remove it is to load the pass only when `UsageNorm` is loaded
+   (`Env.get` on a pass constant, `Usage` re-exporting `UsageNorm`):
+   `names` would again depend on what is imported, as with hooks.
+   Currently accepted.
+
 ## Possibilities
 
 Ideas that might be done, after their uses are looked at further.
