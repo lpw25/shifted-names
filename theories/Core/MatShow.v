@@ -474,20 +474,6 @@ Proof.
   apply Hrel.
 Qed.
 
-(** The same at a label no step is on, from the lookup at index [0]. *)
-Theorem look_rel_fresh l ce h g j shN rN i :
-  lfacts_okB Le l -> hfreshN (order_of l) ce h = true ->
-  hlook_showN (order_of l) (List.length te) (List.length ae) ce h 0 = Some (VSLookN g j (shN, rN)) ->
-  safeN (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shN rN = true ->
-  Forall2 (fun z d => forall v, drel B (rapply (aedenB Le Te Ae' d) v) (rapply z v)) rs shN ->
-  drel B (rapply (aedenB Le Te Ae0 ce) (mk_rvar (ldenB Le h) i))
-         (rapply (aedenB Le Te Ae' rN) (mk_rvar (ldenB Le g) i)).
-Proof.
-  intros Hl Hf Ht Hm Hs.
-  pose proof (look_rel l ce h i g (N.of_nat i) shN rN Hl) as H; rewrite Nat2N.id in H; apply H; [|exact Hm|exact Hs].
-  rewrite (hlook_showN_fresh _ _ _ _ _ _ Hf), Ht; reflexivity.
-Qed.
-
 End Checks.
 
 (** ** The rendering as data

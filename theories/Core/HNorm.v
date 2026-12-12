@@ -168,37 +168,6 @@ Fixpoint follow (h : lexp) (i : nat) (kept : list step) (fr pend : list lexp) (n
 (** The variable [hᵢ] at the start of [w], followed to its value. *)
 Definition lookup (h : lexp) (i : nat) (w : word) (Z : st) : val * st := follow h i [] [] [] 0 w w Z.
 
-(** *** A variable at a label no step is on
-
-    Then [follow] reads its index nowhere: the value is the variable
-    itself or a lookup stuck with it, at the same index, and the rest is
-    the same whatever the index ([names] reads [x ^ j], [j] not a
-    numeral, so: [x] as a label of its own, [Names]). *)
-Definition step_on (h : lexp) (s : step) : bool := match s with SE g _ | SW g => lexp_eqb g h | SA _ => false end.
-
-Definition reix (i : nat) (v : val) : val :=
-  match v with VVar g _ => VVar g i | VLook g _ x => VLook g i x | VTerm u p => VTerm u p end.
-
-Lemma follow_fresh h i kept fr pend n mark w Z : forallb (fun c => negb (step_on h (fst c))) w = true ->
-  follow h i kept fr pend n mark w Z = let '(v, Z') := follow h 0 kept fr pend n mark w Z in (reix i v, Z').
-Proof.
-  revert kept fr pend n mark Z; induction w as [|[s c] w IH]; intros kept fr pend n mark Z Hw; cbn [follow].
-  - destruct kept; [reflexivity|unfold payload; destruct (rebuild _ _ _); reflexivity].
-  - cbn [forallb fst] in Hw; apply andb_prop in Hw as [Hs Hw].
-    destruct s as [g v|g|a]; cbn [step_on] in Hs.
-    + destruct (decide h g fr pend) as [[p fr1] pend1]; destruct p; [apply IH, Hw|].
-      destruct kept; [|apply IH, Hw].
-      destruct (lexp_eqb g h); [discriminate|apply IH, Hw].
-    + destruct (decide h g fr pend) as [[p fr1] pend1]; destruct p; [apply IH, Hw|].
-      destruct kept; [|apply IH, Hw].
-      destruct (lexp_eqb g h); [discriminate|apply IH, Hw].
-    + unfold payload; destruct (rebuild _ _ _); reflexivity.
-Qed.
-
-Lemma lookup_fresh h i w Z : forallb (fun c => negb (step_on h (fst c))) w = true ->
-  lookup h i w Z = let '(v, Z') := lookup h 0 w Z in (reix i v, Z').
-Proof. apply follow_fresh. Qed.
-
 (** Where a step on [h] stops: the steps it passes and the rest,
     starting at the stopping step.  It passes steps on labels that sort
     before [h].  It stops at a step on [h], on a label not known

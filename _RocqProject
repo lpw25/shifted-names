@@ -85,7 +85,6 @@ theories/Tests/NamesTests.v
 theories/Tests/SingleTests.v
 theories/Tests/SingleSubstTests.v
 theories/Tests/VMapTests.v
-theories/Tests/VarTests.v
 theories/Tests/TeleTests.v
 theories/Tests/UsageTests.v
 theories/Tests/CtxTests.v

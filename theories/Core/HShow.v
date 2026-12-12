@@ -245,26 +245,6 @@ Definition hlook_show (F : order) (n base : nat) (e : aexp) (h : lexp) (i : nat)
     end
   else None.
 
-(** At a label no step of the normal form is on, the index is carried
-    through: what [hlook_show] gives at [0], at any index
-    ([HNorm.follow_fresh]). *)
-Definition hfresh (F : order) (e : aexp) (h : lexp) : bool :=
-  let '(w, _) := HNorm.norm F e [] HNorm.st0 in forallb (fun c => negb (HNorm.step_on h (fst c))) w.
-
-Definition vreix (i : nat) (v : vshow) : vshow :=
-  match v with VSVar g _ => VSVar g i | VSLook g _ s => VSLook g i s | VSTerm u s => VSTerm u s end.
-
-Lemma hlook_show_fresh F n base e h i : hfresh F e h = true ->
-  hlook_show F n base e h i = option_map (vreix i) (hlook_show F n base e h 0).
-Proof.
-  intros Hf; unfold hfresh in Hf; unfold hlook_show.
-  destruct (HNorm.norm F e [] HNorm.st0) as [w T0]; destruct (inp n base e); [|reflexivity].
-  rewrite (HNorm.lookup_fresh F h i w T0 Hf).
-  destruct (HNorm.lookup F h 0 w T0) as [[g j|u p|g j x] T1]; cbn [HNorm.reix option_map vreix]; [reflexivity| |].
-  - destruct (HDisplay.display F base T1 p); reflexivity.
-  - destruct (HDisplay.display F base T1 x); reflexivity.
-Qed.
-
 Lemma rapply_target_rename_inj (X Y : radj T) w w' :
   rapply_target X (RRename w) = rapply_target Y (RRename w') -> rapply X w = rapply Y w'.
 Proof.

@@ -14,21 +14,15 @@ the library's design and are to be agreed before they are started.
    5.9 + 5.4 s). Left: monomials of one atom with different tails are
    each expanded to all of them, superlinear when the tails differ.
    [contexts.md, Scaling](contexts.md#scaling).
-2. **Variables with a symbolic index** (done for named labels).
-   `x ^ j`, `j` not a numeral, is read with `x` as a label of its own
-   carrying the facts of `x`: it passes the steps on labels known
-   distinct from `x` and stops at the first step on `x`, so
-   `subst ⟦ · := q | e ⟧ (tvar (x ^ j))` is `subst e (tvar (x ^ j))`
-   (`Tests/VarTests.v`; `Examples/NbE.v`'s `esub_fvar` is now
-   `names; exact IH`). [names.md](names.md#3-what-is-not-covered-and-why).
-   Left:
-   - *Bound variables* `· ^ i`: the bound label denotes no label, so it
-     cannot be given one of its own (`esub_bvar` still destructs `i`).
-     Needs the index in the normal form: an atom plus a numeral.
-   - *`j + n`*: passing an entry on `x` when the numeral `n` is not 0,
-     and a weakening on `x` adding to it; the same change.
-   - *A string literal label* `"a" ^ j`: its label of its own would need
-     facts against every concrete label of the goal.
+2. **Variables with a symbolic index.** `x ^ j` and `· ^ i` are read
+   only when `j`, `i` are numerals; otherwise the variable is not read,
+   and `subst ⟦ · := q | e ⟧ (tvar (x ^ j))` is not reduced to
+   `subst e (tvar (x ^ j))`, though `x ^ j` is free whatever `j` is.
+   `Examples/NbE.v` met it twice (`esub_fvar`, `esub_bvar`, where the
+   evaluator looks a bound variable up by its index). Fix: an index that
+   is an atom plus a numeral; a variable passes entries of other labels
+   whatever its index, and an entry of its own label when the numeral
+   is not 0.
 3. **A `names`-aware `apply`.** An induction hypothesis under an opened
    binder concludes `subst ?σ (subst ⟦ · \ x ⟧ B)`, the goal
    `subst ⟦ · | G \ x | G[σ] ⟧ B`: they meet only at `?σ := ⟦ x | σ ⟧`,
