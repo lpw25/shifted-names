@@ -5,7 +5,7 @@
     ([rename]), and to another sort's terms ([rename_on]).  What it leaves
     over renaming atoms it shows with [rename]. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames Renaming.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames NamesTac Renaming.
 From ShiftedNames.Examples Require Lambda SystemF Regions.
 From ShiftedNames.Tests Require Import SameForm.
 Open Scope string_scope.

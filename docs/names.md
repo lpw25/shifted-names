@@ -84,6 +84,16 @@ adjustment's, that needs bases equal only by more than head reduction. The recor
 `names` makes one pass over the goal. Each step runs once, over the whole
 goal, and its output needs nothing from the steps before it.
 
+The tactic is defined once, in `Core/NamesTac.v`, which imports every
+pass and calls them in a fixed order (`names_with`): relation goals
+(`SingleNames.names_rel`, with the kinds of `Renaming.v` and
+`TeleNorm.v`); maps of contexts and look-ups (`CtxNorm`, `TeleNorm`);
+nodes under binders (`binder_pass`); the pass below
+(`SingleNames.names_pass`); then relation goals again, renamings
+(`Renaming.rn_show`) and usage vectors (`UsageNorm.use_pass`). None is
+a hook another file sets; each looks first for what it works on, so a
+pass with nothing to do costs one look.
+
 0. **The user's `cbn`.** This is not part of `names`. Substitution is the
    user's Kleisli function along `gsub`, so `cbn` pushes it through the
    syntax's constructors, and `names` knows nothing about them.
@@ -109,7 +119,8 @@ goal, and its output needs nothing from the steps before it.
      `tv (S K) (vshift_bound w)` or `tv M (rn_var r w)`, is the
      substitution `subst ⟦ \ x as _ ⟧ (tv K w)` (and the like), by the
      function's lemma, not by conversion (section 3 of "Completeness",
-     "Variables that are not written out");
+     "Variables that are not written out"), and shown as the variable
+     again after (step 6);
    - what `cbn` leaves under binders (the function along `up`s of a
      `gsub`, along `narrow f`, which `on` leaves, a variable's `var_at`,
      or the adjustment's morphism at a variable) is the substitution at
@@ -207,9 +218,10 @@ goal, and its output needs nothing from the steps before it.
    conversion, as a shared definition's is, but `aedenB_map` (the
    denotation commutes with the map), with the tables checked by the
    kernel. Inside it, a `share` or another `pmap` leaves it an atom.
-   An atom `x` of `a` mapped is shown as `pmap h x`, or as
-   `Names.pmap_atom` says: `Renaming` shows a renaming mapped by any `h`
-   (it has no payloads) as `to_adj x` (`pmap_noterm`), so a renaming's
+   An atom `x` of `a` mapped is shown as `pmap h x`, except a renaming
+   (`x : adj noterm N M`): mapped by any `h` (it has no payloads) it is
+   shown as `to_adj x` (`Names.pmap_atom`, `RenamingBase.pmap_noterm`;
+   the renamings' base definitions come before `Names`), so a renaming's
    payloads mapped by another sort's substitution (pushed in by the
    commuting law, or weakened under another sort's binder,
    `to_adj s <&> h`) are `to_adj s`, and the node is a `rename`.
@@ -242,13 +254,49 @@ goal, and its output needs nothing from the steps before it.
    the result is the user's function along `asub` or `gsub`, the form
    the notations print. When the sort has a `Subst` instance for that
    substitution, or the family a `SubstOn` instance, the body is its
-   `subst` or `subst_on` instead (`Names.sub_render`, which `SingleNames`
-   sets), so results read `subst a t` and `tsubst a t` as the user's notations
+   `subst` or `subst_on` instead (`SingleNames.sub_render`, which
+   `names` passes to `Names.names_post`), so results read `subst a t` and `tsubst a t` as the user's notations
    elaborate them. What step 3
    rewrites to it already builds this way. A
    materialised term under a shared definition's binder is in the
    syntax's form too; step 3 reads it back as a node (`as_node`), so a
    second `names` sees the same goal.
+6. **Variables shown** (`SingleNames.var_show`). A substitution left on
+   a variable that is not written out, `subst a (tv K v)`, whose
+   adjustment is a renaming (no terms; its atoms, if any, renamings
+   `to_adj r`), is shown as the variable `a` sends `v` to: the inverse
+   of step 2's reading of `tv K (vshift_free x v)` and the like.
+   `a`'s normal form is split at its composites, each step shown as a
+   function on variables, the first innermost:
+   - a weakening `⟦ \ x as _ ⟧` or `⟦ \ · as _ ⟧` as `vshift_free x`
+     or `vshift_bound` (`RenamingBase.subst_wk_tv`, `subst_wkb_tv`);
+   - an atom `to_adj r` as `rn_var r` (`rename_var`);
+   - any other renaming `a'` (`⟦ x \ y ⟧`, `⟦ · | to_adj r ⟧`, …) as
+     `rn_var r'`, `r'` being `a'` at `noterm` with `to_adj` taken off
+     its atoms (`rn_unmap`), by the equation `to_adj r' = a'`, which
+     this step proves by the pass on it alone, once per adjustment
+     (`subst_ren_tv`);
+   - a composite by `subst_compose_tv`.
+
+   So `subst ⟦ \ x as _ ⟧ (tvar v)` is `tvar (vshift_free x v)`,
+   `subst (⟦ \ x as _ ⟧ ⨾ ⟦ \ y as _ ⟧) (tvar v)` is
+   `tvar (vshift_free y (vshift_free x v))`, `rename r (tvar v)` and
+   `subst (to_adj r) (tvar v)` are `tvar (rn_var r v)`, and
+   `rename (⟦ \ x as _ ⟧ ⨾ r) (tvar v)` is
+   `tvar (rn_var r (vshift_free x v))`. Why this rule: it is a function
+   of the adjustment's normal form, so there is one form per meaning;
+   read again (step 2), it is that normal form, so a second `names`
+   leaves it as it is and both ways of writing are decided; and the
+   pieces are the functions a proof writes (`has_cons_cases` gives
+   `vshift_free`, a constructor for variables takes `tv (rn_var r v)`).
+   A substitution with terms, or by an atom that is not a renaming,
+   stays a substitution, as the result depends on `v`. Each display is
+   a rewrite proved by the lemmas above, none by conversion. A goal with
+   no `subst` costs one look; otherwise one traversal of the goal, which
+   in a substitution looks only in its term: not in its instance, which
+   is large, nor in its adjustment's payloads, which are read by
+   conversion only (a substitution on a variable there is left as it
+   is).
 
 **Nested substitutions, in two positions.** Step 3 handles both:
 - a substitution applied to the *result* of another, `subst b (subst a t)`, the
@@ -615,37 +663,39 @@ it builds check the first; the second is `Conv.conv_sound`.
     `Context.has_cons_cases` gives), `tvar (vshift_bound v)` or
     `tvar (rn_var r v)`, is read as the substitution it is:
     `subst ⟦ \ x as _ ⟧ (tvar v)`, `subst ⟦ \ · as _ ⟧ (tvar v)`,
-    `rename r (tvar v)`. That is the form `names` leaves, and the node
-    takes part in chains and evaluation like any other: under `σ` it
-    fuses (`subst (⟦ \ x as _ ⟧ ⨾ σ) (tvar v)`), and under `⟦ x := u ⟧`
-    it is `tvar v`.
+    `rename r (tvar v)`. The node takes part in chains and evaluation
+    like any other: under `σ` it fuses
+    (`subst (⟦ \ x as _ ⟧ ⨾ σ) (tvar v)`), and under `⟦ x := u ⟧` it is
+    `tvar v`. What is left a substitution by a renaming is shown as the
+    variable again (step 6), so `names` leaves `tvar (vshift_free x v)`
+    and `tvar (rn_var r v)`.
     - *Why a lemma.* For an opaque `v` the two sides are not
       convertible, so the reading is not by conversion: each function
       has a lemma (`Context.tv_shift_free`, `tv_shift_bound`,
-      `Renaming.tv_rn_var`), stated for any `Subst T tv`, whose right
+      `RenamingBase.tv_rn_var`), stated for any `Subst T tv`, whose right
       side is a substitution the reader then reads as usual
       (`SingleNames.var_read`). The view's proof is the lemma, composed
       with the substitution's reading.
     - *How it is found.* The reader, at a subterm that is not a
       substitution, looks at its last argument: when that is an
-      application of a function in `SingleNames.var_laws`, with the
+      application of a function in `SingleNames.var_laws` (a fixed list), with the
       lemma's number of arguments, the sort's instance is found from
       the term's family by instance search (`Subst T _`, once per family
       and call), and the subterm must be the lemma's left side
       (`tv K (f ā)`, or the constructor `tv` unfolds to). A subterm
       with no such argument costs a head comparison; a goal with no
       substitution of the core is looked through once more, for the
-      functions, before `names` decides it has nothing to read. A
-      development adds its own functions with `Ltac2 Set var_laws as
-      prev := fun () => (pat:(@f), constr:(@f), constr:(@tv_f)) :: prev ()`,
-      as `Renaming.v` adds `rn_var`.
+      functions, before `names` decides it has nothing to read. The
+      functions are a fixed list: `rn_var` and its lemma are in
+      `Core/RenamingBase.v`, which `Names` and `SingleNames` load
+      (`Renaming.v` re-exports it).
     - *What is not read.* Such a variable as an adjustment's entry,
       `⟦ y := tvar (vshift_free x v) ⟧`: terms inside an adjustment are
       read by conversion only (`conv_one`), so the entry stays an
-      opaque term. The other direction, `rename r (tvar v)` shown as
-      `tvar (rn_var r v)`, is not what `names` leaves: a proof that needs
-      the variable form (a constructor for variables, as `ne_var` in
-      `NbE.v`) still rewrites with `Renaming.rename_var`.
+      opaque term. A contraction onto an opaque variable,
+      `subst ⟦ x as w ⟧ (tvar v)`, is not shown as a variable: the form
+      is read as an atom, at the family and at `noterm` alike, so the
+      equation `to_adj ⟦ x as w ⟧ = ⟦ x as w ⟧` is not proved.
 - **Substitutions under a binder that uses the bound variable.**
   - *Example.* `map (fun z => subst ⟦ x := tvar z ⟧ t) l`. The node
     `subst ⟦ x := tvar z ⟧ t` mentions the bound `z`.
@@ -662,15 +712,14 @@ it builds check the first; the second is `Conv.conv_sound`.
       `∀ z, f z = g z` (`map_ext`, proved by induction on `l`).
       Before the pass, each closed application `F p̄ (fun z => B) q̄`
       of an operation listed in `SingleNames.binder_congr` (`map`,
-      `flat_map` and `filter` from the start) whose body uses `z` is
+      `flat_map` and `filter`) whose body uses `z` is
       rewritten as a whole (`binder_pass`): `B z` is normalised by
       `names` itself with `z` a local variable (`Constr.in_context`, on
       the goal `B z = ?r`, `?r` then `B' z`), and the congruence at
       `fun z => (that proof)` gives the equation. Nested binders are
-      taken by the run on the body. A development adds its own
-      operations with `Ltac2 Set binder_congr as prev := fun () =>
-      (pat:(@op), constr:(@op_ext)) :: prev ()`, the congruence stated
-      as `map_ext` is. A goal with none of the listed operations pays
+      taken by the run on the body. The list is fixed (`names` has no
+      hooks); another operation is added to it there, its congruence
+      stated as `map_ext` is. A goal with none of the listed operations pays
       one look (by the matcher) for each, and one look in all when it
       has no `fun` (`Tests/BinderTests.v`).
     - *The quantifiers of a hypothesis*, `names in H` for
@@ -720,7 +769,8 @@ it builds check the first; the second is `Conv.conv_sound`.
   - *Workaround.* `destruct j` first; `names` decides each case.
 - **Index arithmetic other than `S`.** `j + 1` is an atom of its own,
   not `S j`: `x ^ (j + 1)` and `x ^ S j` are different variables to
-  `names`.
+  `names` (decided: not supported; `j + 1` does not compute to `S j` for an
+  opaque `j`, and `names` does not reason about `Nat.add`).
 - **Atoms equal only up to computation.**
   - *Example.* An atom `f (1 + 1)` against `f 2`.
   - *Why.* Atoms are compared syntactically: no reduction happens when

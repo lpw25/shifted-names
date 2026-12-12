@@ -15,8 +15,7 @@
 From Stdlib Require Import String StrictProp List.
 Import ListNotations.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names GPMap VMap Context Usage
-  Single SingleLaws SingleSubst SingleNamesLaws SingleNames.
-From ShiftedNames.Core Require UsageNorm.
+  Single SingleLaws SingleSubst SingleNamesLaws SingleNames NamesTac.
 From ShiftedNames.Tests Require Import SameForm.
 Open Scope ctx_scope.
 

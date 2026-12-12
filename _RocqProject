@@ -38,6 +38,8 @@ theories/Core/HShowB.v
 theories/Core/Conv.v
 theories/Core/MatShow.v
 theories/Core/NamesLaws.v
+theories/Core/RenamingBase.v
+theories/Core/SingleSyn.v
 theories/Core/Names.v
 theories/Core/VMap.v
 theories/Core/Tele.v
@@ -63,10 +65,11 @@ theories/Core/UsageRen.v
 theories/Core/TeleRel.v
 theories/Core/TeleNorm.v
 theories/Core/Renaming.v
-theories/Core/ClosedInd.v
+theories/Core/ClosedAll.v
 theories/Core/RenComplete.v
 theories/Core/RenScoped.v
 theories/Core/ScopedRel.v
+theories/Core/NamesTac.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
 theories/Examples/SystemF.v
@@ -99,6 +102,6 @@ theories/Tests/TeleNormTests.v
 theories/Tests/RelTests.v
 theories/Tests/RenamingTests.v
 theories/Tests/ApplyTests.v
-theories/Tests/ClosedIndTests.v
+theories/Tests/ClosedAllTests.v
 theories/Tests/BinderTests.v
 theories/Tests/ShiftedVarTests.v

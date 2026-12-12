@@ -34,8 +34,7 @@
 
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
-  Context Single SingleSubst SingleNames TeleRel Renaming.
-From ShiftedNames.Core Require TeleNorm.
+  Context Single SingleSubst SingleNames NamesTac TeleRel Renaming.
 From ShiftedNames.Tests Require Import SameForm.
 From ShiftedNames.Examples Require Import FSub.
 Import ListNotations.
@@ -115,9 +114,6 @@ Qed.
 
 (** Renamings pushed through the constructors: [names] reads the
     renaming, [cbn] goes through the constructor. *)
-Lemma ren_tyvar {N M} (r : renaming N M) v : rename r (tyvar v) = tyvar (rn_var r v).
-Proof. apply rename_var. Qed.
-
 Lemma ren_arr {N M} (r : renaming N M) (A B : ty N) : rename r (arr A B) = arr (rename r A) (rename r B).
 Proof. names; cbn; names; reflexivity. Qed.
 
@@ -356,7 +352,7 @@ Proof.
   assert (Ht : forall {N} (B : ty N), (forall r : renaming N 0, parts_ok (rename r B)) -> trans_ren B)
     by (intros ? ? H r; apply trans_parts, H).
   induction B as [? v|?|? A IHA B IHB|? A IHA B IHB|?|? l A IHA R IHR]; intros r.
-  - rewrite ren_tyvar; exact I.
+  - names; exact I.
   - exact I.
   - rewrite ren_arr; split; apply trans_ren_rename, Ht; assumption.
   - rewrite ren_all; split; apply trans_ren_rename, Ht; assumption.

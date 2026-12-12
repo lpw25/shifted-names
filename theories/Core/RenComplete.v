@@ -1453,9 +1453,9 @@ End Main.
 (** For the renamings of [Renaming.v]: [names] reads an atom
     [r : renaming N M] as [adj_raw r], a raw adjustment of the family
     [{K & noterm K}], which has no terms. *)
-Definition noterm_empty (u : {K & Renaming.noterm K}) : False := match projT2 u with end.
+Definition noterm_empty (u : {K & RenamingBase.noterm K}) : False := match projT2 u with end.
 
 Corollary ren_complete_noterm lenv l e1 e2 : lfacts_ok lenv l -> afrag e1 = true -> afrag e2 = true ->
-  (forall aenv : list (radj {K & Renaming.noterm K}), aeden lenv [] aenv [] e1 = aeden lenv [] aenv [] e2) ->
+  (forall aenv : list (radj {K & RenamingBase.noterm K}), aeden lenv [] aenv [] e1 = aeden lenv [] aenv [] e2) ->
   hn_eq_t (order_of l) 0 e1 e2 = true.
 Proof. intros Hl; exact (ren_complete_decision noterm_empty lenv l Hl e1 e2). Qed.

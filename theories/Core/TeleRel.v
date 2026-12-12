@@ -118,7 +118,7 @@ Theorem trel_under P σ Γ Δ x y A :
   trel P σ Γ Δ -> trel P ⟦ x | Γ \ y | Γ[σ] ⟧ (tcons Γ x A) (tcons Δ y (subst σ A)).
 Proof.
   intros H0 Hw H v B Hv.
-  assert (Ec : compose ⟦ x | Γ \ y | Γ[σ] ⟧ ⟦ \ x as _ ⟧ = compose ⟦ \ y as _ ⟧ σ) by (names; reflexivity).
+  assert (Ec : compose ⟦ x | Γ \ y | Γ[σ] ⟧ ⟦ \ x as _ ⟧ = compose ⟦ \ y as _ ⟧ σ) by (ltac2:(SingleNames.names_pass ()); reflexivity).
   destruct (thas_cons_cases _ _ _ _ _ Hv) as [[-> ->]|[v' [B' [-> [Hv' ->]]]]].
   - rewrite (sl_comp _ _ _ L), Ec, <- (sl_comp _ _ _ L).
     rewrite (sub_tv_same _ (in_free x (Rename (fvar y 0)) (out_free y σ)) _ (fvar x 0)) by reflexivity.
@@ -141,7 +141,7 @@ Theorem trel_single P Γ x A (u : T 0) :
   P Γ u A -> (forall v B, thas Γ v B -> P Γ (tv 0 v) B) -> trel P ⟦ x := u ⟧ (tcons Γ x A) Γ.
 Proof.
   intros H0 H v B Hv.
-  assert (Ec : compose (⟦ x := u ⟧ : adj T 0 0) ⟦ \ x as _ ⟧ = identity) by (names; reflexivity).
+  assert (Ec : compose (⟦ x := u ⟧ : adj T 0 0) ⟦ \ x as _ ⟧ = identity) by (ltac2:(SingleNames.names_pass ()); reflexivity).
   destruct (thas_cons_cases _ _ _ _ _ Hv) as [[-> ->]|[v' [B' [-> [Hv' ->]]]]].
   - rewrite (sl_comp _ _ _ L), Ec, (sl_id _ _ _ L).
     change (⟦ x := u ⟧ : adj T 0 0) with (in_free x (Bind u identity) (@identity T 0)).
