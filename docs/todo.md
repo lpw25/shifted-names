@@ -130,12 +130,34 @@ the library's design and are to be agreed before they are started.
    by hand and use `Renaming.rename_var`. `Context.has_cons_cases` gives
    `vshift_free`, so every judgement over contexts meets it.
    [names.md](names.md#3-what-is-not-covered-and-why).
-7b. **Elaborating large adjustments is superlinear.** Before `names`
-   runs, elaborating the statement of a long adjustment costs more than
-   `names` does: the LE family (`tests/bench/names/gen.py`) takes about
-   7 s at n = 200, 18 s at 280 and 198 s at 560; VT 280 takes 3.2 s.
-   Not yet looked at: the notations' elaboration (typeclass resolution
-   for the forms, coercions) is the likely cause.
+7b. **Elaborating large adjustments is superlinear.** Partly done.
+   - **Cause.** The entry notations used class methods (`cnil`, `cent`,
+     ...), one class evar per entry. Rocq solves them all in a single
+     typeclass search at the end, and that search is quadratic in their
+     number: at n = 200 it was 1.4 of the 1.5 s of an LE statement.
+   - **Done.** Contexts starting with `\` now build `IEmpty` directly.
+     The entries with no payload (`cnil`, `cent`, `cbnd`, `cren`, `crenb`)
+     are now canonical structures with bidirectionality hints, so the
+     expected type picks the form during elaboration, with no search.
+   - **Timings** (`Check` of a chain of n adjustments, before and after):
+
+     | chain | n = 200 | n = 400 |
+     |---|---|---|
+     | `⟦ a ⟧` | 1.8 → 0.44 s | 9.6 → 1.1 s |
+     | `⟦ a as w ⟧` | – | 9.3 → 1.3 s |
+     | `⟦ \ a as _ ⟧` | 0.95 → 0.33 s | – |
+     | `⟦ b := t ⟧` | 2.1 → 0.93 s | 9.7 → 5.2 s |
+
+     The LE statement at n = 200 went from 7.2 to 2.6 s.
+   - **Left.** Entries with a payload (`csub`, `csubb`, `csuba`, `csubba`)
+     are still classes, so chains of them are still quadratic. Canonical
+     structures commit to a family as soon as the payload is elaborated,
+     and that is too early. In `subst ⟦ x := tsubst a u ⟧ b` the family
+     is only fixed by `b`, which is elaborated later. The payload's type
+     `(fun K => tm K 0) 1` is then split as the wrong family `fun K => tm K 0`.
+     The typeclass search worked because it ran at the very end. A fix
+     would need the payload's family to be known before the adjustment is
+     elaborated, which is a design change.
 8. **Tidy-ups**: one route for proving a normalisation (`sl_rel` and
    `adj_eq` share their plumbing, about 40 lines each); `names_apply`'s
    read-back shared with step 3.3 or dropped.

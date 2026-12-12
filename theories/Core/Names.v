@@ -245,9 +245,9 @@ Ltac2 mk_rh () : rh := {
   h_SEmpty := constr:(@SEmpty); h_SLiftF := constr:(@SLiftF); h_SLiftB := constr:(@SLiftB); h_SSubF := constr:(@SSubF);
   h_SSubB := constr:(@SSubB); h_SRenF := constr:(@SRenF); h_SRenB := constr:(@SRenB); h_SSubFA := constr:(@SSubFA);
   h_SSubBA := constr:(@SSubBA); h_SLookF := constr:(@SLookF); h_SLookB := constr:(@SLookB);
-  (* each method, with the number of its class's parameters before the instance *)
-  h_methods := [(constr:(@cnil), 1); (constr:(@cent), 2); (constr:(@cbnd), 2); (constr:(@csub), 3);
-                (constr:(@csubb), 3); (constr:(@cren), 3); (constr:(@crenb), 3); (constr:(@csuba), 4);
+  (* each method, with the number of its structure's parameters before the instance *)
+  h_methods := [(constr:(@cnil), 0); (constr:(@cent), 0); (constr:(@cbnd), 0); (constr:(@csub), 3);
+                (constr:(@csubb), 3); (constr:(@cren), 1); (constr:(@crenb), 1); (constr:(@csuba), 4);
                 (constr:(@csubba), 4)];
   (* each instance, with the constructor it is *)
   h_insts := [(constr:(@cnil_full), constr:(@IEmpty)); (constr:(@cnil_short), constr:(@SEmpty));
