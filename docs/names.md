@@ -470,14 +470,27 @@ atoms that range only over renamings (`Renaming.v`). For those:
   weakenings can be read off one label at a time). Raw adjustments are
   finite data, so the renamings act only below bounds computed from
   the two words.
-- *Not covered.* Atoms read only as scoped renamings: an atom
-  `r : renaming N M` keeps the bound variables beyond `N` in place, so
-  "equal for every scoped instantiation" is a weaker hypothesis than
-  the one above, and the renamings built here move those variables.
-  Label atoms (an equation that needs a case split on labels is not
-  decided, see section 3), index atoms, `TLookE` entries and term
-  atoms. `tests/renaming/run.sh` tests the scoped case at random. What
-  is left is in [todo.md](todo.md), item 4.
+- *Scoped atoms* (`Core/RenScoped.v`). An atom `r : renaming N M` is
+  not any raw renaming: it sends `· ^ i`, `i ≥ N`, to
+  `· ^ (i - N + M)`, and the other variables into scope `M`. So "equal
+  for every instantiation by renamings of the atoms' types" is a weaker
+  hypothesis than the one above, and the renamings built there move
+  bound variables beyond an atom's scope. It still implies equal normal
+  words (`ren_complete_scoped`; `ren_complete_renaming` for
+  `Renaming.v`), for expressions typed by their atoms' scopes (`aty`,
+  the types of the scoped primitives). A normal word of a typed
+  expression is read within scopes (`wsc`, kept by the normaliser,
+  `norm_wsc`): a variable in scope meets each atom within that atom's
+  scope (`wsc_in`), and a bound variable out of scope only passes on to
+  the next atom, or to the end, with its index shifted (`wsc_tail`). So
+  the probing renamings can be scoped (`srho`: an atom tags only the
+  bound variables in its scope, and sends a tag back only to a variable
+  in its output scope); the stretch after an atom is determined by what
+  it does with the variables in scope, and by its type for the others.
+- *Not covered.* Label atoms (an equation that needs a case split on
+  labels is not decided, see section 3), index atoms, `TLookE` entries
+  and term atoms. `tests/renaming/run.sh` tests the scoped case at
+  random. What is left is in [todo.md](todo.md), item 4.
 
 ### 2. Substitutions on opaque terms (mechanised)
 

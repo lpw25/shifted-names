@@ -66,19 +66,21 @@ the library's design and are to be agreed before they are started.
      separation lemma is `probe_eq`.
      [names.md, Completeness](names.md#1-adjustments-mechanised).
      What is left:
-     - *Scoped atoms.* `names` reads `r : renaming N M` as a raw
-       adjustment and does not use its scope. A scoped `r` keeps the
-       bound variables `· ^ i`, `i ≥ N`, in place (to `· ^ (i - N + M)`),
-       so "equal for every scoped instantiation" is weaker than the
-       hypothesis proved, and the renamings `probe_eq` builds move those
-       variables. Open whether it still implies equal normal words.
-       Plan: first look for a counterexample, two normal words that
-       differ only in what they read of `· ^ i`, `i ≥ N`, through an
-       atom of scope `N` (`tests/renaming/run.sh` has found none; its
-       atoms are scoped). If there is none, build the instantiation
-       from the scopes: the tags live in a named label, so only the
-       bound variables an atom reads within its scope are moved, and
-       show a normal word never reads one beyond it through an atom.
+     - *Scoped atoms* (done, `RenScoped.ren_complete_scoped`,
+       `ren_complete_renaming`). For expressions typed by the scopes of
+       their atoms (`aty`), equality under every instantiation of the
+       atoms by renamings of their types (`r : renaming N M` read as a
+       raw adjustment that is `scoped N M`) implies equal normal words,
+       so `names` proves them equal. No counterexample exists: a normal
+       word of a typed expression reads a variable in scope, through an
+       atom, only within that atom's scope, and the bound variables out
+       of scope only pass on to the next atom with their index shifted
+       (`wsc`, `norm_wsc`); the probing renamings are made scoped
+       (`srho`). A search before the proof (random and exhaustive small
+       typed expressions, comparing raw against scoped instantiations)
+       found none either. Left: the typing `aty` is stated on the
+       reflected syntax; that `names`'s reading of a well-typed Rocq
+       term is `aty`-typed is by construction, not proved.
      - *`TLookE` entries* (an entry read through an adjustment). Its
        value carries a word of its own, not a suffix of the main word,
        so `good` and the probe have to recurse into those words.

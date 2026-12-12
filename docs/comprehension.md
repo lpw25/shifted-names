@@ -175,6 +175,7 @@ irreflexive and transitive.
 | `HConcrete.v` | the library's adjustments form a comprehension model consistent with facts that hold, so `HNorm` is sound for them (`hn_eq_t_sound`) |
 | `KnownOrder.v` | the order `order_of l` builds is transitive and irreflexive when the facts `l` hold under some interpretation of the labels (`order_of_trans`, `order_of_irrefl`) |
 | `RenComplete.v` | completeness for atoms read as raw renamings, on concrete labels: `ren_complete`, `ren_complete_decision` ([names.md, Completeness](names.md#1-adjustments-mechanised)) |
+| `RenScoped.v` | the same for atoms read as scoped renamings, on expressions typed by their atoms' scopes: `ren_complete_scoped`, `ren_complete_renaming` |
 
 **The term model.** Environments are normal words, values are values:
 

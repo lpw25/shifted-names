@@ -47,8 +47,8 @@ condition.
     the tactic reifies goals into, with their meaning.
   - `HNorm.v`, `CNorm.v`, `Comp.v`, `CSound.v`, `CComplete.v`,
     `HRefine.v`, `KnownOrder.v`, `HConcrete.v`: the normaliser and its
-    proofs (`docs/comprehension.md`, `docs/hnorm.md`); `RenComplete.v`:
-    its completeness for renamings.
+    proofs (`docs/comprehension.md`, `docs/hnorm.md`); `RenComplete.v`,
+    `RenScoped.v`: its completeness for renamings, raw and scoped.
   - `Names.v`, `NamesLaws.v`: the steps of the `names` tactic, which
     rewrites adjustments to their normal forms, shown as context forms,
     and the laws its proofs use; the tactic itself is in `SingleNames.v`.

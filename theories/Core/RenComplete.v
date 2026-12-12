@@ -44,9 +44,9 @@
 
     [ren_complete_decision] restates it for the decision [names] uses
     ([HConcrete.hn_eq_t]), and [ren_complete_noterm] for the family of
-    [Renaming.v].  Not covered: atoms read as scoped renamings only (the
-    hypothesis quantifies over raw ones, and the renamings built here
-    move bound variables beyond an atom's scope), label atoms, index
+    [Renaming.v].  Atoms read as scoped renamings only (a weaker
+    hypothesis: the renamings built here move bound variables beyond an
+    atom's scope) are in [RenScoped.v].  Not covered: label atoms, index
     atoms, term atoms, and [TLookE] entries. *)
 
 From Stdlib Require Import List Bool Arith Lia String Cantor.

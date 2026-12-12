@@ -65,6 +65,7 @@ theories/Core/TeleNorm.v
 theories/Core/Renaming.v
 theories/Core/ClosedInd.v
 theories/Core/RenComplete.v
+theories/Core/RenScoped.v
 theories/Core/ScopedRel.v
 theories/Examples/Lambda.v
 theories/Examples/STLC.v
