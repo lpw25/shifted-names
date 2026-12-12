@@ -682,15 +682,19 @@ node's adjustment), so `rename r (subst ⟦ · := u ⟧ t)` and
 form. Nothing is rewritten first: a renaming costs what the same
 adjustment written at the family does (benchmark RN against RA, the
 same chain of `n` renamings: 1.35 + 1.33 s against 1.30 + 1.20 s at
-n = 240).
+n = 240). A map of forms outside a node is an adjustment expression as
+the forms are, so an equation between bare adjustments with `to_adj`,
+`to_adj ⟦ · | r ⟧ = ⟦ · | to_adj r ⟧`, is decided as any other
+(`RenamingTests`).
 
 What `names` leaves, it shows with `rename` where it can: a
 substitution whose adjustment is forms with no terms over atoms
 `to_adj r` is shown as `rename R t`, `R` being the adjustment with
 `to_adj` taken off its atoms. So `rename r (tlam b)` is
 `tlam (rename ⟦ · | r ⟧ b)` after `cbn; names`, and a hypothesis
-`∀ r, P (rename r b)` applies to it as it is. The step proves the two
-nodes equal by the normaliser on that equation alone, and looks first,
+`∀ r, P (rename r b)` applies to it as it is. The step proves the
+adjustment equal to `to_adj R` by the normaliser on that equation
+alone (once for each adjustment, whatever the nodes on it), and looks first,
 by the matcher, for `noterm_elim` in the goal, so that a goal with no
 renaming pays for one look. `Tests/RenamingTests.v` has the examples,
 with the λ-calculus and System F, and `tests/renaming/` tests
@@ -1207,10 +1211,11 @@ time + `Qed`, `OCAMLRUNPARAM='s=64M'`.
 | RW | a relation goal, `σ` weakened past n entries | 0.02 + 0.01 s | 0.05 + 0.03 s | 100: 0.07 + 0.02 s |
 | UX | usage vectors of n entries, descending = ascending | 0.12 + 0.00 s | 0.04 + 0.01 s | 100: 0.17 + 0.03 s |
 | US | one atom shifted along each of n labels, summed in two orders | 0.03 + 0.01 s | 0.08 + 0.02 s | 100: 0.24 + 0.03 s |
+| UT | one atom's tail along each of n labels, summed in two orders | 0.16 + 0.00 s | 0.04 + 0.01 s | 100: 0.14 + 0.02 s |
 | RN | a term renamed along a composition of n renamings | 0.23 + 0.03 s | 0.44 + 0.13 s | 100: 1.6 + 0.51 s |
 | RB | a relation goal, `σ` under n binders | 0.01 + 0.01 s | 0.02 + 0.03 s | 100: 0.02 + 0.03 s |
 
-(Times under about 0.2 s are mostly start-up and noise.)  Five of these
+(Times under about 0.2 s are mostly start-up and noise.)  Six of these
 were found wrong by the families and fixed:
 
 - TL was exponential at `Qed` (0.16, 0.58, 3.5, 21 s for n = 4 to 7):
@@ -1245,8 +1250,24 @@ were found wrong by the families and fixed:
   writes the conditions out only when that fails; `fast_holds` proves
   every condition from it by cancelling permutations. US is n log n:
   0.12 + 0.02 s at n = 80, 0.52 + 0.09 s at 320, 1.8 + 0.49 s at 1280;
-  UX is unchanged. Superlinear still: monomials of one atom with
-  different tails are each expanded to all of them.
+  UX is unchanged.
+- UT (an atom's tail along each of n labels, summed in two orders) was
+  quadratic: the canonical forms give each monomial of an atom all of
+  the atom's tails (`canon`, which makes the atoms independent of their
+  heads), n monomials with n tails each (1.2 + 1.2 s at n = 80, 5.2 +
+  5.0 s at 160, 23 + 22 s at 320). When the two sides agree with each
+  atom and its tails (sorted) taken as an atom of its own, no tails need
+  relating, and `vconds` tries that first: `tfast_ok` is `fast_ok` with
+  each key paired with the monomial's tails, and `tfast_sound` proves it
+  enough by relabelling each atom and its tails as a fresh atom, for
+  which the forms are canonical (in the proof only; nothing is
+  relabelled when the check runs). UT is n log n: 0.11 + 0.02 s at
+  n = 80, 0.49 + 0.08 s at 320, 2.1 + 0.48 s at 1280; US and UX are
+  unchanged (1.9–2.0 + 0.5–0.6 s at US 1280, 0.8 + 0.2 s at UX 640, before
+  and after). Superlinear still: a goal that holds only by relating an
+  atom's tails to one another (`u` against `ucons (utail x u) x (uhead
+  x u)`) goes to the canonical forms, and so does a vector shown in
+  normal form inside another proposition (`vshow`).
 - RN was quadratic, 12.8 + 1.0 s at n = 60: each equation of a renaming
   was a rewrite of the whole goal. A pass that normalised each closed
   application in one walk made it linear (0.85 + 0.23 s at n = 60,

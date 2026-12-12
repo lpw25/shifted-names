@@ -3270,6 +3270,121 @@ Ltac2 mutable names_hyp_hook : ident -> unit := fun _ => ().
     (none now: [Renaming]'s are read as they are). *)
 Ltac2 mutable names_first_hook : unit -> unit := fun () => ().
 
+(** ** Under a binder that a node uses
+
+    A node that mentions a bound variable cannot be rewritten in place:
+    the rewrite would abstract a subterm with a free variable, and the
+    equation under the binder, [∀ z, B z = B' z], gives
+    [(fun z => B z) = (fun z => B' z)] only by functional extensionality.
+    Where the binder is the function argument of an operation with a
+    congruence for pointwise equal functions, [map f l] by [map_ext],
+    the operation is rewritten as a whole: its body [B z] is normalised
+    by [names] with [z] a local variable ([Constr.in_context]) on the
+    goal [B z = ?r], [?r] then [B' z], and [map (fun z => B z) l] is
+    rewritten to [map (fun z => B' z) l] by the congruence at
+    [fun z => (proof)].  Nested binders are taken by the [names] run on
+    the body.
+
+    [binder_congr] lists the congruences, each with a pattern for its
+    operation, so that a goal without one pays one look for each (and
+    one look in all when the goal has no [fun]); a
+    development adds its own with [Ltac2 Set binder_congr as prev := fun
+    () => (pat:(@op), constr:(@op_ext)) :: prev ()].  A congruence is
+    stated [∀ p̄ (f g : _), (∀ z, f z = g z) → ∀ q̄, F p̄ f q̄ = F p̄ g q̄]
+    (the shape of [map_ext]), and needs no axiom when [F] recurses on
+    its data. *)
+Ltac2 mutable binder_congr : unit -> (pattern * constr) list := fun () =>
+  [(pat:(@List.map), constr:(@List.map_ext)); (pat:(@List.flat_map), constr:(@List.flat_map_ext));
+   (pat:(@List.filter), constr:(@List.filter_ext))].
+
+(** [names] itself, for the bodies (set below). *)
+Ltac2 mutable names_body : unit -> unit := fun () => ().
+
+(** A congruence's shape: the numbers of [p̄] and [q̄], and [F]. *)
+Ltac2 congr_shape (lem : constr) : (int * int * constr) option :=
+  let is_eq c := let (h, a) := Names.split_app c in
+                 if Constr.equal h constr:(@eq) then Int.equal (Array.length a) 3 else false in
+  let rec pre c k :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.Prod bd b =>
+        let hyp := match Constr.Unsafe.kind (Constr.Binder.type bd) with
+                   | Constr.Unsafe.Prod _ e => is_eq e
+                   | _ => false
+                   end in
+        if (if hyp then Int.le 2 k else false) then Some (Int.sub k 2, b) else pre b (Int.add k 1)
+    | _ => None
+    end in
+  let rec post c k :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.Prod _ b => post b (Int.add k 1)
+    | _ => if is_eq c then let (f, _) := Names.split_app (Array.get (snd (Names.split_app c)) 1) in Some (k, f) else None
+    end in
+  match pre (Constr.type lem) 0 with
+  | Some (p, b) => match post b 0 with Some (q, f) => Some (p, q, f) | None => None end
+  | None => None
+  end.
+
+(** The goal's applications [F p̄ (fun z => B) q̄] of a listed [F], closed,
+    [B] using [z] (not inside one another), each rewritten with [B]
+    normalised. *)
+Ltac2 binder_pass () : unit :=
+  let ls := if occurs pat:(fun _ => _) constr:(I)
+            then List.filter (fun (p, _) => occurs p constr:(I)) (binder_congr ()) else [] in
+  match ls with
+  | [] => ()
+  | _ =>
+  let shapes := List.flat_map (fun (_, l) => match congr_shape l with Some (p, q, f) => [(l, p, q, f)] | None => [] end) ls in
+  let li := Names.lit_inds () in
+  let found := { contents := [] } in
+  let rec go c :=
+    if Names.is_lit li c then () else
+    let hit :=
+      match Constr.Unsafe.kind c with
+      | Constr.Unsafe.App f a =>
+          match List.find_opt (fun (_, p, q, g) =>
+                  if Constr.equal f g then Int.equal (Array.length a) (Int.add (Int.add p 1) q) else false) shapes with
+          | Some (l, p, _, _) =>
+              match Constr.Unsafe.kind (Array.get a p) with
+              | Constr.Unsafe.Lambda bd b =>
+                  if (if Constr.Unsafe.is_closed c then Bool.neg (Constr.Unsafe.noccur_between 1 1 b) else false) then
+                    ((if List.exist (fun (c', _, _, _, _, _) => Constr.equal c c') (found.(contents)) then ()
+                      else found.(contents) := (c, l, p, a, bd, b) :: found.(contents)); true)
+                  else false
+              | _ => false
+              end
+          | None => false
+          end
+      | _ => false
+      end in
+    if hit then () else Constr.Unsafe.iter go c in
+  go (Control.goal ());
+  let eqs := List.flat_map (fun (c, l, p, a, bd, b) =>
+    let z := Fresh.in_goal (match Constr.Binder.name bd with Some n => n | None => @z end) in
+    let res := { contents := None } in
+    let pf := Constr.in_context z (Constr.Binder.type bd) (fun () =>
+      let bz := Constr.Unsafe.substnl [Control.hyp z] 0 b in
+      let rv := open_constr:(_) in
+      Std.unify (Control.goal ()) '($bz = $rv);
+      names_body ();
+      Control.enter (fun () =>
+        lazy_match! goal with
+        | [ |- ?x = ?y ] => res.(contents) := Some x; Std.unify y x; Std.exact_no_check '(eq_refl $x)
+        end)) in
+    match res.(contents) with
+    | Some x =>
+        let b' := Constr.Unsafe.closenl [z] 1 x in
+        if Constr.equal b' b then [] else
+        let g := Constr.Unsafe.make (Constr.Unsafe.Lambda bd b') in
+        let args := Array.to_list a in
+        let pre := List.firstn p args in
+        let post := List.skipn (Int.add p 1) args in
+        let c' := Names.app (fst (Names.split_app c)) (List.append pre (g :: post)) in
+        [(c, c', Names.app l (List.append pre (Array.get a p :: g :: pf :: post)))]
+    | None => []
+    end) (List.rev (found.(contents))) in
+  match eqs with [] => () | _ => Names.rewrite_many eqs end
+  end.
+
 (** [names] commits to what it does: a failure after it does not backtrack
     into it. *)
 Ltac2 names_with (fill : bool) : unit :=
@@ -3283,6 +3398,7 @@ Ltac2 names_with (fill : bool) : unit :=
       let c := CtxNorm.ctx_pass () in
       CtxNorm.has_goal ();
       Control.enter names_pre_hook;
+      Control.enter binder_pass;
       Control.enter (fun () =>
       names_pass ();
       (if c then ctx_post () else ());
@@ -3290,6 +3406,8 @@ Ltac2 names_with (fill : bool) : unit :=
       names_hook ())))).
 
 Ltac2 names_tac () : unit := names_with true.
+
+#[global] Ltac2 Set names_body := names_tac.
 
 #[global] Ltac2 Set names_fwd := fun () =>
   names_first_hook (); Control.enter CtxNorm.has_goal; Control.enter names_pre_hook; Control.enter names_pass.
@@ -3303,18 +3421,104 @@ Ltac2 Notation "names_equiv" := names_with false.
 (** [names in H]: [names] on the hypothesis [H], the goal left as it is
     (set aside as a local definition while [names] works on [H -> P]); a
     look-up [has Γ v A] that is [H] then made ([CtxNorm.has_hyp]). *)
+Ltac2 names_in_plain (id : ident) : unit :=
+  let p := Fresh.in_goal @P in
+  let g := Control.goal () in
+  Std.pose (Some p) g;
+  Std.change None (fun _ => Control.hyp p) { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences };
+  Std.revert [id];
+  names_tac ();
+  Control.enter (fun () =>
+    Std.intros false [Std.IntroNaming (Std.IntroIdentifier id)];
+    Std.change None (fun _ => g) { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences };
+    Std.clear [p]).
+
+(** [Prod bd b] is opened when [b] uses its variable, or when [bd] is not
+    a proposition (a premise stays in the statement, normalised with
+    it). *)
+Ltac2 opens (vars : ident list) (c : constr) : (binder * constr) option :=
+  match Constr.Unsafe.kind c with
+  | Constr.Unsafe.Prod bd b =>
+      if Bool.neg (Constr.Unsafe.noccur_between 1 1 b) then Some (bd, b)
+      else
+        let tx := Constr.Unsafe.substnl (List.map Control.hyp vars) 0 (Constr.Binder.type bd) in
+        if Constr.equal (Constr.type tx) constr:(Prop) then None else Some (bd, b)
+  | _ => None
+  end.
+
+(** [H : ∀ x̄, Q x̄], its nodes using [x̄]: [Q x̄] normalised with [x̄]
+    local variables ([Constr.in_context]), on the goal [Q x̄ -> ?r], [?r]
+    then [Q' x̄]; the proof [e : ∀ x̄, Q x̄ -> Q' x̄] gives
+    [H' := fun x̄ => e x̄ (H x̄) : ∀ x̄, Q' x̄], which replaces [H].  The
+    binders opened are the leading ones that are variables (not
+    premises); a premise ends them, and what follows it is normalised
+    as an implication. *)
+Ltac2 names_in_under (id : ident) (first : binder * constr) : unit :=
+  let res := { contents := None } in
+  let bds := { contents := [] } in
+  let sub vars c := Constr.Unsafe.substnl (List.map Control.hyp vars) 0 c in
+  let rec level (bd, b) vars :=
+    bds.(contents) := bd :: bds.(contents);
+    let x := Fresh.in_goal (match Constr.Binder.name bd with Some n => n | None => @x end) in
+    let tx := sub vars (Constr.Binder.type bd) in
+    let r := { contents := None } in
+    let t := Constr.in_context x tx (fun () =>
+      let vars := x :: vars in
+      match opens vars b with
+      | Some nx =>
+          r.(contents) := Some (level nx vars);
+          Std.unify (Control.goal ()) constr:(True); Std.exact_no_check constr:(I)
+      | None =>
+          let qx := sub vars b in
+          let rv := open_constr:(_) in
+          Std.unify (Control.goal ()) '($qx -> $rv);
+          names_tac ();
+          Control.enter (fun () =>
+            lazy_match! goal with
+            | [ |- ?a -> ?c ] =>
+                res.(contents) := Some (a, vars);
+                Std.unify c a;
+                let h := Fresh.in_goal @h in
+                Std.intros false [Std.IntroNaming (Std.IntroIdentifier h)];
+                Std.exact_no_check (Control.hyp h)
+            end)
+      end) in
+    match r.(contents) with
+    | Some b => Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.unsafe_make (Some x) Constr.Binder.Relevant tx)
+                                                         (Constr.Unsafe.closenl [x] 1 b))
+    | None => t
+    end in
+  let pf := level first [] in
+  match res.(contents) with
+  | Some (q', vars) =>
+      let bds := List.rev (bds.(contents)) in
+      let newty := List.fold_right (fun bd b => Constr.Unsafe.make (Constr.Unsafe.Prod bd b)) bds
+                     (Constr.Unsafe.closenl vars 1 q') in
+      let n := List.length bds in
+      let rels := List.init n (fun i => Constr.Unsafe.make (Constr.Unsafe.Rel (Int.sub n i))) in
+      let body := Names.app pf (List.append rels [Names.app (Control.hyp id) rels]) in
+      let term := List.fold_right (fun bd b => Constr.Unsafe.make (Constr.Unsafe.Lambda bd b)) bds body in
+      let h' := Fresh.in_goal id in
+      Std.assert (Std.AssertType (Some (Std.IntroNaming (Std.IntroIdentifier h'))) newty
+                    (Some (fun () => Std.exact_no_check term)));
+      Std.clear [id];
+      Std.rename [(h', id)]
+  | None => Control.zero Not_found
+  end.
+
+(** [names in H]: as [names_in_plain], or, when [H] quantifies over
+    variables, under them ([names_in_under]). *)
 Ltac2 names_in (id : ident) : unit :=
   Control.enter (fun () =>
-    let p := Fresh.in_goal @P in
-    let g := Control.goal () in
-    Std.pose (Some p) g;
-    Std.change None (fun _ => Control.hyp p) { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences };
-    Std.revert [id];
-    names_tac ();
+    (match opens [] (Constr.type (Control.hyp id)) with
+     | Some first =>
+         match Control.case (fun () => names_in_under id first) with
+         | Val _ => ()
+         | Err _ => names_in_plain id
+         end
+     | None => names_in_plain id
+     end);
     Control.enter (fun () =>
-      Std.intros false [Std.IntroNaming (Std.IntroIdentifier id)];
-      Std.change None (fun _ => g) { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences };
-      Std.clear [p];
       CtxNorm.has_hyp id;
       Control.enter (fun () => names_hyp_hook id))).
 

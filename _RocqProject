@@ -99,3 +99,4 @@ theories/Tests/RelTests.v
 theories/Tests/RenamingTests.v
 theories/Tests/ApplyTests.v
 theories/Tests/ClosedIndTests.v
+theories/Tests/BinderTests.v

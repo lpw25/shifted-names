@@ -7,10 +7,15 @@ the library's design and are to be agreed before they are started.
 
 ## `names`
 
-1. **Usage-vector sums with one atom and different tails.** `vconds`
-   expands each monomial of one atom to all of that atom's tails, which
-   is superlinear when the tails differ (US and UX are otherwise
-   n log n). [contexts.md, Scaling](contexts.md#scaling).
+1. **Usage-vector sums with one atom and different tails.** Done when
+   the two sides agree with each atom and its tails taken as an atom of
+   its own: `vconds` tries `tfast_ok` before the canonical forms (UT is
+   n log n). Left, still superlinear: goals that hold only by relating
+   an atom's different tails (`u = ucons (utail x u) x (uhead x u)`
+   summed with many other tails of `u`), which go to `canon` and expand
+   each monomial to all of the atom's tails; and `vshow` (a vector shown
+   in normal form inside another proposition), which always
+   canonicalises. [contexts.md, Scaling](contexts.md#scaling).
 2. **Symbolic indices, what is left.** `fvar x (S^n j)` and
    `bvar (S^n j) H` are read with `j` an opaque index atom.
    - *`j + n` with `Nat.add`* is an atom of its own, not `j` with `n`
@@ -82,10 +87,11 @@ the library's design and are to be agreed before they are started.
        statement to prove there is relative to comprehension models
        with renaming atoms.
      - Term atoms are excluded by the type: a renaming has no terms.
-   - *An equation between bare adjustments with `to_adj`.* `names`
-     reads `to_adj` inside terms but leaves
-     `to_adj ⟦ · | r ⟧ = ⟦ · | to_adj r ⟧` as it is; the display step
-     works around it by proving the equation of whole nodes.
+   - *An equation between bare adjustments with `to_adj`* (done).
+     `names` took only adjustments headed by a form, `⨾`, `at_scope`
+     or `share` outside nodes, not a map `pmap h a`; a map of one of
+     those is now taken too (`Names.is_adj_head_in`), and the display
+     step proves `to_adj R = A` rather than the equation of whole nodes.
 5. **Terms of a syntax only known by its `Subst` instance.** In a
    development generic over any syntax (`Context {T} {tv} {Sb : Subst
    T tv}`, as in `ScopedRel.v`), `names` proves equations between
@@ -105,7 +111,15 @@ the library's design and are to be agreed before they are started.
    loaded with `TeleRel`.
 7. **Substitutions under a binder that uses the bound variable**
    (`map (fun z => subst ⟦ x := tvar z ⟧ t) l`), and `names in H` under
-   the quantifiers of `H` when the nodes mention them.
+   the quantifiers of `H` when the nodes mention them. Done for the
+   function argument of an operation with a congruence of `map_ext`'s
+   shape (`map`, `flat_map`, `filter`, and those a development adds to
+   `SingleNames.binder_congr`), and for `names in H` under the leading
+   variables of `H` (`Tests/BinderTests.v`). Left: any other binder, for
+   which a rewrite needs functional extensionality (a `fun` under an
+   operation with no congruence, several binders at once as in
+   `fold_right`, `∃` in a proposition), and quantifiers of `H` after a
+   premise (`∀ x, A x -> ∀ y, B x y`, its `y` not opened).
    [names.md](names.md#3-what-is-not-covered-and-why).
 7a. **Variables computed from an opaque one.** `tvar (vshift_free x v)`
    and `tvar (rn_var r v)`, for `v : var N` not written out, are atoms:

@@ -139,6 +139,13 @@ elif fam == 'US':   # usage vectors: one atom shifted along each of n labels, su
     u2 = sh(n)
     for i in range(n-1, 0, -1): u2 = '(uadd %s %s)' % (u2, sh(i))
     print(hdrU + f'Context {{R : Type}} {{RS : PoSemiring R}} {{RL : PoSemiringLaws R}}.\nLemma L (u : use) : {u1} = {u2}.\nProof.\nTime names.\nTime Qed.\nEnd S.\n')
+elif fam == 'UT':   # usage vectors: one atom's tail along each of n labels, summed in two orders
+    def tl(i): return '(utail %s u)' % x(i)
+    u1 = tl(1)
+    for i in range(2, n+1): u1 = '(uadd %s %s)' % (u1, tl(i))
+    u2 = tl(n)
+    for i in range(n-1, 0, -1): u2 = '(uadd %s %s)' % (u2, tl(i))
+    print(hdrU + f'Context {{R : Type}} {{RS : PoSemiring R}} {{RL : PoSemiringLaws R}}.\nLemma L (u : use) : {u1} = {u2}.\nProof.\nTime names.\nTime Qed.\nEnd S.\n')
 elif fam == 'RA':   # RN's renamings written as adjustments
     a = lnest(['⟦ %s \\ %s ⟧' % (x(i), x(i+1)) for i in range(n, 0, -1)])
     print(hdrR + f'Lemma L (M : tm 0) (P : tm 0 -> Prop) : P (subst {a} M) -> True.\nProof.\n' + tail())

@@ -37,6 +37,17 @@ Goal forall N M (r : renaming N M) x (t : tm N) (u : tm N),
   rename r (subst ⟦ x := u ⟧ t) = subst ⟦ x := (rename r u) ⟧ (rename ⟦ x | r ⟧ t).
 Proof. intros. names; reflexivity. Qed.
 
+(** [to_adj] of renamings written with forms, in an equation between
+    adjustments: read as the forms mapped. *)
+Goal forall N M (r : renaming N M), (to_adj ⟦ · | r ⟧ : adj tm (S N) (S M)) = ⟦ · | to_adj r ⟧.
+Proof. intros. names; reflexivity. Qed.
+
+Goal forall N x, (to_adj (⟦ x \ · ⟧ ⨾ ⟦ · \ x ⟧ : renaming N N) : adj tm N N) = identity.
+Proof. intros. names; reflexivity. Qed.
+
+Goal forall N M (r : renaming N M) x, (to_adj (⟦ · | r ⟧ ⨾ ⟦ · \ x ⟧) : adj tm (S N) M) = ⟦ · | to_adj r ⟧ ⨾ ⟦ · \ x ⟧.
+Proof. intros. names; reflexivity. Qed.
+
 (** A renaming is a substitution: [rename r t] is [subst (to_adj r) t]. *)
 Goal forall N M (r : renaming N M) (t : tm N), rename r t = subst (to_adj r) t.
 Proof. intros. reflexivity. Qed.

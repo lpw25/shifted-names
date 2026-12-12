@@ -2151,17 +2151,24 @@ Ltac2 show_adj (a : constr) : outcome := show_adj_with (fun b pf => rewrite_by '
 
     Adjustment expressions in [c] not inside another, and closed (so not
     under a binder they use). *)
-Ltac2 Type heads := { h_comp : constr; h_cid : constr; h_cf : constr; h_at : constr; h_sh : constr }.
+Ltac2 Type heads := { h_comp : constr; h_cid : constr; h_cf : constr; h_at : constr; h_sh : constr; h_pm : constr }.
 
 Ltac2 adj_heads () : heads :=
   { h_comp := constr:(@compose); h_cid := constr:(@cform_id); h_cf := constr:(@cform); h_at := constr:(@at_scope);
-    h_sh := constr:(@Indexed.share) }.
+    h_sh := constr:(@Indexed.share); h_pm := constr:(@pmap) }.
 
 (** An adjustment expression's head: [⨾], a context form, [at_scope] or
-    [share]. *)
-Ltac2 is_adj_head_in (hs : heads) (c : constr) : bool :=
+    [share]; or a map [pmap h a] of one ([to_adj] of a renaming written
+    with forms, say), which [reify_pmap] reads.  A map of an atom alone
+    is left: it is its own normal form. *)
+Ltac2 rec is_adj_head_in (hs : heads) (c : constr) : bool :=
   match Constr.Unsafe.kind c with
-  | Constr.Unsafe.App f _ =>
+  | Constr.Unsafe.App f a =>
+      if Constr.equal f (hs.(h_pm)) then
+        (if Int.equal (Array.length a) 6 then
+           let rec uncast x := match Constr.Unsafe.kind x with Constr.Unsafe.Cast y _ _ => uncast y | _ => x end in
+           is_adj_head_in hs (uncast (Array.get a 5))
+         else false) else
       let (f, _) := match Constr.Unsafe.kind f with Constr.Unsafe.App g a => (g, a) | _ => (f, Array.make 0 f) end in
       if Constr.equal f (hs.(h_comp)) then true
       else if Constr.equal f (hs.(h_cid)) then true

@@ -44,6 +44,18 @@ Goal forall (u : use) r s, uadd (ucons u "a" r) (uadd (ucons u "b" s) (ucons u "
                          = uadd (ucons u "c" r) (uadd (ucons u "a" r) (ucons u "b" s)).
 Proof. intros. names. Qed.
 
+(** Tails of one atom along several labels, summed in two orders: each
+    atom with its tails taken as an atom of its own
+    ([UsageNorm.tfast_ok]), before the atom is given all its tails. *)
+Goal forall (u : use) r, uadd (utail "a" u) (uadd (uscale r (utail "b" u)) (utail "c" u))
+                       = uadd (utail "c" u) (uadd (utail "a" u) (uscale r (utail "b" u))).
+Proof. intros. names. Qed.
+
+(** One that holds only by relating the atom's tails: that check fails,
+    and the canonical forms decide. *)
+Goal forall (u : use), uadd (utail "a" u) u = uadd (utail "a" u) (ucons (utail "b" u) "b" (uhead "b" u)).
+Proof. intros. names. Qed.
+
 (** Elsewhere, vector arguments are shown in normal form when smaller. *)
 Goal forall (P : use -> Prop) (u : use) x r, P u -> P (utail x (ucons u x r)).
 Proof. intros P u x r H. names. lazymatch goal with |- P u => exact H end. Qed.
