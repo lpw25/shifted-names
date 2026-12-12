@@ -429,6 +429,50 @@ an index atom as opaque, as it does a label atom. It is complete for
 equality at every number `j` only where that is the same thing, which
 it is not always (section 3).
 
+**Renamings** (`Core/RenComplete.v`). A comprehension model may read an
+atom as any endomorphism, so the theorem above says nothing about
+atoms that range only over renamings (`Renaming.v`). For those:
+- *The fragment* (`afrag`): concrete labels (the bound label and named
+  labels, no label atoms), no index atoms, no term atoms, and entries
+  whose value is a variable, possibly shifted (`TVarE`, `TShiftE`; not
+  a look-up through an adjustment, `TLookE`).
+- *The claim* (`ren_complete`). Two expressions of the fragment that are
+  equal however their atoms are read as raw adjustments of a family
+  with no terms (raw renamings, unscoped) have the same normal word.
+  So `hn_eq_t`, the decision `names` uses, proves them equal
+  (`ren_complete_decision`; `ren_complete_noterm` for the family
+  `{K & noterm K}` that `names` reads renamings in).
+- *The proof* is a separation lemma (`probe_eq`): from two normal words
+  it builds renamings for the atoms under which the words differ at
+  some variable unless they are the same. Each renaming sends what its
+  atom reads to one label `zs` fresh for the words, with a tag in the
+  index (Cantor pairing):
+  - a variable of the words, at atom `n`, becomes `zs` tagged
+    `Done [n]`, and `Done d` passes every later step, collecting the
+    atoms it meets;
+  - `zs` tagged `Pend (n :: p)` is sent by atom `n` to `Pend p`, or,
+    when `p` is empty, back to the variable of the words it carries.
+
+  `Done []` gives the words' atoms; `Pend` with the first `j` atoms
+  reads what the words do after their `j`-th atom. On concrete labels a
+  normal word looks a variable up either to a variable or to a variable
+  read through a suffix starting at an atom (`good`), which comes out
+  tagged with that suffix's atoms. So, from the last atom backwards,
+  each stretch between two atoms has the same look-ups in both words,
+  and a stretch with no atom is determined by its look-ups (`seg_ext`:
+  a normal stretch on concrete labels is sorted, so its entries and
+  weakenings can be read off one label at a time). Raw adjustments are
+  finite data, so the renamings act only below bounds computed from
+  the two words.
+- *Not covered.* Atoms read only as scoped renamings: an atom
+  `r : renaming N M` keeps the bound variables beyond `N` in place, so
+  "equal for every scoped instantiation" is a weaker hypothesis than
+  the one above, and the renamings built here move those variables.
+  Label atoms (an equation that needs a case split on labels is not
+  decided, see section 3), index atoms, `TLookE` entries and term
+  atoms. `tests/renaming/run.sh` tests the scoped case at random. What
+  is left is in [todo.md](todo.md), item 4.
+
 ### 2. Substitutions on opaque terms (mechanised)
 
 **The fragment.** Terms built from opaque term atoms `u : T K` (each with

@@ -53,11 +53,35 @@ the library's design and are to be agreed before they are started.
      case) still needs `cbn` on it, so a cast; and a goal with an evar
      (inside a `refine`) is not handled.
 4. **Renamings, what is left.**
-   - *Completeness.* No proof. `tests/renaming/run.sh` tests it at
-     random (about 3,100 goals over five seeds so far, all proved). A
-     proof needs a separation lemma: distinct normal words are told
-     apart by some instantiation of the atoms by renamings (each atom
-     sending what it reads to labels fresh for the goal).
+   - *Completeness.* Proved for atoms read as raw renamings
+     (`RenComplete.ren_complete`, `ren_complete_decision`): on concrete
+     labels, with entries that are variables possibly shifted, and no
+     index or term atoms, two expressions equal under every reading of
+     the atoms as raw renamings have the same normal word. The
+     separation lemma is `probe_eq`.
+     [names.md, Completeness](names.md#1-adjustments-mechanised).
+     What is left:
+     - *Scoped atoms.* `names` reads `r : renaming N M` as a raw
+       adjustment and does not use its scope. A scoped `r` keeps the
+       bound variables `· ^ i`, `i ≥ N`, in place (to `· ^ (i - N + M)`),
+       so "equal for every scoped instantiation" is weaker than the
+       hypothesis proved, and the renamings `probe_eq` builds move those
+       variables. Open whether it still implies equal normal words.
+       Plan: first look for a counterexample, two normal words that
+       differ only in what they read of `· ^ i`, `i ≥ N`, through an
+       atom of scope `N` (`tests/renaming/run.sh` has found none; its
+       atoms are scoped). If there is none, build the instantiation
+       from the scopes: the tags live in a named label, so only the
+       bound variables an atom reads within its scope are moved, and
+       show a normal word never reads one beyond it through an atom.
+     - *`TLookE` entries* (an entry read through an adjustment). Its
+       value carries a word of its own, not a suffix of the main word,
+       so `good` and the probe have to recurse into those words.
+     - *Label atoms, index atoms.* Completeness for concrete readings
+       fails for them already (case splits, names.md section 3); the
+       statement to prove there is relative to comprehension models
+       with renaming atoms.
+     - Term atoms are excluded by the type: a renaming has no terms.
    - *An equation between bare adjustments with `to_adj`.* `names`
      reads `to_adj` inside terms but leaves
      `to_adj ⟦ · | r ⟧ = ⟦ · | to_adj r ⟧` as it is; the display step
