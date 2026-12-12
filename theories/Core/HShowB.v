@@ -92,7 +92,7 @@ Section Denote.
 Context {T : Type}.
 Variables (Le : braun label) (Te : braun T) (Ae : braun (radj T)) (Ie : braun nat).
 
-Local Notation ldenB := (ldenB Le).
+Local Abbreviation ldenB := (ldenB Le).
 
 Fixpoint aedenB (e : aexpN) : radj T :=
   match e with
@@ -160,7 +160,7 @@ Variables (le : list label) (te : list T) (ae rs : list (radj T)) (ie : list nat
 Variables (Le : braun label) (Te : braun T) (Ae : braun (radj T)) (Ie : braun nat).
 Hypotheses (HLe : Le = bof le) (HTe : Te = bof te) (HAe : Ae = bof (ae ++ rs)) (HIe : Ie = bof ie).
 
-Local Notation den := (aedenB Le Te Ae Ie).
+Local Abbreviation den := (aedenB Le Te Ae Ie).
 
 Lemma den_dec e : den e = aeden le te (ae ++ rs) ie (adec e).
 Proof. subst; apply aedenB_bof. Qed.

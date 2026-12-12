@@ -15,10 +15,10 @@ Import ListNotations.
 
 Section Empty.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
-Local Notation t := (f_mask Fi).
+Local Abbreviation Fi := (fnth sig gi).
+Local Abbreviation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs) (Hv : kl_vars sig ks cs).
-Local Notation kl := (kget sig sig gi ks).
+Local Abbreviation kl := (kget sig sig gi ks).
 
 
 (** Substitution along any step is substitution at the root, [a] lifted

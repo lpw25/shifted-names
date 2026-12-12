@@ -48,19 +48,19 @@ Defined.
 
 Section NLaws.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
-Local Notation t := (f_mask Fi).
+Local Abbreviation Fi := (fnth sig gi).
+Local Abbreviation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
   (Hv : kl_vars sig ks cs).
-Local Notation kl := (kget sig sig gi ks).
-Local Notation term := (pterm sig gi Bo).
-Local Notation P := {K & term K}.
-Local Notation ag := (ag0 sig gi Ht Bo cs kl).
-Local Notation dext := (SingleSubst.dext sig gi Bo).
-Local Notation dstep := (dstep sig gi Bo).
-Local Notation nsub := (nsub sig gi Ht Bo).
-Local Notation asub a F := (@asub _ sig gi Ht Bo cs kl _ _ a F).
-Local Notation araw := (araw sig gi Ht Bo cs kl).
+Local Abbreviation kl := (kget sig sig gi ks).
+Local Abbreviation term := (pterm sig gi Bo).
+Local Abbreviation P := {K & term K}.
+Local Abbreviation ag := (ag0 sig gi Ht Bo cs kl).
+Local Abbreviation dext := (SingleSubst.dext sig gi Bo).
+Local Abbreviation dstep := (dstep sig gi Bo).
+Local Abbreviation nsub := (nsub sig gi Ht Bo).
+Local Abbreviation asub a F := (@asub _ sig gi Ht Bo cs kl _ _ a F).
+Local Abbreviation araw := (araw sig gi Ht Bo cs kl).
 
 Lemma gi_n : gi < n.
 Proof. exact (f_mask_lt _ _ (Is_true_s_elim Ht)). Qed.
@@ -280,7 +280,7 @@ Qed.
 
 (** ** The base relations *)
 
-Local Notation lawbase := (lawbase tv lsub).
+Local Abbreviation lawbase := (lawbase tv lsub).
 
 Lemma lawbase_not_inl w r' : ~ lawbase (inl w) r'.
 Proof.
@@ -480,15 +480,15 @@ End NLaws.
     other sorts at [KG]'s. *)
 Section GFam.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
-Local Notation t := (f_mask Fi).
+Local Abbreviation Fi := (fnth sig gi).
+Local Abbreviation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bi : vec (cnt t n)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
   (Hv : kl_vars sig ks cs).
-Local Notation kl := (kget sig sig gi ks).
-Local Notation Bo := (ext_vec t n Bi (zeros n)).
-Local Notation term := (pterm sig gi Bo).
+Local Abbreviation kl := (kget sig sig gi ks).
+Local Abbreviation Bo := (ext_vec t n Bi (zeros n)).
+Local Abbreviation term := (pterm sig gi Bo).
 Context (G : fam n) (kG : klt sig G) (HG : kl_laws sig ks cs G kG) (KG : vec (cnt (f_mask G) n)).
-Local Notation V := (ext_vec t n Bi (ext_vec (f_mask G) n KG (zeros n))).
+Local Abbreviation V := (ext_vec t n Bi (ext_vec (f_mask G) n KG (zeros n))).
 
 Definition gfsub (N M : nat) (a : adj term N M) (tm : f_fam G @ restr (f_mask G) n (upd n gi N V)) : f_fam G @ restr (f_mask G) n (upd n gi M V) :=
   kG gi _ _ (@gsub _ sig gi Ht Bi cs kl _ _ a G KG) tm.

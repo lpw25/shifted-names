@@ -181,7 +181,7 @@ End Tests.
 
 (** Slots are positions: written by number they mean the same as named
     ones. *)
-Notation N0 := (fun _ : nat => nat).
+Abbreviation N0 := (fun _ : nat => nat).
 
 (** Constants, as a family of terms of every scope. *)
 Definition C (K : nat) : Type := nat.

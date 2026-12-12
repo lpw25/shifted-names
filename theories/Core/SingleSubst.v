@@ -319,8 +319,8 @@ Qed.
 (** ** Substitution by an adjustment *)
 Section ASub.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
-Local Notation t := (f_mask Fi).
+Local Abbreviation Fi := (fnth sig gi).
+Local Abbreviation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n) (cs : ctors sig 0) (kl : klt sig Fi).
 
 Lemma gi_lt : gi < n.

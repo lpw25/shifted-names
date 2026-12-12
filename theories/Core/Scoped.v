@@ -24,9 +24,9 @@ Section Scoped.
 
 Context {T : Type}.
 
-Local Notation nadj := (@nadj T).
-Local Notation entry := (@entry T).
-Local Notation target := (@target T).
+Local Abbreviation nadj := (@nadj T).
+Local Abbreviation entry := (@entry T).
+Local Abbreviation target := (@target T).
 
 (** A variable is in scope [M] if it is free, or bound below [M]. *)
 Definition wf_var (M : nat) (v : rvar) : bool :=

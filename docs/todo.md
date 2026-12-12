@@ -82,8 +82,12 @@ the library's design and are to be agreed before they are started.
     rule description language (`Premises`), and usages in dependent
     types (QTT: a second judgement at usage 0).
     [contexts.md, Usage vectors](contexts.md#usage-vectors).
-11. **Rocq 9.2 deprecations**: `Notation` for abbreviations
-    (`TeleRel.v` and others) to `Abbreviation`.
+11. **Rocq 9.2 deprecations** (abbreviations and the Ltac2 level
+    warnings done). Left: a chain of three or more outputs after `\` in
+    `⟦ … ⟧` (`⟦ "z" \ "a"; "p"; "q" ⟧`) warns `level-tolerance` in the
+    `adj_out` grammar (`o ; y` at level 4, left associative); the
+    leftmost operand's level cannot be declared. Two uses, in
+    `NamesTests.v`.
 
 ## Examples
 

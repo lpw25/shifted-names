@@ -61,11 +61,11 @@ Proof.
   inversion Hl; subst; apply IH; [assumption|constructor; assumption].
 Qed.
 
-Local Notation VOk := (VOk n b).
-Local Notation SOk := (SOk n b).
-Local Notation WOk := (WOk n b).
-Local Notation inrange := (inrange n b).
-Local Notation tinrange := (tinrange n b).
+Local Abbreviation VOk := (VOk n b).
+Local Abbreviation SOk := (SOk n b).
+Local Abbreviation WOk := (WOk n b).
+Local Abbreviation inrange := (inrange n b).
+Local Abbreviation tinrange := (tinrange n b).
 
 Variable F : order.
 

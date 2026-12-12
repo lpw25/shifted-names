@@ -19,7 +19,7 @@ From Stdlib Require Import List String Bool StrictProp Arith Lia PArith.
 From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed VMap NamesLaws.
 Import ListNotations.
 
-Notation ctx V := (vmap (option V)).
+Abbreviation ctx V := (vmap (option V)).
 
 Section Contexts.
 
@@ -325,7 +325,7 @@ Section Relations.
 
 Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}.
 
-Local Notation L := (@subst_law T tv Sb).
+Local Abbreviation L := (@subst_law T tv Sb).
 
 Implicit Types (Γ Δ : ctx V) (A B : V) (σ : adj T 0 0) (P : ctx V -> T 0 -> V -> Prop).
 
@@ -560,7 +560,7 @@ Section Along.
 
 Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}.
 
-Local Notation L := (@subst_law T tv Sb).
+Local Abbreviation L := (@subst_law T tv Sb).
 
 Definition stable_along (J : ctx V -> T 0 -> V -> Prop) (P : ctx V -> T 0 -> V -> Prop) (J' : ctx V -> T 0 -> V -> Prop) : Prop :=
   forall Γ t A, J Γ t A -> forall σ Δ, crel P σ Γ Δ -> J' Δ (subst σ t) A.
@@ -607,7 +607,7 @@ Section CtxSubst.
 
 Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv}.
 
-Local Notation L := (@subst_law T tv Sb).
+Local Abbreviation L := (@subst_law T tv Sb).
 
 Lemma has_ctx_subst {N M K} (ρ : adj T N M) Γ (v : var K) A : has Γ v A -> has (ctx_subst ρ Γ) v (subst ρ A).
 Proof. apply has_cmap. Qed.

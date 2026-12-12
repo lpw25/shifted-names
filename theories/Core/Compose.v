@@ -28,10 +28,10 @@ Section Compose.
 
 Context {T : Type}.
 
-Local Notation nadj := (@nadj T).
-Local Notation result := (@result T).
-Local Notation entry := (@entry T).
-Local Notation target := (@target T).
+Local Abbreviation nadj := (@nadj T).
+Local Abbreviation result := (@result T).
+Local Abbreviation entry := (@entry T).
+Local Abbreviation target := (@target T).
 
 (** ** What [a] looks like above the thresholds *)
 
@@ -1632,7 +1632,7 @@ Qed.
 Section Step.
 
 Variables (r : counts) (es : atrie entry).
-Local Notation b := (NAdj r es).
+Local Abbreviation b := (NAdj r es).
 Hypothesis Hb : nwf b.
 
 (** What is known of payload targets one level down. *)
@@ -2179,9 +2179,9 @@ Qed.
 Section PointWf.
 
 Context {T : Type}.
-Local Notation nadj := (@nadj T).
-Local Notation entry := (@entry T).
-Local Notation target := (@target T).
+Local Abbreviation nadj := (@nadj T).
+Local Abbreviation entry := (@entry T).
+Local Abbreviation target := (@target T).
 
 (** A payload result comes from a target of some entry, and moving the
     root moves the payload's root with it. *)

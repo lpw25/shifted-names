@@ -28,7 +28,7 @@ Proof.
   - right; exists (@mk_var N (mk_rvar None i) Hv); rewrite Hw; f_equal; apply var_eq; reflexivity.
 Qed.
 
-Local Notation L := (@subst_law T tv Sb).
+Local Abbreviation L := (@subst_law T tv Sb).
 
 Lemma lift_weaken {N M} (a : adj T N M) : compose (lift a) ⟦ \ · as _ ⟧ = compose ⟦ \ · as _ ⟧ a.
 Proof. names; reflexivity. Qed.

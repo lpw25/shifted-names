@@ -8,13 +8,13 @@ From ShiftedNames.Core Require Import Trie Label Var Adjustment Indexed.
 Import ListNotations.
 Open Scope string_scope.
 
-Notation ren N M := (adj (fun _ : nat => Empty_set) N M).
+Abbreviation ren N M := (adj (fun _ : nat => Empty_set) N M).
 
 (** Closed equalities are decided by computing the representation. *)
 Ltac adj_compute := apply adj_eq, radj_eq; vm_compute; reflexivity.
 
-Notation open_x := (⟦ · \ "x" ⟧ : ren 1 0).
-Notation close_x := (⟦ "x" \ · ⟧ : ren 0 1).
+Abbreviation open_x := (⟦ · \ "x" ⟧ : ren 1 0).
+Abbreviation close_x := (⟦ "x" \ · ⟧ : ren 0 1).
 
 Example open_close : close_x ⨾ open_x = ⟦⟧.
 Proof. adj_compute. Qed.

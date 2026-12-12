@@ -51,14 +51,14 @@ Qed.
 (** ** An adjustment's morphism, then a shift of the other sorts *)
 Section Shift.
 Context {n : nat} (sig : list (fam n)) (g : nat).
-Local Notation Fg := (fnth sig g).
-Local Notation t := (f_mask Fg).
+Local Abbreviation Fg := (fnth sig g).
+Local Abbreviation t := (f_mask Fg).
 Context (Ht : Is_true_s (nthb g t)) (Bo : vec n) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
   (Hv : kl_vars sig ks cs).
-Local Notation kl := (kget sig sig g ks).
-Local Notation ag := (ag0 sig g Ht Bo cs kl).
-Local Notation dext := (SingleSubst.dext sig g Bo).
-Local Notation dstep := (dstep sig g Bo).
+Local Abbreviation kl := (kget sig sig g ks).
+Local Abbreviation ag := (ag0 sig g Ht Bo cs kl).
+Local Abbreviation dext := (SingleSubst.dext sig g Bo).
+Local Abbreviation dstep := (dstep sig g Bo).
 
 (** The shift: a substitution active on none of the family's sorts, at
     or past the payloads' scopes. *)
@@ -204,8 +204,8 @@ Defined.
 
 Section BRaw.
 Context {n : nat} (sig : list (fam n)) (gj : nat).
-Local Notation Fj := (fnth sig gj).
-Local Notation tj := (f_mask Fj).
+Local Abbreviation Fj := (fnth sig gj).
+Local Abbreviation tj := (f_mask Fj).
 Context (Htj : Is_true_s (nthb gj tj)) (Bo : vec n) (cs : ctors sig 0) (kl : klt sig Fj).
 Context {N M : nat} (b : adj (pterm sig gj Bo) N M).
 
@@ -292,19 +292,19 @@ Fixpoint liftn {T : nat -> Type} (d : nat) {N M} (a : adj T N M) : adj T (d + N)
 
 Section LiftN.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
-Local Notation t := (f_mask Fi).
+Local Abbreviation Fi := (fnth sig gi).
+Local Abbreviation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs) (Hv : kl_vars sig ks cs).
-Local Notation kl := (kget sig sig gi ks).
+Local Abbreviation kl := (kget sig sig gi ks).
 
 Section Bo.
 Context (Bo : vec n).
-Local Notation dstep := (dstep sig gi Bo).
-Local Notation dext := (SingleSubst.dext sig gi Bo).
-Local Notation pres := (pres sig gi Ht Bo kl).
-Local Notation vres := (vres sig gi cs).
-Local Notation amorph := (amorph sig gi Ht Bo cs kl).
-Local Notation apres_ext := (apres_ext sig gi Ht Bo cs ks HA).
+Local Abbreviation dstep := (dstep sig gi Bo).
+Local Abbreviation dext := (SingleSubst.dext sig gi Bo).
+Local Abbreviation pres := (pres sig gi Ht Bo kl).
+Local Abbreviation vres := (vres sig gi cs).
+Local Abbreviation amorph := (amorph sig gi Ht Bo cs kl).
+Local Abbreviation apres_ext := (apres_ext sig gi Ht Bo cs ks HA).
 
 Lemma vK_lift {Kx L0 k l} (e : vext (S Kx) (S L0) k l) : Is_true_s (Nat.eqb k (S (vd e) + Kx)).
 Proof. pose proof (vext_K e); apply Is_true_s_intro, Nat.eqb_eq; lia. Qed.
@@ -335,14 +335,14 @@ End LiftN.
 (** ** Substituting [a] for [gi], then [b] for [gj] *)
 Section Comm.
 Context {n : nat} (sig : list (fam n)) (gi gj : nat).
-Local Notation Fi := (fnth sig gi).
-Local Notation ti := (f_mask Fi).
-Local Notation Fj := (fnth sig gj).
-Local Notation tj := (f_mask Fj).
+Local Abbreviation Fi := (fnth sig gi).
+Local Abbreviation ti := (f_mask Fi).
+Local Abbreviation Fj := (fnth sig gj).
+Local Abbreviation tj := (f_mask Fj).
 Context (Hti : Is_true_s (nthb gi ti)) (Htj : Is_true_s (nthb gj tj)) (Hij : gi <> gj) (Hfr : nthb gi tj = false).
 Context (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs) (Hv : kl_vars sig ks cs).
-Local Notation kli := (kget sig sig gi ks).
-Local Notation klj := (kget sig sig gj ks).
+Local Abbreviation kli := (kget sig sig gi ks).
+Local Abbreviation klj := (kget sig sig gj ks).
 
 (** [b]'s payloads at [Bb]; [a]'s at [Ba], and at [Ba'] once [b] is
     applied to them: as far past [M] in [gj] as [Ba] is past [N], past
@@ -374,10 +374,10 @@ Definition braw_k (k : nat) : raw sig gj := braw sig gj Htj Bb cs klj b (upd n g
 Definition bmap (k : nat) (u : pterm sig gi Ba k) : pterm sig gi Ba' k :=
   kli gj _ _ (rsub (braw_k k) (ramod gj ti n 0 (upd n gi k Ba) (upd n gi k Ba') (lex_k k))) u.
 
-Local Notation ag Bx := (ag0 sig gi Hti Bx cs kli).
-Local Notation dext Bx := (SingleSubst.dext sig gi Bx).
-Local Notation dstep Bx := (dstep sig gi Bx).
-Local Notation arawb := (araw sig gj Htj Bb cs klj b).
+Local Abbreviation ag Bx := (ag0 sig gi Hti Bx cs kli).
+Local Abbreviation dext Bx := (SingleSubst.dext sig gi Bx).
+Local Abbreviation dstep Bx := (dstep sig gi Bx).
+Local Abbreviation arawb := (araw sig gj Htj Bb cs klj b).
 
 Lemma braw_mode_o k o : o <> gj -> nthm o (rS (braw_k k)) = (if Nat.ltb o n then Shf else Pas).
 Proof. intros Hne; cbn [braw_k braw rS]; rewrite nthm_amodes, Nat.add_0_r; apply Nat.eqb_neq in Hne; rewrite Hne; reflexivity. Qed.

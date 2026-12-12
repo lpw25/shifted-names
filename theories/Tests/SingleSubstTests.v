@@ -8,8 +8,8 @@ Open Scope string_scope.
 
 (** Substitution of terms (sort 1) and of types (sort 0); [Bo] the other
     sort's scope. *)
-Notation tmsub Bo a F := (@asub _ sysF 1 stt Bo csF kl_tm _ _ a F).
-Notation tysub Bo a F := (@asub _ sysF 0 stt Bo csF kl_ty _ _ a F).
+Abbreviation tmsub Bo a F := (@asub _ sysF 1 stt Bo csF kl_tm _ _ a F).
+Abbreviation tysub Bo a F := (@asub _ sysF 0 stt Bo csF kl_ty _ _ a F).
 
 Definition Bo1 : vec 2 := pair 1 (pair 0 tt).
 Definition u1 : tm 1 0 := lam (tyvar bvar0) (tmvar (fvar "y" 0)).
@@ -90,7 +90,7 @@ Proof. reflexivity. Qed.
 Section Commute.
 Context {NT MT Na Ma : nat} (b : adj (pterm sysF 0 (zeros 2)) NT MT) (a : adj (pterm sysF 1 (pair NT (pair 0 tt))) Na Ma).
 
-Notation tysubz b K := (rsub (araw sysF 0 stt (zeros 2) csF kl_ty b) (rz (f_mask (fnth sysF 1)) 2 0 NT MT K)).
+Abbreviation tysubz b K := (rsub (araw sysF 0 stt (zeros 2) csF kl_ty b) (rz (f_mask (fnth sysF 1)) 2 0 NT MT K)).
 
 Let Ba : vec 2 := pair NT (pair 0 tt).
 Let Ba' : vec 2 := pair MT (pair 0 tt).

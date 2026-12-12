@@ -16,8 +16,8 @@ Section TeleRel.
 
 Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv}.
 
-Local Notation L := (@subst_law T tv Sb).
-Local Notation tele := (tele (T := T)).
+Local Abbreviation L := (@subst_law T tv Sb).
+Local Abbreviation tele := (tele (T := T)).
 
 Implicit Types (Γ Δ : tele) (A B : T 0) (σ : adj T 0 0).
 
@@ -331,7 +331,7 @@ Section TWf.
 
 Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv}.
 
-Local Notation tele := (tele (T := T)).
+Local Abbreviation tele := (tele (T := T)).
 
 Inductive twf (J : tele -> T 0 -> Prop) : tele -> Prop :=
 | twf_empty : twf J tempty

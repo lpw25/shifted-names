@@ -70,19 +70,19 @@ End AtVar.
 (** ** Substitution by an adjustment *)
 Section ASubLaws.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
-Local Notation t := (f_mask Fi).
+Local Abbreviation Fi := (fnth sig gi).
+Local Abbreviation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs).
-Local Notation kl := (kget sig sig gi ks).
-Local Notation pterm := (pterm sig gi Bo).
-Local Notation dstep := (dstep sig gi Bo).
-Local Notation pres := (pres sig gi Ht Bo kl).
-Local Notation amorph := (amorph sig gi Ht Bo cs kl).
-Local Notation araw := (araw sig gi Ht Bo cs kl).
-Local Notation asub a F := (@asub _ sig gi Ht Bo cs kl _ _ a F).
-Local Notation nsub := (nsub sig gi Ht Bo).
-Local Notation vres := (vres sig gi cs).
-Local Notation dext := (dext sig gi Bo).
+Local Abbreviation kl := (kget sig sig gi ks).
+Local Abbreviation pterm := (pterm sig gi Bo).
+Local Abbreviation dstep := (dstep sig gi Bo).
+Local Abbreviation pres := (pres sig gi Ht Bo kl).
+Local Abbreviation amorph := (amorph sig gi Ht Bo cs kl).
+Local Abbreviation araw := (araw sig gi Ht Bo cs kl).
+Local Abbreviation asub a F := (@asub _ sig gi Ht Bo cs kl _ _ a F).
+Local Abbreviation nsub := (nsub sig gi Ht Bo).
+Local Abbreviation vres := (vres sig gi cs).
+Local Abbreviation dext := (dext sig gi Bo).
 
 Lemma gi_lt' : gi < n.
 Proof. exact (f_mask_lt _ _ (Is_true_s_elim Ht)). Qed.
@@ -172,8 +172,8 @@ End ASubLaws.
 (** ** A payload's substitution on variables *)
 Section NSubVar.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
-Local Notation t := (f_mask Fi).
+Local Abbreviation Fi := (fnth sig gi).
+Local Abbreviation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n).
 
 (** The payload's sort: its morphism. *)

@@ -414,7 +414,7 @@ Section Env.
 Context {R : Type} {RS : PoSemiring R} {RL : PoSemiringLaws R}.
 Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv} {V : Type}.
 
-Local Notation L := (@subst_law T tv Sb).
+Local Abbreviation L := (@subst_law T tv Sb).
 
 Definition env (P : ctx V -> use -> T 0 -> V -> Prop) (σ : adj T 0 0) (Ψ : lin) (Γ Δ : ctx V) : Prop :=
   All Γ (fun v A => forall u w, lrel Ψ u w -> ule u (udelta v) -> P Δ w (subst σ (tv 0 v)) A).

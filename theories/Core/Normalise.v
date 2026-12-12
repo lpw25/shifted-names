@@ -822,7 +822,7 @@ Variable tenv : list T.
 Variable aenv : list (radj T).
 Variable ienv : list nat.
 
-Local Notation lden := (lden lenv).
+Local Abbreviation lden := (lden lenv).
 
 (** The index [o + i], numeral first: [S (S j)] for [j + 2]. *)
 Definition iden (o : option nat) (i : nat) : nat :=

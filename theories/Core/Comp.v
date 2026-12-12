@@ -56,8 +56,8 @@ Definition ccons (F : order) (M : cmodel) : Prop :=
 Section Interp.
 
 Variable M : cmodel.
-Local Notation U := (cU M).
-Local Notation A := (cA M).
+Local Abbreviation U := (cU M).
+Local Abbreviation A := (cA M).
 
 (** [h ^ o]: the head of [h], or [csym j h] for an index atom. *)
 Definition cvar (h : lexp) (o : option nat) (x : U) : A :=
@@ -105,7 +105,7 @@ Section Ordered.
 
 Variables (F : order) (M : cmodel).
 Hypothesis HM : ccons F M.
-Local Notation U := (cU M).
+Local Abbreviation U := (cU M).
 
 (** Labels the facts show distinct, in either direction. *)
 Definition known_distinct (g h : lexp) : Prop := lt_known F g h = true \/ lt_known F h g = true.

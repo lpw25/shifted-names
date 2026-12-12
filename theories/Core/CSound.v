@@ -12,8 +12,8 @@ Import ListNotations.
 Section Sem.
 
 Variable M : cmodel.
-Local Notation U := (cU M).
-Local Notation A := (cA M).
+Local Abbreviation U := (cU M).
+Local Abbreviation A := (cA M).
 
 (** Values are read at the end of the word: [x] is the environment there. *)
 Fixpoint vden (v : cval) (x : U) {struct v} : A :=

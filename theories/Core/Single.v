@@ -299,7 +299,7 @@ Arguments f_ar {n} _.
 
 Section Syn.
 Context {n : nat}.
-Local Notation fam := (fam n).
+Local Abbreviation fam := (fam n).
 
 
 (** Its mask: which of the sorts it has, no more than the sorts.  [F]
@@ -363,8 +363,8 @@ Arguments sp {sig t g K L} _.
 Arguments sx {sig t g K L} _.
 Arguments sok {sig t g K L} _.
 
-Local Notation subf sig F := (subm sig (f_mask F)).
-Local Notation sub sig i := (subm sig (f_mask (fnth sig i))).
+Local Abbreviation subf sig F := (subm sig (f_mask F)).
+Local Abbreviation sub sig i := (subm sig (f_mask (fnth sig i))).
 
 (** The scopes under a binder of sort [i]: a constant, so that [K] is
     written once (nested [up]s would otherwise write it [2^k] times). *)
@@ -432,13 +432,13 @@ Arguments sok {n sig t g K L} _.
 
 (** The substitutions of [sig]'s [i]th family's terms (those of its
     mask), and of the family [F]'s. *)
-Notation sub sig i := (subm sig (f_mask (fnth sig i))).
-Notation subf sig F := (subm sig (f_mask F)).
+Abbreviation sub sig i := (subm sig (f_mask (fnth sig i))).
+Abbreviation subf sig F := (subm sig (f_mask F)).
 
 Arguments var_at {n sig o g K L} f {Ho c} v.
 Arguments narrow {n sig t F'} & {g K L} f {H}.
 Arguments on_gen {n sig t F' g K L} f kl A H.
-Notation on f kl A := (on_gen f kl A stt).
+Abbreviation on f kl A := (on_gen f kl A stt).
 
 (** The variable's sort, [i]th among the family's, among all the sorts. *)
 Definition glob_of_sub {n sig t g K L} (i : nat) (f : @subm n sig t g K L) : nat := glob t i.
@@ -448,7 +448,7 @@ Definition glob_of_sub {n sig t g K L} (i : nat) (f : @subm n sig t g K L) : nat
     elaborated, so that the function holds a numeral: computing it at
     each variable instead, from [f], would cost reduction ([cbn]) the
     size of the substitution there. *)
-Notation at_var i f c v :=
+Abbreviation at_var i f c v :=
   ltac2:(Control.refine (fun () =>
     let ff := Constr.pretype f in
     let ii := Constr.pretype i in

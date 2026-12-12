@@ -846,7 +846,7 @@ Ltac2 sort_info (n : constr) (sig : constr) (cs : constr) (gi : constr) (args : 
                           else false in
                 if ok then
                   let tv := Array.get w 3 in
-                  (Array.get y 2, match tv_eta tv with Some r => r | None => tv end)
+                  (Array.get y 2, (match tv_eta tv with Some r => r | None => tv end))
                 else fail_d ()
             | None => fail_d () end)
        | None => fail_d () end)
@@ -858,11 +858,11 @@ Ltac2 syn_from (hh : constr) (h : constr) :=
   let (_, ta) := Names.split_app (Constr.type hh) in
   let (n, sig, sy) := (Array.get ta 0, Array.get ta 1, Array.get ta 2) in
   (n, sig, Names.app constr:(@sy_ks) [n; sig; sy], Names.app constr:(@sy_cs) [n; sig; sy],
-   match head_index sig h with
+   (match head_index sig h with
    | Some o => o
    | None => Control.throw (Tactic_failure (Some (Message.concat (Message.of_string "lawful_subst: no family of the syntax has head ")
                                                                 (Message.of_constr h))))
-   end).
+   end)).
 
 (** Sort [gi]'s substitution on its own family [a] (at the other sorts'
     scopes), from the laws [hh]; its variables [tv] made the user's
@@ -2245,7 +2245,7 @@ Ltac2 at_fun_fam (st : rstate) (c : constr) : constr :=
     form. *)
 Ltac2 empty_form (st : rstate) (c : constr) : (constr * constr option) option :=
   match empty_one (st.(rs_sc)) c with
-  | Some (r, pf) => Some (r, if (if is_refl pf then Constr.equal r c else false) then None else Some pf)
+  | Some (r, pf) => Some (r, (if (if is_refl pf then Constr.equal r c else false) then None else Some pf))
   | None => None
   end.
 
@@ -2495,7 +2495,7 @@ Ltac2 read_sub (st : rstate) (c : constr) : Names.view option :=
     read along an instance. *)
 Ltac2 new_rstate (multi : bool) (fs : (constr * constr * syn option) option) : rstate :=
   let (fs, sc) := match fs with
-    | Some (n, sig, y) => (Some (n, sig), match y with Some y => [((sig, (c_tt ())), y)] | None => [] end)
+    | Some (n, sig, y) => (Some (n, sig), (match y with Some y => [((sig, (c_tt ())), y)] | None => [] end))
     | None => (None, [])
     end in
   { rs_sc := Ref.ref sc; rs_fm := None; rs_multi := multi; rs_fs := fs; rs_si := Ref.ref [] }.
@@ -2882,7 +2882,7 @@ Ltac2 kit_for (kits : kit_cache) (k : relk) (a : constr array) : constr option :
   | None =>
       let c := k.(r_kit) a in
       let r := if Constr.equal c constr:(True) then Some constr:(I) else instance c in
-      kits.(kc) := (p, match r with Some kt => Some (k, kt) | None => None end) :: kits.(kc);
+      kits.(kc) := (p, (match r with Some kt => Some (k, kt) | None => None end)) :: kits.(kc);
       r
   end.
 

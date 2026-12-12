@@ -43,9 +43,9 @@ Section Facts.
 
 Context {T : Type} {TS : TermScope T}.
 
-Local Notation nadj := (@nadj T).
-Local Notation entry := (@entry T).
-Local Notation target := (@target T).
+Local Abbreviation nadj := (@nadj T).
+Local Abbreviation entry := (@entry T).
+Local Abbreviation target := (@target T).
 
 (** A raw adjustment scoped from [K] to [M]. *)
 Definition aok (K M : nat) (x : nadj) : bool :=
@@ -151,9 +151,9 @@ Section Wrappers.
 
 Context {T : Type} {TS : TermScope T}.
 
-Local Notation nadj := (@nadj T).
-Local Notation entry := (@entry T).
-Local Notation target := (@target T).
+Local Abbreviation nadj := (@nadj T).
+Local Abbreviation entry := (@entry T).
+Local Abbreviation target := (@target T).
 
 Lemma rel_some (rv : rvar) y : v_label rv = Some y -> v_label rv = None -> forall d, d <= v_index rv.
 Proof. congruence. Qed.
@@ -289,10 +289,10 @@ Proof. intros Hx; rewrite (proj2 (compose_spec _ _ (radj_wf a) Hx)); reflexivity
 Section General.
 
 Context {term : nat -> Type}.
-Local Notation P := {K & term K}.
-Local Notation nadj := (@nadj P).
-Local Notation entry := (@entry P).
-Local Notation target := (@target P).
+Local Abbreviation P := {K & term K}.
+Local Abbreviation nadj := (@nadj P).
+Local Abbreviation entry := (@entry P).
+Local Abbreviation target := (@target P).
 
 Context {IxK IxL : Type} (kin : IxK -> nat) (lout : IxL -> nat) (D : nat -> nat -> IxK -> IxL -> Type)
   (dext : forall Kx L0 K L, D Kx L0 K L -> vext Kx L0 (kin K) (lout L)) (Res : IxK -> IxL -> Type).

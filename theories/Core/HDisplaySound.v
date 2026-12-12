@@ -21,18 +21,18 @@ Variable F : order.
 Variable M : cmodel.
 Hypothesis HM : ccons F M.
 
-Local Notation U := (cU M).
-Local Notation wden := (@wden M).
-Local Notation vden := (@vden M).
-Local Notation sden := (@sden M).
-Local Notation wpre := (CSound.wpre M).
+Local Abbreviation U := (cU M).
+Local Abbreviation wden := (@wden M).
+Local Abbreviation vden := (@vden M).
+Local Abbreviation sden := (@sden M).
+Local Abbreviation wpre := (CSound.wpre M).
 
 (** Term atoms below [nt], adjustment atoms below [base]: what is read
     off the normal form is in range ([CRange]). *)
 Variables (base nt : nat).
-Local Notation WOk := (CRange.WOk nt base).
-Local Notation SOk := (CRange.SOk nt base).
-Local Notation VOk := (CRange.VOk nt base).
+Local Abbreviation WOk := (CRange.WOk nt base).
+Local Abbreviation SOk := (CRange.SOk nt base).
+Local Abbreviation VOk := (CRange.VOk nt base).
 
 Lemma WOk_cons s w : WOk (s :: w) <-> SOk s /\ WOk w.
 Proof. split; [intros H; inversion H; split; assumption|intros [H1 H2]; constructor; assumption]. Qed.
@@ -192,9 +192,9 @@ Variable T : HNorm.st.
 Hypothesis I : Inv T.
 Variables (shr : bool) (cnt : PositiveMap.t nat) (grp : PositiveMap.t positive).
 
-Local Notation dref := (HDisplay.dref T base shr cnt grp).
-Local Notation dbody := (HDisplay.dbody T base shr cnt grp).
-Local Notation dval := (HDisplay.dval T base shr cnt grp).
+Local Abbreviation dref := (HDisplay.dref T base shr cnt grp).
+Local Abbreviation dbody := (HDisplay.dbody T base shr cnt grp).
+Local Abbreviation dval := (HDisplay.dval T base shr cnt grp).
 
 (** An environment agrees with the shared definitions before [n]. *)
 Definition Agree (D : HDisplay.dstate) (ρ : nat -> U -> U) (n : nat) : Prop :=

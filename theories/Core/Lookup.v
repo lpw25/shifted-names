@@ -37,7 +37,7 @@ Variables (k0 : positive) (t0 : atrie X) (B0 : lbase)
   (found : forall B x, Squash (option_map (unshift (lcounts B0)) (aget k0 t0) = Some (unshift (lcounts B) x)) -> R)
   (none : Squash (aget k0 t0 = None) -> R).
 
-Local Notation goal k t B := (option_map (unshift (lcounts B)) (aget k t) = option_map (unshift (lcounts B0)) (aget k0 t0)).
+Local Abbreviation goal k t B := (option_map (unshift (lcounts B)) (aget k t) = option_map (unshift (lcounts B0)) (aget k0 t0)).
 
 Fixpoint aget_with' (k : positive) (t : atrie X) (B : lbase) {struct t} :
   Squash (goal k t B) -> R :=
@@ -70,7 +70,7 @@ Variables (i0 : nat) (s0 : kseq X) (B0 : lbase)
   (found : forall B x, Squash (option_map (unshift (lcounts B0)) (knth s0 i0) = Some (unshift (lcounts B) x)) -> R)
   (none : Squash (knth s0 i0 = None) -> R).
 
-Local Notation target := (option_map (unshift (lcounts B0)) (knth s0 i0)).
+Local Abbreviation target := (option_map (unshift (lcounts B0)) (knth s0 i0)).
 
 Fixpoint ktnth_with' (w : nat) (t : ktree X) (i : nat) (B : lbase) {struct t} :
   Squash (option_map (unshift (lcounts B)) (ktnth w t i) = target) -> R :=

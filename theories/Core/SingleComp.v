@@ -25,20 +25,20 @@ Proof. apply fnth_lt_gen. Qed.
 
 Section SComp.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
-Local Notation t := (f_mask Fi).
+Local Abbreviation Fi := (fnth sig gi).
+Local Abbreviation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (Bo : vec n) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
   (Hv : kl_vars sig ks cs).
-Local Notation kl := (kget sig sig gi ks).
-Local Notation pterm := (pterm sig gi Bo).
-Local Notation dstep := (dstep sig gi Bo).
-Local Notation pres := (pres sig gi Ht Bo kl).
-Local Notation araw := (araw sig gi Ht Bo cs kl).
-Local Notation nsub := (nsub sig gi Ht Bo).
-Local Notation vres := (vres sig gi cs).
-Local Notation dext := (dext sig gi Bo).
-Local Notation ag := (ag0 sig gi Ht Bo cs kl).
-Local Notation apres_ext := (apres_ext sig gi Ht Bo cs ks HA).
+Local Abbreviation kl := (kget sig sig gi ks).
+Local Abbreviation pterm := (pterm sig gi Bo).
+Local Abbreviation dstep := (dstep sig gi Bo).
+Local Abbreviation pres := (pres sig gi Ht Bo kl).
+Local Abbreviation araw := (araw sig gi Ht Bo cs kl).
+Local Abbreviation nsub := (nsub sig gi Ht Bo).
+Local Abbreviation vres := (vres sig gi cs).
+Local Abbreviation dext := (dext sig gi Bo).
+Local Abbreviation ag := (ag0 sig gi Ht Bo cs kl).
+Local Abbreviation apres_ext := (apres_ext sig gi Ht Bo cs ks HA).
 
 Lemma gi_lt2 : gi < n.
 Proof. exact (f_mask_lt _ _ (Is_true_s_elim Ht)). Qed.
@@ -73,7 +73,7 @@ Lemma kl_var_o {o g K L} (f : sub sig o g K L) (Ho : Is_true_s (nthb o (f_mask (
 Proof. exact (Hv o (fnth_lt sig o (Is_true_s_elim Ho)) Ho g K L f w). Qed.
 
 Context {M P : nat} (b : adj pterm M P).
-Local Notation rb := (radj_n (adj_raw b)).
+Local Abbreviation rb := (radj_n (adj_raw b)).
 
 (** [b] on a variable of the sort: its morphism. *)
 Lemma b_var {Lm L} (xg : kdesc t (actat gi) (upd n gi M Bo) (upd n gi P Bo) Lm L) w :

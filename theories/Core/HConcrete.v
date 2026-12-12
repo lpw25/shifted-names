@@ -41,10 +41,10 @@ Section Concrete.
 Context {T : Type}.
 Variables (lenv : list label) (tenv : list T) (aenv : list (radj T)) (ienv : list nat).
 
-Local Notation lden := (lden lenv).
-Local Notation aeden := (aeden lenv tenv aenv ienv).
-Local Notation teden := (teden lenv tenv aenv ienv).
-Local Notation iden := (iden ienv).
+Local Abbreviation lden := (lden lenv).
+Local Abbreviation aeden := (aeden lenv tenv aenv ienv).
+Local Abbreviation teden := (teden lenv tenv aenv ienv).
+Local Abbreviation iden := (iden ienv).
 
 Definition kpop (h : lexp) (x : radj T) : radj T := rcompose x (Laws.rshift (lden h)).
 Definition khd (h : lexp) (x : radj T) : rtarget T := rapply_target x (RRename (mk_rvar (lden h) 0)).

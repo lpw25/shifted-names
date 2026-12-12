@@ -31,7 +31,7 @@ Context {term : nat -> Type}.
 Variable tv : forall K, var K -> term K.
 Variable sub : forall K M, adj term K M -> term K -> term M.
 
-Local Notation P := {K & term K}.
+Local Abbreviation P := {K & term K}.
 
 Definition matbase (r r' : rresult P) : Prop :=
   exists K M (u : term K) (c : adj term K M),
@@ -146,11 +146,11 @@ with tconv (t : texpN) : texpN :=
 Context {term : nat -> Type}.
 Variable tv : forall K, var K -> term K.
 Variable sub : forall K M, adj term K M -> term K -> term M.
-Local Notation P := {K & term K}.
+Local Abbreviation P := {K & term K}.
 Variables (Le : braun label) (Te : braun P) (Ae : braun (radj P)) (Ie : braun nat).
 
-Local Notation den := (aedenB Le Te Ae Ie).
-Local Notation tden := (tedenB Le Te Ae Ie).
+Local Abbreviation den := (aedenB Le Te Ae Ie).
+Local Abbreviation tden := (tedenB Le Te Ae Ie).
 
 Hypothesis Hnf : Forall (fun '(k, (k', C)) => exists K M (c : adj term K M) (u : term K),
                           adj_raw c = den C /\ bnth Te k' = Some (existT term K u)
@@ -159,7 +159,7 @@ Hypothesis Hvf : Forall (fun '(k, (h, (o, i))) => exists K (w : var K),
                           bnth Te k = Some (existT term K (tv K w))
                           /\ var_raw w = mk_rvar (ldenB Le h) (idenB Ie o (N.to_nat i))) vf.
 
-Local Notation B := (cbase tv sub).
+Local Abbreviation B := (cbase tv sub).
 
 
 Lemma tres_bind u p : rtarget_result (tden (NBindE u p))

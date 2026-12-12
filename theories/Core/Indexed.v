@@ -126,7 +126,7 @@ Section Indexed.
 
 Context {T : nat -> Type}.
 
-Local Notation TT := {K & T K}.
+Local Abbreviation TT := {K & T K}.
 
 Lemma adj_scoped {N M} (a : adj T N M) : scoped N M (adj_raw a) = true.
 Proof. apply Is_true_s_elim, adj_ok. Qed.
@@ -666,8 +666,8 @@ Notation "a ⨾ b" := (compose b a) (at level 40, left associativity) : adj_scop
 Global Open Scope adj_scope.
 
 (** Going under a binder, bound or named. *)
-Notation lift a := ⟦ · | a ⟧ (only parsing).
-Notation lift_free x a := ⟦ x | a ⟧ (only parsing).
+Abbreviation lift a := ⟦ · | a ⟧ (only parsing).
+Abbreviation lift_free x a := ⟦ x | a ⟧ (only parsing).
 
 Section Laws.
 

@@ -130,8 +130,8 @@ Section Show.
 Context {T : Type}.
 Variables (lenv : list label) (tenv : list T) (aenv rs : list (radj T)) (ienv : list nat).
 
-Local Notation aeden := (aeden lenv tenv (aenv ++ rs) ienv).
-Local Notation iden := (iden ienv).
+Local Abbreviation aeden := (aeden lenv tenv (aenv ++ rs) ienv).
+Local Abbreviation iden := (iden ienv).
 
 Theorem hshow_sound l e sh r : lfacts_ok lenv l ->
   hshow (order_of l) (List.length tenv) (List.length aenv) e = Some (sh, r) ->

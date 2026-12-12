@@ -303,7 +303,7 @@ Proof. intros Hn Hv HA <-; exact (conv_rel tv sub nf vf Le Te Ie Ae A _ f e Hn H
     check, made once, at [Qed]. *)
 
 Section Glue.
-Local Notation P term := {K & term K}.
+Local Abbreviation P term := {K & term K}.
 
 (** A node's adjustment, normalised and shown materialised. *)
 Definition g_adj_mat (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)

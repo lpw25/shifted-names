@@ -165,14 +165,14 @@ Section Cong.
 Context {term : nat -> Type}.
 Variable tv : forall K, var K -> term K.
 Variable sub : forall K M, adj term K M -> term K -> term M.
-Local Notation P := {K & term K}.
-Local Notation B := (lawbase tv sub).
+Local Abbreviation P := {K & term K}.
+Local Abbreviation B := (lawbase tv sub).
 
 Variables (Le : braun label) (Ie : braun nat) (Te : braun P) (Ae Ae' : braun (radj P)) (nt b na : N).
-Local Notation den := (aedenB Le Te Ae Ie).
-Local Notation tden := (tedenB Le Te Ae Ie).
-Local Notation den' := (aedenB Le Te Ae' Ie).
-Local Notation tden' := (tedenB Le Te Ae' Ie).
+Local Abbreviation den := (aedenB Le Te Ae Ie).
+Local Abbreviation tden := (tedenB Le Te Ae Ie).
+Local Abbreviation den' := (aedenB Le Te Ae' Ie).
+Local Abbreviation tden' := (tedenB Le Te Ae' Ie).
 
 Hypothesis HA : forall k, (k < b)%N -> bnth Ae' k = bnth Ae k.
 Hypothesis HR : forall k, (b <= k)%N -> (k < na)%N -> forall v, drel B (rapply (aval Ae k) v) (rapply (aval Ae' k) v).
@@ -266,12 +266,12 @@ Section Core.
 Context {term : nat -> Type}.
 Variable tv : forall K, var K -> term K.
 Variable sub : forall K M, adj term K M -> term K -> term M.
-Local Notation P := {K & term K}.
-Local Notation B := (lawbase tv sub).
+Local Abbreviation P := {K & term K}.
+Local Abbreviation B := (lawbase tv sub).
 
 Variables (Le : braun label) (Ie : braun nat) (te : list P) (ae rs : list (radj P)).
-Local Notation Te := (bof te).
-Local Notation Ae' := (bof (ae ++ rs)).
+Local Abbreviation Te := (bof te).
+Local Abbreviation Ae' := (bof (ae ++ rs)).
 
 Lemma shares_rel shd (Ae : braun (radj P)) :
   (forall k, (k < N.of_nat (List.length ae))%N -> bnth Ae' k = bnth Ae k) ->
@@ -386,8 +386,8 @@ Section Checks.
 Context {term : nat -> Type}.
 Variable tv : forall K, var K -> term K.
 Variable sub : forall K M, adj term K M -> term K -> term M.
-Local Notation P := {K & term K}.
-Local Notation B := (lawbase tv sub).
+Local Abbreviation P := {K & term K}.
+Local Abbreviation B := (lawbase tv sub).
 
 Variables (le : list label) (te : list P) (ae rs : list (radj P)) (ie : list nat).
 Variables (Le : braun label) (Te : braun P) (Ae0 Ae' : braun (radj P)) (Ie : braun nat).
@@ -586,8 +586,8 @@ Section MatRel.
 Context {term : nat -> Type}.
 Variable tv : forall K, var K -> term K.
 Variable sub : forall K M, adj term K M -> term K -> term M.
-Local Notation P := {K & term K}.
-Local Notation B := (lawbase tv sub).
+Local Abbreviation P := {K & term K}.
+Local Abbreviation B := (lawbase tv sub).
 
 (** [Rt a a']: the results of [a] and [a'] are related, variable by
     variable; [SR s s']: related tails give related results. *)

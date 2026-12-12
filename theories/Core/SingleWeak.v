@@ -59,11 +59,11 @@ Defined.
 
 Section Weak.
 Context {n : nat} (sig : list (fam n)) (gi : nat).
-Local Notation Fi := (fnth sig gi).
-Local Notation t := (f_mask Fi).
+Local Abbreviation Fi := (fnth sig gi).
+Local Abbreviation t := (f_mask Fi).
 Context (Ht : Is_true_s (nthb gi t)) (cs : ctors sig 0) (ks : klts sig sig) (HA : kl_all sig ks cs)
   (Hv : kl_vars sig ks cs).
-Local Notation kl := (kget sig sig gi ks).
+Local Abbreviation kl := (kget sig sig gi ks).
 
 Lemma noact_allS : noact (allS n) n = true.
 Proof. apply noact_nthm; intros o Ho; rewrite nthm_allS by exact Ho; reflexivity. Qed.
@@ -102,9 +102,9 @@ Definition wraw (k : nat) : raw sig gi := mkraw (allS n) (upd n gi k Bo) (upd n 
 Definition wkp (k : nat) (u : pterm sig gi Bo k) : pterm sig gi Bo' k :=
   kl gi _ _ (rsub (wraw k) (rshf t n (upd n gi k Bo) (upd n gi k Bo') (wle k))) u.
 
-Local Notation ag Bx := (ag0 sig gi Ht Bx cs kl).
-Local Notation dext Bx := (SingleSubst.dext sig gi Bx).
-Local Notation dstep Bx := (dstep sig gi Bx).
+Local Abbreviation ag Bx := (ag0 sig gi Ht Bx cs kl).
+Local Abbreviation dext Bx := (SingleSubst.dext sig gi Bx).
+Local Abbreviation dstep Bx := (dstep sig gi Bx).
 
 Lemma other_gen m : forall ρ, nnest ρ < m -> forall Kx Mx s L0 HL0 Hx Hx' K1 K2 L
     (d1 : dstep Bo Kx L0 K1 L) (d2 : dstep Bo' Kx L0 K2 L) v1 v2,

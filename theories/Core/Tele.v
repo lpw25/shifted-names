@@ -33,7 +33,7 @@ Section Shift.
 
 Context {T : nat -> Type}.
 
-Local Notation TT := {K & T K}.
+Local Abbreviation TT := {K & T K}.
 
 Definition nshiftc (d : counts) : @nadj TT := NAdj d AEmpty.
 
@@ -400,8 +400,8 @@ Section Values.
 
 Context {T : nat -> Type} {tv : forall K, var K -> T K} {Sb : Subst T tv}.
 
-Local Notation tval := (tval (Sb := Sb)).
-Local Notation L := (@subst_law T tv Sb).
+Local Abbreviation tval := (tval (Sb := Sb)).
+Local Abbreviation L := (@subst_law T tv Sb).
 
 #[local] Transparent identity out_free cform cform_id.
 

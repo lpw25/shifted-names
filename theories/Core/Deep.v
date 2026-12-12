@@ -114,10 +114,10 @@ Section Deep.
 
 Context {T : Type}.
 
-Local Notation nadj := (@nadj T).
-Local Notation result := (@result T).
-Local Notation entry := (@entry T).
-Local Notation target := (@target T).
+Local Abbreviation nadj := (@nadj T).
+Local Abbreviation result := (@result T).
+Local Abbreviation entry := (@entry T).
+Local Abbreviation target := (@target T).
 
 (** ** Nesting depth, for induction through payloads *)
 

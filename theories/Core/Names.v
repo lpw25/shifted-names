@@ -1878,7 +1878,7 @@ Ltac2 rewrite_round (asf : constr -> (constr * constr) option) (eqs : (constr * 
       (* the proofs start from [asf xᵢ], [xᵢ] up to conversion: [xᵢ] is
          only in the goal *)
       let tys := Array.map (fun (x, _, _) => match asf x with Some (_, ty) => ty | None => Constr.type x end) sel in
-      let sel := Array.map (fun (x, y, e) => (match asf x with Some (s, _) => s | None => x end, y, e)) sel in
+      let sel := Array.map (fun (x, y, e) => ((match asf x with Some (s, _) => s | None => x end), y, e)) sel in
       let prop := constr:(Prop) in
       let anon ty := Constr.Binder.unsafe_make None Constr.Binder.Relevant ty in
       let fty := Array.fold_right (fun t acc => Constr.Unsafe.make (Constr.Unsafe.Prod (anon t) acc)) tys prop in
