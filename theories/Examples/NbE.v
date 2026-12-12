@@ -230,10 +230,6 @@ Qed.
     the substitution's term at that variable. *)
 Definition Renv {Γ} (σ : sub 0 0) (ρ : env Γ) : Prop := forall (v : var 0) A h, R A (subst σ (tvar v)) (ρ v A h).
 
-(** A variable shifted past [x] is the variable weakened. *)
-Lemma tvar_wk_free x (v : var 0) : tvar (vshift_free x v) = subst ⟦ \ x as _ ⟧ (tvar v).
-Proof. symmetry; apply sub_tv_rename, apply_var_weaken. Qed.
-
 Lemma Renv_ext {Γ x A} σ (ρ : env Γ) (a : sem A) :
   R A (subst σ (tvar (fvar x 0))) a ->
   (forall v B h, R B (subst σ (subst ⟦ \ x as _ ⟧ (tvar v))) (ρ v B h)) ->
@@ -242,7 +238,7 @@ Proof.
   intros Ha Hρ v B h; unfold ext.
   destruct (cons_view v h) as [[AB ->]|[v' [-> h']]].
   - destruct AB; exact Ha.
-  - rewrite tvar_wk_free; apply Hρ.
+  - names apply Hρ.
 Qed.
 
 (** The fundamental lemma: a typed term's value, in an environment

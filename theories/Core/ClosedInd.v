@@ -180,7 +180,9 @@ Ltac2 fails (s : string) := Control.zero (Tactic_failure (Some (Message.of_strin
     ([old]: the hypotheses that are none). *)
 Ltac2 case_tac (passes : int) (cases : ident list) (old : ident list) : unit :=
   let ihs := List.filter (fun (id, _, _) => Bool.neg (List.mem Ident.equal id old)) (Control.hyps ()) in
-  names_fix passes; ltac1:(rewrite ?rename_var; try cbn); names_fix passes; ltac1:(rewrite ?pmap_to_adj);
+  (* [names] reads a variable renamed, [tv (rn_var r v)], as [rename r (tv v)]:
+     the case for variables takes it after *)
+  names_fix passes; ltac1:(rewrite ?rename_var; try cbn); names_fix passes; ltac1:(rewrite ?rename_var, ?pmap_to_adj);
   let g := Control.goal () in
   let fits := List.filter (fun h => shape 0 (concl_of (Constr.type (Control.hyp h))) g) cases in
   let rec apply_one l :=

@@ -250,6 +250,12 @@ Proof.
   rewrite rapply_push_outer, rapply_identity; reflexivity.
 Qed.
 
+Lemma apply_var_weaken_bound {N} (v : var N) : apply_var (⟦ \ · as _ ⟧ : adj T N (S N)) v = Rename (vshift_bound v).
+Proof.
+  apply apply_var_rename; change (adj_raw (⟦ \ · as _ ⟧ : adj T N (S N))) with (rpush_outer None (@ridentity (sigT T))).
+  rewrite rapply_push_outer, rapply_identity; reflexivity.
+Qed.
+
 Lemma apply_var_in_free_here {N M} x (t : target T M) (σ : adj T N M) :
   apply_var (in_free x t σ) (fvar x 0) = t.
 Proof.
@@ -339,6 +345,14 @@ Proof. intros E; rewrite (sl_var _ _ _ L); unfold Indexed.eval; rewrite E; refle
 
 Lemma sub_tv_bind {N M K} (a : adj T N M) v (u : T K) ρ : apply_var a v = Bind u ρ -> subst a (tv N v) = subst ρ u.
 Proof. intros E; rewrite (sl_var _ _ _ L); unfold Indexed.eval; rewrite E; reflexivity. Qed.
+
+(** A variable shifted past a label, or past [·], is the variable
+    weakened; [names] reads one so ([SingleNames.var_laws]). *)
+Lemma tv_shift_free {N} x (v : var N) : tv N (vshift_free x v) = subst ⟦ \ x as _ ⟧ (tv N v).
+Proof. symmetry; apply sub_tv_rename, apply_var_weaken. Qed.
+
+Lemma tv_shift_bound {N} (v : var N) : tv (S N) (vshift_bound v) = subst ⟦ \ · as _ ⟧ (tv N v).
+Proof. symmetry; apply sub_tv_rename, apply_var_weaken_bound. Qed.
 
 Lemma is_var_wk : wk_stable (Sb := Sb) (V := V) is_var.
 Proof.

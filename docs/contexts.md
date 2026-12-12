@@ -663,7 +663,10 @@ variable goes to a variable, `rn_var r v` (`apply_var_to_adj`).
 - `rename r t` is `subst (to_adj r) t`, by the family's `Subst`
   instance, and `rename_on r t` is `subst_on (to_adj r) t`, by a
   `SubstOn` instance (types renamed in terms, say); both are
-  abbreviations. A variable goes to `tv (rn_var r v)` (`rename_var`).
+  abbreviations. A variable goes to `tv (rn_var r v)` (`rename_var`);
+  `names` reads `tv (rn_var r v)` the other way, as `rename r (tv v)`
+  (`tv_rn_var`), and `tv (vshift_free x v)`, which `has_cons_cases`
+  gives, as `subst ⟦ \ x as _ ⟧ (tv v)` (`tv_shift_free`).
 - `r ∷ Γ ⇒ Δ`, for `r : renaming 0 0`, says that `r` sends each entry
   of `Γ` to an entry of `Δ` with the same value (`crel_renaming_iff`).
   It is `vrel r Γ Δ` (`Core/Context.v`), read off `apply_var`

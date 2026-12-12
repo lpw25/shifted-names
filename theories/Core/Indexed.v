@@ -648,21 +648,21 @@ Notation "i '\' y" := (OPosF (OEnd i) y) (in custom adj_out at level 3, i custom
 Notation "i '\' y 'as' a" := (ONamF y (fun a => OEnd i)) (in custom adj_out at level 3, i custom adj_in at level 2, y constr at level 0, a name).
 Notation "i '\' '·'" := (OPosB (OEnd i)) (in custom adj_out at level 3, i custom adj_in at level 2).
 Notation "i '\' '·' 'as' a" := (ONamB (fun a => OEnd i)) (in custom adj_out at level 3, i custom adj_in at level 2, a name).
-Notation "'\'" := (OEnd IEmpty) (in custom adj_out at level 3).
-Notation "'\' y" := (OPosF (OEnd IEmpty) y) (in custom adj_out at level 3, y constr at level 0).
-Notation "'\' y 'as' a" := (ONamF y (fun a => OEnd IEmpty)) (in custom adj_out at level 3, y constr at level 0, a name).
-Notation "'\' '·'" := (OPosB (OEnd IEmpty)) (in custom adj_out at level 3).
-Notation "'\' '·' 'as' a" := (ONamB (fun a => OEnd IEmpty)) (in custom adj_out at level 3, a name).
+Notation "'\'" := (OEnd cnil) (in custom adj_out at level 3).
+Notation "'\' y" := (OPosF (OEnd cnil) y) (in custom adj_out at level 3, y constr at level 0).
+Notation "'\' y 'as' a" := (ONamF y (fun a => OEnd cnil)) (in custom adj_out at level 3, y constr at level 0, a name).
+Notation "'\' '·'" := (OPosB (OEnd cnil)) (in custom adj_out at level 3).
+Notation "'\' '·' 'as' a" := (ONamB (fun a => OEnd cnil)) (in custom adj_out at level 3, a name).
 Notation "i '|' g '\'" := (OEndT g i) (in custom adj_out at level 3, i custom adj_in at level 2, g constr at level 200).
 Notation "i '|' g '\' y" := (OPosF (OEndT g i) y) (in custom adj_out at level 3, i custom adj_in at level 2, g constr at level 200, y constr at level 0).
 Notation "i '|' g '\' y 'as' a" := (ONamF y (fun a => OEndT g i)) (in custom adj_out at level 3, i custom adj_in at level 2, g constr at level 200, y constr at level 0, a name).
 Notation "i '|' g '\' '·'" := (OPosB (OEndT g i)) (in custom adj_out at level 3, i custom adj_in at level 2, g constr at level 200).
 Notation "i '|' g '\' '·' 'as' a" := (ONamB (fun a => OEndT g i)) (in custom adj_out at level 3, i custom adj_in at level 2, g constr at level 200, a name).
-Notation "'|' g '\'" := (OEndT g IEmpty) (in custom adj_out at level 3, g constr at level 200).
-Notation "'|' g '\' y" := (OPosF (OEndT g IEmpty) y) (in custom adj_out at level 3, g constr at level 200, y constr at level 0).
-Notation "'|' g '\' y 'as' a" := (ONamF y (fun a => OEndT g IEmpty)) (in custom adj_out at level 3, g constr at level 200, y constr at level 0, a name).
-Notation "'|' g '\' '·'" := (OPosB (OEndT g IEmpty)) (in custom adj_out at level 3, g constr at level 200).
-Notation "'|' g '\' '·' 'as' a" := (ONamB (fun a => OEndT g IEmpty)) (in custom adj_out at level 3, g constr at level 200, a name).
+Notation "'|' g '\'" := (OEndT g cnil) (in custom adj_out at level 3, g constr at level 200).
+Notation "'|' g '\' y" := (OPosF (OEndT g cnil) y) (in custom adj_out at level 3, g constr at level 200, y constr at level 0).
+Notation "'|' g '\' y 'as' a" := (ONamF y (fun a => OEndT g cnil)) (in custom adj_out at level 3, g constr at level 200, y constr at level 0, a name).
+Notation "'|' g '\' '·'" := (OPosB (OEndT g cnil)) (in custom adj_out at level 3, g constr at level 200).
+Notation "'|' g '\' '·' 'as' a" := (ONamB (fun a => OEndT g cnil)) (in custom adj_out at level 3, g constr at level 200, a name).
 
 Notation "⟦ c ⟧" := (cform_id c) (c custom adj_out at level 4, format "⟦  c  ⟧").
 Notation "⟦ c | g [ σ ] ⟧" := (cform (fun g => c) σ)

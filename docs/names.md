@@ -105,6 +105,11 @@ goal, and its output needs nothing from the steps before it.
      (`NamesLaws.SubstOn`, `lawful_subst_on`), read as the function
      along `asub` or `gsub` its instance unfolds to;
    - a variable of a passive sort under one is the variable;
+   - a sort's variable at a function on variables, `tv K (vshift_free x w)`,
+     `tv (S K) (vshift_bound w)` or `tv M (rn_var r w)`, is the
+     substitution `subst ⟦ \ x as _ ⟧ (tv K w)` (and the like), by the
+     function's lemma, not by conversion (section 3 of "Completeness",
+     "Variables that are not written out");
    - what `cbn` leaves under binders (the function along `up`s of a
      `gsub`, along `narrow f`, which `on` leaves, a variable's `var_at`,
      or the adjustment's morphism at a variable) is the substitution at
@@ -564,13 +569,42 @@ it builds check the first; the second is `Conv.conv_sound`.
     `subst a (tvar v) = subst b (tvar v)` is decided when `a` and `b` have the
     same normal form. It is not decided when they agree only on the one
     variable `v`.
-  - *Variables computed from one.* A variable written with the
-    library's functions on variables, `vshift_free x v` (what
-    `Context.has_cons_cases` gives) or `rn_var r v`, is an atom of its
-    own: `tvar (vshift_free x v) = subst ⟦ \ x as _ ⟧ (tvar v)` and
-    `rename r (tvar v) = tvar (rn_var r v)` are left. The examples prove
-    the first by hand (`tvar_wk_free` in `Interp.v` and `NbE.v`) and use
-    `Renaming.rename_var` for the second.
+  - *Variables computed from one (done).* A sort's variable at one of
+    the library's functions on variables, `tvar (vshift_free x v)` (what
+    `Context.has_cons_cases` gives), `tvar (vshift_bound v)` or
+    `tvar (rn_var r v)`, is read as the substitution it is:
+    `subst ⟦ \ x as _ ⟧ (tvar v)`, `subst ⟦ \ · as _ ⟧ (tvar v)`,
+    `rename r (tvar v)`. That is the form `names` leaves, and the node
+    takes part in chains and evaluation like any other: under `σ` it
+    fuses (`subst (⟦ \ x as _ ⟧ ⨾ σ) (tvar v)`), and under `⟦ x := u ⟧`
+    it is `tvar v`.
+    - *Why a lemma.* For an opaque `v` the two sides are not
+      convertible, so the reading is not by conversion: each function
+      has a lemma (`Context.tv_shift_free`, `tv_shift_bound`,
+      `Renaming.tv_rn_var`), stated for any `Subst T tv`, whose right
+      side is a substitution the reader then reads as usual
+      (`SingleNames.var_read`). The view's proof is the lemma, composed
+      with the substitution's reading.
+    - *How it is found.* The reader, at a subterm that is not a
+      substitution, looks at its last argument: when that is an
+      application of a function in `SingleNames.var_laws`, with the
+      lemma's number of arguments, the sort's instance is found from
+      the term's family by instance search (`Subst T _`, once per family
+      and call), and the subterm must be the lemma's left side
+      (`tv K (f ā)`, or the constructor `tv` unfolds to). A subterm
+      with no such argument costs a head comparison; a goal with no
+      substitution of the core is looked through once more, for the
+      functions, before `names` decides it has nothing to read. A
+      development adds its own functions with `Ltac2 Set var_laws as
+      prev := fun () => (pat:(@f), constr:(@f), constr:(@tv_f)) :: prev ()`,
+      as `Renaming.v` adds `rn_var`.
+    - *What is not read.* Such a variable as an adjustment's entry,
+      `⟦ y := tvar (vshift_free x v) ⟧`: terms inside an adjustment are
+      read by conversion only (`conv_one`), so the entry stays an
+      opaque term. The other direction, `rename r (tvar v)` shown as
+      `tvar (rn_var r v)`, is not what `names` leaves: a proof that needs
+      the variable form (a constructor for variables, as `ne_var` in
+      `NbE.v`) still rewrites with `Renaming.rename_var`.
 - **Substitutions under a binder that uses the bound variable.**
   - *Example.* `map (fun z => subst ⟦ x := tvar z ⟧ t) l`. The node
     `subst ⟦ x := tvar z ⟧ t` mentions the bound `z`.

@@ -101,3 +101,4 @@ theories/Tests/RenamingTests.v
 theories/Tests/ApplyTests.v
 theories/Tests/ClosedIndTests.v
 theories/Tests/BinderTests.v
+theories/Tests/ShiftedVarTests.v

@@ -22,6 +22,9 @@
        ([asub_commute], [bmap_asub]);
     3. the substitutions at the root as nodes of the laws of
        [SingleNamesLaws], by conversion;
+    4. a sort's variable at a function on variables
+       ([tv K (vshift_free x w)], [vshift_bound], [Renaming.rn_var]) as
+       the substitution it is, by the function's lemma ([var_laws]);
     and after, ([post]) the nodes as the user's substitutions again.  The
     laws are read off the user's instances: the syntax's, [Lawful S]
     of its definition [S := Syn sig ks cs], off a sort's [Subst] instance, and a family's that is no sort's
@@ -2177,7 +2180,9 @@ Ltac2 fam_maps (fs : (constr * constr) option) (ks : unit -> constr) : bool :=
     own. *)
 Ltac2 Type rstate := { rs_sc : ((constr * constr) * syn) list ref; mutable rs_fm : bool option;
                        rs_multi : bool; rs_fs : (constr * constr) option;
-                       rs_si : (constr * subst_info option) list ref }.
+                       rs_si : (constr * subst_info option) list ref;
+                       mutable rs_vl : (constr * constr) list option;
+                       rs_vi : (constr * (constr * constr) option) list ref }.
 
 (** How [subst] reads along an instance ([subst_info_of]), once per
     instance. *)
@@ -2475,9 +2480,101 @@ Ltac2 rec stack_views (st : rstate) (copy : bool) (occ : constr) (r : constr) (p
   | None => None
   end.
 
+(** *** Variables computed from one
+
+    A variable written with a function on variables, [vshift_free x w]
+    or [vshift_bound w] (and [Renaming.rn_var r w]), as the argument of
+    a sort's variable constructor, [tv K (vshift_free x w)]: read as
+    the substitution it is, [subst ⟦ \ x as _ ⟧ (tv K w)], by the
+    function's lemma ([Context.tv_shift_free], [tv_shift_bound]; not by
+    conversion, as [w] is not written out).  Each lemma's arguments are
+    the sort's [T tv Sb], then the function's; its right side is read
+    as any substitution, so a chain of such functions is a chain of
+    substitutions.  A development adds its own functions with
+    [Ltac2 Set var_laws as prev := fun () => (pat:(@f), constr:(@f), constr:(@tv_f)) :: prev ()]. *)
+Ltac2 mutable var_laws : unit -> (pattern * constr * constr) list := fun () =>
+  [(pat:(@vshift_free), constr:(@vshift_free), constr:(@Context.tv_shift_free));
+   (pat:(@vshift_bound), constr:(@vshift_bound), constr:(@Context.tv_shift_bound))].
+
+(** The functions' heads and lemmas, once per call. *)
+Ltac2 rs_vlaws (st : rstate) : (constr * constr) list :=
+  match st.(rs_vl) with
+  | Some l => l
+  | None => let l := List.map (fun (_, h, lem) => (h, lem)) (var_laws ()) in st.(rs_vl) := Some l; l
+  end.
+
+(** The sort's variables and instance, [tv] and [Sb] of [Subst T tv], by
+    instance search, once per family. *)
+Ltac2 rs_inst (st : rstate) (tT : constr) : (constr * constr) option :=
+  match List.find_opt (fun (a, _) => Constr.equal a tT) (st.(rs_vi).(contents)) with
+  | Some (_, x) => x
+  | None =>
+      let x := Names.attempt (fun () =>
+                 let (_, a) := Names.split_app constr:(@NamesLaws.subst_law $tT _ _) in
+                 Some (Array.get a 1, Array.get a 2)) (fun _ => None) in
+      st.(rs_vi).(contents) := (tT, x) :: st.(rs_vi).(contents); x
+  end.
+
+(** [c], [tv K (f ā)] with [f] a function of [var_laws] and [lem] its
+    lemma, read by [rd] as the substitution the lemma's right side is. *)
+Ltac2 var_read (st : rstate) (rd : constr -> Names.view option) (c : constr) (lem : constr) (ga : constr array)
+  : Names.view option :=
+  let rec prods c n := match Constr.Unsafe.kind c with Constr.Unsafe.Prod _ b => prods b (Int.add n 1) | _ => n end in
+  if Bool.neg (Int.equal (Int.sub (prods (Constr.type lem) 0) 3) (Array.length ga)) then None else
+  match Control.case (fun () =>
+    let ty := Constr.type c in
+    let (tf, ta) := Names.split_app ty in
+    let k := Array.length ta in
+    if Int.lt k 1 then None else
+    let tT := if Int.equal k 1 then tf else Names.app tf (Array.to_list (Array.sub ta 0 (Int.sub k 1))) in
+    match rs_inst st tT with
+    | Some (tv, sb) =>
+        let pf := Names.app lem (List.append [tT; tv; sb] (Array.to_list ga)) in
+        let (_, ea) := Names.split_app (Constr.type pf) in
+        let (lhs, rhs) := (Array.get ea 1, Array.get ea 2) in
+        (* [c] is the lemma's left side: [tv K (f ā)], or the constructor
+           [tv] unfolds to *)
+        let ok := if Constr.equal lhs c then true else
+                  match Names.var_term (Names.var_heads tv) c with
+                  | Some (_, v) => Constr.equal v (last_arg lhs)
+                  | None => false
+                  end in
+        if Bool.neg ok then None else
+        match rd rhs with
+        | Some w =>
+            if w.(Names.v_repl) then None else
+            let p := match w.(Names.v_pf) with
+                     | None => pf
+                     | Some q => Names.app constr:(@eq_trans) [ty; c; rhs; w.(Names.v_node); pf; q]
+                     end in
+            Some { w with Names.v_occ := c; Names.v_as := c; Names.v_pf := Some p; Names.v_copy := false }
+        | None => None
+        end
+    | None => None
+    end) with
+  | Val (r, _) => r
+  | Err _ => None
+  end.
+
+(** [c] a sort's variable at a function of [var_laws]: a head test
+    first. *)
+Ltac2 var_view (st : rstate) (rd : constr -> Names.view option) (c : constr) : Names.view option :=
+  match Constr.Unsafe.kind c with
+  | Constr.Unsafe.App _ a =>
+      (match Constr.Unsafe.kind (Array.get a (Int.sub (Array.length a) 1)) with
+       | Constr.Unsafe.App g ga =>
+           (match List.find_opt (fun (h, _) => Constr.equal h g) (rs_vlaws st) with
+            | Some (_, lem) => if Constr.Unsafe.is_closed c then var_read st rd c lem ga else None
+            | None => None
+            end)
+       | _ => None
+       end)
+  | _ => None
+  end.
+
 (** The reader: a head test first, closedness after. *)
-Ltac2 read_sub (st : rstate) (c : constr) : Names.view option :=
-  if Bool.neg (sub_head c) then None else
+Ltac2 rec read_sub (st : rstate) (c : constr) : Names.view option :=
+  if Bool.neg (sub_head c) then var_view st (read_sub st) c else
   if Bool.neg (Constr.Unsafe.is_closed c) then None else
   match Control.case (fun () =>
     if st.(rs_multi) then
@@ -2498,7 +2595,8 @@ Ltac2 new_rstate (multi : bool) (fs : (constr * constr * syn option) option) : r
     | Some (n, sig, y) => (Some (n, sig), (match y with Some y => [((sig, (c_tt ())), y)] | None => [] end))
     | None => (None, [])
     end in
-  { rs_sc := Ref.ref sc; rs_fm := None; rs_multi := multi; rs_fs := fs; rs_si := Ref.ref [] }.
+  { rs_sc := Ref.ref sc; rs_fm := None; rs_multi := multi; rs_fs := fs; rs_si := Ref.ref [];
+    rs_vl := None; rs_vi := Ref.ref [] }.
 
 (** ** Mapped substitutions
 
@@ -2689,7 +2787,10 @@ Ltac2 names_pass () : unit :=
   let rm := occurs pat:(@amorph) constr:(@amorph) in
   (* no substitution of the core: nothing to read or [post]
      (the laws' variables and functions they fold come from one) *)
-  let single := if av then true else if rs then true else rm in
+  let single := if av then true else if rs then true else if rm then true else
+                (* a sort's variable at a function of [var_laws] is a
+                   substitution *)
+                List.exist (fun (p, _, _) => occurs p constr:(I)) (var_laws ()) in
   (* several sorts: substitutions of two may commute *)
   let multi := if single then (match fs with Some (n, _, _) => (match int_of_nat n with Some k => Int.lt 1 k | None => false end) | None => false end) else false in
   (* maps of substitutions on another family: only with several sorts *)

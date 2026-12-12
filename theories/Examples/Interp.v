@@ -160,12 +160,6 @@ Combined Scheme rb_rbn_mind from rb_mind, rbn_mind.
 
 Definition nbe (t : tm 0) (n : tm 0) : Prop := exists d, eval enil t d /\ rb d n.
 
-(** ** Variables under substitutions *)
-
-(** A variable shifted past a free binder is the variable weakened. *)
-Lemma tvar_wk_free {N} x (v : var N) : tvar (vshift_free x v) = subst ⟦ \ x as _ ⟧ (tvar v).
-Proof. symmetry; apply sub_tv_rename, apply_var_weaken. Qed.
-
 (** ** Environments as substitutions *)
 
 Lemma esub_fvar {N} (ρ : env N) x j : subst (esub ρ) (tvar (fvar x j)) = tvar (fvar x j).
@@ -222,7 +216,7 @@ Proof.
   - intros N ρ IH b; cbn [dwk quote].
     rewrite (subst_seq _ _ _ _ (seq_lift _ _ IH)); cbn; names; same_form.
   - intros n IH; exact IH.
-  - intros v; cbn [nwk qneu]; apply tvar_wk_free.
+  - intros v; cbn [nwk qneu]; names; reflexivity.
   - intros n IHn d IHd; cbn [nwk qneu]; rewrite IHn, IHd; cbn; names; same_form.
   - intros v; cbn [ewk esub]; names; same_form.
   - intros N d IHd ρ IHρ v; cbn [ewk esub]; destruct (tv_S_cases (tv := @tvar) v) as [->|[w ->]].

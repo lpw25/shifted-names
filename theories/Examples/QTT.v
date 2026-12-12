@@ -175,7 +175,6 @@ Proof.
     + eapply lin_zero; [|exact H1]; rewrite <- (utail_udelta_here x); apply ule_utail, Hu.
     + eapply rle_trans; [exact H2|]; rewrite <- (uhead_udelta_here x); apply Hu.
   - assert (Hw : ule (utail x u) (udelta v')) by (rewrite <- (utail_udelta_shift x v'); apply ule_utail, Hu).
-    rewrite <- (sub_tv_rename _ _ _ (apply_var_weaken x v')).
     refine (pconv _ _ (uk_psh _ K _ w (ucons (utail y w) y rzero) _ _ _ (uk_wk _ K _ _ _ _ y (subst σ A) (H v' B' Hv' _ _ H1 Hw))) _ _);
       [|names; same_form..].
     apply (ule_ucons_iff _ _ y); rewrite utail_ucons, uhead_ucons; split; [apply ule_refl|].
@@ -191,8 +190,7 @@ Proof.
     apply (ule_trans _ (uadd uzero (uscale rone p))); [|rewrite uadd_zero_l, uscale_one; apply ule_refl].
     apply ule_add; [rewrite <- (utail_udelta_here x); apply ule_utail, Hu|].
     apply ule_scale; [rewrite <- (uhead_udelta_here x); apply Hu|apply ule_refl].
-  - rewrite <- (sub_tv_rename _ _ _ (apply_var_weaken x v')).
-    refine (pconv _ _ (uk_psh _ K _ w (udelta v') _ _ _ (uk_vr _ K _ _ _ Hv')) _ _); [|names; same_form..].
+  - refine (pconv _ _ (uk_psh _ K _ w (udelta v') _ _ _ (uk_vr _ K _ _ _ Hv')) _ _); [|names; same_form..].
     eapply ule_trans; [exact Hw|].
     apply (ule_trans _ (uadd (udelta v') (uscale rzero p))); [|rewrite uscale_zero, uadd_zero_r; apply ule_refl].
     apply ule_add; [rewrite <- (utail_udelta_shift x v'); apply ule_utail, Hu|].
@@ -237,7 +235,7 @@ Proof.
   constructor.
   - intros Δ w w' t A Hw [y [-> [Hy Hr]]]; exists y; split; [reflexivity|split; [exact Hy|eapply ule_trans; eassumption]].
   - intros Δ v A Hv; exists v; split; [reflexivity|split; [exact Hv|apply ule_refl]].
-  - intros Δ w t A y B [z [-> [Hz Hr]]]; exists (vshift_free y z); split; [apply sub_tv_rename, apply_var_weaken|].
+  - intros Δ w t A y B [z [-> [Hz Hr]]]; exists (vshift_free y z); split; [names; reflexivity|].
     split; [apply thas_shift, Hz|rewrite udelta_shift; apply ule_ucons; [exact Hr|apply rle_refl]].
   - intros Δ w t A [y [-> [Hy _]]]; apply Z_VAR, Hy.
 Qed.
@@ -253,7 +251,7 @@ Qed.
 (** Weakening, by a [y] used [0]. *)
 Lemma tenv_weaken Γ y B : tenv uvar ⟦ \ y as _ ⟧ (lwk y) Γ (tcons Γ y B).
 Proof.
-  intros v A Hv u w Hw Hu; exists (vshift_free y v); split; [apply sub_tv_rename, apply_var_weaken|split; [apply thas_shift, Hv|]].
+  intros v A Hv u w Hw Hu; exists (vshift_free y v); split; [names; reflexivity|split; [apply thas_shift, Hv|]].
   eapply ule_trans; [exact Hw|]; rewrite udelta_shift; apply ule_ucons; [exact Hu|apply rle_refl].
 Qed.
 
