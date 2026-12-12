@@ -75,8 +75,10 @@ condition.
   type and term contexts (`ctx_subst ρ Γ`), and the type and term
   substitution lemmas; `LambdaPi.v`: a dependent calculus on telescopes; `DTT.v`: the
   same with conversion, confluence, `⊢ Γ`, validity and subject reduction; `NbE.v`:
-  untyped normalisation by evaluation, sound and giving normal forms, with its
-  environment interpreter proved against substitution; `Linear.v`: a
+  normalisation by evaluation for STLC, into Rocq's functions over a Kripke
+  model of renamings, its normal forms βη-convertible to the term (a Kripke
+  logical relation); `Interp.v`: an environment-and-closure interpreter for
+  the untyped calculus with a read-back, proved against substitution; `Linear.v`: a
   linear λ-calculus over any semiring of usages, STLC over the trivial one,
   and contraction;
   `Graded.v`: the graded calculus with `⊗`, `&`, `⊕`, `!r` and `1`, subject
