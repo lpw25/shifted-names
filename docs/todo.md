@@ -128,9 +128,10 @@ the library's design and are to be agreed before they are started.
    by hand and use `Renaming.rename_var`. `Context.has_cons_cases` gives
    `vshift_free`, so every judgement over contexts meets it.
    [names.md](names.md#3-what-is-not-covered-and-why).
-8. **Tidy-ups**: one route for proving a normalisation (`sl_rel` and
-   `adj_eq` share their plumbing, about 40 lines each); `names_apply`'s
-   read-back shared with step 3.3 or dropped; look-ups that keep a step
+8. **Tidy-ups**: done: one route for proving a normalisation (`sl_rel`
+   and `adj_eq` share their plumbing, `shown_proof`; the materialised
+   cases share theirs, `mat_proof`), and `names_apply`'s read-back shared
+   with step 3.3 (`look_var`, `look_term`), the feature kept. Left: look-ups that keep a step
    memoised per label and cell. [names.md, What could be simpler](names.md#what-could-be-simpler),
    [comprehension.md, Still open](comprehension.md#still-open).
 
