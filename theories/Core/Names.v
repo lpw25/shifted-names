@@ -269,6 +269,9 @@ Ltac2 mk_rh () : rh := {
 
 Ltac2 Type st := { labs : tbl; terms : tbl; atoms : tbl; ns : nats; lets : ident FSet.t;
                    heads : rh; mutable sdefs : (int, constr) FMap.t;
+                   (* labels of their own for a label [x] (its index):
+                      [x ^ j], [j] not a numeral ([sym_var]) *)
+                   mutable aliases : (int * int) list;
                    (* for a definition not proved by conversion: its proof,
                       given the label table, the term list and the atom
                       list of the environment *)
@@ -278,7 +281,7 @@ Ltac2 new_st () : st :=
   { labs := new_tbl (); terms := new_tbl (); atoms := new_tbl (); ns := new_nats ();
     lets := List.fold_left (fun acc (id, b, _) => match b with Some _ => FSet.add id acc | None => acc end)
               (FSet.empty FSet.Tags.ident_tag) (Control.hyps ());
-    heads := mk_rh ();
+    heads := mk_rh (); aliases := [];
     sdefs := FMap.empty FSet.Tags.int_tag; sproofs := FMap.empty FSet.Tags.int_tag }.
 
 (** For an adjustment [reify_adj] does not know: an expression for it, or
@@ -351,6 +354,23 @@ Ltac2 rec reify_var (s : st) (w : constr) : constr :=
   else if is_h f (h.(h_vshift_free)) then app (h.(r_NShiftE)) [reify_lab s (Array.get a 1); reify_var s (Array.get a 2)]
   else if is_h f (h.(h_vshift_bound)) then app (h.(r_NShiftE)) [h.(r_LNone); reify_var s (Array.get a 1)]
   else Control.zero Not_found.
+
+(** [x ^ j], [j] not a numeral, [x] not a literal: [x] as a label of its
+    own, [z], with the facts of [x] ([collect_facts]), and [j].  A step on
+    [x] is not known distinct from [z], so the lookup stops there; steps
+    on labels known distinct from [x] are passed; and no step is on [z],
+    so the index is read nowhere ([HNorm.follow_fresh]). *)
+Ltac2 sym_var (s : st) (w : constr) : (constr * constr) option :=
+  let h := s.(heads) in
+  let (f, a) := split_app w in
+  if is_h f (h.(h_fvar)) then
+    let (x, j) := (Array.get a 1, Array.get a 2) in
+    if (if is_nat_lit j then true else is_string_lit x) then None else
+    let xi := tbl_add (s.(lets)) (s.(labs)) x in
+    let z := tbl_push (s.(labs)) x in
+    s.(aliases) := (z, xi) :: s.(aliases);
+    Some (app constr:(LAtom) [n_lit z], j)
+  else None.
 
 (** The raw terms of a family [t]: [{K & t K}], as the indexed layer
     writes it. *)
@@ -599,7 +619,7 @@ with reify_pmap (s : st) (t : constr) (n : constr) (m : constr) (a : constr) : c
     attempt (fun () =>
       (* [a0] on its own, with the node's labels *)
       let s' := { labs := s.(labs); terms := new_tbl (); atoms := new_tbl ();
-                  ns := s.(ns); lets := s.(lets); heads := s.(heads);
+                  ns := s.(ns); lets := s.(lets); heads := s.(heads); aliases := [];
                   sdefs := FMap.empty FSet.Tags.int_tag; sproofs := FMap.empty FSet.Tags.int_tag } in
       let e := reify_adj s' tT n m a0 in
       (match FMap.bindings (s'.(sdefs)) with [] => () | _ => Control.zero Not_found end);
@@ -683,14 +703,21 @@ with reify_look (s : st) (t : constr) (a : constr array) (w : constr) (r : const
 
 (** The label order facts in the context, and their proofs, in order. *)
 Ltac2 collect_facts (s : st) : (constr * constr * ident) list :=
-  List.rev
+  let fs := List.rev
     (List.fold_left
        (fun acc (id, _, ty) =>
           lazy_match! ty with
           | label_lt ?x ?y => let ex := reify_lab s x in let ey := reify_lab s y in (ex, ey, id) :: acc
           | _ => acc
           end)
-       [] (Control.hyps ())).
+       [] (Control.hyps ())) in
+  (* a label of its own for [x] has the facts of [x], with their proofs *)
+  List.fold_left (fun acc (z, xi) =>
+      let (xc, zc) := (app constr:(LAtom) [n_lit xi], app constr:(LAtom) [n_lit z]) in
+      List.append acc (List.flat_map (fun (ex, ey, id) =>
+        List.append (if Constr.equal ex xc then [(zc, ey, id)] else [])
+                    (if Constr.equal ey xc then [(ex, zc, id)] else [])) acc))
+    fs (s.(aliases)).
 
 Ltac2 rec of_list (l : constr) : constr list :=
   lazy_match! l with
@@ -2099,10 +2126,12 @@ Ltac2 var_eq (t : constr) (id : ident) : unit :=
   | @apply_var ?ty _ ?m ?a ?v =>
       let n := lazy_match! Constr.type a with adj _ ?n _ => n end in
       let s := new_st () in
-      let (eh, i) :=
-        let (vf, va) := split_app (reify_var s v) in
-        if Constr.equal vf (s.(heads).(r_NVarE)) then (Array.get va 0, nat_lit (s.(ns)) (int_of_n (Array.get va 1)))
-        else Control.zero Not_found in
+      let (eh, i, sym) :=
+        attempt (fun () =>
+          let (vf, va) := split_app (reify_var s v) in
+          if Constr.equal vf (s.(heads).(r_NVarE)) then (Array.get va 0, nat_lit (s.(ns)) (int_of_n (Array.get va 1)), false)
+          else Control.zero Not_found)
+          (fun _ => match sym_var s v with Some (z, j) => (z, j, true) | None => Control.zero Not_found end) in
       let e := reify_adj s ty n m a in
           let en := finish s ty in
           let nt := nat_lit (en.(e_ns)) (en.(e_nt)) in
@@ -2113,17 +2142,26 @@ Ltac2 var_eq (t : constr) (id : ident) : unit :=
           let rty := '(radj $pt) in
           let atoms := Array.to_list (en.(e_atoms)) in
           univs ty;
-          let look_p := '(hlook_showN (order_of $l) $nt $nb $e $eh $i) in
-          match vm_vshow '(hlook_showN (order_of $l) $nt $nb $e $eh $i) with
+          (* [x ^ i], [i] not a numeral: the lookup at [0], carried to [i] *)
+          let i0 := if sym then constr:(O) else i in
+          let look_p := '(hlook_showN (order_of $l) $nt $nb $e $eh $i0) in
+          match vm_vshow look_p with
           | Some (SVar h' j, res) =>
-              let w := mk_var (en.(e_labs)) (en.(e_ns)) m h' j in
+              let w := if sym then let x := lab_env (en.(e_labs)) h' in '(@fvar $m $x $i)
+                       else mk_var (en.(e_labs)) (en.(e_ns)) m h' j in
               let hres := vm_eq constr:(option vshowN) look_p res in
               let at_ := btree rty atoms in
-              let q := app '(@g_lvar $pt) [le; te; ae; lt; tt; l; e; eh; i; h'; j; hl; hres] in
+              let q :=
+                if sym then
+                  let c := '(hfreshN (order_of $l) $e $eh) in
+                  (if Constr.equal (Std.eval_vm None c) constr:(true) then () else Control.zero Not_found);
+                  app '(@g_lvar_fresh $pt) [le; te; ae; lt; tt; l; e; eh; i; h'; j; hl; vm_eq constr:(bool) c constr:(true); hres]
+                else app '(@g_lvar $pt) [le; te; ae; lt; tt; l; e; eh; i; h'; j; hl; hres] in
               assert_by id '(apply_var $a $v = Rename $w) (fun () =>
                 refine_c (fun () => '(apply_var_rename _ _ _ _));
                 Std.exact_no_check (app q [at_; refl constr:(braun label) lt; refl '(braun $pt) tt; refl '(braun (radj $pt)) at_]))
           | Some (STerm u sh, res) =>
+              (if sym then Control.zero Not_found else ());
               let (shd, root) := (sh.(sh_c), sh.(sh_root)) in
               let terms := en.(e_terms) in
               let x := nth_c terms (int_of_n u) in
@@ -2455,8 +2493,9 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
                 attempt (fun () =>
                   let (vf, va) := split_app (reify_var s v) in
                   if Constr.equal vf (s.(heads).(r_NVarE)) then
-                    Some (v, Array.get va 0, nat_lit (s.(ns)) (int_of_n (Array.get va 1)))
-                  else None) (fun _ => None)
+                    Some (v, Array.get va 0, nat_lit (s.(ns)) (int_of_n (Array.get va 1)), false)
+                  else None)
+                  (fun _ => match sym_var s v with Some (z, j) => Some (v, z, j, true) | None => None end)
             | None => None
             end in
   (* the terms of [a], then those of the nested substitutions found, in
@@ -2739,20 +2778,30 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
       | None => Control.zero Not_found
       end in
   (* a node on a variable: the normal form followed from it, once *)
-  let var_path v eh i :=
+  let var_path v eh i sym :=
       let vty := constr:(option vshowN) in
-      let look := '(hlook_showN (order_of $l) $nt $nb $ce $eh $i) in
-      let look_p := '(hlook_showN (order_of $l) $nt $nb $ce $eh $i) in
-      let _ := () in
+      (* [x ^ i], [i] not a numeral: the lookup at [0], carried to [i] *)
+      let i0 := if sym then constr:(O) else i in
+      let look := '(hlook_showN (order_of $l) $nt $nb $ce $eh $i0) in
+      let look_p := look in
+      let hf :=
+        if sym then
+          let c := '(hfreshN (order_of $l) $ce $eh) in
+          if Constr.equal (Std.eval_vm None c) constr:(true) then vm_eq constr:(bool) c constr:(true)
+          else Control.zero Not_found
+        else constr:(I) in
+      let mkv k h j := if sym then let x := lab_env (en.(e_labs)) h in '(@fvar $k $x $i) else mk_var (en.(e_labs)) ns k h j in
       match vm_vshow look with
       | Some (SVar h' j, res) =>
-          let w := mk_var (en.(e_labs)) ns m h' j in
+          let w := mkv m h' j in
           let hres := vm_eq vty look_p res in
           let (at_, args) := env_args [] in
-          let q := app '(@g_var_var $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; eh; i; h'; j; hl; hres] in
+          let q := if sym then app '(@g_var_var_fresh $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; eh; i; h'; j; hl; hf; hres]
+                   else app '(@g_var_var $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; eh; i; h'; j; hl; hres] in
           let pf := app q args in
           push_view bt v0 '($vr $m $w) (app constr:(@node_var) [term; vr; sub; lw; n; m; a; v; w; close pf])
       | Some (STerm u sh, res) =>
+          (if sym then Control.zero Not_found else ());
           let (shd, root) := (sh.(sh_c), sh.(sh_root)) in
           let x := nth_c terms (int_of_n u) in
           let (kx, ux) := term_parts x in
@@ -2798,10 +2847,11 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
               let rd := mat_rd rdd in
               let k := rd.(rd_n) in
               let b := rd.(rd_term) in
-              let w := mk_var (en.(e_labs)) ns k g j in
+              let w := mkv k g j in
               let hres := vm_eq vty look_p res in
               let hn0 := hn at0 in
-              let q := app '(@g_var_look_mat $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; at0; fuel; e; l; eh; i; g; j; shd; root; hl; hres; hm] in
+              let q := if sym then app '(@g_var_look_mat_fresh $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; at0; fuel; e; l; eh; i; g; j; shd; root; hl; hf; hres; hm]
+                       else app '(@g_var_look_mat $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; at0; fuel; e; l; eh; i; g; j; shd; root; hl; hres; hm] in
               let p := '(fun y : adj $ty $k $m => drel (lawbase $vr $sub) (rapply (adj_raw $a) (var_raw $v)) (rapply (adj_raw y) (var_raw $w))) in
               let pf := share_proof ty k m p rd (fun rs hs root_l =>
                 let (at', rootd, hrel) := mat_leaf rdd rs hs in
@@ -2816,9 +2866,10 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
                            (given_scopes (Array.of_list terms)) (given_terms (Array.of_list terms)) false in
           let k := rd.(rd_n) in
           let b := rd.(rd_term) in
-          let w := mk_var (en.(e_labs)) ns k g j in
+          let w := mkv k g j in
           let hres := vm_eq vty look_p res in
-          let q := app '(@g_var_look $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; eh; i; g; j; shd; root; hl; hres] in
+          let q := if sym then app '(@g_var_look_fresh $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; eh; i; g; j; shd; root; hl; hf; hres]
+                   else app '(@g_var_look $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; eh; i; g; j; shd; root; hl; hres] in
           let p := '(fun y : adj $ty $k $m => drel (lawbase $vr $sub) (rapply (adj_raw $a) (var_raw $v)) (rapply (adj_raw y) (var_raw $w))) in
           let pf := share_proof ty k m p rd (fun rs hs _ =>
             let (at_, args) := env_args rs in
@@ -2828,7 +2879,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
       | None => Control.zero Not_found
       end in
   match vv with
-  | Some (v, eh, i) => attempt (fun () => var_path v eh i) (fun _ => match (nfs, vfs) with ([], []) => Control.zero Not_found | _ => adj_path () end)
+  | Some (v, eh, i, sym) => attempt (fun () => var_path v eh i sym) (fun _ => match (nfs, vfs) with ([], []) => Control.zero Not_found | _ => adj_path () end)
   | None => adj_path ()
   end.
 

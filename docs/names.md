@@ -465,6 +465,18 @@ it builds check the first; the second is `Conv.conv_sound`.
     `subst a (tvar v) = subst b (tvar v)` is decided when `a` and `b` have the
     same normal form. It is not decided when they agree only on the one
     variable `v`.
+  - *An index that is not a numeral.* `x ^ j`, its label written out,
+    is followed: `x` is read as a label of its own (`Names.sym_var`)
+    with the order facts of `x`, so the variable passes every step on a
+    label known distinct from `x` and stops at the first step on `x`
+    or on an unordered label, the rest of the word its payload. No step
+    is on the new label, so the lookup never reads the index; it is
+    computed at index 0 and carried to `j` (`HNorm.follow_fresh`,
+    `HShowB.hlookB_var_fresh`). So
+    `subst ⟦ · := q | e ⟧ (tvar (x ^ j))` is `subst e (tvar (x ^ j))`.
+    Not covered: `x` a string literal, a bound variable `· ^ i` (the
+    bound label cannot be given a label of its own), and an index
+    `j + n` passing `n` steps on `x`.
 - **Substitutions under a binder that uses the bound variable.**
   - *Example.* `map (fun z => subst ⟦ x := tvar z ⟧ t) l`. The node
     `subst ⟦ x := tvar z ⟧ t` mentions the bound `z`.

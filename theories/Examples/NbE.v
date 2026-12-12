@@ -173,8 +173,7 @@ Proof. symmetry; apply sub_tv_rename, apply_var_weaken. Qed.
 Lemma esub_fvar {N} (ρ : env N) x j : subst (esub ρ) (tvar (fvar x j)) = tvar (fvar x j).
 Proof.
   induction ρ as [|N d ρ IH]; cbn [esub]; [exact (sl_id _ _ _ tm_law _ _)|].
-  replace (fvar x j : var (S N)) with (rn_var ⟦ \ · as _ ⟧ (fvar x j : var N)) by (apply var_eq; reflexivity).
-  rewrite tvar_wk, <- IH; names; same_form.
+  names; exact IH.
 Qed.
 
 Lemma esub_bvar {N} (ρ : env N) : forall i Hv d,

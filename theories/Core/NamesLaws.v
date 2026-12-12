@@ -419,6 +419,51 @@ Definition g_var_look (term : nat -> Type) (tv : forall K, var K -> term K) (sub
   conv_res tv sub nf vf Le Te Ae _ fuel e (mk_rvar (ldenB Le h) i) _ hn hv eq_refl
     (hlookB_look le te ae rs Le Te Ae hLe hTe hAe l (aconvn nf vf fuel e) h i g j shN rN hl hres hs).
 
+(** The same three, for [x ^ i] with [i] not a numeral: [h] a label of
+    its own for [x], no step of the normal form on it, and the lookup
+    computed at index [0] ([hlookB_var_fresh]). *)
+Definition g_var_var_fresh (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
+    nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term)))
+    (Le : braun label) (Te : braun (P term)) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
+    (h : lexp) (i : nat) (h' : lexp) (j : N)
+    (hl : lfacts_okB Le l) (hf : hfreshN (order_of l) (aconvn nf vf fuel e) h = true)
+    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h 0 = Some (VSVarN h' j))
+    (rs : list (radj (P term))) (Ae : braun (radj (P term)))
+    (hLe : Le = bof le) (hTe : Te = bof te) (hAe : Ae = bof (ae ++ rs))
+    (hn : Forall (nfactP term sub Le Te Ae) nf) (hv : Forall (vfactP term tv Le Te) vf) :=
+  conv_res tv sub nf vf Le Te Ae _ fuel e (mk_rvar (ldenB Le h) i) _ hn hv eq_refl
+    (hlookB_var_fresh le te ae rs Le Te Ae hLe hTe hAe l (aconvn nf vf fuel e) h h' j i hl hf hres).
+
+Definition g_var_look_mat_fresh (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
+    nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term)))
+    (Le : braun label) (Te : braun (P term)) (Ae0 : braun (radj (P term))) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
+    (h : lexp) (i : nat) (g : lexp) (j : N) (shN : list aexpN) (rN : aexpN)
+    (hl : lfacts_okB Le l) (hf : hfreshN (order_of l) (aconvn nf vf fuel e) h = true)
+    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h 0 = Some (VSLookN g j (shN, rN)))
+    (hm : safeN (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shN rN = true)
+    (hLe : Le = bof le) (hTe : Te = bof te) (hA0 : Ae0 = bof ae)
+    (hn : Forall (nfactP term sub Le Te Ae0) nf) (hv : Forall (vfactP term tv Le Te) vf)
+    (rs : list (radj (P term))) (Ae' : braun (radj (P term))) (hAe' : Ae' = bof (ae ++ rs))
+    (hs : Forall2 (fun z d => forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' d) v) (rapply z v)) rs shN)
+    (R : radj (P term)) (hr : forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' rN) v) (rapply R v)) :=
+  DTrans _ _ _ _ (conv_res tv sub nf vf Le Te Ae0 _ fuel e (mk_rvar (ldenB Le h) i) _ hn hv eq_refl eq_refl)
+    (DTrans _ _ _ _
+       (look_rel_fresh tv sub le te ae rs Le Te Ae0 Ae' hLe hTe hA0 hAe' l (aconvn nf vf fuel e) h g j shN rN i hl hf hres hm hs)
+       (hr (mk_rvar (ldenB Le g) i))).
+
+Definition g_var_look_fresh (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
+    nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term)))
+    (Le : braun label) (Te : braun (P term)) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
+    (h : lexp) (i : nat) (g : lexp) (j : N) (shN : list aexpN) (rN : aexpN)
+    (hl : lfacts_okB Le l) (hf : hfreshN (order_of l) (aconvn nf vf fuel e) h = true)
+    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h 0 = Some (VSLookN g j (shN, rN)))
+    (rs : list (radj (P term))) (Ae : braun (radj (P term)))
+    (hLe : Le = bof le) (hTe : Te = bof te) (hAe : Ae = bof (ae ++ rs))
+    (hn : Forall (nfactP term sub Le Te Ae) nf) (hv : Forall (vfactP term tv Le Te) vf)
+    (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae d0) rs shN) :=
+  conv_res tv sub nf vf Le Te Ae _ fuel e (mk_rvar (ldenB Le h) i) _ hn hv eq_refl
+    (hlookB_look_fresh le te ae rs Le Te Ae hLe hTe hAe l (aconvn nf vf fuel e) h g j shN rN i hl hf hres hs).
+
 (** An adjustment outside a node, normalised and shown; a variable
     through one, renamed or sent to a term ([names_apply]). *)
 Definition g_show {T : Type} (le : list label) (te : list T) (ae : list (radj T)) (Le : braun label) (Te : braun T)
@@ -434,6 +479,13 @@ Definition g_lvar {T : Type} (le : list label) (te : list T) (ae : list (radj T)
     (hl : lfacts_okB Le l) (hres : hlook_showN (order_of l) (List.length te) (List.length ae) e h i = Some (VSVarN h' j))
     (Ae : braun (radj T)) (hLe : Le = bof le) (hTe : Te = bof te) (hAe : Ae = bof (ae ++ [])) :=
   hlookB_var le te ae [] Le Te Ae hLe hTe hAe l e h i h' j hl hres.
+
+Definition g_lvar_fresh {T : Type} (le : list label) (te : list T) (ae : list (radj T)) (Le : braun label) (Te : braun T)
+    (l : list (lexp * lexp)) (e : aexpN) (h : lexp) (i : nat) (h' : lexp) (j : N)
+    (hl : lfacts_okB Le l) (hf : hfreshN (order_of l) e h = true)
+    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) e h 0 = Some (VSVarN h' j))
+    (Ae : braun (radj T)) (hLe : Le = bof le) (hTe : Te = bof te) (hAe : Ae = bof (ae ++ [])) :=
+  hlookB_var_fresh le te ae [] Le Te Ae hLe hTe hAe l e h h' j i hl hf hres.
 
 Definition g_lterm {T : Type} (le : list label) (te : list T) (ae : list (radj T)) (Le : braun label) (Te : braun T)
     (l : list (lexp * lexp)) (e : aexpN) (h : lexp) (i : nat) (u : N) (shN : list aexpN) (rN : aexpN) (x : T)

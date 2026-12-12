@@ -142,6 +142,18 @@ Definition enc_vshow (v : vshow) : vshowN :=
 Definition hlook_showN (F : order) (n base : nat) (e : aexpN) (h : lexp) (i : nat) : option vshowN :=
   option_map enc_vshow (hlook_show F n base (adec e) h i).
 
+Definition hfreshN (F : order) (e : aexpN) (h : lexp) : bool := hfresh F (adec e) h.
+
+Definition vreixN (i : N) (v : vshowN) : vshowN :=
+  match v with VSVarN g _ => VSVarN g i | VSLookN g _ s => VSLookN g i s | VSTermN u s => VSTermN u s end.
+
+Lemma hlook_showN_fresh F n base e h i : hfreshN F e h = true ->
+  hlook_showN F n base e h i = option_map (vreixN (N.of_nat i)) (hlook_showN F n base e h 0).
+Proof.
+  intros Hf; unfold hlook_showN; rewrite (hlook_show_fresh F n base (adec e) h i Hf).
+  destruct (hlook_show F n base (adec e) h 0) as [[g j|u sh|g j sh]|]; reflexivity.
+Qed.
+
 Section Sound.
 
 Context {T : Type}.
@@ -213,6 +225,26 @@ Proof.
   injection E as <- <- <- <-.
   rewrite den_dec, den_enc, HLe, !ldenB_bof, Nat2N.id.
   apply (hlook_show_look le te ae rs l _ _ _ g0 j0 sh r (lfacts_den l Hl) E0 (shares_den _ Hs)).
+Qed.
+
+(** At a label no step is on, from the lookup at index [0]. *)
+Theorem hlookB_var_fresh l e h h' j i : lfacts_okB Le l -> hfreshN (order_of l) e h = true ->
+  hlook_showN (order_of l) (List.length te) (List.length ae) e h 0 = Some (VSVarN h' j) ->
+  rapply (den e) (mk_rvar (ldenB Le h) i) = inl (mk_rvar (ldenB Le h') i).
+Proof.
+  intros Hl Hf E.
+  pose proof (hlookB_var l e h i h' (N.of_nat i) Hl) as H; rewrite Nat2N.id in H; apply H.
+  rewrite (hlook_showN_fresh _ _ _ _ _ _ Hf), E; reflexivity.
+Qed.
+
+Theorem hlookB_look_fresh l e h g j shN rN i : lfacts_okB Le l -> hfreshN (order_of l) e h = true ->
+  hlook_showN (order_of l) (List.length te) (List.length ae) e h 0 = Some (VSLookN g j (shN, rN)) ->
+  Forall2 (fun y d => y = den d) rs shN ->
+  rapply (den e) (mk_rvar (ldenB Le h) i) = rapply (den rN) (mk_rvar (ldenB Le g) i).
+Proof.
+  intros Hl Hf E Hs.
+  pose proof (hlookB_look l e h i g (N.of_nat i) shN rN Hl) as H; rewrite Nat2N.id in H; apply H; [|exact Hs].
+  rewrite (hlook_showN_fresh _ _ _ _ _ _ Hf), E; reflexivity.
 Qed.
 
 End Sound.
