@@ -103,14 +103,14 @@ the library's design and are to be agreed before they are started.
    reads terms only of a syntax whose constructors it can see, and the
    laws of an abstract instance are not reflected. `ScopedRel.v` uses
    the laws by hand (`subst_lift_bvar0` and the like).
-6. **`names` on telescope relations needs `Require TeleNorm`.** Goals
-   about relations on telescopes (`trel`, as in `DTT.v` and the FSub
-   files) are read by a plug-in pass that `TeleNorm` installs when it is
-   loaded (`rel_kinds`, `names_pre_hook`). A development that imports
-   `Tele` and `TeleRel` but not `TeleNorm` gets no error: `names` leaves
-   those goals as they are. Wanted: a warning from `names` when it meets
-   a telescope relation and the pass is not installed, or `TeleNorm`
-   loaded with `TeleRel`.
+6. **`names` on telescope relations needs `Require TeleNorm`.** *Done*:
+   `names` has no hooks. It is defined once, in `Core/NamesTac.v`, which
+   imports every pass (`SingleNames`, `CtxNorm`, `TeleNorm`, `Renaming`,
+   `UsageNorm`) and calls them in a fixed order; a development gets it
+   by importing `NamesTac`, so the telescope pass is always there. Each
+   pass looks first for what it works on (the telescope pass for
+   `tval`), so one with nothing to do costs one look.
+   [names.md](names.md#the-steps).
 7. **Substitutions under a binder that uses the bound variable**
    (`map (fun z => subst ⟦ x := tvar z ⟧ t) l`), and `names in H` under
    the quantifiers of `H` when the nodes mention them. Done for the
@@ -128,9 +128,9 @@ the library's design and are to be agreed before they are started.
    `subst ⟦ \ x as _ ⟧ (tvar v)`, `subst ⟦ \ · as _ ⟧ (tvar v)`,
    `rename r (tvar v)`, by lemmas (`Context.tv_shift_free`,
    `tv_shift_bound`, `RenamingBase.tv_rn_var`), from a fixed list
-   (`SingleNames.var_laws`, no longer a hook: the renaming definitions
-   it needs are in `Core/RenamingBase.v`, before `Names`, and
-   `Renaming.v` re-exports them; `Names.pmap_atom` is no hook either).
+   (`SingleNames.var_laws`, no hook: the renaming definitions it needs
+   are in `Core/RenamingBase.v`, before `Names`, and `Renaming.v`
+   re-exports them; `Names.pmap_atom` is a fixed function too).
    The other way, `names` shows a substitution by a renaming left on
    such a variable as the variable (`SingleNames.var_show`): the
    adjustment's normal form split at its composites, the first step
@@ -141,9 +141,9 @@ the library's design and are to be agreed before they are started.
    (`RenamingBase.subst_wk_tv`, `rename_var`, `subst_ren_tv`,
    `subst_compose_tv`). A function of the normal form, so one form per
    meaning, read back to it, so `names` is idempotent and decides both
-   ways of writing. `NbE.v`, `Interp.v`, `DTT.v`, the FSub files and
-   `ClosedInd.case_tac` no longer rewrite with `rename_var`
-   (`Tests/ShiftedVarTests.v`). Left:
+   ways of writing. `NbE.v`, `Interp.v`, `DTT.v` and the FSub files
+   no longer rewrite with `rename_var` (`Tests/ShiftedVarTests.v`).
+   Left:
    - such a variable as an adjustment's entry
      (`⟦ y := tvar (vshift_free x v) ⟧`) is an opaque term: terms inside
      an adjustment are read by conversion only;
@@ -151,6 +151,8 @@ the library's design and are to be agreed before they are started.
      `Usage.v`, `ScopedRel.v`, `UsageRen.v`) are not read by `names` at
      all, and keep `sub_tv_rename` with `apply_var_weaken` (or
      `rename_var`);
+   - `ClosedInd.case_tac` still rewrites with `rename_var`: `closed_ind`
+     is being replaced, and its clean-up goes with that;
    - a contraction onto an opaque variable, `⟦ \ x as _ ⟧ ⨾ ⟦ x as w ⟧`
      with `w` not written out, is not normalised to the identity: the
      form is read as an atom. For the same reason

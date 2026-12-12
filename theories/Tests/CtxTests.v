@@ -4,7 +4,7 @@
     orders), look-ups of every form, maps pushed into the entries, and
     [names in H]. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Indexed VMap Context Names SingleNames.
+From ShiftedNames.Core Require Import Label Var Indexed VMap Context Names SingleNames NamesTac.
 Open Scope string_scope.
 
 Section T.

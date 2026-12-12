@@ -212,8 +212,8 @@ closed, or a `has` in less).
   label of the goal and every index below a bound, which records the
   atom, the label and the index.
 
-**Look-ups in telescopes** (`Core/TeleNorm.v`, which installs itself in
-`names` when loaded, as `Core/UsageNorm.v` does). A telescope has no
+**Look-ups in telescopes** (`Core/TeleNorm.v`, one of the passes
+`names` calls, `Core/NamesTac.v`). A telescope has no
 exchange, so it is its own normal form. A look-up, `tval Γ x i` or
 `thas Γ v A`, follows the variable from the outermost entry inwards:
 past an entry on a label decided distinct (`tval_other`), into the index
@@ -574,9 +574,7 @@ What the example needed from the library, and where it fell short:
 4. **`names` does not rewrite terms of an abstract `Subst` instance**, only
    of a syntax it can read (and adjustments). `ScopedRel.v`'s generic
    proofs use the laws by hand.
-5. **Relation goals on telescopes need `Require TeleNorm`.** Without it
-   `names` leaves them unchanged, silently.
-6. `subst σ star` still needs `cbn` before `names`, as everywhere.
+5. `subst σ star` still needs `cbn` before `names`, as everywhere.
 
 ### How general the relation is
 
@@ -953,7 +951,7 @@ does not have; and a description holding the premises themselves
 a nested inductive whose induction principle has no hypotheses for
 them, so the premises stay outside.
 
-**`names`** (with `Core/UsageNorm.v` loaded) normalises vector
+**`names`** (its pass in `Core/UsageNorm.v`) normalises vector
 expressions to sums of monomials and entries,
 
     c₁ · ↑κ₁ (τ₁ a₁) + … + cₙ · ↑κₙ (τₙ aₙ) + c · δ x^i + …
@@ -1031,8 +1029,7 @@ map, `lren r := limg (rn_var r)`, with weakening (`lrel_weaken`: the new
 variable `0`), contraction (`lrel_contract`: `⟦ x as x⁰ ⟧` adds `x¹`'s
 usage to `x⁰`'s) and `env_ren` (`r ∷ Γ ⇒ Δ` gives an environment
 `to_adj r ; lren r` for any kit). It is a file of its own so that
-`Usage.v` does not load `Renaming.v` (and the `names` passes it
-installs).
+`Usage.v` does not load `Renaming.v`.
 
 Differences from the proposal above:
 
@@ -1042,10 +1039,10 @@ Differences from the proposal above:
   for contraction (`Linear.contraction`).
 - **The fifth law** is not a field of `lin` (that would change `lin`):
   lemmas that need it take `lgreatest Ψ`.
-- **`names` on vectors is in `Core/UsageNorm.v`**, which installs itself
-  in `names` (`SingleNames.names_hook`, after the passes installed
-  before it, such as `Renaming.v`'s display) when loaded, so developments
-  without usage vectors do not pay for it. The example's linear-map goals
+- **`names` on vectors is in `Core/UsageNorm.v`**, a pass `names` runs
+  last on each goal it leaves (`Core/NamesTac.v`, after `Renaming.v`'s
+  display); it looks at the goal's head and arguments first, so a goal
+  without usage vectors costs one look. The example's linear-map goals
   after `env_under` and `env_single` are `names` (`Tests/UsageTests.v`
   has more).
 
@@ -1317,7 +1314,7 @@ were found wrong by the families and fixed:
   entries are steps of the same chain as binders (`crel_wk_kit`), built
   as one term: 0.45 + 0.69 s at n = 480, and with the chain as data
   (above) 0.37 + 0.19 s. The renaming pass
-  (`Renaming`, loaded with the kits) looks through the whole goal for
+  (`Renaming.rn_show`) looks through the whole goal for
   renamings; it runs after these steps, on what they leave.
 
 ## Plan

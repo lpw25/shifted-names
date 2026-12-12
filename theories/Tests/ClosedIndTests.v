@@ -5,7 +5,7 @@
     region, type and term variables), two variables bound at once, a
     family no sort's own, cases in any order, scopes other than [0]. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Single SingleSubst SingleNames NamesTac
   Renaming ClosedInd.
 From ShiftedNames.Examples Require Lambda SystemF Graded Regions CBPV.
 

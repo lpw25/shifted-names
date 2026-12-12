@@ -6,7 +6,7 @@
     the kit, and, but for [names_equiv], binders and entries the target
     adds; what is left is closed by [assumption]. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Context Single SingleSubst SingleNames Renaming.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Context Single SingleSubst SingleNames NamesTac Renaming.
 From ShiftedNames.Examples Require Import Lambda.
 Open Scope string_scope.
 

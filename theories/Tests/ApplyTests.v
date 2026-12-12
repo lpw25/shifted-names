@@ -3,7 +3,7 @@
     A statement applied up to [names], with the substitution an induction
     hypothesis under an opened binder needs found from the goal. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Context Single SingleSubst SingleNames.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Context Single SingleSubst SingleNames NamesTac.
 From ShiftedNames.Examples Require Import Lambda.
 Open Scope string_scope.
 

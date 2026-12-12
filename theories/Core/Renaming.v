@@ -301,10 +301,11 @@ Ltac2 rn_nodes () : (constr * constr * constr * constr) list :=
   List.rev (acc.(contents)).
 
 (** Each substitution that is a renaming's, shown as one: its
-    adjustment [A] made [to_adj R], their equation proved by [names] on
-    it alone (an equation between adjustments, [to_adj] of forms read as
-    the forms mapped). *)
-Ltac2 rn_show () : unit :=
+    adjustment [A] made [to_adj R], their equation proved by [fwd] (the
+    pass of [names]) on it alone (an equation between adjustments,
+    [to_adj] of forms read as the forms mapped).  [names] runs it on
+    each goal it leaves ([NamesTac]). *)
+Ltac2 rn_show (fwd : unit -> unit) : unit :=
   if Bool.neg (SingleNames.occurs pat:(@noterm_elim) constr:(@noterm_elim)) then () else
   let eqs := List.fold_left (fun eqs (t, n, m, a) =>
     match SingleNames.rn_unmap true t a with
@@ -315,7 +316,7 @@ Ltac2 rn_show () : unit :=
         match Control.case (fun () =>
           let goal := '(@eq (adj $t $n $m) $a' $a) in
           Std.assert (Std.AssertType (Some (Std.IntroNaming (Std.IntroIdentifier e))) goal
-            (Some (fun () => SingleNames.names_fwd (); Control.enter SingleNames.eq_same; Control.enter (fun () => Control.zero Not_found)))))
+            (Some (fun () => fwd (); Control.enter SingleNames.eq_same; Control.enter (fun () => Control.zero Not_found)))))
         with
         | Val _ => let pe := Control.hyp e in (a, a', '(eq_sym $pe), e) :: eqs
         | Err _ => eqs
@@ -327,8 +328,6 @@ Ltac2 rn_show () : unit :=
       Names.rewrite_many (List.map (fun (l, r, p, _) => (l, r, p)) eqs);
       Control.enter (fun () => Std.clear (List.map (fun (_, _, _, e) => e) eqs))
   end.
-
-#[global] Ltac2 Set SingleNames.names_hook as prev := fun () => prev (); Control.enter rn_show.
 
 (** *** Relation goals on contexts
 
@@ -364,8 +363,6 @@ Ltac2 crel_kind () : SingleNames.relk := {
   SingleNames.r_evar := (fun p kt => '(@kit_var _ _ _ _ $p $kt _ _ _ _))
 }.
 
-#[global] Ltac2 Set SingleNames.rel_kinds as prev := fun () => crel_kind () :: prev ().
-
 (** *** Renamings between contexts
 
     [vrel] ([r ∷ Γ ⇒ Δ])
@@ -392,5 +389,3 @@ Ltac2 vrel_kind () : SingleNames.relk := {
   SingleNames.r_noid := (fun () => apply vrel_id);
   SingleNames.r_evar := (fun _ _ => '(@vhas_rename _ _ _ _ _ _))
 }.
-
-#[global] Ltac2 Set SingleNames.rel_kinds as prev := fun () => vrel_kind () :: prev ().

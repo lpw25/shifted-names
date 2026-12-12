@@ -33,6 +33,7 @@
 From Stdlib Require Import PArith NArith Arith Lia List StrictProp.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax Names GPMap Trie Counts Based Skew ATrie Repr Point Deep Normalise HShow Braun HShowB Laws
   Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak SingleCommute SingleNamesLaws SingleEmpty RenamingBase.
+From ShiftedNames.Core Require Export SingleSyn.
 From ShiftedNames.Core Require Context CtxNorm Chain.
 From Ltac2 Require Import Ltac2 RedFlags.
 Set Default Proof Mode "Classic".
@@ -81,20 +82,7 @@ Arguments crenb : simpl never.
 
 (** ** A syntax and its laws
 
-    [Syn sig ks cs]: the families [sig] with the Kleisli functions [ks]
-    and the variable constructors [cs] (each a tuple, in the sorts'
-    order), defined once by the user as a constant
-    ([Definition sysF := Syn sysF_sig (kl_ty, kl_tm) (@tyvar, @tmvar)]).
-    Terms name the tuples through it ([sy_ks sysF], [sy_cs sysF]), not
-    written out: they are then typed once, with the constant, and not
-    at each copy, by the kernel or by [names].  [cbn] leaves [sy_cs]
-    alone (nothing it computes takes a constructor from it), so that
-    what it leaves of a substitution names the constructors; [sy_ks] it
-    reduces, to reach the user's function. *)
-Record syn {n} (sig : list (fam n)) : Type := Syn { sy_ks : klts sig sig; sy_cs : ctors sig 0 }.
-Arguments Syn {n} sig sy_ks sy_cs.
-Arguments sy_ks {n sig} _.
-Arguments sy_cs {n sig} _ : simpl never.
+    The syntax, [Syn sig ks cs], is in [SingleSyn] (exported). *)
 
 (** [Laws sig ks cs]: the families [sig] with the functions [ks] and the
     constructors [cs] have the laws. *)
@@ -219,14 +207,6 @@ Ltac2 syn_body (s : constr) : constr array option :=
   let (h, a) := Names.split_app b in
   if Constr.equal h (c_Syn ()) then (if Int.equal (Array.length a) 4 then Some a else None) else None.
 
-(** [sy_ks S], [sy_cs S]: the tuple written in [S]. *)
-Ltac2 Set Names.tuple_src := fun t =>
-  let (h, a) := Names.split_app t in
-  if Int.equal (Array.length a) 3 then
-    let i := if Constr.equal h (c_sy_ks ()) then 2 else if Constr.equal h (c_sy_cs ()) then 3 else 0 in
-    if Int.equal i 0 then t else
-    match syn_body (Array.get a 2) with Some x => Array.get x i | None => t end
-  else t.
 
 Ltac2 is_app (h : constr) (n : int) (c : constr) : constr array option :=
   let (f, a) := Names.split_app c in
@@ -469,12 +449,43 @@ Ltac2 kl_app (c : constr) : (constr * constr * constr * constr * constr * constr
     [asub]: a declared one, [subst a t] at an instance [lawful_subst_ H gi
     Bo], is read as that (it is, by conversion), and the nodes of a sort
     with an instance are written back as [subst a t]
-    ([Names.sub_render]). *)
+    ([sub_render], which [names] passes to [Names.names_post]). *)
+
+Class SubstFrom {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
+    (T : nat -> Type) (tv : forall K, var K -> T K) : Type :=
+  subst_from : Subst T tv.
+Class SubstOnFrom {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
+    (A : nat -> Type) {tvA : forall K, var K -> A K} (SA : Subst A tvA) (T : nat -> Type) : Type :=
+  subst_on_from : @SubstOn A tvA SA T.
+Class SubstOnFamFrom {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
+    {G : fam n} {kG : klt sig G} (HG : kl_laws sig (sy_ks S) (sy_cs S) G kG)
+    (A : nat -> Type) {tvA : forall K, var K -> A K} (SA : Subst A tvA) (T : nat -> Type) : Type :=
+  subst_on_fam_from : @SubstOn A tvA SA T.
+
+(** The substitution of a sort on its own family, from the syntax's
+    laws [H]. *)
+Definition lawful_subst {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
+    {T : nat -> Type} {tv : forall K, var K -> T K} {I : SubstFrom H T tv} : Subst T tv := I.
+
+(** The substitution of a sort on another family of the syntax. *)
+Definition lawful_subst_on {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
+    {A : nat -> Type} {tvA : forall K, var K -> A K} {SA : Subst A tvA} {T : nat -> Type}
+    {I : SubstOnFrom H A SA T} : @SubstOn A tvA SA T := I.
+
+(** The substitution of a sort on a family no sort's own, its
+    function's laws [HG]. *)
+Definition lawful_subst_on_fam {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
+    {G : fam n} {kG : klt sig G} (HG : kl_laws sig (sy_ks S) (sy_cs S) G kG)
+    {A : nat -> Type} {tvA : forall K, var K -> A K} {SA : Subst A tvA} {T : nat -> Type}
+    {I : SubstOnFamFrom H HG A SA T} : @SubstOn A tvA SA T := I.
 
 (** The number of arguments of a function that is its last one, the
-    instance it is given ([lawful_subst H], [lawful_subst_on H], …;
-    set below): [0] for any other head. *)
-Ltac2 mutable inst_wrapper : constr -> int := fun _ => 0.
+    instance it is given ([lawful_subst H], [lawful_subst_on H], …):
+    [0] for any other head. *)
+Ltac2 inst_wrapper (h : constr) : int :=
+  if Constr.equal h constr:(@lawful_subst) then 7
+  else if Constr.equal h constr:(@lawful_subst_on) then 9
+  else if Constr.equal h constr:(@lawful_subst_on_fam) then 12 else 0.
 
 (** [b] (a constant's body) at [args], down to the instance a wrapper is
     given ([inst_wrapper]): only that is substituted, not the
@@ -974,38 +985,6 @@ Ltac2 derive_subst_on_from (hh : constr) (hgo : constr option) (a : constr) (t :
       Std.exact_no_check (Names.app constr:(@lawful_subst_on_) [n; sig; ks; cs; hh; gi; constr:(stt); bi; g; kg; hg; kgv]).
 
 
-Class SubstFrom {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
-    (T : nat -> Type) (tv : forall K, var K -> T K) : Type :=
-  subst_from : Subst T tv.
-Class SubstOnFrom {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
-    (A : nat -> Type) {tvA : forall K, var K -> A K} (SA : Subst A tvA) (T : nat -> Type) : Type :=
-  subst_on_from : @SubstOn A tvA SA T.
-Class SubstOnFamFrom {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
-    {G : fam n} {kG : klt sig G} (HG : kl_laws sig (sy_ks S) (sy_cs S) G kG)
-    (A : nat -> Type) {tvA : forall K, var K -> A K} (SA : Subst A tvA) (T : nat -> Type) : Type :=
-  subst_on_fam_from : @SubstOn A tvA SA T.
-
-(** The substitution of a sort on its own family, from the syntax's
-    laws [H]. *)
-Definition lawful_subst {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
-    {T : nat -> Type} {tv : forall K, var K -> T K} {I : SubstFrom H T tv} : Subst T tv := I.
-
-(** The substitution of a sort on another family of the syntax. *)
-Definition lawful_subst_on {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
-    {A : nat -> Type} {tvA : forall K, var K -> A K} {SA : Subst A tvA} {T : nat -> Type}
-    {I : SubstOnFrom H A SA T} : @SubstOn A tvA SA T := I.
-
-(** The substitution of a sort on a family no sort's own, its
-    function's laws [HG]. *)
-Definition lawful_subst_on_fam {n} {sig : list (fam n)} {S : syn sig} (H : Lawful S)
-    {G : fam n} {kG : klt sig G} (HG : kl_laws sig (sy_ks S) (sy_cs S) G kG)
-    {A : nat -> Type} {tvA : forall K, var K -> A K} {SA : Subst A tvA} {T : nat -> Type}
-    {I : SubstOnFamFrom H HG A SA T} : @SubstOn A tvA SA T := I.
-
-Ltac2 Set inst_wrapper := fun h =>
-  if Constr.equal h constr:(@lawful_subst) then 7
-  else if Constr.equal h constr:(@lawful_subst_on) then 9
-  else if Constr.equal h constr:(@lawful_subst_on_fam) then 12 else 0.
 
 Ltac2 subst_from_tac () :=
   match Constr.Unsafe.kind (Control.goal ()) with
@@ -1032,6 +1011,33 @@ Ltac subst_on_fam_from_l := ltac2:(subst_on_fam_from_tac ()).
 #[global] Hint Extern 0 (SubstOnFrom _ _ _ _) => subst_on_from_l : typeclass_instances.
 #[global] Hint Extern 0 (SubstOnFamFrom _ _ _ _ _) => subst_on_fam_from_l : typeclass_instances.
 
+(** [lsub …] written back as [subst] when its sort has an instance:
+    the body under [N M a t]. *)
+Ltac2 sub_render (fam : constr) (sub : constr) : constr option :=
+  match is_app constr:(@SingleNamesLaws.lsub) 7 sub with
+  | Some x =>
+      (match int_of_nat (Array.get x 2) with
+       | Some gii =>
+           (match kl_of (Array.get x 6) gii with
+            | Some kl =>
+                (match instance_of fam (Array.get x 0) (Array.get x 1) (Array.get x 2) (Array.get x 4) (Array.get x 5) kl with
+                 | Some (t, tv, s) =>
+                     Some (Names.app constr:(@NamesLaws.subst)
+                             [t; tv; s; Constr.Unsafe.make (Constr.Unsafe.Rel 4); Constr.Unsafe.make (Constr.Unsafe.Rel 3);
+                              Constr.Unsafe.make (Constr.Unsafe.Rel 2); Constr.Unsafe.make (Constr.Unsafe.Rel 1)])
+                 | None => None
+                 end)
+            | None => None
+            end)
+       | None => None
+       end)
+  | None =>
+  match is_app constr:(@SingleNamesLaws.gfsub) 10 sub with
+  | Some x => instance_on_of x
+  | None => None
+  end
+  end.
+
 (** ** The syntax's laws, from the user's instances
 
     The laws a syntax gives, [Lawful S], are what its sorts'
@@ -1043,12 +1049,12 @@ Ltac2 Type syn := { s_n : constr; s_sig : constr; s_ks : constr; s_cs : constr; 
                     s_fl : ((constr * constr) * constr option) list ref;
                     (* the user's forms of its substitutions, which can
                        take a type class search to find ([sub_at]) *)
-                    s_sb : (constr * constr option) list ref }.
+                    s_sb : Names.sub_cache }.
 
 (** From [lawful_subst_]'s or [lawful_subst_on_]'s arguments. *)
 Ltac2 syn_mk (x : constr array) : syn :=
   { s_n := Array.get x 0; s_sig := Array.get x 1; s_ks := Array.get x 2; s_cs := Array.get x 3; s_inst := Array.get x 4;
-    s_fl := Ref.ref []; s_sb := Names.new_sub_cache () }.
+    s_fl := Ref.ref []; s_sb := Names.new_sub_cache sub_render }.
 
 Ltac2 syn_all (s : syn) : constr := Names.app constr:(@lawful_all) [s.(s_n); s.(s_sig); s.(s_ks); s.(s_cs); s.(s_inst)].
 Ltac2 syn_vars (s : syn) : constr := Names.app constr:(@lawful_vars) [s.(s_n); s.(s_sig); s.(s_ks); s.(s_cs); s.(s_inst)].
@@ -1143,33 +1149,6 @@ Ltac2 fam_laws (s : syn) (g : constr) (kg : constr) : constr :=
       | Some h => h
       | None => Control.throw (Tactic_failure (Some (Message.of_string "names: no SubstOn instance for a family's function")))
       end
-  end.
-
-(** [lsub …] written back as [subst] when its sort has an instance:
-    the body under [N M a t]. *)
-Ltac2 Set Names.sub_render := fun fam sub =>
-  match is_app constr:(@SingleNamesLaws.lsub) 7 sub with
-  | Some x =>
-      (match int_of_nat (Array.get x 2) with
-       | Some gii =>
-           (match kl_of (Array.get x 6) gii with
-            | Some kl =>
-                (match instance_of fam (Array.get x 0) (Array.get x 1) (Array.get x 2) (Array.get x 4) (Array.get x 5) kl with
-                 | Some (t, tv, s) =>
-                     Some (Names.app constr:(@NamesLaws.subst)
-                             [t; tv; s; Constr.Unsafe.make (Constr.Unsafe.Rel 4); Constr.Unsafe.make (Constr.Unsafe.Rel 3);
-                              Constr.Unsafe.make (Constr.Unsafe.Rel 2); Constr.Unsafe.make (Constr.Unsafe.Rel 1)])
-                 | None => None
-                 end)
-            | None => None
-            end)
-       | None => None
-       end)
-  | None =>
-  match is_app constr:(@SingleNamesLaws.gfsub) 10 sub with
-  | Some x => instance_on_of x
-  | None => None
-  end
   end.
 
 (** A substitution application: the laws' own substitutions, [lsub … a t]
@@ -1568,7 +1547,7 @@ Ltac2 shift_step (r : rs) (ks : constr) (j : int) (bo : constr list) (k : constr
 
 (** [gfsub … a t] (each step's display, nested) as [Names.sub_body]
     writes a syntax's substitution, the form [cbn] leaves. *)
-Ltac2 rec user_form (cache : (constr * constr option) list ref) (c : constr) : constr :=
+Ltac2 rec user_form (cache : Names.sub_cache) (c : constr) : constr :=
   match is_app constr:(@gfsub) 14 c with
   | Some x =>
       Names.sub_at cache constr:(True) (Names.app constr:(@gfsub) (Array.to_list (Array.sub x 0 10)))
@@ -1589,7 +1568,7 @@ Ltac2 bo_full (nint : int) (ti : bool list) (gii : int) (bi : constr list) : con
 (** The user's substitution application, as [names] writes it back
     ([Names.sub_body] of [lsub] on the sort's own family, of [gfsub] on
     another, [f] its function). *)
-Ltac2 mk_app (cache : (constr * constr option) list ref) (n : constr) (sig : constr) (gi : constr) (gii : int) (ht : constr) (ti : bool list) (nint : int)
+Ltac2 mk_app (cache : Names.sub_cache) (n : constr) (sig : constr) (gi : constr) (gii : int) (ht : constr) (ti : bool list) (nint : int)
     (bi : constr list) (cs : constr) (ks : constr) (nn : constr) (mm : constr) (a : constr) (g : constr) (kg : constr list)
     (f : constr) (t : constr) : constr :=
   let sub :=
@@ -2084,7 +2063,7 @@ Ltac2 post () : unit :=
      functions ([kget]) written out *)
   if Bool.neg (occurs pat:(@kget) constr:(@kget)) then () else
   let li := Names.lit_inds () in
-  let cache := { contents := [] } in
+  let cache := Names.new_sub_cache sub_render in
   let ps := [pat:(@kget _ _ _ _ _); pat:(@gsub _ _ _ _ _ _ _ _ _ _ _ _)] in
   change_all pat:(@kget ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j)
     (fun hit b => let c := Names.app constr:(@kget) (Array.to_list b) in
@@ -2727,7 +2706,7 @@ Ltac2 pmap_norm () : unit :=
 Ltac2 refold_subst (st : rstate) : unit :=
   (* nothing to do unless a function along [asub] or [gsub] is left *)
   if Bool.neg (if occurs pat:(@asub) constr:(@asub) then true else occurs pat:(@gsub) constr:(@gsub)) then () else
-  let cache := Names.new_sub_cache () in
+  let cache := Names.new_sub_cache sub_render in
   let li := Names.lit_inds () in
   let hit := { contents := false } in
   (* each function along a substitution read once: [subst … a] for it *)
@@ -3107,9 +3086,9 @@ Ltac2 rec names_pass () : unit :=
   let phase := Names.phase in
   (if pm then phase "pmap" (fun () => let _ := pmap_fuse () in pmap_norm ()) else ());
   let st := new_rstate multi fs in
-  phase "norm" (fun () => Names.names_norm_with (if single then read_sub st else Names.no_reader));
+  phase "norm" (fun () => Names.names_norm_with (if single then read_sub st else Names.no_reader) sub_render);
   phase "apply" Names.names_apply;
-  phase "post" Names.names_post;
+  phase "post" (fun () => Names.names_post sub_render);
   (if single then phase "post2" post else ());
   (* a map the pass made (pushing a substitution under another sort's
      binder) is fused too, though the goal had none before *)
@@ -3144,11 +3123,6 @@ Ltac2 rec names_pass () : unit :=
     [Δ] ends with an entry on [y], the entry's value is forgotten
     ([crel_forget_kit]) and the empty binding left goes as above
     ([crel_wk_kit]).  [names_equiv] does not take them. *)
-
-(** What the steps run on the goals they make (equations of
-    adjustments, look-ups): the look-up at the top and the pass, not the
-    whole of [names]. *)
-Ltac2 mutable names_fwd : unit -> unit := fun () => names_pass ().
 
 Ltac2 fail0 () := Control.zero (Tactic_failure None).
 
@@ -3254,10 +3228,6 @@ Ltac2 rec wk_chain (sg : constr) : constr list * constr :=
 Ltac2 rel_args (k : relk) (c : constr) : constr array option :=
   let (f, a) := Names.split_app c in
   if (if Constr.equal f (k.(r_rel)) then Int.equal (Array.length a) (k.(r_n)) else false) then Some a else None.
-
-(** The kinds of relation [names] knows, extended by [Renaming] and
-    [TeleNorm]. *)
-Ltac2 mutable rel_kinds : unit -> relk list := fun () => [].
 
 Ltac2 rec kind_of (ks : relk list) (g : constr) : (relk * constr array) option :=
   match ks with
@@ -3598,12 +3568,12 @@ Ltac2 id_step (kits : kit_cache) (k : relk) (a : constr array) : unit :=
 
 (** [fill]: with the steps that need strengthening; [spl]: over the
     source's entries. *)
-Ltac2 rec names_rel (kits : kit_cache) (fill : bool) (spl : bool) : unit :=
-  match kind_of (rel_kinds ()) (Control.goal ()) with
+Ltac2 rec names_rel (ks : relk list) (kits : kit_cache) (fill : bool) (spl : bool) : unit :=
+  match kind_of ks (Control.goal ()) with
   | Some (k, a) =>
       let (f, ga) := Names.split_app (Array.get a (Int.add (k.(r_p)) 2)) in
       if Constr.equal f (k.(r_empty)) then k.(r_nil) () else
-      let again () := Control.enter (fun () => names_rel kits fill spl) in
+      let again () := Control.enter (fun () => names_rel ks kits fill spl) in
       first_of [
         (fun () => id_step kits k a);
         (fun () => fill_step kits fill k a; again ());
@@ -3616,22 +3586,23 @@ Ltac2 rec names_rel (kits : kit_cache) (fill : bool) (spl : bool) : unit :=
   | None => ()
   end.
 
-(** An entry by the variable rule of its relation's kit. *)
-Ltac2 entry_kit (kits : kit_cache) (p : constr) : unit :=
+(** An entry by the variable rule of its relation's kit, the goals
+    this makes (equations of adjustments, look-ups) by [fwd]: the
+    look-ups at the top and the pass, not the whole of [names]. *)
+Ltac2 entry_kit (fwd : unit -> unit) (kits : kit_cache) (p : constr) : unit :=
   match List.find_opt (fun (q, _) => Constr.equal p q) (kits.(kc)) with
-  | Some (_, Some (k, kt)) => solves (fun () => refine (k.(r_evar) p kt); names_fwd (); Control.enter eq_same)
+  | Some (_, Some (k, kt)) => solves (fun () => refine (k.(r_evar) p kt); fwd (); Control.enter eq_same)
   | _ => fail0 ()
   end.
 
 (** After the pass: relation goals again (their adjustments now
     normalised), without splitting, and, with no kit, the identity's
     variable case; entries unmarked, and by the variable rule. *)
-Ltac2 names_rel_post (kits : kit_cache) (fill : bool) : unit :=
+Ltac2 names_rel_post (ks : relk list) (fwd : unit -> unit) (kits : kit_cache) (fill : bool) : unit :=
   let g := Control.goal () in
-  let ks := rel_kinds () in
   match kind_of ks g with
   | Some _ =>
-      names_rel kits fill false;
+      names_rel ks kits fill false;
       Control.enter (fun () =>
         match kind_of ks (Control.goal ()) with
         | Some (k, a) =>
@@ -3650,7 +3621,7 @@ Ltac2 names_rel_post (kits : kit_cache) (fill : bool) : unit :=
         Std.change None (fun _ => q) { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences };
         if Int.lt n 3 then () else
         let p := Names.app ph (Array.to_list (Array.sub pa 0 (Int.sub n 3))) in
-        first [ entry_kit kits p | () ]
+        first [ entry_kit fwd kits p | () ]
       else ()
   end.
 
@@ -3664,22 +3635,6 @@ Ltac2 names_rel_post (kits : kit_cache) (fill : bool) : unit :=
     ([ctx_subst_id]). *)
 Ltac2 rec ctx_post () : unit :=
   first [ rewrite Context.ctx_subst_id; ctx_post () | () ].
-
-(** A pass run last on each goal [names] leaves, set by libraries that extend
-    [names] (e.g. [UsageNorm], for usage vectors), so that only developments
-    which load them pay for them. *)
-Ltac2 mutable names_hook : unit -> unit := fun () => ().
-
-(** Passes run before the main one, and on [H] after [names in H], set by
-    the same libraries (e.g. [TeleNorm], for look-ups in telescopes); one
-    that sets them runs the earlier value too. *)
-Ltac2 mutable names_pre_hook : unit -> unit := fun () => ().
-Ltac2 mutable names_hyp_hook : ident -> unit := fun _ => ().
-
-(** A pass run first, around the first steps on relation goals, for
-    libraries whose operations [names] would read by their equations
-    (none now: [Renaming]'s are read as they are). *)
-Ltac2 mutable names_first_hook : unit -> unit := fun () => ().
 
 (** ** Under a binder that a node uses
 
@@ -3698,18 +3653,14 @@ Ltac2 mutable names_first_hook : unit -> unit := fun () => ().
 
     [binder_congr] lists the congruences, each with a pattern for its
     operation, so that a goal without one pays one look for each (and
-    one look in all when the goal has no [fun]); a
-    development adds its own with [Ltac2 Set binder_congr as prev := fun
-    () => (pat:(@op), constr:(@op_ext)) :: prev ()].  A congruence is
+    one look in all when the goal has no [fun]); the list is fixed, a
+    new one added here.  A congruence is
     stated [∀ p̄ (f g : _), (∀ z, f z = g z) → ∀ q̄, F p̄ f q̄ = F p̄ g q̄]
     (the shape of [map_ext]), and needs no axiom when [F] recurses on
     its data. *)
-Ltac2 mutable binder_congr : unit -> (pattern * constr) list := fun () =>
+Ltac2 binder_congr () : (pattern * constr) list :=
   [(pat:(@List.map), constr:(@List.map_ext)); (pat:(@List.flat_map), constr:(@List.flat_map_ext));
    (pat:(@List.filter), constr:(@List.filter_ext))].
-
-(** [names] itself, for the bodies (set below). *)
-Ltac2 mutable names_body : unit -> unit := fun () => ().
 
 (** A congruence's shape: the numbers of [p̄] and [q̄], and [F]. *)
 Ltac2 congr_shape (lem : constr) : (int * int * constr) option :=
@@ -3737,8 +3688,8 @@ Ltac2 congr_shape (lem : constr) : (int * int * constr) option :=
 
 (** The goal's applications [F p̄ (fun z => B) q̄] of a listed [F], closed,
     [B] using [z] (not inside one another), each rewritten with [B]
-    normalised. *)
-Ltac2 binder_pass () : unit :=
+    normalised by [body] ([names] itself). *)
+Ltac2 binder_pass (body : unit -> unit) : unit :=
   let ls := if occurs pat:(fun _ => _) constr:(I)
             then List.filter (fun (p, _) => occurs p constr:(I)) (binder_congr ()) else [] in
   match ls with
@@ -3776,7 +3727,7 @@ Ltac2 binder_pass () : unit :=
       let bz := Constr.Unsafe.substnl [Control.hyp z] 0 b in
       let rv := open_constr:(_) in
       Std.unify (Control.goal ()) '($bz = $rv);
-      names_body ();
+      body ();
       Control.enter (fun () =>
         lazy_match! goal with
         | [ |- ?x = ?y ] => res.(contents) := Some x; Std.unify y x; Std.exact_no_check '(eq_refl $x)
@@ -3795,281 +3746,3 @@ Ltac2 binder_pass () : unit :=
     end) (List.rev (found.(contents))) in
   match eqs with [] => () | _ => Names.rewrite_many eqs end
   end.
-
-(** [names] commits to what it does: a failure after it does not backtrack
-    into it. *)
-Ltac2 names_with (fill : bool) : unit :=
-  Control.enter (fun () => Control.once (fun () =>
-    let kits := { kc := [] } in
-    (* relation goals first, as their steps can leave much less for the
-       first hook to look through, and again after it, for what it made *)
-    Control.enter (fun () => names_rel kits fill true);
-    Control.enter names_first_hook;
-    Control.enter (fun () => names_rel kits fill true); Control.enter (fun () =>
-      let c := CtxNorm.ctx_pass () in
-      CtxNorm.has_goal ();
-      Control.enter names_pre_hook;
-      Control.enter binder_pass;
-      Control.enter (fun () =>
-      names_pass ();
-      (if c then ctx_post () else ());
-      names_rel_post kits fill;
-      names_hook ())))).
-
-Ltac2 names_tac () : unit := names_with true.
-
-#[global] Ltac2 Set names_body := names_tac.
-
-#[global] Ltac2 Set names_fwd := fun () =>
-  names_first_hook (); Control.enter CtxNorm.has_goal; Control.enter names_pre_hook; Control.enter names_pass.
-
-Ltac2 Notation "names" := names_tac ().
-
-(** [names] with the relation steps that are equivalences only: not
-    under binders or past weakenings. *)
-Ltac2 Notation "names_equiv" := names_with false.
-
-(** [names in H]: [names] on the hypothesis [H], the goal left as it is
-    (set aside as a local definition while [names] works on [H -> P]); a
-    look-up [has Γ v A] that is [H] then made ([CtxNorm.has_hyp]). *)
-Ltac2 names_in_plain (id : ident) : unit :=
-  let p := Fresh.in_goal @P in
-  let g := Control.goal () in
-  Std.pose (Some p) g;
-  Std.change None (fun _ => Control.hyp p) { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences };
-  Std.revert [id];
-  names_tac ();
-  Control.enter (fun () =>
-    Std.intros false [Std.IntroNaming (Std.IntroIdentifier id)];
-    Std.change None (fun _ => g) { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences };
-    Std.clear [p]).
-
-(** [Prod bd b] is opened when [b] uses its variable, or when [bd] is not
-    a proposition (a premise stays in the statement, normalised with
-    it). *)
-Ltac2 opens (vars : ident list) (c : constr) : (binder * constr) option :=
-  match Constr.Unsafe.kind c with
-  | Constr.Unsafe.Prod bd b =>
-      if Bool.neg (Constr.Unsafe.noccur_between 1 1 b) then Some (bd, b)
-      else
-        let tx := Constr.Unsafe.substnl (List.map Control.hyp vars) 0 (Constr.Binder.type bd) in
-        if Constr.equal (Constr.type tx) constr:(Prop) then None else Some (bd, b)
-  | _ => None
-  end.
-
-(** [H : ∀ x̄, Q x̄], its nodes using [x̄]: [Q x̄] normalised with [x̄]
-    local variables ([Constr.in_context]), on the goal [Q x̄ -> ?r], [?r]
-    then [Q' x̄]; the proof [e : ∀ x̄, Q x̄ -> Q' x̄] gives
-    [H' := fun x̄ => e x̄ (H x̄) : ∀ x̄, Q' x̄], which replaces [H].  The
-    binders opened are the leading ones that are variables (not
-    premises); a premise ends them, and what follows it is normalised
-    as an implication. *)
-Ltac2 names_in_under (id : ident) (first : binder * constr) : unit :=
-  let res := { contents := None } in
-  let bds := { contents := [] } in
-  let sub vars c := Constr.Unsafe.substnl (List.map Control.hyp vars) 0 c in
-  let rec level (bd, b) vars :=
-    bds.(contents) := bd :: bds.(contents);
-    let x := Fresh.in_goal (match Constr.Binder.name bd with Some n => n | None => @x end) in
-    let tx := sub vars (Constr.Binder.type bd) in
-    let r := { contents := None } in
-    let t := Constr.in_context x tx (fun () =>
-      let vars := x :: vars in
-      match opens vars b with
-      | Some nx =>
-          r.(contents) := Some (level nx vars);
-          Std.unify (Control.goal ()) constr:(True); Std.exact_no_check constr:(I)
-      | None =>
-          let qx := sub vars b in
-          let rv := open_constr:(_) in
-          Std.unify (Control.goal ()) '($qx -> $rv);
-          names_tac ();
-          Control.enter (fun () =>
-            lazy_match! goal with
-            | [ |- ?a -> ?c ] =>
-                res.(contents) := Some (a, vars);
-                Std.unify c a;
-                let h := Fresh.in_goal @h in
-                Std.intros false [Std.IntroNaming (Std.IntroIdentifier h)];
-                Std.exact_no_check (Control.hyp h)
-            end)
-      end) in
-    match r.(contents) with
-    | Some b => Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.unsafe_make (Some x) Constr.Binder.Relevant tx)
-                                                         (Constr.Unsafe.closenl [x] 1 b))
-    | None => t
-    end in
-  let pf := level first [] in
-  match res.(contents) with
-  | Some (q', vars) =>
-      let bds := List.rev (bds.(contents)) in
-      let newty := List.fold_right (fun bd b => Constr.Unsafe.make (Constr.Unsafe.Prod bd b)) bds
-                     (Constr.Unsafe.closenl vars 1 q') in
-      let n := List.length bds in
-      let rels := List.init n (fun i => Constr.Unsafe.make (Constr.Unsafe.Rel (Int.sub n i))) in
-      let body := Names.app pf (List.append rels [Names.app (Control.hyp id) rels]) in
-      let term := List.fold_right (fun bd b => Constr.Unsafe.make (Constr.Unsafe.Lambda bd b)) bds body in
-      let h' := Fresh.in_goal id in
-      Std.assert (Std.AssertType (Some (Std.IntroNaming (Std.IntroIdentifier h'))) newty
-                    (Some (fun () => Std.exact_no_check term)));
-      Std.clear [id];
-      Std.rename [(h', id)]
-  | None => Control.zero Not_found
-  end.
-
-(** [names in H]: as [names_in_plain], or, when [H] quantifies over
-    variables, under them ([names_in_under]). *)
-Ltac2 names_in (id : ident) : unit :=
-  Control.enter (fun () =>
-    (match opens [] (Constr.type (Control.hyp id)) with
-     | Some first =>
-         match Control.case (fun () => names_in_under id first) with
-         | Val _ => ()
-         | Err _ => names_in_plain id
-         end
-     | None => names_in_plain id
-     end);
-    Control.enter (fun () =>
-      CtxNorm.has_hyp id;
-      Control.enter (fun () => names_hyp_hook id))).
-
-Ltac2 Notation "names" "in" id(ident) := names_in id.
-
-Tactic Notation "names" "in" hyp(h) := let f := ltac2:(h |- names_in (Option.get (Ltac1.to_ident h))) in f h.
-
-(** ** [names apply c]
-
-    [apply c] up to [names]: the goal and [c]'s statement are put in
-    normal form, and then [c] is applied, its premises left as goals
-    (after [names]) and then the holes of [c] the user left.  Arguments of
-    [c] not given are found from the goal: a bare one ([Δ] in
-    [Δ ⊢ …]) is what the goal has there, and an adjustment [σ] that [c]
-    concludes with as [subst σ (subst o t)], [o] an opening
-    ([⟦ · \ x ⟧] or [⟦ ·; · \ x; y ⟧]), against [subst g t] in the goal,
-    is [o]'s inverse then [g] ([⟦ x \ · ⟧ ⨾ g]), which [names] then
-    writes as [⟦ x | σ ⟧] when [g] is [⟦ · | G \ x | G[σ] ⟧].  So an
-    induction hypothesis under an opened binder is applied as
-    [names apply (IH x)], with no substitution and no cast written.  The
-    other arguments are given ([names apply (IH x _ _ H)]); the
-    statement left must have none missing, as [names] reads it.  Only
-    the statement is unfolded, at its head when the goal's is another
-    ([wfk Δ A k], defined as [wf Δ A]); the goal is read as it is. *)
-
-(** The adjustment [σ] (of type [ty]) with [o ⨾ σ = g], for an opening
-    [o]: [o]'s inverse, then [g]. *)
-Ltac2 divide (ty : constr) (o : constr) (g : constr) : constr option :=
-  lazy_match! o with
-  | ⟦ · \ ?x ⟧ => Some constr:((⟦ $x \ · ⟧ ⨾ $g : $ty))
-  | ⟦ ·; · \ ?x; ?y ⟧ => Some constr:((⟦ $x; $y \ ·; · ⟧ ⨾ $g : $ty))
-  | _ => None
-  end.
-
-Ltac2 try_unify (a : constr) (b : constr) : unit :=
-  match Control.case (fun () => Unification.unify_with_current_ts a b) with
-  | Val _ => ()
-  | Err _ => ()
-  end.
-
-(** [c] (a statement with evars for the arguments not given) and the
-    goal [g], walked together while they have the same head: an evar
-    of [c] is set from [g] as above, at substitutions first ([bare]
-    false), then where it is bare ([bare] true), so that an adjustment
-    is not taken from where it is not one of a substitution
-    ([ctx_subst ?σ Γ]). *)
-Ltac2 rec na_walk (bare : bool) (c : constr) (g : constr) : unit :=
-  if Constr.is_evar c then (if bare then try_unify c g else ()) else
-  match subst_parts c, subst_parts g with
-  | Some (_, xc), Some (_, xg) =>
-      let (a, t) := (Array.get xc 2, Array.get xc 3) in
-      if Constr.is_evar a then
-        match subst_parts t with
-        | Some (_, xt) =>
-            match divide (Constr.type a) (Array.get xt 2) (Array.get xg 2) with
-            | Some d => try_unify a d
-            | None => ()
-            end
-        | None => try_unify a (Array.get xg 2)
-        end
-      else ()
-  | _, _ =>
-      let (fc, ac) := Names.split_app c in
-      let (fg, ag) := Names.split_app g in
-      if (if Int.equal (Array.length ac) (Array.length ag) then Constr.equal fc fg else false)
-      then Array.iter2 (na_walk bare) ac ag else ()
-  end.
-
-(** The statement's conclusion [c] against the goal [g]; with different
-    heads, [c] unfolded to the goal's ([wfk Δ A k] defined as [wf Δ A]). *)
-Ltac2 na_root (bare : bool) (c : constr) (g : constr) : unit :=
-  let (fc, _) := Names.split_app c in
-  let (fg, _) := Names.split_app g in
-  if Constr.equal fc fg then na_walk bare c g else na_walk bare (Std.eval_hnf c) g.
-
-(** [t : ty] applied to an evar for each argument a later one or the
-    conclusion depends on, up to the first that none does (a premise). *)
-Ltac2 rec na_inst (t : constr) (ty : constr) : constr * constr :=
-  match Constr.Unsafe.kind ty with
-  | Constr.Unsafe.Prod b body =>
-      if Constr.Unsafe.noccurn 1 body then (t, ty) else
-      let bt := Constr.Binder.type b in
-      let e := Names.nocast open_constr:(_ : $bt) in
-      na_inst (Names.app t [e]) (Constr.Unsafe.substnl [e] 0 body)
-  | _ => (t, ty)
-  end.
-
-Ltac2 rec na_concl (ty : constr) : constr :=
-  match Constr.Unsafe.kind ty with
-  | Constr.Unsafe.Prod _ body => na_concl body
-  | _ => ty
-  end.
-
-(** [c] with its evars that are set replaced by their values. *)
-Ltac2 rec nf_evars (c : constr) : constr := Constr.Unsafe.map nf_evars c.
-
-(** The evars left in [c], each once, in order. *)
-Ltac2 na_holes (c : constr) : evar list :=
-  let acc := { contents := [] } in
-  let rec go c :=
-    match Constr.Unsafe.kind c with
-    | Constr.Unsafe.Evar e _ =>
-        if List.exist (Evar.equal e) (acc.(contents)) then () else acc.(contents) := e :: acc.(contents)
-    | _ => Constr.Unsafe.iter go c
-    end in
-  go c; List.rev (acc.(contents)).
-
-Ltac2 names_apply_tac (p : preterm) : unit :=
-  names_tac ();
-  Control.enter (fun () =>
-    let c := Constr.Pretype.pretype Constr.Pretype.Flags.open_constr_flags_with_tc
-               Constr.Pretype.expected_without_type_constraint p in
-    let (t, ty) := na_inst c (Constr.type c) in
-    let (cc, g) := (na_concl ty, Control.goal ()) in
-    na_root false cc g;
-    na_root true cc g;
-    let t := nf_evars t in
-    let ty := Constr.type t in
-    (if Constr.has_evar ty then
-       Control.zero (Tactic_failure (Some (Message.concat
-         (Message.of_string "names apply: give the arguments not found from the goal in ") (Message.of_constr t))))
-     else ());
-    let h := Names.fresh @H in
-    Std.assert (Std.AssertValue h t);
-    names_in h;
-    Control.enter (fun () =>
-      let hty := Constr.type (Control.hyp h) in
-      Control.plus (fun () => Std.apply false false [fun () => (Control.hyp h, Std.NoBindings)] None)
-        (fun _ => Control.zero (Tactic_failure (Some (Message.concat
-          (Message.of_string "names apply: in normal form, the statement is ")
-          (Message.concat (Message.of_constr hty) (Message.concat (Message.of_string " and the goal ")
-          (Message.of_constr (Control.goal ())))))))));
-    Control.enter (fun () => Std.clear [h]; names_tac ());
-    List.iter Control.new_goal (na_holes (nf_evars t))).
-
-Ltac2 Notation "names" "apply" c(preterm) := names_apply_tac c.
-
-Tactic Notation "names" "apply" uconstr(c) :=
-  let f := ltac2:(c |- names_apply_tac (Option.get (Ltac1.to_preterm c))) in f c.
-
-(** For Ltac1 proofs. *)
-Ltac names := ltac2:(names_tac ()).
-Ltac names_equiv := ltac2:(names_with false).

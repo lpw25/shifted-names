@@ -9,7 +9,7 @@
     the new bound one or an old one weakened ([tv_S_cases]). *)
 
 From Stdlib Require Import String StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed NamesLaws Names SingleNames Context Renaming.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed NamesLaws Names SingleNames Context Renaming NamesTac.
 
 Section SRel.
 

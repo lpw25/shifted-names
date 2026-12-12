@@ -84,6 +84,16 @@ adjustment's, that needs bases equal only by more than head reduction. The recor
 `names` makes one pass over the goal. Each step runs once, over the whole
 goal, and its output needs nothing from the steps before it.
 
+The tactic is defined once, in `Core/NamesTac.v`, which imports every
+pass and calls them in a fixed order (`names_with`): relation goals
+(`SingleNames.names_rel`, with the kinds of `Renaming.v` and
+`TeleNorm.v`); maps of contexts and look-ups (`CtxNorm`, `TeleNorm`);
+nodes under binders (`binder_pass`); the pass below
+(`SingleNames.names_pass`); then relation goals again, renamings
+(`Renaming.rn_show`) and usage vectors (`UsageNorm.use_pass`). None is
+a hook another file sets; each looks first for what it works on, so a
+pass with nothing to do costs one look.
+
 0. **The user's `cbn`.** This is not part of `names`. Substitution is the
    user's Kleisli function along `gsub`, so `cbn` pushes it through the
    syntax's constructors, and `names` knows nothing about them.
@@ -244,8 +254,8 @@ goal, and its output needs nothing from the steps before it.
    the result is the user's function along `asub` or `gsub`, the form
    the notations print. When the sort has a `Subst` instance for that
    substitution, or the family a `SubstOn` instance, the body is its
-   `subst` or `subst_on` instead (`Names.sub_render`, which `SingleNames`
-   sets), so results read `subst a t` and `tsubst a t` as the user's notations
+   `subst` or `subst_on` instead (`SingleNames.sub_render`, which
+   `names` passes to `Names.names_post`), so results read `subst a t` and `tsubst a t` as the user's notations
    elaborate them. What step 3
    rewrites to it already builds this way. A
    materialised term under a shared definition's binder is in the
@@ -668,7 +678,7 @@ it builds check the first; the second is `Conv.conv_sound`.
       with the substitution's reading.
     - *How it is found.* The reader, at a subterm that is not a
       substitution, looks at its last argument: when that is an
-      application of a function in `SingleNames.var_laws`, with the
+      application of a function in `SingleNames.var_laws` (a fixed list), with the
       lemma's number of arguments, the sort's instance is found from
       the term's family by instance search (`Subst T _`, once per family
       and call), and the subterm must be the lemma's left side
@@ -702,15 +712,14 @@ it builds check the first; the second is `Conv.conv_sound`.
       `∀ z, f z = g z` (`map_ext`, proved by induction on `l`).
       Before the pass, each closed application `F p̄ (fun z => B) q̄`
       of an operation listed in `SingleNames.binder_congr` (`map`,
-      `flat_map` and `filter` from the start) whose body uses `z` is
+      `flat_map` and `filter`) whose body uses `z` is
       rewritten as a whole (`binder_pass`): `B z` is normalised by
       `names` itself with `z` a local variable (`Constr.in_context`, on
       the goal `B z = ?r`, `?r` then `B' z`), and the congruence at
       `fun z => (that proof)` gives the equation. Nested binders are
-      taken by the run on the body. A development adds its own
-      operations with `Ltac2 Set binder_congr as prev := fun () =>
-      (pat:(@op), constr:(@op_ext)) :: prev ()`, the congruence stated
-      as `map_ext` is. A goal with none of the listed operations pays
+      taken by the run on the body. The list is fixed (`names` has no
+      hooks); another operation is added to it there, its congruence
+      stated as `map_ext` is. A goal with none of the listed operations pays
       one look (by the matcher) for each, and one look in all when it
       has no `fun` (`Tests/BinderTests.v`).
     - *The quantifiers of a hypothesis*, `names in H` for
