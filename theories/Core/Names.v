@@ -39,7 +39,7 @@
 
 From Stdlib Require Import NArith List String Arith Bool StrictProp.
 Open Scope bool_scope.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Indexed Syntax Normalise HConcrete HShow Braun HShowB Conv MatShow GPMap.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Indexed Syntax Normalise HConcrete HShow Braun HShowB Conv MatShow GPMap RenamingBase.
 From ShiftedNames.Core Require Export NamesLaws.
 From ShiftedNames.Core Require HNorm Single SingleNamesLaws.
 Import ListNotations.
@@ -298,10 +298,14 @@ Ltac2 new_st () : st :=
     none (it is an atom).  [PMap] reads [pmap h a] with it. *)
 
 (** An atom [x : adj T N M] mapped, [pmap h x] ([T U h N M x]), shown
-    otherwise: the form, and a proof that it is [pmap h x].  [Renaming]
-    shows a renaming mapped by any [h] as [to_adj x]. *)
-Ltac2 mutable pmap_atom : constr -> constr -> constr -> constr -> constr -> constr -> (constr * constr) option :=
-  fun _ _ _ _ _ _ => None.
+    otherwise: the form, and a proof that it is [pmap h x].  A renaming
+    mapped by any [h] is [to_adj x] ([pmap_noterm]). *)
+Ltac2 pmap_atom (tT : constr) (tU : constr) (h : constr) (n : constr) (m : constr) (x : constr) : (constr * constr) option :=
+  if Constr.equal tT constr:(noterm) then
+    let neU := app constr:(@noterm_elim) [tU] in
+    if Constr.equal h neU then None else
+    Some (app constr:(@pmap) [tT; tU; neU; n; m; x], app constr:(@pmap_noterm) [tU; h; n; m; x])
+  else None.
 
 Ltac2 reify_lab (s : st) (x : constr) : constr :=
   if is_string_lit x then app constr:(LCon) [x]

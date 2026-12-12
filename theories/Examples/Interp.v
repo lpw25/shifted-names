@@ -298,7 +298,7 @@ Proof.
   - intros N b _ IH M r; cbn; names; apply nf_lam, IH.
   - intros N n M r; apply nf_const.
   - intros N t _ IH M r; apply nf_ne, IH.
-  - intros N v M r; rewrite rename_var; apply ne_var.
+  - intros N v M r; names; apply ne_var.
   - intros N t u _ IHt _ IHu M r; cbn; names; apply ne_app; [apply IHt|apply IHu].
 Qed.
 

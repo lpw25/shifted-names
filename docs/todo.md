@@ -127,24 +127,35 @@ the library's design and are to be agreed before they are started.
    at `vshift_free x v`, `vshift_bound v` or `rn_var r v` is read as
    `subst ⟦ \ x as _ ⟧ (tvar v)`, `subst ⟦ \ · as _ ⟧ (tvar v)`,
    `rename r (tvar v)`, by lemmas (`Context.tv_shift_free`,
-   `tv_shift_bound`, `Renaming.tv_rn_var`), through a hook a development
-   can extend (`SingleNames.var_laws`); `NbE.v`, `Interp.v` and `QTT.v`
-   no longer prove or rewrite these by hand (`Tests/ShiftedVarTests.v`).
-   Left:
+   `tv_shift_bound`, `RenamingBase.tv_rn_var`), from a fixed list
+   (`SingleNames.var_laws`, no longer a hook: the renaming definitions
+   it needs are in `Core/RenamingBase.v`, before `Names`, and
+   `Renaming.v` re-exports them; `Names.pmap_atom` is no hook either).
+   The other way, `names` shows a substitution by a renaming left on
+   such a variable as the variable (`SingleNames.var_show`): the
+   adjustment's normal form split at its composites, the first step
+   innermost, a weakening as `vshift_free x`/`vshift_bound`, an atom
+   `to_adj r` as `rn_var r`, any other renaming as `rn_var` of it
+   (`rename (⟦ \ x as _ ⟧ ⨾ r) (tvar v)` is
+   `tvar (rn_var r (vshift_free x v))`), each step proved by a lemma
+   (`RenamingBase.subst_wk_tv`, `rename_var`, `subst_ren_tv`,
+   `subst_compose_tv`). A function of the normal form, so one form per
+   meaning, read back to it, so `names` is idempotent and decides both
+   ways of writing. `NbE.v`, `Interp.v`, `DTT.v`, the FSub files and
+   `ClosedInd.case_tac` no longer rewrite with `rename_var`
+   (`Tests/ShiftedVarTests.v`). Left:
    - such a variable as an adjustment's entry
      (`⟦ y := tvar (vshift_free x v) ⟧`) is an opaque term: terms inside
      an adjustment are read by conversion only;
-   - `names` leaves the substitution, not the variable: a proof that
-     needs `tvar (rn_var r v)` (a constructor for variables, as
-     `ne_var` in `NbE.v` and `Interp.v`, `par_var` in `DTT.v`, the
-     variable case of `ClosedInd.closed_ind`) still rewrites with
-     `rename_var`;
    - generic proofs over an abstract `Subst T tv` (`TeleRel.v`,
-     `Usage.v`, `ScopedRel.v`) are not read by `names` at all, and keep
-     `sub_tv_rename` with `apply_var_weaken`.
+     `Usage.v`, `ScopedRel.v`, `UsageRen.v`) are not read by `names` at
+     all, and keep `sub_tv_rename` with `apply_var_weaken` (or
+     `rename_var`);
    - a contraction onto an opaque variable, `⟦ \ x as _ ⟧ ⨾ ⟦ x as w ⟧`
      with `w` not written out, is not normalised to the identity: the
-     form is read as an atom.
+     form is read as an atom. For the same reason
+     `subst ⟦ x as w ⟧ (tvar v)` stays a substitution (its equation with
+     `to_adj ⟦ x as w ⟧` is not proved).
    [names.md](names.md#3-what-is-not-covered-and-why).
 7b. **Elaborating large adjustments is superlinear.** Diagnosed, not
    fixed.

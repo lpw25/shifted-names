@@ -23,7 +23,7 @@
     3. the substitutions at the root as nodes of the laws of
        [SingleNamesLaws], by conversion;
     4. a sort's variable at a function on variables
-       ([tv K (vshift_free x w)], [vshift_bound], [Renaming.rn_var]) as
+       ([tv K (vshift_free x w)], [vshift_bound], [rn_var]) as
        the substitution it is, by the function's lemma ([var_laws]);
     and after, ([post]) the nodes as the user's substitutions again.  The
     laws are read off the user's instances: the syntax's, [Lawful S]
@@ -32,7 +32,7 @@
 
 From Stdlib Require Import PArith NArith Arith Lia List StrictProp.
 From ShiftedNames.Core Require Import Strict Label Var Adjustment Scoped Indexed Syntax Names GPMap Trie Counts Based Skew ATrie Repr Point Deep Normalise HShow Braun HShowB Laws
-  Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak SingleCommute SingleNamesLaws SingleEmpty.
+  Single SingleLaws SingleSubst SingleSubstLaws SingleComp SingleWeak SingleCommute SingleNamesLaws SingleEmpty RenamingBase.
 From ShiftedNames.Core Require Context CtxNorm Chain.
 From Ltac2 Require Import Ltac2 RedFlags.
 Set Default Proof Mode "Classic".
@@ -2048,26 +2048,34 @@ Ltac2 ctor_body (sig : constr) (cs : constr) (gi : constr) : constr option :=
   | None => None
   end.
 
-(** The law's variables [tv … K v], with the user's constructor (by
-    conversion: [var] has primitive projections). *)
-Ltac2 unfold_tvs () : unit :=
-  let cache := { contents := [] } in
+(** The law's variable [tv … K v] ([x], its eight arguments), with the
+    user's constructor (by conversion: [var] has primitive projections);
+    [None] when it has none.  The constructors' bodies are kept in
+    [cache]. *)
+Ltac2 tv_user (cache : ((constr * constr) * constr option) list ref) (x : constr array) : constr option :=
   let body sig cs gi :=
     match List.find_opt (fun ((c, g), _) => if Constr.equal c cs then Constr.equal g gi else false) (cache.(contents)) with
     | Some (_, b) => b
     | None => let b := ctor_body sig cs gi in cache.(contents) := ((cs, gi), b) :: cache.(contents); b
     end in
+  match body (Array.get x 1) (Array.get x 5) (Array.get x 2) with
+  | Some b =>
+      let (n, sig, gi, bo, k) := (Array.get x 0, Array.get x 1, Array.get x 2, Array.get x 4, Array.get x 6) in
+      let mask := Names.app constr:(@f_mask) [n; Names.app (c_fnth ()) [n; sig; gi]] in
+      let kv := Names.app constr:(@restr) [mask; n; Names.app constr:(@upd) [n; gi; k; bo]] in
+      Some (Constr.Unsafe.substnl [Array.get x 7; kv] 0 b)
+  | None => None
+  end.
+
+(** The law's variables [tv … K v], with the user's constructor. *)
+Ltac2 unfold_tvs () : unit :=
+  let cache := Ref.ref [] in
   change_all pat:(@tv ?a ?b ?c ?d ?e ?f ?g ?h)
     (fun hit x =>
-       let c := Names.app constr:(@tv) (Array.to_list x) in
-         match body (Array.get x 1) (Array.get x 5) (Array.get x 2) with
-         | Some b =>
-             let (n, sig, gi, bo, k) := (Array.get x 0, Array.get x 1, Array.get x 2, Array.get x 4, Array.get x 6) in
-             let mask := Names.app constr:(@f_mask) [n; Names.app (c_fnth ()) [n; sig; gi]] in
-             let kv := Names.app constr:(@restr) [mask; n; Names.app constr:(@upd) [n; gi; k; bo]] in
-             hit (); Constr.Unsafe.substnl [Array.get x 7; kv] 0 b
-         | None => c
-         end).
+       match tv_user cache x with
+       | Some u => hit (); u
+       | None => Names.app constr:(@tv) (Array.to_list x)
+       end).
 
 Ltac2 post () : unit :=
   unfold_tvs ();
@@ -2509,18 +2517,19 @@ with stack_level (v : Names.view) (copy : bool) (t : constr) (ot : constr) (nx :
 (** *** Variables computed from one
 
     A variable written with a function on variables, [vshift_free x w]
-    or [vshift_bound w] (and [Renaming.rn_var r w]), as the argument of
+    or [vshift_bound w] or [rn_var r w], as the argument of
     a sort's variable constructor, [tv K (vshift_free x w)]: read as
     the substitution it is, [subst ⟦ \ x as _ ⟧ (tv K w)], by the
-    function's lemma ([Context.tv_shift_free], [tv_shift_bound]; not by
+    function's lemma ([Context.tv_shift_free], [tv_shift_bound],
+    [RenamingBase.tv_rn_var]; not by
     conversion, as [w] is not written out).  Each lemma's arguments are
     the sort's [T tv Sb], then the function's; its right side is read
     as any substitution, so a chain of such functions is a chain of
-    substitutions.  A development adds its own functions with
-    [Ltac2 Set var_laws as prev := fun () => (pat:(@f), constr:(@f), constr:(@tv_f)) :: prev ()]. *)
-Ltac2 mutable var_laws : unit -> (pattern * constr * constr) list := fun () =>
+    substitutions. *)
+Ltac2 var_laws () : (pattern * constr * constr) list :=
   [(pat:(@vshift_free), constr:(@vshift_free), constr:(@Context.tv_shift_free));
-   (pat:(@vshift_bound), constr:(@vshift_bound), constr:(@Context.tv_shift_bound))].
+   (pat:(@vshift_bound), constr:(@vshift_bound), constr:(@Context.tv_shift_bound));
+   (pat:(@rn_var), constr:(@rn_var), constr:(@tv_rn_var))].
 
 (** The functions' heads and lemmas, once per call. *)
 Ltac2 rs_vlaws (st : rstate) : (constr * constr) list :=
@@ -2799,6 +2808,280 @@ Ltac2 refold_subst (st : rstate) : unit :=
   else ().
 
 
+(** ** Renamings in a substitution's adjustment *)
+
+(** [x] is [to_adj r] at the family [t]: [Some r]. *)
+Ltac2 rn_atom (t : constr) (x : constr) : constr option :=
+  let (f, a) := Names.split_app x in
+  if (if Constr.equal f constr:(@pmap) then Int.equal (Array.length a) 6 else false) then
+    let (hf, ha) := Names.split_app (Array.get a 2) in
+    if (if Constr.equal hf constr:(@noterm_elim) then Int.equal (Array.length ha) 1 else false)
+    then (if Constr.equal (Array.get ha 0) t then Some (Array.get a 5) else None)
+    else None
+  else None.
+
+(** [a], an adjustment of the family [t], as a renaming: its atoms
+    [to_adj r] made [r] and [t] made [noterm]; [None] when it is an atom
+    [to_adj r] itself, or is not a renaming (it does not type check),
+    or, with [atoms], has no atom [to_adj r]. *)
+Ltac2 rn_unmap (atoms : bool) (t : constr) (a : constr) : constr option :=
+  match rn_atom t a with
+  | Some _ => None
+  | None =>
+      let li := Names.lit_inds () in
+      let ne := constr:(@noterm_elim) in
+      (* a look for [noterm_elim] first, labels skipped: most nodes have
+         no renaming atom *)
+      let rec has x :=
+        if Names.is_lit li x then false else
+        if Constr.equal x ne then true else
+        match Constr.Unsafe.kind x with
+        | Constr.Unsafe.App f b => if has f then true else Array.exist has b
+        | Constr.Unsafe.Lambda bd b => if has (Constr.Binder.type bd) then true else has b
+        | Constr.Unsafe.Prod bd b => if has (Constr.Binder.type bd) then true else has b
+        | _ => false
+        end in
+      if (if atoms then Bool.neg (has a) else false) then None else
+      let found := { contents := false } in
+      let rec go x :=
+        if Names.is_lit li x then x else
+        if Constr.equal x t then constr:(noterm) else
+        match rn_atom t x with
+        | Some r => found.(contents) := true; r
+        | None => Constr.Unsafe.map go x
+        end in
+      let r := go a in
+      if (if atoms then found.(contents) else true) then
+        (* a renaming only if it type checks: a term entry, or an atom of
+           the family, does not at [noterm] *)
+        match Constr.Unsafe.check r with Val r => Some r | Err _ => None end
+      else None
+  end.
+
+(** ** A substitution on a variable, shown as the variable
+
+    What the pass leaves of [subst a (tv K v)], [v] not written out, when
+    [a] is a renaming (no terms, its atoms renamings [to_adj r]): the
+    variable [a] sends [v] to, the inverse of the reading of [var_laws].
+    [a] is split at its composites, each step shown as its function on
+    variables, the first one innermost: a weakening as [vshift_free x] or
+    [vshift_bound] ([subst_wk_tv], [subst_wkb_tv]), an atom [to_adj r]
+    as [rn_var r] ([rename_var]), and any other renaming [a'] as
+    [rn_var r'], [r'] being [a'] at [noterm] with [to_adj] taken off its
+    atoms ([rn_unmap]), by the equation [to_adj r' = a'], proved by the
+    pass on it alone ([subst_ren_tv]); a composite by
+    [subst_compose_tv].  The normal form of [a] being one, so is what is
+    shown, and read again it gives [a]. *)
+Ltac2 Type rec vstep := [ VWk (constr, constr list, constr -> constr)
+                        (* the lemma, its arguments between [T tv Sb] and [v], the variable *)
+                    | VAtom (constr, constr, constr)
+                        (* [N M r] *)
+                    | VRen (constr, constr, constr, constr, ident option ref)
+                        (* [N M a r], the equation's hypothesis *)
+                    | VComp (constr, constr, constr, constr, constr, vstep, vstep)
+                        (* [N M P a b] of [compose a b], [b]'s step, [a]'s *) ].
+
+(** The weakenings' lemmas, with their adjustment under their binders. *)
+Ltac2 Type vwk := { vw_free : (constr * constr) list; vw_bound : (constr * constr) list }.
+
+Ltac2 vs_lemmas () : vwk :=
+  let adj_of lem k :=
+    let rec strip c k := if Int.equal k 0 then c else
+                         match Constr.Unsafe.kind c with Constr.Unsafe.Prod _ b => strip b (Int.sub k 1) | _ => c end in
+    let (_, ea) := Names.split_app (strip (Constr.type lem) k) in
+    let (_, la) := Names.split_app (Array.get ea 1) in
+    (lem, Array.get la 5) in
+  { vw_free := [adj_of constr:(@subst_wk_tv) 6; adj_of constr:(@subst_wk_tv_written) 6];
+    vw_bound := [adj_of constr:(@subst_wkb_tv) 5; adj_of constr:(@subst_wkb_tv_written) 5] }.
+
+(** [a : adj T N M] as a step on a variable, if it is a renaming. *)
+Ltac2 rec vs_plan (wk : vwk) (tT : constr) (tv : constr) (sb : constr) (n : constr) (m : constr) (a : constr) : vstep option :=
+  let (f, fa) := Names.split_app a in
+  if (if Constr.equal f constr:(@compose) then Int.equal (Array.length fa) 6 else false) then
+    let (n', p, m') := (Array.get fa 1, Array.get fa 2, Array.get fa 3) in
+    match vs_plan wk tT tv sb n' p (Array.get fa 5) with
+    | Some sb' =>
+        (match vs_plan wk tT tv sb p m' (Array.get fa 4) with
+         | Some sa => Some (VComp n' p m' (Array.get fa 4) (Array.get fa 5) sb' sa)
+         | None => None
+         end)
+    | None => None
+    end
+  else
+    let wkv :=
+      if (if Constr.equal f constr:(@cform_id) then Int.equal (Array.length fa) 7 else false) then
+        let (o, oa) := Names.split_app (Array.get fa 6) in
+        let at_ l args :=
+          List.find_opt (fun (_, b) => Constr.equal a (Constr.Unsafe.substnl args 0 b)) l in
+        if (if Constr.equal o constr:(@ONamF) then Int.equal (Array.length oa) 12 else false) then
+          let x := Array.get oa 10 in
+          match at_ (wk.(vw_free)) [constr:(I); x; n; sb; tv; tT] with
+          | Some (lem, _) => Some (VWk lem [n; x] (fun v => Names.app constr:(@vshift_free) [n; x; v]))
+          | None => None
+          end
+        else if Constr.equal o constr:(@ONamB) then
+          match at_ (wk.(vw_bound)) [constr:(I); n; sb; tv; tT] with
+          | Some (lem, _) => Some (VWk lem [n] (fun v => Names.app constr:(@vshift_bound) [n; v]))
+          | None => None
+          end
+        else None
+      else None in
+    match wkv with
+    | Some s => Some s
+    | None =>
+        match rn_atom tT a with
+        | Some r => Some (VAtom (Array.get fa 3) (Array.get fa 4) r)
+        | None =>
+            match rn_unmap false tT a with
+            | Some r =>
+                (* a renaming from [N] to [M]: not, say, an atom of the
+                   family, which [rn_unmap] leaves as it is *)
+                let ta := Names.app constr:(@pmap) [constr:(noterm); tT; Names.app constr:(@noterm_elim) [tT]; n; m; r] in
+                (match Constr.Unsafe.check ta with
+                 | Val _ => Some (VRen n m a r (Ref.ref None))
+                 | Err _ => None
+                 end)
+            | None => None
+            end
+        end
+    end.
+
+(** The equations of the step's renamings ([VRen]), proved by [prove]
+    as hypotheses; [false] when one is not. *)
+Ltac2 rec vs_prove (prove : unit -> unit) (tT : constr) (s : vstep) : bool :=
+  match s with
+  | VRen n m a r e =>
+      (match e.(contents) with
+       | Some _ => true
+       | None =>
+           let id := Fresh.in_goal @vs_e in
+           let goal := '(@eq (adj $tT $n $m) (@pmap noterm $tT (@noterm_elim $tT) $n $m $r) $a) in
+           match Control.case (fun () =>
+             Std.assert (Std.AssertType (Some (Std.IntroNaming (Std.IntroIdentifier id))) goal
+               (Some (fun () =>
+                  prove ();
+                  Control.enter (fun () =>
+                    lazy_match! goal with
+                    | [ |- ?x = ?y ] => if Constr.equal x y then Std.reflexivity () else Control.zero Not_found
+                    end);
+                  Control.enter (fun () => Control.zero Not_found))))) with
+           | Val _ => e.(contents) := Some id; true
+           | Err _ => false
+           end
+       end)
+  | VComp _ _ _ _ _ sb sa => if vs_prove prove tT sb then vs_prove prove tT sa else false
+  | _ => true
+  end.
+
+(** The variable [s] sends [v] to, and the proof of
+    [subst a (tv N v) = tv M w]. *)
+Ltac2 rec vs_proof (tT : constr) (tv : constr) (sb : constr) (s : vstep) (v : constr) : constr * constr :=
+  match s with
+  | VWk lem args w => (w v, Names.app lem (List.append (tT :: tv :: sb :: args) [v]))
+  | VAtom n m r => (Names.app constr:(@rn_var) [n; m; r; v], Names.app constr:(@rename_var) [tT; tv; sb; n; m; r; v])
+  | VRen n m a r e =>
+      let h := match e.(contents) with Some id => Control.hyp id | None => Control.zero Not_found end in
+      (Names.app constr:(@rn_var) [n; m; r; v], Names.app constr:(@subst_ren_tv) [tT; tv; sb; n; m; a; r; v; h])
+  | VComp n p m a b sb' sa =>
+      let (w1, p1) := vs_proof tT tv sb sb' v in
+      let (w2, p2) := vs_proof tT tv sb sa w1 in
+      (w2, Names.app constr:(@subst_compose_tv) [tT; tv; sb; n; p; m; a; b; v; w1; w2; p1; p2])
+  end.
+
+(** The hypotheses of the step's equations. *)
+Ltac2 rec vs_hyps (s : vstep) : ident list :=
+  match s with
+  | VRen _ _ _ _ e => (match e.(contents) with Some id => [id] | None => [] end)
+  | VComp _ _ _ _ _ sb sa => List.append (vs_hyps sb) (vs_hyps sa)
+  | _ => []
+  end.
+
+Ltac2 var_show (prove : unit -> unit) : unit :=
+  if Bool.neg (occurs pat:(@NamesLaws.subst) constr:(@NamesLaws.subst)) then () else
+  let li := Names.lit_inds () in
+  let heads := { contents := [] } in
+  let heads_of tv :=
+    match List.find_opt (fun (t, _) => Constr.equal t tv) (heads.(contents)) with
+    | Some (_, h) => h
+    | None => let h := Names.var_heads tv in heads.(contents) := (tv, h) :: heads.(contents); h
+    end in
+  (* the substitutions on a variable, closed, once each; in a
+     substitution, only its term is looked in (its adjustment's payloads
+     are read by conversion only, and its instance is large) *)
+  let occs := { contents := [] } in
+  let rec go c :=
+    if Names.is_lit li c then () else
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.App f a =>
+        let k := Array.length a in
+        if (if Constr.equal f constr:(@NamesLaws.subst) then Int.equal k 7 else false) then
+          (match Names.var_term (heads_of (Array.get a 1)) (Array.get a 6) with
+           | Some _ =>
+               if List.exist (Constr.equal c) (occs.(contents)) then ()
+               else if Constr.Unsafe.is_closed c then occs.(contents) := c :: occs.(contents) else ()
+           | None => go (Array.get a 6)
+           end)
+        else if (if Constr.equal f constr:(@NamesLaws.subst_on) then Int.equal k 9 else false) then go (Array.get a 8)
+        else (go f; Array.iter go a)
+    | _ => Constr.Unsafe.iter go c
+    end in
+  go (Control.goal ());
+  match occs.(contents) with
+  | [] => ()
+  | _ =>
+      let wk := vs_lemmas () in
+      let tvc := Ref.ref [] in
+      (* each adjustment planned and its equations proved once *)
+      let plans := { contents := [] } in
+      let plan_of tT tv sb n m a :=
+        match List.find_opt (fun ((t', a'), _) => if Constr.equal a a' then Constr.equal tT t' else false) (plans.(contents)) with
+        | Some (_, p) => p
+        | None =>
+            let p := match vs_plan wk tT tv sb n m a with
+                     | Some s =>
+                         if vs_prove prove tT s then Some s
+                         else
+                           (* the equations proved before the one that
+                              is not, cleared *)
+                           (match vs_hyps s with
+                            | [] => ()
+                            | hs => Control.enter (fun () => Std.clear hs)
+                            end; None)
+                     | None => None
+                     end in
+            plans.(contents) := ((tT, a), p) :: plans.(contents); p
+        end in
+      let eqs := List.fold_left (fun eqs c =>
+        let (_, ca) := Names.split_app c in
+        let (tT, tv, sb, n, m, a, t) := (Array.get ca 0, Array.get ca 1, Array.get ca 2, Array.get ca 3, Array.get ca 4, Array.get ca 5, Array.get ca 6) in
+        match plan_of tT tv sb n m a with
+        | None => eqs
+        | Some s =>
+            let (th, ta) := Names.split_app t in
+            let k := Array.length ta in
+            let v := Array.get ta (Int.sub k 1) in
+            let (w, pf) := vs_proof tT tv sb s v in
+            (* [tv M w], written as [t] is: [h K v] with [h] a head of
+               [tv], or the user's constructor of the law's [tv] *)
+            let hs := heads_of tv in
+            let full := if Int.lt k 2 then false else
+                        let hd := if Int.equal k 2 then th else Names.app th (Array.to_list (Array.sub ta 0 (Int.sub k 2))) in
+                        List.exist (Constr.equal hd) (hs.(Names.vh_full)) in
+            let d := if full then Some (Names.app th (List.append (Array.to_list (Array.sub ta 0 (Int.sub k 2))) [m; w]))
+                     else
+                       let (vf, va) := Names.split_app tv in
+                       if (if Constr.equal vf constr:(@tv) then Int.equal (Array.length va) 6 else false)
+                       then tv_user tvc (Array.append va [| m; w |]) else None in
+            match d with
+            | Some d => (c, d, pf) :: eqs
+            | None => eqs
+            end
+        end) [] (List.rev (occs.(contents))) in
+      let hyps := List.flat_map (fun (_, p) => match p with Some s => vs_hyps s | None => [] end) (plans.(contents)) in
+      (match eqs with [] => () | _ => Names.rewrite_many (List.rev eqs) end);
+      match hyps with [] => () | _ => Control.enter (fun () => Std.clear hyps) end
+  end.
+
 (** ** The tactic
 
     [names], in one pass (see [Names] for the steps): the substitutions
@@ -2806,7 +3089,7 @@ Ltac2 refold_subst (st : rstate) : unit :=
     evaluated ([names_apply]), the nodes written back as the
     laws' substitutions ([names_post]) and in the syntax's notations
     ([post]). *)
-Ltac2 names_pass () : unit :=
+Ltac2 rec names_pass () : unit :=
   let av := occurs pat:(@var_at) constr:(@var_at) in
   let fs := first_sub () in
   let rs := match fs with Some _ => true | None => false end in
@@ -2832,7 +3115,8 @@ Ltac2 names_pass () : unit :=
      binder) is fused too, though the goal had none before *)
   (if (if pm then true else if multi then occurs pat:(@pmap) constr:(@pmap) else false)
    then (if pmap_fuse () then pmap_norm () else ()) else ());
-  (if single then phase "refold" (fun () => refold_subst st) else ()).
+  (if single then phase "refold" (fun () => refold_subst st) else ());
+  (if single then phase "vars" (fun () => var_show names_pass) else ()).
 
 (** ** Relation goals
 

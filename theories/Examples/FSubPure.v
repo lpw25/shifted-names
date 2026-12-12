@@ -75,9 +75,6 @@ Abbreviation tctx := (tele (T := ty)).
 Abbreviation tsubst a t := (@subst_on ty _ _ _ (tm_tysubst _) _ _ a t).
 Abbreviation pmap_tsubst b a := (@pmap (tm _) (tm _) (fun k u => tsubst b u) _ _ a).
 
-Lemma ren_tyvar {N M} (r : renaming N M) v : rename r (tyvar v) = tyvar (rn_var r v).
-Proof. apply rename_var. Qed.
-
 Lemma ren_arr {N M} (r : renaming N M) (A B : ty N) : rename r (arr A B) = arr (rename r A) (rename r B).
 Proof. names; cbn; names; reflexivity. Qed.
 
@@ -213,7 +210,7 @@ Qed.
 Theorem trans_all (B : ty 0) : trans_ren B.
 Proof.
   induction B as [v| |A B IHA IHB|A B IHA IHB] using ty_cind; intros r; apply trans_parts.
-  - rewrite ren_tyvar; exact I.
+  - names; exact I.
   - exact I.
   - rewrite ren_arr; split; apply trans_ren_rename; assumption.
   - rewrite ren_all; split; [apply trans_ren_rename; assumption|intros x].

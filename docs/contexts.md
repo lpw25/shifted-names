@@ -635,7 +635,10 @@ What `All` does *not* cover:
 
 ## Renamings
 
-`Core/Renaming.v`. `renaming N M` is the type of renamings from `N`
+`Core/Renaming.v`, which re-exports `Core/RenamingBase.v`: the
+definitions `names` itself uses (`noterm`, `renaming`, `rn_var`,
+`to_adj`, `rename`, `rename_var`), loaded before `Names`.
+`renaming N M` is the type of renamings from `N`
 bound variables to `M`. It is `adj noterm N M`, an abbreviation: the
 adjustments over the family with no terms (`noterm K` is `Empty_set`),
 whose every entry is therefore a variable. A renaming is written with the
@@ -663,10 +666,16 @@ variable goes to a variable, `rn_var r v` (`apply_var_to_adj`).
 - `rename r t` is `subst (to_adj r) t`, by the family's `Subst`
   instance, and `rename_on r t` is `subst_on (to_adj r) t`, by a
   `SubstOn` instance (types renamed in terms, say); both are
-  abbreviations. A variable goes to `tv (rn_var r v)` (`rename_var`);
-  `names` reads `tv (rn_var r v)` the other way, as `rename r (tv v)`
-  (`tv_rn_var`), and `tv (vshift_free x v)`, which `has_cons_cases`
-  gives, as `subst ⟦ \ x as _ ⟧ (tv v)` (`tv_shift_free`).
+  abbreviations. A variable goes to `tv (rn_var r v)` (`rename_var`).
+  `names` reads `tv (rn_var r v)` as `rename r (tv v)` (`tv_rn_var`),
+  and `tv (vshift_free x v)`, which `has_cons_cases` gives, as
+  `subst ⟦ \ x as _ ⟧ (tv v)` (`tv_shift_free`), and shows what it
+  leaves of these the other way: a substitution by a renaming on a
+  variable `v` not written out is the variable, `tv (rn_var r v)`,
+  `tv (vshift_free x v)` or `tv (vshift_bound v)`, nested for a
+  composite (`rename (⟦ \ x as _ ⟧ ⨾ r) (tv v)` is
+  `tv (rn_var r (vshift_free x v))`), so a constructor for variables
+  applies after `names` ([names.md, step 6](names.md#the-steps)).
 - `r ∷ Γ ⇒ Δ`, for `r : renaming 0 0`, says that `r` sends each entry
   of `Γ` to an entry of `Δ` with the same value (`crel_renaming_iff`).
   It is `vrel r Γ Δ` (`Core/Context.v`), read off `apply_var`
@@ -692,7 +701,8 @@ the forms are, so an equation between bare adjustments with `to_adj`,
 
 What `names` leaves, it shows with `rename` where it can: a
 substitution whose adjustment is forms with no terms over atoms
-`to_adj r` is shown as `rename R t`, `R` being the adjustment with
+`to_adj r` is shown as `rename R t` (on a variable, as the variable
+above), `R` being the adjustment with
 `to_adj` taken off its atoms. So `rename r (tlam b)` is
 `tlam (rename ⟦ · | r ⟧ b)` after `cbn; names`, and a hypothesis
 `∀ r, P (rename r b)` applies to it as it is. The step proves the

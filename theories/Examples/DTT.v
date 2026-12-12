@@ -70,7 +70,7 @@ Lemma par_rename {N} {t t' : tm N} : par t t' -> forall M (r : renaming N M), pa
 Proof.
   induction 1 as [N v|N|N A A' B B' _ IHA _ IHB|N A A' b b' _ IHA _ IHb|N t t' u u' _ IHt _ IHu|N A b b' u u' _ IHb _ IHu];
     intros M r.
-  - rewrite !rename_var; constructor.
+  - names; constructor.
   - cbn; constructor.
   - cbn; names; apply par_pi; [apply IHA|apply IHB].
   - cbn; names; apply par_lam; [apply IHA|apply IHb].
