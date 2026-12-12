@@ -395,10 +395,10 @@ Fixpoint ashift (ot oa : N) (e : aexpN) : aexpN :=
   end
 with tshiftN (ot oa : N) (t : texpN) : texpN :=
   match t with
-  | NVarE h i => NVarE h i
+  | NVarE h o i => NVarE h o i
   | NBindE u p => NBindE (N.add u ot) (ashift ot oa p)
   | NShiftE h t => NShiftE h (tshiftN ot oa t)
-  | NLookE h i a => NLookE h i (ashift ot oa a)
+  | NLookE h o i a => NLookE h o i (ashift ot oa a)
   end.
 
 Fixpoint abound (nt na : N) (e : aexpN) : bool :=
@@ -412,10 +412,10 @@ Fixpoint abound (nt na : N) (e : aexpN) : bool :=
   end
 with tbound (nt na : N) (t : texpN) : bool :=
   match t with
-  | NVarE _ _ => true
+  | NVarE _ _ _ => true
   | NBindE u p => N.ltb u nt && abound nt na p
   | NShiftE _ t => tbound nt na t
-  | NLookE _ _ a => abound nt na a
+  | NLookE _ _ _ a => abound nt na a
   end.
 
 Lemma nth_error_skipn' {X} o : forall (l : list X) i, nth_error (skipn o l) i = nth_error l (o + i).
@@ -443,13 +443,13 @@ Section DenMap.
 
 Context {A B : Type} (F : A -> B).
 
-Theorem aedenB_map Le (la : list A) (aa : list (radj A)) (lb : list B) (ab : list (radj B)) ot oa :
+Theorem aedenB_map Le (Ie : braun nat) (la : list A) (aa : list (radj A)) (lb : list B) (ab : list (radj B)) ot oa :
   firstn (length la) (skipn (N.to_nat ot) lb) = map F la ->
   firstn (length aa) (skipn (N.to_nat oa) ab) = map (rmap F) aa ->
   (forall e, abound (N.of_nat (length la)) (N.of_nat (length aa)) e = true ->
-     aedenB Le (bof lb) (bof ab) (ashift ot oa e) = rmap F (aedenB Le (bof la) (bof aa) e)) /\
+     aedenB Le (bof lb) (bof ab) Ie (ashift ot oa e) = rmap F (aedenB Le (bof la) (bof aa) Ie e)) /\
   (forall t, tbound (N.of_nat (length la)) (N.of_nat (length aa)) t = true ->
-     tedenB Le (bof lb) (bof ab) (tshiftN ot oa t) = rtmap F (tedenB Le (bof la) (bof aa) t)).
+     tedenB Le (bof lb) (bof ab) Ie (tshiftN ot oa t) = rtmap F (tedenB Le (bof la) (bof aa) Ie t)).
 Proof.
   intros Ht Ha; apply expN_mind; intros; cbn [abound tbound] in *; simpl;
     repeat match goal with H : (_ && _)%bool = true |- _ => apply andb_prop in H as [? ?] end;

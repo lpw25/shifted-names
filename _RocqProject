@@ -82,6 +82,7 @@ theories/Extraction/Extraction.v
 theories/Tests/CoreTests.v
 theories/Tests/SameForm.v
 theories/Tests/NamesTests.v
+theories/Tests/IndexTests.v
 theories/Tests/SingleTests.v
 theories/Tests/SingleSubstTests.v
 theories/Tests/VMapTests.v

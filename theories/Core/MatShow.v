@@ -40,10 +40,10 @@ Fixpoint nrng (nt na : N) (e : aexpN) {struct e} : bool :=
   end
 with trng (nt na : N) (t : texpN) {struct t} : bool :=
   match t with
-  | NVarE _ _ => true
+  | NVarE _ _ _ => true
   | NBindE u p => N.ltb u nt && nrng nt na p
   | NShiftE _ t => trng nt na t
-  | NLookE _ _ a => nrng nt na a
+  | NLookE _ _ _ a => nrng nt na a
   end.
 
 (** Atoms below [b]. *)
@@ -58,10 +58,10 @@ Fixpoint nbelow (b : N) (e : aexpN) {struct e} : bool :=
   end
 with tbelow (b : N) (t : texpN) {struct t} : bool :=
   match t with
-  | NVarE _ _ => true
+  | NVarE _ _ _ => true
   | NBindE _ p => nbelow b p
   | NShiftE _ t => tbelow b t
-  | NLookE _ _ a => nbelow b a
+  | NLookE _ _ _ a => nbelow b a
   end.
 
 (** Shared variables (atoms from [b] on) only where nothing is applied
@@ -77,10 +77,10 @@ Fixpoint nsafe (b : N) (e : aexpN) {struct e} : bool :=
   end
 with tsafe (b : N) (t : texpN) {struct t} : bool :=
   match t with
-  | NVarE _ _ => true
+  | NVarE _ _ _ => true
   | NBindE _ p => nsafe b p
   | NShiftE _ t => tbelow b t
-  | NLookE _ _ a => nsafe b a
+  | NLookE _ _ _ a => nsafe b a
   end.
 
 (** Each shared definition uses only the atoms before it. *)
@@ -98,10 +98,10 @@ Definition safeN (nt b : N) (shd : list aexpN) (root : aexpN) : bool :=
 
 Definition aval {T} (A : braun (radj T)) (k : N) : radj T := match bnth A k with Some x => x | None => ridentity end.
 
-Lemma den_agree {T} Le (T1 T2 : braun T) (A1 A2 : braun (radj T)) nt na :
+Lemma den_agree {T} Le (Ie : braun nat) (T1 T2 : braun T) (A1 A2 : braun (radj T)) nt na :
   (forall k, (k < nt)%N -> bnth T1 k = bnth T2 k) -> (forall k, (k < na)%N -> bnth A1 k = bnth A2 k) ->
-  (forall e, nrng nt na e = true -> aedenB Le T1 A1 e = aedenB Le T2 A2 e)
-  /\ (forall t, trng nt na t = true -> tedenB Le T1 A1 t = tedenB Le T2 A2 t).
+  (forall e, nrng nt na e = true -> aedenB Le T1 A1 Ie e = aedenB Le T2 A2 Ie e)
+  /\ (forall t, trng nt na t = true -> tedenB Le T1 A1 Ie t = tedenB Le T2 A2 Ie t).
 Proof.
   intros HT HA; apply expN_mind.
   - intros _; reflexivity.
@@ -110,11 +110,11 @@ Proof.
   - intros h a IH H; cbn [nrng trng] in *; try simpl aedenB; try simpl tedenB; rewrite (IH H); reflexivity.
   - intros h t IHt a IHa H; cbn [nrng trng] in *; try simpl aedenB; try simpl tedenB; apply andb_true_iff in H as [H1 H2]; rewrite (IHt H1), (IHa H2); reflexivity.
   - intros h a IH H; cbn [nrng trng] in *; try simpl aedenB; try simpl tedenB; rewrite (IH H); reflexivity.
-  - intros h i _; reflexivity.
+  - intros h o i _; reflexivity.
   - intros u p IH H; cbn [nrng trng] in *; try simpl aedenB; try simpl tedenB; apply andb_true_iff in H as [H1 H2]; apply N.ltb_lt in H1.
     rewrite (HT u H1), (IH H2); reflexivity.
   - intros h t IH H; cbn [nrng trng] in *; try simpl aedenB; try simpl tedenB; rewrite (IH H); reflexivity.
-  - intros h i a IH H; cbn [nrng trng] in *; try simpl aedenB; try simpl tedenB; rewrite (IH H); reflexivity.
+  - intros h o i a IH H; cbn [nrng trng] in *; try simpl aedenB; try simpl tedenB; rewrite (IH H); reflexivity.
 Qed.
 
 Lemma below_rng nt na b :
@@ -139,10 +139,12 @@ Qed.
 Lemma bnth_app_lt {A} (l l' : list A) k : (k < N.of_nat (List.length l))%N -> bnth (bof (l ++ l')) k = bnth (bof l) k.
 Proof. intros L; rewrite !bnth_bof, nth_error_app1 by lia; reflexivity. Qed.
 
-Lemma tres_look_g {X} Le0 (Te0 : braun X) (Ae0 : braun (radj X)) h i a :
-  rtarget_result (tedenB Le0 Te0 Ae0 (NLookE h i a)) = rapply (aedenB Le0 Te0 Ae0 a) (mk_rvar (ldenB Le0 h) (N.to_nat i)).
+Lemma tres_look_g {X} Le0 (Te0 : braun X) (Ae0 : braun (radj X)) Ie0 h o i a :
+  rtarget_result (tedenB Le0 Te0 Ae0 Ie0 (NLookE h o i a))
+  = rapply (aedenB Le0 Te0 Ae0 Ie0 a) (mk_rvar (ldenB Le0 h) (idenB Ie0 o (N.to_nat i))).
 Proof.
-  change (tedenB Le0 Te0 Ae0 (NLookE h i a)) with (rapply_target (aedenB Le0 Te0 Ae0 a) (RRename (mk_rvar (ldenB Le0 h) (N.to_nat i)))).
+  change (tedenB Le0 Te0 Ae0 Ie0 (NLookE h o i a))
+    with (rapply_target (aedenB Le0 Te0 Ae0 Ie0 a) (RRename (mk_rvar (ldenB Le0 h) (idenB Ie0 o (N.to_nat i))))).
   unfold rapply_target; destruct (rapply _ _) as [w|[u ρ]]; reflexivity.
 Qed.
 
@@ -166,11 +168,11 @@ Variable sub : forall K M, adj term K M -> term K -> term M.
 Local Notation P := {K & term K}.
 Local Notation B := (lawbase tv sub).
 
-Variables (Le : braun label) (Te : braun P) (Ae Ae' : braun (radj P)) (nt b na : N).
-Local Notation den := (aedenB Le Te Ae).
-Local Notation tden := (tedenB Le Te Ae).
-Local Notation den' := (aedenB Le Te Ae').
-Local Notation tden' := (tedenB Le Te Ae').
+Variables (Le : braun label) (Ie : braun nat) (Te : braun P) (Ae Ae' : braun (radj P)) (nt b na : N).
+Local Notation den := (aedenB Le Te Ae Ie).
+Local Notation tden := (tedenB Le Te Ae Ie).
+Local Notation den' := (aedenB Le Te Ae' Ie).
+Local Notation tden' := (tedenB Le Te Ae' Ie).
 
 Hypothesis HA : forall k, (k < b)%N -> bnth Ae' k = bnth Ae k.
 Hypothesis HR : forall k, (b <= k)%N -> (k < na)%N -> forall v, drel B (rapply (aval Ae k) v) (rapply (aval Ae' k) v).
@@ -178,13 +180,13 @@ Hypothesis HR : forall k, (b <= k)%N -> (k < na)%N -> forall v, drel B (rapply (
 Lemma plain_eq e : nbelow b e = true -> nrng nt na e = true -> den e = den' e.
 Proof.
   intros H1 H2; symmetry.
-  apply (proj1 (den_agree Le Te Te Ae' Ae nt b (fun _ _ => eq_refl) HA)), (proj1 (below_rng nt na b) e H1 H2).
+  apply (proj1 (den_agree Le Ie Te Te Ae' Ae nt b (fun _ _ => eq_refl) HA)), (proj1 (below_rng nt na b) e H1 H2).
 Qed.
 
 Lemma tplain_eq t : tbelow b t = true -> trng nt na t = true -> tden t = tden' t.
 Proof.
   intros H1 H2; symmetry.
-  apply (proj2 (den_agree Le Te Te Ae' Ae nt b (fun _ _ => eq_refl) HA)), (proj2 (below_rng nt na b) t H1 H2).
+  apply (proj2 (den_agree Le Ie Te Te Ae' Ae nt b (fun _ _ => eq_refl) HA)), (proj2 (below_rng nt na b) t H1 H2).
 Qed.
 
 Theorem cong_rel :
@@ -209,14 +211,14 @@ Proof.
     simpl aedenB; rewrite !rapply_push_inner; destruct (rvar_eqb v _); [apply IHt|apply IHx]; assumption.
   - intros h x _ Hr Hs v; cbn [nrng nsafe] in *.
     rewrite (plain_eq (NLift h x)) by (cbn [nbelow nrng]; assumption); apply DEq.
-  - intros h i _ _; apply DEq.
+  - intros h o i _ _; apply DEq.
   - intros u p IH Hr Hs; cbn [trng tsafe] in *.
     apply andb_true_iff in Hr as [_ Hrp].
     simpl tedenB; destruct (bnth Te u) as [x|]; cbn [rtarget_result]; [|apply DEq].
     apply pay_rel; intros v; apply IH; assumption.
   - intros h t _ Hr Hs; cbn [trng tsafe] in *.
     rewrite (tplain_eq (NShiftE h t)) by (cbn [tbelow trng]; assumption); apply DEq.
-  - intros h i a IH Hr Hs; cbn [trng tsafe] in *.
+  - intros h o i a IH Hr Hs; cbn [trng tsafe] in *.
     rewrite !tres_look_g; apply IH; assumption.
 Qed.
 
@@ -227,29 +229,29 @@ End Cong.
 Section Olds.
 
 Context {T : Type}.
-Variables (Le : braun label) (Te : braun T) (ae : list (radj T)) (nt b : N).
+Variables (Le : braun label) (Ie : braun nat) (Te : braun T) (ae : list (radj T)) (nt b : N).
 
 Fixpoint olds (acc : list (radj T)) (l : list aexpN) : list (radj T) :=
   match l with
   | [] => acc
-  | d :: ds => olds (acc ++ [aedenB Le Te (bof (ae ++ acc)) d]) ds
+  | d :: ds => olds (acc ++ [aedenB Le Te (bof (ae ++ acc)) Ie d]) ds
   end.
 
 Lemma olds_spec : forall l acc, shd_ok nt (N.of_nat (List.length ae + List.length acc)) b l = true ->
   exists ext, olds acc l = acc ++ ext
-    /\ forall junk, Forall2 (fun x d => x = aedenB Le Te (bof (ae ++ acc ++ ext ++ junk)) d) ext l.
+    /\ forall junk, Forall2 (fun x d => x = aedenB Le Te (bof (ae ++ acc ++ ext ++ junk)) Ie d) ext l.
 Proof.
   induction l as [|d ds IH]; intros acc H; cbn [olds shd_ok] in *.
   - exists []; rewrite app_nil_r; split; [reflexivity|intros; constructor].
   - apply andb_true_iff in H as [H H3]; apply andb_true_iff in H as [H1 _].
-    set (x := aedenB Le Te (bof (ae ++ acc)) d).
+    set (x := aedenB Le Te (bof (ae ++ acc)) Ie d).
     destruct (IH (acc ++ [x])) as [ext [E F]].
     { rewrite length_app; cbn [List.length].
       replace (N.of_nat (List.length ae + (List.length acc + 1))) with (N.succ (N.of_nat (List.length ae + List.length acc))) by lia.
       exact H3. }
     exists (x :: ext); split; [rewrite E, <- app_assoc; reflexivity|].
     intros junk; constructor.
-    + unfold x; refine (proj1 (den_agree Le Te Te (bof (ae ++ acc)) _ nt (N.of_nat (List.length ae + List.length acc))
+    + unfold x; refine (proj1 (den_agree Le Ie Te Te (bof (ae ++ acc)) _ nt (N.of_nat (List.length ae + List.length acc))
                                  (fun _ _ => eq_refl) _) d H1).
       intros k L; rewrite app_assoc, (bnth_app_lt (ae ++ acc)); [reflexivity|rewrite length_app; exact L].
     + specialize (F junk); rewrite <- !app_assoc in F; exact F.
@@ -267,7 +269,7 @@ Variable sub : forall K M, adj term K M -> term K -> term M.
 Local Notation P := {K & term K}.
 Local Notation B := (lawbase tv sub).
 
-Variables (Le : braun label) (te : list P) (ae rs : list (radj P)).
+Variables (Le : braun label) (Ie : braun nat) (te : list P) (ae rs : list (radj P)).
 Local Notation Te := (bof te).
 Local Notation Ae' := (bof (ae ++ rs)).
 
@@ -277,9 +279,9 @@ Lemma shares_rel shd (Ae : braun (radj P)) :
   shd_ok (N.of_nat (List.length te)) (N.of_nat (List.length ae + i0)) (N.of_nat (List.length ae)) shd = true ->
   (forall k, (N.of_nat (List.length ae) <= k)%N -> (k < N.of_nat (List.length ae + i0))%N ->
      forall v, drel B (rapply (aval Ae k) v) (rapply (aval Ae' k) v)) ->
-  Forall2 (fun x d => x = aedenB Le Te Ae d) olds_l shd ->
+  Forall2 (fun x d => x = aedenB Le Te Ae Ie d) olds_l shd ->
   (forall j x, nth_error olds_l j = Some x -> bnth Ae (N.of_nat (List.length ae + i0 + j)) = Some x) ->
-  Forall2 (fun z d => forall v, drel B (rapply (aedenB Le Te Ae' d) v) (rapply z v)) rs_l shd ->
+  Forall2 (fun z d => forall v, drel B (rapply (aedenB Le Te Ae' Ie d) v) (rapply z v)) rs_l shd ->
   (forall j x, nth_error rs_l j = Some x -> bnth Ae' (N.of_nat (List.length ae + i0 + j)) = Some x) ->
   forall k, (N.of_nat (List.length ae) <= k)%N -> (k < N.of_nat (List.length ae + i0 + List.length shd))%N ->
   forall v, drel B (rapply (aval Ae k) v) (rapply (aval Ae' k) v).
@@ -298,7 +300,7 @@ Proof.
     pose proof (Hoi 0 xo eq_refl) as E3; pose proof (Hni 0 xn eq_refl) as E4; rewrite Nat.add_0_r in E3, E4.
     rewrite E3, E4, Exo.
     eapply DTrans; [|apply Exn].
-    exact (proj1 (cong_rel tv sub Le Te Ae Ae' (N.of_nat (List.length te)) (N.of_nat (List.length ae))
+    exact (proj1 (cong_rel tv sub Le Ie Te Ae Ae' (N.of_nat (List.length te)) (N.of_nat (List.length ae))
                     (N.of_nat (List.length ae + i0)) HA HR) d H1 H2 w). }
   destruct (N.eq_dec k (N.of_nat (List.length ae + i0))) as [->|Nk]; [apply Hd|].
   apply (IH (S i0) ol nl).
@@ -318,13 +320,13 @@ Qed.
 Theorem rel_core nt shd root :
   nt = N.of_nat (List.length te) ->
   safeN nt (N.of_nat (List.length ae)) shd root = true ->
-  Forall2 (fun z d => forall v, drel B (rapply (aedenB Le Te Ae' d) v) (rapply z v)) rs shd ->
-  exists olds_l, Forall2 (fun x d => x = aedenB Le Te (bof (ae ++ olds_l)) d) olds_l shd
-    /\ forall v, drel B (rapply (aedenB Le Te (bof (ae ++ olds_l)) root) v) (rapply (aedenB Le Te Ae' root) v).
+  Forall2 (fun z d => forall v, drel B (rapply (aedenB Le Te Ae' Ie d) v) (rapply z v)) rs shd ->
+  exists olds_l, Forall2 (fun x d => x = aedenB Le Te (bof (ae ++ olds_l)) Ie d) olds_l shd
+    /\ forall v, drel B (rapply (aedenB Le Te (bof (ae ++ olds_l)) Ie root) v) (rapply (aedenB Le Te Ae' Ie root) v).
 Proof.
   intros -> E Hs; unfold safeN in E.
   apply andb_true_iff in E as [E Hsf]; apply andb_true_iff in E as [Hok Hr].
-  destruct (olds_spec Le Te ae (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shd []) as [ext [_ Fo]].
+  destruct (olds_spec Le Ie Te ae (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shd []) as [ext [_ Fo]].
   { rewrite Nat.add_0_r; exact Hok. }
   specialize (Fo []); rewrite app_nil_r in Fo; cbn [app] in Fo.
   exists ext; split; [exact Fo|].
@@ -344,7 +346,7 @@ Proof.
     - exact Hs.
     - intros j x E; rewrite bnth_bof, Nat2N.id, Nat.add_0_r, nth_error_app2 by lia.
       replace (List.length ae + j - List.length ae) with j by lia; exact E. }
-  apply (proj1 (cong_rel tv sub Le Te (bof (ae ++ ext)) Ae' (N.of_nat (List.length te)) (N.of_nat (List.length ae))
+  apply (proj1 (cong_rel tv sub Le Ie Te (bof (ae ++ ext)) Ae' (N.of_nat (List.length te)) (N.of_nat (List.length ae))
                   (N.of_nat (List.length ae + List.length shd)) HA HR) root).
   - replace (N.of_nat (List.length ae + List.length shd)) with (N.of_nat (List.length ae) + N.of_nat (List.length shd))%N by lia.
     exact Hr.
@@ -387,17 +389,17 @@ Variable sub : forall K M, adj term K M -> term K -> term M.
 Local Notation P := {K & term K}.
 Local Notation B := (lawbase tv sub).
 
-Variables (le : list label) (te : list P) (ae rs : list (radj P)).
-Variables (Le : braun label) (Te : braun P) (Ae0 Ae' : braun (radj P)).
-Hypotheses (HLe : Le = bof le) (HTe : Te = bof te) (HAe0 : Ae0 = bof ae) (HAe' : Ae' = bof (ae ++ rs)).
+Variables (le : list label) (te : list P) (ae rs : list (radj P)) (ie : list nat).
+Variables (Le : braun label) (Te : braun P) (Ae0 Ae' : braun (radj P)) (Ie : braun nat).
+Hypotheses (HLe : Le = bof le) (HTe : Te = bof te) (HAe0 : Ae0 = bof ae) (HAe' : Ae' = bof (ae ++ rs)) (HIe : Ie = bof ie).
 
 (** The converted adjustment, in range, means the same with any shared
     variables after the input's atoms. *)
 Lemma ce_old Te0 (olds : list (radj P)) ce :
   CRange.inrange (List.length te) (List.length ae) (adec ce) = true ->
-  aedenB Le Te0 (bof ae) ce = aedenB Le Te0 (bof (ae ++ olds)) ce.
+  aedenB Le Te0 (bof ae) Ie ce = aedenB Le Te0 (bof (ae ++ olds)) Ie ce.
 Proof.
-  intros H; apply (proj1 (den_agree Le Te0 Te0 (bof ae) (bof (ae ++ olds)) (N.of_nat (List.length te)) (N.of_nat (List.length ae))
+  intros H; apply (proj1 (den_agree Le Ie Te0 Te0 (bof ae) (bof (ae ++ olds)) (N.of_nat (List.length te)) (N.of_nat (List.length ae))
                            (fun _ _ => eq_refl) (fun k L => eq_sym (bnth_app_lt ae olds k L)))).
   apply (proj1 (nrng_adec _ _)), H.
 Qed.
@@ -406,71 +408,72 @@ Theorem show_rel l defs ce shN rN :
   lfacts_okB Le l ->
   hshowDN (order_of l) (List.length te) (List.length ae) defs ce = Some (shN, rN) ->
   safeN (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shN rN = true ->
-  Forall2 (fun x od => match od with Some d => x = aedenB Le Te Ae0 d | None => True end) ae defs ->
-  Forall2 (fun z d => forall v, drel B (rapply (aedenB Le Te Ae' d) v) (rapply z v)) rs shN ->
-  forall v, drel B (rapply (aedenB Le Te Ae0 ce) v) (rapply (aedenB Le Te Ae' rN) v).
+  Forall2 (fun x od => match od with Some d => x = aedenB Le Te Ae0 Ie d | None => True end) ae defs ->
+  Forall2 (fun z d => forall v, drel B (rapply (aedenB Le Te Ae' Ie d) v) (rapply z v)) rs shN ->
+  forall v, drel B (rapply (aedenB Le Te Ae0 Ie ce) v) (rapply (aedenB Le Te Ae' Ie rN) v).
 Proof.
   intros Hl Ht Hm Hd Hs; subst Te Ae0 Ae'.
-  destruct (rel_core tv sub Le te ae rs _ shN rN eq_refl Hm Hs) as [olds [Ho Hrel]].
+  destruct (rel_core tv sub Le Ie te ae rs _ shN rN eq_refl Hm Hs) as [olds [Ho Hrel]].
   (* the ranges the display checks *)
   pose proof Ht as Ht0; unfold hshowDN in Ht0.
   destruct (HShow.hshowD _ _ _ _ _) as [[sh0 r0]|] eqn:E0; [|discriminate]; clear Ht0.
   unfold HShow.hshowD in E0.
-  destruct (inp _ _ (adec ce)) eqn:Ie; [|discriminate].
+  destruct (inp _ _ (adec ce)) eqn:Ip; [|discriminate].
   destruct (Nat.eqb _ _) eqn:Ln; [|discriminate].
   destruct (defs_ok _ 0 _) eqn:Dk; [|discriminate].
-  unfold inp in Ie; apply andb_true_iff in Ie as [_ Ir].
+  unfold inp in Ip; apply andb_true_iff in Ip as [_ Ir].
   apply Nat.eqb_eq in Ln; rewrite length_map in Ln.
   (* the input's definitions, with the old shared variables after *)
-  assert (Hd' : Forall2 (fun x od => match od with Some d => x = aedenB Le (bof te) (bof (ae ++ olds)) d | None => True end) ae defs).
+  assert (Hd' : Forall2 (fun x od => match od with Some d => x = aedenB Le (bof te) (bof (ae ++ olds)) Ie d | None => True end) ae defs).
   { revert Hd; apply Forall2_impl_nth; intros k x od Ex Eod; destruct od as [d|]; [|trivial].
     intros ->.
     assert (Lk : k < List.length ae) by (apply nth_error_Some; rewrite Ex; discriminate).
     pose proof (defs_ok_nth _ _ 0 k (adec d) Dk) as K.
     rewrite (nth_error_nth _ _ _ (map_nth_error (option_map adec) _ _ Eod)) in K; cbn [option_map] in K.
     specialize (K eq_refl); unfold inp in K; apply andb_true_iff in K as [_ K].
-    apply (proj1 (den_agree Le (bof te) (bof te) (bof ae) (bof (ae ++ olds)) (N.of_nat (List.length te))
+    apply (proj1 (den_agree Le Ie (bof te) (bof te) (bof ae) (bof (ae ++ olds)) (N.of_nat (List.length te))
                    (N.of_nat (List.length ae)) (fun _ _ => eq_refl) (fun k L => eq_sym (bnth_app_lt ae olds k L)))).
     apply (proj1 (rng_mono (N.of_nat (List.length te)) (N.of_nat (0 + k)) (N.of_nat (List.length ae)) ltac:(lia))), (proj1 (nrng_adec _ _)), K. }
-  pose proof (hshowDB_sound le te ae olds Le (bof te) (bof (ae ++ olds)) HLe eq_refl eq_refl l defs ce shN rN Hl Ht Hd' Ho) as E.
+  pose proof (hshowDB_sound le te ae olds ie Le (bof te) (bof (ae ++ olds)) Ie HLe eq_refl eq_refl HIe l defs ce shN rN Hl Ht Hd' Ho) as E.
   intros v; rewrite (ce_old (bof te) olds ce Ir), E; apply Hrel.
 Qed.
 
-(** A variable [h_i] followed to a term [x] with a shown payload. *)
-Theorem term_rel l ce h i u shN rN x :
+(** A variable [h ^ (o + i)] followed to a term [x] with a shown payload. *)
+Theorem term_rel l ce h o i u shN rN x :
   lfacts_okB Le l ->
-  hlook_showN (order_of l) (List.length te) (List.length ae) ce h i = Some (VSTermN u (shN, rN)) ->
+  hlook_showN (order_of l) (List.length te) (List.length ae) ce h o i = Some (VSTermN u (shN, rN)) ->
   bnth Te u = Some x ->
   safeN (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shN rN = true ->
-  Forall2 (fun z d => forall v, drel B (rapply (aedenB Le Te Ae' d) v) (rapply z v)) rs shN ->
-  drel B (rapply (aedenB Le Te Ae0 ce) (mk_rvar (ldenB Le h) i)) (inr (x, aedenB Le Te Ae' rN)).
+  Forall2 (fun z d => forall v, drel B (rapply (aedenB Le Te Ae' Ie d) v) (rapply z v)) rs shN ->
+  drel B (rapply (aedenB Le Te Ae0 Ie ce) (mk_rvar (ldenB Le h) (idenB Ie o i))) (inr (x, aedenB Le Te Ae' Ie rN)).
 Proof.
   intros Hl Ht Hx Hm Hs; subst Te Ae0 Ae'.
-  destruct (rel_core tv sub Le te ae rs _ shN rN eq_refl Hm Hs) as [olds [Ho Hrel]].
+  destruct (rel_core tv sub Le Ie te ae rs _ shN rN eq_refl Hm Hs) as [olds [Ho Hrel]].
   pose proof Ht as Ht0; unfold hlook_showN, hlook_show in Ht0.
-  destruct (inp _ _ (adec ce)) eqn:Ie; [|discriminate]; clear Ht0.
-  unfold inp in Ie; apply andb_true_iff in Ie as [_ Ir].
+  destruct (inp _ _ (adec ce)) eqn:Ip; [|discriminate]; clear Ht0.
+  unfold inp in Ip; apply andb_true_iff in Ip as [_ Ir].
   rewrite (ce_old (bof te) olds ce Ir).
-  rewrite (hlookB_term le te ae olds Le (bof te) (bof (ae ++ olds)) HLe eq_refl eq_refl l ce h i u shN rN x Hl Ht Ho Hx).
+  rewrite (hlookB_term le te ae olds ie Le (bof te) (bof (ae ++ olds)) Ie HLe eq_refl eq_refl HIe l ce h o i u shN rN x Hl Ht Ho Hx).
   apply pay_rel, Hrel.
 Qed.
 
-(** A variable [h_i] stuck at [g_j] looked up through a shown rest. *)
-Theorem look_rel l ce h i g j shN rN :
+(** A variable [h ^ (o + i)] stuck at [g ^ (og + j)] looked up through a
+    shown rest. *)
+Theorem look_rel l ce h o i g og j shN rN :
   lfacts_okB Le l ->
-  hlook_showN (order_of l) (List.length te) (List.length ae) ce h i = Some (VSLookN g j (shN, rN)) ->
+  hlook_showN (order_of l) (List.length te) (List.length ae) ce h o i = Some (VSLookN g og j (shN, rN)) ->
   safeN (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shN rN = true ->
-  Forall2 (fun z d => forall v, drel B (rapply (aedenB Le Te Ae' d) v) (rapply z v)) rs shN ->
-  drel B (rapply (aedenB Le Te Ae0 ce) (mk_rvar (ldenB Le h) i))
-         (rapply (aedenB Le Te Ae' rN) (mk_rvar (ldenB Le g) (N.to_nat j))).
+  Forall2 (fun z d => forall v, drel B (rapply (aedenB Le Te Ae' Ie d) v) (rapply z v)) rs shN ->
+  drel B (rapply (aedenB Le Te Ae0 Ie ce) (mk_rvar (ldenB Le h) (idenB Ie o i)))
+         (rapply (aedenB Le Te Ae' Ie rN) (mk_rvar (ldenB Le g) (idenB Ie og (N.to_nat j)))).
 Proof.
   intros Hl Ht Hm Hs; subst Te Ae0 Ae'.
-  destruct (rel_core tv sub Le te ae rs _ shN rN eq_refl Hm Hs) as [olds [Ho Hrel]].
+  destruct (rel_core tv sub Le Ie te ae rs _ shN rN eq_refl Hm Hs) as [olds [Ho Hrel]].
   pose proof Ht as Ht0; unfold hlook_showN, hlook_show in Ht0.
-  destruct (inp _ _ (adec ce)) eqn:Ie; [|discriminate]; clear Ht0.
-  unfold inp in Ie; apply andb_true_iff in Ie as [_ Ir].
+  destruct (inp _ _ (adec ce)) eqn:Ip; [|discriminate]; clear Ht0.
+  unfold inp in Ip; apply andb_true_iff in Ip as [_ Ir].
   rewrite (ce_old (bof te) olds ce Ir).
-  rewrite (hlookB_look le te ae olds Le (bof te) (bof (ae ++ olds)) HLe eq_refl eq_refl l ce h i g j shN rN Hl Ht Ho).
+  rewrite (hlookB_look le te ae olds ie Le (bof te) (bof (ae ++ olds)) Ie HLe eq_refl eq_refl HIe l ce h o i g og j shN rN Hl Ht Ho).
   apply Hrel.
 Qed.
 

@@ -14,32 +14,21 @@ the library's design and are to be agreed before they are started.
    5.9 + 5.4 s). Left: monomials of one atom with different tails are
    each expanded to all of them, superlinear when the tails differ.
    [contexts.md, Scaling](contexts.md#scaling).
-2. **Variables with a symbolic index.** `x ^ j` and `· ^ i` are read
-   only when `j`, `i` are numerals; otherwise the variable is not read,
-   and `subst ⟦ · := q | e ⟧ (tvar (x ^ j))` is not reduced to
-   `subst e (tvar (x ^ j))`, though `x ^ j` is free whatever `j` is.
-   `Examples/NbE.v` met it twice (`esub_fvar`, `esub_bvar`, where the
-   evaluator looks a bound variable up by its index). Fix: an index that
-   is an atom plus a numeral; a variable passes entries of other labels
-   whatever its index, and an entry of its own label when the numeral
-   is not 0.
-   **(design, awaiting a decision)** In `follow`, an entry on `h` met
-   by `h ^ (j + 0)` is kept, as a step on a label unordered with `h` is,
-   so the lookup is stuck with that payload; a weakening on `h` adds 1
-   to the numeral. Completeness: widen comprehension models with an
-   element `cvar h j` per index atom (law: it ignores pops of labels
-   known distinct from `h`); concrete models with a value for `j` are
-   instances, and the term model reads it as `lookup h (j, 0)`, so
-   `cn_complete` should go through. But equality for every natural `j`
-   *is* coarser than equality in the widened models:
-   `x ^ j` through `⟦ x := x ^ j ⟧` and through `⟦ x := x ^ 0 ⟧` are
-   equal for every `j` (at `j = 0` both give `x ^ 0`), with different
-   stuck forms. Full completeness needs case trees on `j` (the `k`-th
-   entry's value read at `j = k`, the rest at `j ≥ m`, and an η for a
-   redundant case), so normalising instances inside the normaliser.
-   Decision needed: completeness for `j` opaque (the widened models),
-   or case trees. A fresh-label reading of `x ^ j` was tried and
-   reverted as a hack.
+2. **Variables with a symbolic index** (done). In `fvar x i`, `i` is a
+   numeral on an index atom (`S` applied to anything not `S` or `O`); a
+   look-up passes entries of other labels whatever the atom, entries of
+   `x` while the numeral is not 0, and stops at one of `x` otherwise.
+   Completeness is for the atom opaque (comprehension models widened
+   with `csym`, of which concrete ones are instances, `Comp.cinst`), as
+   for label atoms; an equation true at every `j` only by cases on `j`
+   is not decided (`CComplete.opaque_instances`, `IndexTests.opaque`).
+   `NbE.esub_fvar` is now one `names`. Left:
+   - `· ^ i` with `i` symbolic (`bvar` needs a proof about `i`), as in
+     `NbE.esub_bvar`.
+   - `j + n` written with `Nat.add` is an atom of its own, not `j`
+     with `n` added.
+   - Case trees on index atoms, for completeness at every value.
+   [names.md, Completeness](names.md#3-what-is-not-covered-and-why).
 3. **A `names`-aware `apply`.** An induction hypothesis under an opened
    binder concludes `subst ?σ (subst ⟦ · \ x ⟧ B)`, the goal
    `subst ⟦ · | G \ x | G[σ] ⟧ B`: they meet only at `?σ := ⟦ x | σ ⟧`,

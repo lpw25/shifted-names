@@ -53,6 +53,19 @@ identity is a variable. So `⟦ · \ x ⟧ ⨾ ⟦ x | a ⟧` shows as
 `HDisplaySound` proves the pass sound in every comprehension model
 consistent with the facts.
 
+**Variables and index atoms.** A named variable `fvar x i` is read with
+its index split into a numeral and an *index atom*: `i` is `S` applied
+`n` times to `O`, or to any other `nat` term `j`, which is then an atom
+(the same term, the same atom, as for labels). So `x ^ S (S j)` is
+`x ^ (j + 2)`, and `x ^ (j + 1)` (`Nat.add`, not `S`) is `x ^ (k + 0)`
+for an atom `k`. A look-up of `x ^ (j + n)` passes an entry of another
+label whatever `j` is, and an entry of `x` when `n` is not 0 (taking one
+off `n`); a weakening of `x` adds one to `n`. Met by `x ^ (j + 0)`, an
+entry of `x` stops the look-up, as a step on a label unordered with `x`
+does: the node is left as a look-up through that entry and the rest.
+Only named variables have index atoms; a bound variable `· ^ i` is read
+only with `i` a numeral (`bvar` carries a proof about `i`).
+
 ## The steps
 
 `names` makes one pass over the goal. Each step runs once, over the whole
@@ -393,6 +406,16 @@ The display is a function of the normal word. So when two sides of `a =
 b` are equal in all such models, they have the same normal word and the
 same display, and `names; reflexivity` closes the goal.
 
+With index atoms, a comprehension model also gives each index atom `j`
+the value `csym j h x` of `h ^ j` (`Comp.csym`); its law is that it
+ignores pops of labels known distinct from `h`. A model with a number
+`ρ j` for each atom is an instance of this kind (`Comp.cinst`), and
+concrete models are those. The term model reads `csym j h` as the stuck
+look-up, so completeness holds as before, for these models: it treats
+an index atom as opaque, as it does a label atom. It is complete for
+equality at every number `j` only where that is the same thing, which
+it is not always (section 3).
+
 ### 2. Substitutions on opaque terms (mechanised)
 
 **The fragment.** Terms built from opaque term atoms `u : T K` (each with
@@ -492,6 +515,27 @@ it builds check the first; the second is `Conv.conv_sound`.
     syntaxes, from the square law (`SingleLaws.kl_eq`), as
     `SingleNamesLaws.asub_rv` already does for results equal at every
     depth.
+- **Equations that hold for every value of an index atom, but not for
+  an opaque one.**
+  - *Example.* `subst ⟦ x := (tvar (x ^ j)) ⟧ (tvar (x ^ j))` and
+    `subst ⟦ x := (tvar (x ^ 0)) ⟧ (tvar (x ^ j))`
+    (`IndexTests.opaque`, `CComplete.opaque_instances`). At `j = 0` both
+    are `x ^ 0`; at `j = k + 1` both are `x ^ k`. But for an opaque `j`
+    both are stuck at the entry of `x`, with different payloads, so they
+    have different normal forms (`CComplete.opaque_normal_forms`).
+  - *Why.* Complete normal forms for every `j` would need case trees on
+    `j` (the `k`-th entry read at `j = k`, the rest at `j ≥ m`), with an
+    η rule for a redundant case. Labels are treated the same way: an
+    equation that holds only by a case split is not decided.
+  - *Workaround.* `destruct j` first; `names` decides each case.
+- **Bound variables with a symbolic index**, `· ^ i` with `i` not a
+  numeral: `bvar` carries a proof that `i` is in scope, so the variable
+  is not read, and its node is treated like a node on an opaque term.
+  `Examples/NbE.v`'s `esub_bvar` meets this; its `esub_fvar` is now one
+  `names`.
+- **Index arithmetic other than `S`.** `j + 1` is an atom of its own,
+  not `S j`: `x ^ (j + 1)` and `x ^ S j` are different variables to
+  `names`.
 - **Atoms equal only up to computation.**
   - *Example.* An atom `f (1 + 1)` against `f 2`.
   - *Why.* Atoms are compared syntactically: no reduction happens when

@@ -111,15 +111,15 @@ Qed.
 Section Conv.
 
 (** [nf]: terms [k] that are [u_k' [c]], with [c] reified as [C]; [vf]:
-    terms [k] that are the variable [hᵢ]. *)
+    terms [k] that are the variable [h ^ i] (with the index atom [o]). *)
 Variable nf : list (N * (N * aexpN)).
-Variable vf : list (N * (lexp * N)).
+Variable vf : list (N * (lexp * (option N * N))).
 
 (** [cC]: the conversion of the nested payloads [C]. *)
 Variable cC : aexpN -> aexpN.
 
 Definition tbind (u : N) (p : aexpN) : texpN :=
-  match nlook u vf with Some (h, i) => NLookE h i p | None => NBindE u p end.
+  match nlook u vf with Some (h, (o, i)) => NLookE h o i p | None => NBindE u p end.
 
 Fixpoint aconv (e : aexpN) : aexpN :=
   match e with
@@ -132,7 +132,7 @@ Fixpoint aconv (e : aexpN) : aexpN :=
   end
 with tconv (t : texpN) : texpN :=
   match t with
-  | NVarE h i => NVarE h i
+  | NVarE h o i => NVarE h o i
   | NBindE u p =>
       let p' := aconv p in
       match nlook u nf with
@@ -140,23 +140,24 @@ with tconv (t : texpN) : texpN :=
       | None => tbind u p'
       end
   | NShiftE h t => NShiftE h t
-  | NLookE h i a => NLookE h i (aconv a)
+  | NLookE h o i a => NLookE h o i (aconv a)
   end.
 
 Context {term : nat -> Type}.
 Variable tv : forall K, var K -> term K.
 Variable sub : forall K M, adj term K M -> term K -> term M.
 Local Notation P := {K & term K}.
-Variables (Le : braun label) (Te : braun P) (Ae : braun (radj P)).
+Variables (Le : braun label) (Te : braun P) (Ae : braun (radj P)) (Ie : braun nat).
 
-Local Notation den := (aedenB Le Te Ae).
-Local Notation tden := (tedenB Le Te Ae).
+Local Notation den := (aedenB Le Te Ae Ie).
+Local Notation tden := (tedenB Le Te Ae Ie).
 
 Hypothesis Hnf : Forall (fun '(k, (k', C)) => exists K M (c : adj term K M) (u : term K),
                           adj_raw c = den C /\ bnth Te k' = Some (existT term K u)
                           /\ bnth Te k = Some (existT term M (sub K M c u))) nf.
-Hypothesis Hvf : Forall (fun '(k, (h, i)) => exists K (w : var K),
-                          bnth Te k = Some (existT term K (tv K w)) /\ var_raw w = mk_rvar (ldenB Le h) (N.to_nat i)) vf.
+Hypothesis Hvf : Forall (fun '(k, (h, (o, i))) => exists K (w : var K),
+                          bnth Te k = Some (existT term K (tv K w))
+                          /\ var_raw w = mk_rvar (ldenB Le h) (idenB Ie o (N.to_nat i))) vf.
 
 Local Notation B := (cbase tv sub).
 
@@ -165,9 +166,10 @@ Lemma tres_bind u p : rtarget_result (tden (NBindE u p))
   = match bnth Te u with Some x => inr (x, den p) | None => inl (mk_rvar None 0) end.
 Proof. cbn [tedenB]; destruct (bnth Te u); reflexivity. Qed.
 
-Lemma tres_look h i a : rtarget_result (tden (NLookE h i a)) = rapply (den a) (mk_rvar (ldenB Le h) (N.to_nat i)).
+Lemma tres_look h o i a :
+  rtarget_result (tden (NLookE h o i a)) = rapply (den a) (mk_rvar (ldenB Le h) (idenB Ie o (N.to_nat i))).
 Proof.
-  change (tden (NLookE h i a)) with (rapply_target (den a) (RRename (mk_rvar (ldenB Le h) (N.to_nat i)))).
+  change (tden (NLookE h o i a)) with (rapply_target (den a) (RRename (mk_rvar (ldenB Le h) (idenB Ie o (N.to_nat i))))).
   unfold rapply_target; destruct (rapply _ _) as [w|[u ρ]]; reflexivity.
 Qed.
 
@@ -176,7 +178,7 @@ Hypothesis HcC : forall C v, drel B (rapply (den C) v) (rapply (den (cC C)) v).
 (** A term [u] with the payload [p], against [tbind u p]. *)
 Lemma tbind_sound u p : drel B (rtarget_result (tden (NBindE u p))) (rtarget_result (tden (tbind u p))).
 Proof.
-  unfold tbind; destruct (nlook u vf) as [[h i]|] eqn:Ev; [|apply DEq].
+  unfold tbind; destruct (nlook u vf) as [[h [o i]]|] eqn:Ev; [|apply DEq].
   pose proof (nlook_in _ _ _ Ev) as Hin; rewrite Forall_forall in Hvf.
   destruct (Hvf _ Hin) as [K [w [Ew Hw]]].
   rewrite tres_bind, Ew; apply DBase; right.
@@ -199,7 +201,7 @@ Proof.
     destruct (rvar_eqb v _); [apply IHt|apply IHa].
   - intros h a IH v; cbn [aconv aedenB]; rewrite !rlift_rcomp.
     destruct (rvar_eqb v _); [apply DEq|apply (drel_rcomp B HB), IH].
-  - intros h i; apply DEq.
+  - intros h o i; apply DEq.
   - intros u p IH; cbn [tconv].
     (* the payload converted first *)
     assert (Hp : forall x, drel B (inr (x, den p)) (inr (x, den (aconv p)))).
@@ -215,29 +217,30 @@ Proof.
       apply (drel_rcomp B (cbase_rcomp tv sub)), HcC.
     + rewrite !tres_bind; destruct (bnth Te u); [apply Hp|apply DEq].
   - intros h t _; apply DEq.
-  - intros h i a IH; cbn [tconv]; rewrite !tres_look; apply IH.
+  - intros h o i a IH; cbn [tconv]; rewrite !tres_look; apply IH.
 Qed.
 
 End Conv.
 
 (** Conversion to depth [f]: the nested payloads converted to depth
     [f - 1]. *)
-Fixpoint aconvn (nf : list (N * (N * aexpN))) (vf : list (N * (lexp * N))) (f : nat) : aexpN -> aexpN :=
+Fixpoint aconvn (nf : list (N * (N * aexpN))) (vf : list (N * (lexp * (option N * N)))) (f : nat) : aexpN -> aexpN :=
   match f with
   | O => aconv nf vf (fun C => C)
   | S f => aconv nf vf (aconvn nf vf f)
   end.
 
 Theorem aconvn_sound nf vf {term} (tv : forall K, var K -> term K) (sub : forall K M, adj term K M -> term K -> term M)
-    Le Te Ae :
+    Le Te Ae Ie :
   Forall (fun '(k, (k', C)) => exists K M (c : adj term K M) (u : term K),
-            adj_raw c = aedenB Le Te Ae C /\ bnth Te k' = Some (existT term K u)
+            adj_raw c = aedenB Le Te Ae Ie C /\ bnth Te k' = Some (existT term K u)
             /\ bnth Te k = Some (existT term M (sub K M c u))) nf ->
-  Forall (fun '(k, (h, i)) => exists K (w : var K),
-            bnth Te k = Some (existT term K (tv K w)) /\ var_raw w = mk_rvar (ldenB Le h) (N.to_nat i)) vf ->
-  forall f e v, drel (cbase tv sub) (rapply (aedenB Le Te Ae e) v) (rapply (aedenB Le Te Ae (aconvn nf vf f e)) v).
+  Forall (fun '(k, (h, (o, i))) => exists K (w : var K),
+            bnth Te k = Some (existT term K (tv K w))
+            /\ var_raw w = mk_rvar (ldenB Le h) (idenB Ie o (N.to_nat i))) vf ->
+  forall f e v, drel (cbase tv sub) (rapply (aedenB Le Te Ae Ie e) v) (rapply (aedenB Le Te Ae Ie (aconvn nf vf f e)) v).
 Proof.
   intros Hn Hv f; induction f as [|f IH]; cbn [aconvn].
-  - apply (conv_sound nf vf (fun C => C) tv sub Le Te Ae Hn Hv (fun C v => DEq _ _)).
-  - apply (conv_sound nf vf (aconvn nf vf f) tv sub Le Te Ae Hn Hv IH).
+  - apply (conv_sound nf vf (fun C => C) tv sub Le Te Ae Ie Hn Hv (fun C v => DEq _ _)).
+  - apply (conv_sound nf vf (aconvn nf vf f) tv sub Le Te Ae Ie Hn Hv IH).
 Qed.

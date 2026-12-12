@@ -230,7 +230,7 @@ Ltac2 Type rh := {
   h_O : constr; h_S : constr;
   r_NId : constr; r_NAtom : constr; r_NCompose : constr; r_NOuter : constr; r_NInner : constr;
   r_NVarE : constr; r_NBindE : constr; r_NShiftE : constr; r_NLookE : constr;
-  r_LNone : constr; r_N0 : constr }.
+  r_LNone : constr; r_N0 : constr; r_NoneN : constr; r_SomeN : constr }.
 
 Ltac2 mk_rh () : rh := {
   h_identity := constr:(@identity); h_compose := constr:(@compose); h_at := constr:(@at_scope);
@@ -265,17 +265,17 @@ Ltac2 mk_rh () : rh := {
   r_NId := constr:(NId); r_NAtom := constr:(NAtom); r_NCompose := constr:(NCompose); r_NOuter := constr:(NOuter);
   r_NInner := constr:(NInner); r_NVarE := constr:(NVarE); r_NBindE := constr:(NBindE); r_NShiftE := constr:(NShiftE);
   r_NLookE := constr:(NLookE);
-  r_LNone := constr:(LNone); r_N0 := constr:(N0) }.
+  r_LNone := constr:(LNone); r_N0 := constr:(N0); r_NoneN := constr:(@None N); r_SomeN := constr:(@Some N) }.
 
-Ltac2 Type st := { labs : tbl; terms : tbl; atoms : tbl; ns : nats; lets : ident FSet.t;
+Ltac2 Type st := { labs : tbl; terms : tbl; atoms : tbl; inds : tbl; ns : nats; lets : ident FSet.t;
                    heads : rh; mutable sdefs : (int, constr) FMap.t;
                    (* for a definition not proved by conversion: its proof,
                       given the label table, the term list and the atom
                       list of the environment *)
-                   mutable sproofs : (int, constr -> constr -> constr -> constr) FMap.t }.
+                   mutable sproofs : (int, constr -> constr -> constr -> constr -> constr) FMap.t }.
 
 Ltac2 new_st () : st :=
-  { labs := new_tbl (); terms := new_tbl (); atoms := new_tbl (); ns := new_nats ();
+  { labs := new_tbl (); terms := new_tbl (); atoms := new_tbl (); inds := new_tbl (); ns := new_nats ();
     lets := List.fold_left (fun acc (id, b, _) => match b with Some _ => FSet.add id acc | None => acc end)
               (FSet.empty FSet.Tags.ident_tag) (Control.hyps ());
     heads := mk_rh ();
@@ -340,17 +340,43 @@ Ltac2 is_h (f : constr) (g : constr) : bool := Constr.equal f g.
 Ltac2 n_of_nat_lit (s : st) (i : constr) : constr :=
   if is_nat_lit i then n_lit (int_of_nat i) else Control.zero Not_found.
 
-(** A variable as written: [x ^ i], [· ^ i], or one shifted. *)
+(** The index of a named variable: [S] applied [n] times to [O], or to
+    anything else, an index atom [j] (the same term, the same atom):
+    [(None, n)] or [(Some j, n)]. *)
+Ltac2 reify_idx (s : st) (i : constr) : constr * constr :=
+  let h := s.(heads) in
+  let rec go c n :=
+    let (f, a) := split_app c in
+    if Constr.equal f (h.(h_S)) then (if Int.equal (Array.length a) 1 then go (Array.get a 0) (Int.add n 1) else (c, n))
+    else (c, n) in
+  let (j, n) := go i 0 in
+  if Constr.equal j (h.(h_O)) then (h.(r_NoneN), n_lit n)
+  else (app (h.(r_SomeN)) [n_lit (tbl_add (s.(lets)) (s.(inds)) j)], n_lit n).
+
+(** A variable as written: [x ^ i], [· ^ i], or one shifted.  Only a
+    named variable has an index atom. *)
 Ltac2 rec reify_var (s : st) (w : constr) : constr :=
   let h := s.(heads) in
   let (f, a) := split_app w in
-  if is_h f (h.(h_fvar)) then app (h.(r_NVarE)) [reify_lab s (Array.get a 1); n_of_nat_lit s (Array.get a 2)]
-  else if is_h f (h.(h_lvar)) then app (h.(r_NVarE)) [reify_lab s (Array.get a 1); h.(r_N0)]
-  else if is_h f (h.(h_bvar)) then app (h.(r_NVarE)) [h.(r_LNone); n_of_nat_lit s (Array.get a 1)]
-  else if is_h f (h.(h_bvar0)) then app (h.(r_NVarE)) [h.(r_LNone); h.(r_N0)]
+  if is_h f (h.(h_fvar)) then
+    let (o, i) := reify_idx s (Array.get a 2) in
+    app (h.(r_NVarE)) [reify_lab s (Array.get a 1); o; i]
+  else if is_h f (h.(h_lvar)) then app (h.(r_NVarE)) [reify_lab s (Array.get a 1); h.(r_NoneN); h.(r_N0)]
+  else if is_h f (h.(h_bvar)) then app (h.(r_NVarE)) [h.(r_LNone); h.(r_NoneN); n_of_nat_lit s (Array.get a 1)]
+  else if is_h f (h.(h_bvar0)) then app (h.(r_NVarE)) [h.(r_LNone); h.(r_NoneN); h.(r_N0)]
   else if is_h f (h.(h_vshift_free)) then app (h.(r_NShiftE)) [reify_lab s (Array.get a 1); reify_var s (Array.get a 2)]
   else if is_h f (h.(h_vshift_bound)) then app (h.(r_NShiftE)) [h.(r_LNone); reify_var s (Array.get a 1)]
   else Control.zero Not_found.
+
+(** An index [o + j] as a [nat]: the numeral [j], or [S] applied [j]
+    times to the index atom [o]; whether it is the latter. *)
+Ltac2 idx_term (inds : constr array) (ns : nats) (o : constr) (j : constr) : constr * bool :=
+  let i := int_of_n j in
+  let (_, a) := split_app o in
+  if Int.equal (Array.length a) 2 then
+    let rec go c n := if Int.equal n 0 then c else app constr:(S) [go c (Int.sub n 1)] in
+    (go (Array.get inds (int_of_n (Array.get a 1))) i, true)
+  else (nat_lit ns i, false).
 
 (** The raw terms of a family [t]: [{K & t K}], as the indexed layer
     writes it. *)
@@ -446,7 +472,7 @@ with reify_octx (s : st) (t : constr) (o : constr) (x0 : constr) : constr :=
     | [] => []
     | (y, _) :: os' =>
         let v := List.fold_left (fun v (y', _) => app (h.(r_NShiftE)) [y'; v])
-                   (app (h.(r_NVarE)) [y; h.(r_N0)]) os' in
+                   (app (h.(r_NVarE)) [y; h.(r_NoneN); h.(r_N0)]) os' in
         v :: probes os'
     end in
   let ps := probes os in
@@ -517,10 +543,10 @@ with reify_sctx (s : st) (t : constr) (c : constr) (x : constr) : constr :=
   if is_h f (h.(h_SEmpty)) then x
   else if is_h f (h.(h_SLiftF)) then
     let y := reify_lab s (Array.get a 6) in
-    reify_sctx s t (Array.get a 5) (app (h.(r_NInner)) [y; app (h.(r_NVarE)) [y; h.(r_N0)]; app (h.(r_NOuter)) [y; x]])
+    reify_sctx s t (Array.get a 5) (app (h.(r_NInner)) [y; app (h.(r_NVarE)) [y; h.(r_NoneN); h.(r_N0)]; app (h.(r_NOuter)) [y; x]])
   else if is_h f (h.(h_SLiftB)) then
     let y := h.(r_LNone) in
-    reify_sctx s t (Array.get a 5) (app (h.(r_NInner)) [y; app (h.(r_NVarE)) [y; h.(r_N0)]; app (h.(r_NOuter)) [y; x]])
+    reify_sctx s t (Array.get a 5) (app (h.(r_NInner)) [y; app (h.(r_NVarE)) [y; h.(r_NoneN); h.(r_N0)]; app (h.(r_NOuter)) [y; x]])
   else if is_h f (h.(h_SSubF)) then
     reify_sctx s t (Array.get a 5) (ent (reify_lab s (Array.get a 6)) (bind mb (Array.get a 7) (h.(r_NId))))
   else if is_h f (h.(h_SSubB)) then
@@ -598,7 +624,7 @@ with reify_pmap (s : st) (t : constr) (n : constr) (m : constr) (a : constr) : c
       end in
     attempt (fun () =>
       (* [a0] on its own, with the node's labels *)
-      let s' := { labs := s.(labs); terms := new_tbl (); atoms := new_tbl ();
+      let s' := { labs := s.(labs); terms := new_tbl (); atoms := new_tbl (); inds := s.(inds);
                   ns := s.(ns); lets := s.(lets); heads := s.(heads);
                   sdefs := FMap.empty FSet.Tags.int_tag; sproofs := FMap.empty FSet.Tags.int_tag } in
       let e := reify_adj s' tT n m a0 in
@@ -663,9 +689,9 @@ with reify_pmap (s : st) (t : constr) (n : constr) (m : constr) (a : constr) : c
       let wrap p := match chain with
                     | None => p
                     | Some ch => constr:(eq_trans (f_equal (@adj_raw $tU $n $m) $ch) $p) end in
-      s.(sproofs) := FMap.add k (fun lt te ael => wrap (
+      s.(sproofs) := FMap.add k (fun lt it te ael => wrap (
           app constr:(@g_pmap_def)
-            [tT; tU; h; n; m; a0; lt; lac; aac; te; ael; otc; oac; e;
+            [tT; tU; h; n; m; a0; lt; it; lac; aac; te; ael; otc; oac; e;
              refl (app constr:(@list) [pU]) (app constr:(@map) [pT; pU; app constr:(@pmapf) [tT; tU; h]; lac]);
              ha_pf;
              refl constr:(bool) constr:(true);
@@ -678,7 +704,7 @@ with reify_look (s : st) (t : constr) (a : constr array) (w : constr) (r : const
   let h := s.(heads) in
   let (vf, va) := split_app (reify_var s w) in
   if is_h vf (h.(r_NVarE)) then
-    app (h.(r_NLookE)) [Array.get va 0; Array.get va 1; reify_adj s t (Array.get a 5) (Array.get a 2) r]
+    app (h.(r_NLookE)) [Array.get va 0; Array.get va 1; Array.get va 2; reify_adj s t (Array.get a 5) (Array.get a 2) r]
   else Control.zero Not_found.
 
 (** The label order facts in the context, and their proofs, in order. *)
@@ -776,7 +802,8 @@ Ltac2 Type kc := {
   kOShort : constr; kOShortT : constr; kIEmpty : constr; kIPosF : constr; kIPosB : constr; kSTail : constr;
   kSEmpty : constr; kSLiftF : constr; kSLiftB : constr; kSSubF : constr; kSSubB : constr; kSRenF : constr;
   kSRenB : constr; kSSubFA : constr; kSSubBA : constr; kSLookF : constr; kSLookB : constr;
-  kbvar : constr; kfvar : constr; kstt : constr; kslot : constr; ktname : constr; kSome : constr; kNone : constr }.
+  kbvar : constr; kfvar : constr; kstt : constr; kslot : constr; ktname : constr; kSome : constr; kNone : constr;
+  kNoneN : constr }.
 
 Ltac2 mk_kc () : kc := {
   kO := constr:(O); kS := constr:(S); kN0 := constr:(N0); kAId := constr:(NId); kAAtom := constr:(NAtom); kACompose := constr:(NCompose);
@@ -791,7 +818,7 @@ Ltac2 mk_kc () : kc := {
   kSSubB := constr:(@SSubB); kSRenF := constr:(@SRenF); kSRenB := constr:(@SRenB); kSSubFA := constr:(@SSubFA);
   kSSubBA := constr:(@SSubBA); kSLookF := constr:(@SLookF); kSLookB := constr:(@SLookB);
   kbvar := constr:(@bvar); kfvar := constr:(@fvar); kstt := constr:(stt); kslot := constr:(slot); ktname := constr:(tname);
-  kSome := constr:(@Some tname); kNone := constr:(@None tname) }.
+  kSome := constr:(@Some tname); kNone := constr:(@None tname); kNoneN := constr:(@None N) }.
 
 (** The same, rendering data ([MatShow.madj]) instead: the constructors
     the data mirrors, and those it shares, are the data's. *)
@@ -837,7 +864,7 @@ Ltac2 univs_node (t : constr) : unit :=
 (** A builder: given the index of each shared definition at its root and
     the binders it is under, a term. *)
 Ltac2 Type rnd := {
-  rk : kc; rt : constr; rns : nats; mutable rctr : int; rlabs : constr array;
+  rk : kc; rt : constr; rns : nats; mutable rctr : int; rlabs : constr array; rinds : constr array;
   mutable rterm : int -> (int -> int) -> int -> constr; mutable rscope : int -> constr;
   mutable ratoms : (constr * (ix * int) * (ix * int)) array; rnb : int;
   rpos : (int, int) FMap.t; mutable rshty : ((ix * int) * (ix * int)) array; rdat : bool }.
@@ -904,11 +931,13 @@ Ltac2 rlab (r : rnd) (h : constr) : constr :=
   let (f, a) := hd_args h in
   if Constr.equal f (r.(rk).(kLCon)) then Array.get a 0 else Array.get (r.(rlabs)) (int_of_n (Array.get a 0)).
 
-(** The variable [gⱼ] in scope [m]. *)
-Ltac2 rvar (r : rnd) (g : constr) (j : constr) (m : constr) : constr :=
+(** The variable [g ^ (o + j)] in scope [m]. *)
+Ltac2 rvar (r : rnd) (g : constr) (o : constr) (j : constr) (m : constr) : constr :=
   let k := r.(rk) in
-  let jn := nat_lit (r.(rns)) (int_of_n j) in
-  if is_lnone' r g then app (k.(kbvar)) [m; jn; k.(kstt)] else app (k.(kfvar)) [m; rlab r g; jn].
+  match idx_term (r.(rinds)) (r.(rns)) o j with
+  | (jn, false) => if is_lnone' r g then app (k.(kbvar)) [m; jn; k.(kstt)] else app (k.(kfvar)) [m; rlab r g; jn]
+  | (jn, true) => if is_lnone' r g then Control.zero Not_found else app (k.(kfvar)) [m; rlab r g; jn]
+  end.
 
 (** [x ↦ g₀] over a pop of [g], [x] not [g]: [(x, g, b)], [b] under the pop. *)
 Ltac2 is_ren (r : rnd) (a : constr array) : (constr * constr * constr) option :=
@@ -919,7 +948,7 @@ Ltac2 is_ren (r : rnd) (a : constr array) : (constr * constr * constr) option :=
   if Constr.equal th (k.(kTVarE)) then
     if Constr.equal bh (k.(kAOuter)) then
       let g := Array.get ta 0 in
-      if Constr.equal (Array.get ta 1) (k.(kN0)) then
+      if Bool.and (Constr.equal (Array.get ta 1) (k.(kNoneN))) (Constr.equal (Array.get ta 2) (k.(kN0))) then
         if Constr.equal g (Array.get ba 0) then
           if Constr.equal x g then None else Some (x, g, Array.get ba 1)
         else None
@@ -941,7 +970,8 @@ Ltac2 rec collect_short (r : rnd) (e : constr) (lifts : bool) (acc : (constr * c
     let pop :=
       if Constr.equal th (k.(kTVarE)) then
         if Constr.equal bh (k.(kAOuter)) then
-          if Constr.equal (Array.get ta 1) (k.(kN0)) then Constr.equal (Array.get ta 0) (Array.get ba 0) else false
+          if Bool.and (Constr.equal (Array.get ta 1) (k.(kNoneN))) (Constr.equal (Array.get ta 2) (k.(kN0)))
+          then Constr.equal (Array.get ta 0) (Array.get ba 0) else false
         else false
       else false in
     if pop then
@@ -1089,7 +1119,7 @@ with render_short (r : rnd) (e : constr) :=
             if Constr.equal th (k.(kTVarE)) then
               (fun sb d =>
                  let s := inner sb d in
-                 let w := rvar r (Array.get ta 0) (Array.get ta 1) (ie_nat r mbi) in
+                 let w := rvar r (Array.get ta 0) (Array.get ta 1) (Array.get ta 2) (ie_nat r mbi) in
                  if xb then app (k.(kSRenB)) (List.append (hd sb d) [s; w])
                  else app (k.(kSRenF)) (List.append (hd sb d) [s; rlab r x; w]))
             else if Constr.equal th (k.(kTBindE)) then
@@ -1115,12 +1145,12 @@ with render_short (r : rnd) (e : constr) :=
                    if xb then app (k.(kSSubBA)) (List.append (hd sb d) [s; kr; uc; br sb d])
                    else app (k.(kSSubFA)) (List.append (hd sb d) [s; rlab r x; kr; uc; br sb d]))
             else if Constr.equal th (k.(kTLookE)) then
-              let (nr, mr, br) := render_a r (Array.get ta 2) in
+              let (nr, mr, br) := render_a r (Array.get ta 3) in
               ie_eq mr mbi;
               (fun sb d =>
                  let s := inner sb d in
                  let kr := ie_nat r nr in
-                 let w := rvar r (Array.get ta 0) (Array.get ta 1) kr in
+                 let w := rvar r (Array.get ta 0) (Array.get ta 1) (Array.get ta 2) kr in
                  let hk := List.append (hd sb d) [kr] in
                  if xb then app (k.(kSLookB)) (List.append hk [s; w; br sb d])
                  else app (k.(kSLookF)) (List.append hk [s; rlab r x; w; br sb d]))
@@ -1153,7 +1183,7 @@ Ltac2 Type rendered := {
     bound) and the expressions [roots] (with their scope indices), the
     last the root; [term_of] gives the terms, from the builders of the
     roots. *)
-Ltac2 render_all (t : constr) (ns : nats) (labs : constr array) (atoms : constr array) (nb : int)
+Ltac2 render_all (t : constr) (ns : nats) (labs : constr array) (inds : constr array) (atoms : constr array) (nb : int)
     (shs : (int * constr) list) (roots : (constr * constr option * constr) list)
     (scope_of : int -> constr)
     (term_of : ((int -> int) -> int -> constr) list -> int -> (int -> int) -> int -> constr) (dat : bool)
@@ -1163,7 +1193,7 @@ Ltac2 render_all (t : constr) (ns : nats) (labs : constr array) (atoms : constr 
   let shn := List.length shs in
   let pos := List.fold_left (fun acc (i, j) => FMap.add j i acc) (FMap.empty FSet.Tags.int_tag)
                (List.combine (List.init shn (fun i => i)) (List.map (fun (j, _) => j) shs)) in
-  let r := { rk := k; rt := t; rns := ns; rctr := 0; rlabs := labs; rterm := (fun _ _ _ => k.(kO)); rscope := scope_of;
+  let r := { rk := k; rt := t; rns := ns; rctr := 0; rlabs := labs; rinds := inds; rterm := (fun _ _ _ => k.(kO)); rscope := scope_of;
              ratoms := Array.of_list []; rnb := nb; rpos := pos; rshty := Array.of_list []; rdat := dat } in
   r.(ratoms) := Array.map (fun a =>
       let s := lazy_match! a with adj_raw ?s => s end in
@@ -1210,11 +1240,11 @@ Ltac2 given_scopes (terms : constr array) : int -> constr := fun i => let (k, _)
 (** [render_term t ty labs terms atoms nb shd root]: the rendering of the
     shared definitions [shd] (the atoms from [nb] on) and [root], of type
     [ty]. *)
-Ltac2 render_term (t : constr) (ty : constr) (ns : nats) (labs : constr array) (terms : constr array) (atoms : constr array) (nb : int)
+Ltac2 render_term (t : constr) (ty : constr) (ns : nats) (labs : constr array) (inds : constr array) (terms : constr array) (atoms : constr array) (nb : int)
     (shd : constr list) (root : constr) (dat : bool) : rendered :=
   let (n, m) := adj_idx ty in
   let shs := List.mapi (fun i d => (Int.add nb i, d)) shd in
-  let (rd, _) := render_all t ns labs atoms nb shs [(root, Some n, m)] (given_scopes terms) (given_terms terms) dat in rd.
+  let (rd, _) := render_all t ns labs inds atoms nb shs [(root, Some n, m)] (given_scopes terms) (given_terms terms) dat in rd.
 
 (** ** Rendered data to Gallina
 
@@ -1410,10 +1440,10 @@ Ltac2 rec btree (ty : constr) (xs : constr list) : constr :=
     environments' entries. *)
 Ltac2 Type env := {
   e_le : constr; e_te : constr; e_ae : constr; e_l : constr; e_hl : constr;
-  e_lt : constr; e_tt : constr;
-  e_labs : constr array; e_terms : constr list; e_atoms : constr array; e_nt : int; e_nb : int; e_ns : nats;
+  e_lt : constr; e_tt : constr; e_ie : constr; e_it : constr;
+  e_labs : constr array; e_inds : constr array; e_terms : constr list; e_atoms : constr array; e_nt : int; e_nb : int; e_ns : nats;
   e_defs : constr; e_defl : constr option list;
-  e_sproofs : (int, constr -> constr -> constr -> constr) FMap.t }.
+  e_sproofs : (int, constr -> constr -> constr -> constr -> constr) FMap.t }.
 
 Ltac2 finish (s : st) (t : constr) : env :=
   let ty := raw_ty t in
@@ -1421,6 +1451,7 @@ Ltac2 finish (s : st) (t : constr) : env :=
   let labs := List.rev ((s.(labs)).(items)) in
   let terms := List.rev ((s.(terms)).(items)) in
   let atoms := List.rev ((s.(atoms)).(items)) in
+  let inds := List.rev ((s.(inds)).(items)) in
   let le := list_of constr:(label) labs in
   let te := list_of ty terms in
   let ae := list_of constr:(radj $ty) atoms in
@@ -1437,8 +1468,8 @@ Ltac2 finish (s : st) (t : constr) : env :=
   let pr := '(fun pr : lexp * lexp => let '(x, y) := pr in olabel_lt (ldenB $lt x) (ldenB $lt y)) in
   let hl := forall_proof lty pr (List.map (fun (x, y, _) => app pair [x; y]) fs) (List.map (fun (_, _, id) => Control.hyp id) fs) in
   { e_le := le; e_te := te; e_ae := ae; e_l := l; e_hl := hl;
-    e_lt := lt; e_tt := btree ty terms;
-    e_labs := Array.of_list labs; e_terms := terms; e_atoms := Array.of_list atoms;
+    e_lt := lt; e_tt := btree ty terms; e_ie := list_of constr:(nat) inds; e_it := btree constr:(nat) inds;
+    e_labs := Array.of_list labs; e_inds := Array.of_list inds; e_terms := terms; e_atoms := Array.of_list atoms;
     e_nt := (s.(terms)).(size); e_nb := (s.(atoms)).(size); e_ns := s.(ns);
     e_defs := list_of constr:(option aexpN) defl_c; e_defl := defl; e_sproofs := s.(sproofs) }.
 
@@ -1961,13 +1992,14 @@ Ltac2 some (ty : constr) (x : constr) : constr := app constr:(@Some) [ty; x].
 (** [Forall2 (fun x od => od = Some d -> x = aeden d) atoms defs]: each
     defined atom is (convertibly) its definition. *)
 Ltac2 defs_proof (t : constr) (rel : constr) (atoms : constr list) (defl : constr option list)
-    (sp : (int, constr -> constr -> constr -> constr) FMap.t) (lt : constr) (te : constr) (ael : constr) : constr :=
+    (sp : (int, constr -> constr -> constr -> constr -> constr) FMap.t) (lt : constr) (it : constr) (te : constr) (ael : constr)
+    : constr :=
   let aty := app constr:(@radj) [raw_ty t] in
   let oty := constr:(option aexpN) in
   let ys := List.map (fun od => match od with Some d => app constr:(@Some aexpN) [d] | None => constr:(@None aexpN) end) defl in
   let hs := List.mapi (fun k (x, od) =>
               match od with
-              | Some _ => match FMap.find_opt k sp with Some f => f lt te ael | None => app constr:(@eq_refl) [aty; x] end
+              | Some _ => match FMap.find_opt k sp with Some f => f lt it te ael | None => app constr:(@eq_refl) [aty; x] end
               | None => constr:(I)
               end) (List.combine atoms defl) in
   forall2_proof aty oty rel atoms ys hs.
@@ -1997,29 +2029,29 @@ Ltac2 show_adj_with (rw : constr -> constr -> unit) (a : constr) : outcome :=
       | Some sh =>
           let (shd, root) := (sh.(sh_c), sh.(sh_root)) in
           let terms := en.(e_terms) in
-          let rd := (render_term t ty ns (en.(e_labs)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb)) (sh.(sh_l)) root false) in
+          let rd := (render_term t ty ns (en.(e_labs)) (en.(e_inds)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb)) (sh.(sh_l)) root false) in
           let b := rd.(rd_term) in
           (if Constr.equal a b then () else
            let (le, te, ae, hl) := (en.(e_le), en.(e_te), en.(e_ae), en.(e_hl)) in
-           let (lt, tt) := (en.(e_lt), en.(e_tt)) in
+           let (lt, tt, ie, it) := (en.(e_lt), en.(e_tt), en.(e_ie), en.(e_it)) in
            let sty := constr:((list aexpN * aexpN)%type) in
            let ht := vm_eq '(option $sty) '(hshowDN (order_of $l) $nt $nb $defs $e) (some sty (sh.(sh_val))) in
            let pt := raw_ty t in
            let rty := '(radj $pt) in
-           let q := app '(@g_show $pt) [le; te; ae; lt; tt; l; defs; e; shd; root; hl; ht] in
+           let q := app '(@g_show $pt) [le; te; ae; ie; lt; tt; it; l; defs; e; shd; root; hl; ht] in
            let hrel := '(fun (Ae : braun (radj $pt)) (x : radj $pt) (od : option aexpN) =>
-                           match od with Some d => x = aedenB $lt $tt Ae d | None => True end) in
-           let srel := '(fun (Ae : braun (radj $pt)) (z0 : radj $pt) (d0 : aexpN) => z0 = aedenB $lt $tt Ae d0) in
+                           match od with Some d => x = aedenB $lt $tt Ae $it d | None => True end) in
+           let srel := '(fun (Ae : braun (radj $pt)) (z0 : radj $pt) (d0 : aexpN) => z0 = aedenB $lt $tt Ae $it d0) in
            let p := '(fun x : $ty => $a = x) in
            let atoms := Array.to_list (en.(e_atoms)) in
            let pf := share_proof t n m p rd (fun rs hs root' =>
              let rsl := list_of rty rs in
              let at_ := btree rty (List.append atoms rs) in
-             let hd := defs_proof t (app hrel [at_]) atoms (en.(e_defl)) (en.(e_sproofs)) lt te
+             let hd := defs_proof t (app hrel [at_]) atoms (en.(e_defl)) (en.(e_sproofs)) lt it te
                          (list_of rty (List.append atoms rs)) in
              let hsp := forall2_proof rty constr:(aexpN) (app srel [at_]) rs (sh.(sh_l)) hs in
              app constr:(@adj_eq) [t; n; m; a; root';
-               app q [rsl; at_; refl constr:(braun label) lt; refl '(braun $pt) tt; refl '(braun (radj $pt)) at_; hd; hsp]]) in
+               app q [rsl; at_; refl constr:(braun label) lt; refl '(braun $pt) tt; refl constr:(braun nat) it; refl '(braun (radj $pt)) at_; hd; hsp]]) in
            rw b pf);
           Shown b
       | None => NotShown
@@ -2056,24 +2088,25 @@ Ltac2 add_new (c : constr) (acc : constr list) : constr list :=
   if List.exist (Constr.equal c) acc then acc else c :: acc.
 
 (** The result of [hlook_showN], read back. *)
-Ltac2 Type vsh := [ SVar (constr, constr) | STerm (constr, shown) | SLook (constr, constr, shown) ].
+Ltac2 Type vsh := [ SVar (constr, constr, constr) | STerm (constr, shown) | SLook (constr, constr, constr, shown) ].
 
 Ltac2 vm_vshow (c : constr) : (vsh * constr) option :=
   let res := Std.eval_vm None c in
   lazy_match! res with
-  | Some (VSVarN ?h ?j) => Some (SVar h j, res)
+  | Some (VSVarN ?h ?o ?j) => Some (SVar h o j, res)
   | Some (VSTermN ?u (?sh, ?r)) => Some (STerm u (mk_shown sh r), res)
-  | Some (VSLookN ?g ?j (?sh, ?r)) => Some (SLook g j (mk_shown sh r), res)
+  | Some (VSLookN ?g ?o ?j (?sh, ?r)) => Some (SLook g o j (mk_shown sh r), res)
   | None => None
   end.
 
 (** The variable [v] at scope [k], from its reified label and index; the
     innermost bound variable as [bvar0] when [k] is written [S m], as
     the user would write it. *)
-Ltac2 mk_var (labs : constr array) (ns : nats) (k : constr) (h : constr) (j : constr) : constr :=
+Ltac2 mk_var (labs : constr array) (inds : constr array) (ns : nats) (k : constr) (h : constr) (o : constr) (j : constr) : constr :=
   let i := int_of_n j in
-  let jn := nat_lit ns i in
-  if is_lnone h then
+  let (jn, sym) := idx_term inds ns o j in
+  if sym then (if is_lnone h then Control.zero Not_found else let x := lab_env labs h in '(@fvar $k $x $jn))
+  else if is_lnone h then
     let b0 :=
       if Int.equal i 0 then
         match Constr.Unsafe.kind k with
@@ -2099,45 +2132,46 @@ Ltac2 var_eq (t : constr) (id : ident) : unit :=
   | @apply_var ?ty _ ?m ?a ?v =>
       let n := lazy_match! Constr.type a with adj _ ?n _ => n end in
       let s := new_st () in
-      let (eh, i) :=
+      let (eh, eo, i) :=
         let (vf, va) := split_app (reify_var s v) in
-        if Constr.equal vf (s.(heads).(r_NVarE)) then (Array.get va 0, nat_lit (s.(ns)) (int_of_n (Array.get va 1)))
+        if Constr.equal vf (s.(heads).(r_NVarE))
+        then (Array.get va 0, Array.get va 1, nat_lit (s.(ns)) (int_of_n (Array.get va 2)))
         else Control.zero Not_found in
       let e := reify_adj s ty n m a in
           let en := finish s ty in
           let nt := nat_lit (en.(e_ns)) (en.(e_nt)) in
           let nb := nat_lit (en.(e_ns)) (en.(e_nb)) in
           let (le, te, ae, l, hl) := (en.(e_le), en.(e_te), en.(e_ae), en.(e_l), en.(e_hl)) in
-          let (lt, tt) := (en.(e_lt), en.(e_tt)) in
+          let (lt, tt, ie, it) := (en.(e_lt), en.(e_tt), en.(e_ie), en.(e_it)) in
           let pt := raw_ty ty in
           let rty := '(radj $pt) in
           let atoms := Array.to_list (en.(e_atoms)) in
           univs ty;
-          let look_p := '(hlook_showN (order_of $l) $nt $nb $e $eh $i) in
-          match vm_vshow '(hlook_showN (order_of $l) $nt $nb $e $eh $i) with
-          | Some (SVar h' j, res) =>
-              let w := mk_var (en.(e_labs)) (en.(e_ns)) m h' j in
+          let look_p := '(hlook_showN (order_of $l) $nt $nb $e $eh $eo $i) in
+          match vm_vshow look_p with
+          | Some (SVar h' o' j, res) =>
+              let w := mk_var (en.(e_labs)) (en.(e_inds)) (en.(e_ns)) m h' o' j in
               let hres := vm_eq constr:(option vshowN) look_p res in
               let at_ := btree rty atoms in
-              let q := app '(@g_lvar $pt) [le; te; ae; lt; tt; l; e; eh; i; h'; j; hl; hres] in
+              let q := app '(@g_lvar $pt) [le; te; ae; ie; lt; tt; it; l; e; eh; eo; i; h'; o'; j; hl; hres] in
               assert_by id '(apply_var $a $v = Rename $w) (fun () =>
                 refine_c (fun () => '(apply_var_rename _ _ _ _));
-                Std.exact_no_check (app q [at_; refl constr:(braun label) lt; refl '(braun $pt) tt; refl '(braun (radj $pt)) at_]))
+                Std.exact_no_check (app q [at_; refl constr:(braun label) lt; refl '(braun $pt) tt; refl constr:(braun nat) it; refl '(braun (radj $pt)) at_]))
           | Some (STerm u sh, res) =>
               let (shd, root) := (sh.(sh_c), sh.(sh_root)) in
               let terms := en.(e_terms) in
               let x := nth_c terms (int_of_n u) in
               let (kx, ux) := term_parts x in
-              let rd := render_term ty '(adj $ty $kx $m) (en.(e_ns)) (en.(e_labs)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb)) (sh.(sh_l)) root false in
+              let rd := render_term ty '(adj $ty $kx $m) (en.(e_ns)) (en.(e_labs)) (en.(e_inds)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb)) (sh.(sh_l)) root false in
               let b := rd.(rd_term) in
               let hres := vm_eq constr:(option vshowN) look_p res in
-              let q := app '(@g_lterm $pt) [le; te; ae; lt; tt; l; e; eh; i; u; shd; root; x; hl; hres] in
-              let srel := '(fun (Ae : braun (radj $pt)) (z0 : radj $pt) (d0 : aexpN) => z0 = aedenB $lt $tt Ae d0) in
+              let q := app '(@g_lterm $pt) [le; te; ae; ie; lt; tt; it; l; e; eh; eo; i; u; shd; root; x; hl; hres] in
+              let srel := '(fun (Ae : braun (radj $pt)) (z0 : radj $pt) (d0 : aexpN) => z0 = aedenB $lt $tt Ae $it d0) in
               let p := '(fun y : adj $ty $kx $m => rapply (adj_raw $a) (var_raw $v) = inr ($x, adj_raw y)) in
               let pf := share_proof ty kx m p rd (fun rs hs _ =>
                 let rsl := list_of rty rs in
                 let at_ := btree rty (List.append atoms rs) in
-                app q [rsl; at_; refl constr:(braun label) lt; refl '(braun $pt) tt; refl '(braun (radj $pt)) at_;
+                app q [rsl; at_; refl constr:(braun label) lt; refl '(braun $pt) tt; refl constr:(braun nat) it; refl '(braun (radj $pt)) at_;
                        forall2_proof rty constr:(aexpN) (app srel [at_]) rs (sh.(sh_l)) hs;
                        refl '(option $pt) (app constr:(@Some) [pt; x])]) in
               let fin := app constr:(@apply_var_bind) [ty; n; m; kx; a; v; ux; b; pf] in
@@ -2455,7 +2489,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
                 attempt (fun () =>
                   let (vf, va) := split_app (reify_var s v) in
                   if Constr.equal vf (s.(heads).(r_NVarE)) then
-                    Some (v, Array.get va 0, nat_lit (s.(ns)) (int_of_n (Array.get va 1)))
+                    Some (v, Array.get va 0, Array.get va 1, nat_lit (s.(ns)) (int_of_n (Array.get va 2)))
                   else None) (fun _ => None)
             | None => None
             end in
@@ -2470,7 +2504,8 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
           match attempt (fun () =>
                   let ev := reify_var s w in
                   let (ef, ea) := split_app ev in
-                  if Constr.equal ef (s.(heads).(r_NVarE)) then Some (k, Array.get ea 0, Array.get ea 1, kw, w, it)
+                  if Constr.equal ef (s.(heads).(r_NVarE))
+                  then Some (k, Array.get ea 0, Array.get ea 1, Array.get ea 2, kw, w, it)
                   else None)
                   (fun _ => None) with
           | Some x => (nfs, x :: vfs)
@@ -2523,19 +2558,20 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
            let pt := raw_ty ty in
            (abst, close, { en with e_te := list_of pt vts; e_tt := btree pt vts })
     end in
-  let nfs := List.map (fun (k, k', ce, kc, mc, c, u', it) => (k, k', ce, kc, mc, abst c, abst u', abst it)) nfs in
-  let vfs := List.map (fun (k, h, i, kw, w, it) => (k, h, i, kw, w, abst it)) vfs in
+  let nfs := List.map (fun (k, k', ce, kc, mc, c, u', itm) => (k, k', ce, kc, mc, abst c, abst u', abst itm)) nfs in
+  let vfs := List.map (fun (k, h, o, i, kw, w, itm) => (k, h, o, i, kw, w, abst itm)) vfs in
   let ns := en.(e_ns) in
   let nt := nat_lit ns (en.(e_nt)) in
   let nb := nat_lit ns (en.(e_nb)) in
   let l := en.(e_l) in
   let defs := en.(e_defs) in
   let nfty := constr:((N * (N * aexpN))%type) in
-  let vfty := constr:((N * (lexp * N))%type) in
-  let (pnn, pna, pvl, pln) := (constr:(@pair N (N * aexpN)), constr:(@pair N aexpN), constr:(@pair N (lexp * N)),
-                               constr:(@pair lexp N)) in
+  let vfty := constr:((N * (lexp * (option N * N)))%type) in
+  let (pnn, pna, pvl, pln, poi) := (constr:(@pair N (N * aexpN)), constr:(@pair N aexpN),
+                                    constr:(@pair N (lexp * (option N * N))), constr:(@pair lexp (option N * N)),
+                                    constr:(@pair (option N) N)) in
   let nfi := List.map (fun (k, k', ce, _, _, _, _, _) => app pnn [n_lit k; app pna [n_lit k'; ce]]) nfs in
-  let vfi := List.map (fun (k, h, i, _, _, _) => app pvl [n_lit k; app pln [h; i]]) vfs in
+  let vfi := List.map (fun (k, h, o, i, _, _, _) => app pvl [n_lit k; app pln [h; app poi [o; i]]]) vfs in
   (* the lists with their tails, shared with the facts' proofs *)
   let tails ty xs :=
     List.fold_right (fun x acc => match acc with
@@ -2547,7 +2583,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
   let ce := '(aconvn $nfc $vfc $fuel $e) in
   let terms := en.(e_terms) in
   let (le, te, ae, hl) := (en.(e_le), en.(e_te), en.(e_ae), en.(e_hl)) in
-  let (lt, tt) := (en.(e_lt), en.(e_tt)) in
+  let (lt, tt, ie, it) := (en.(e_lt), en.(e_tt), en.(e_ie), en.(e_it)) in
   let rty := '(radj $pt) in
   let atoms := Array.to_list (en.(e_atoms)) in
   (* the facts the conversion uses: [hv] for the variables, [hn at_] for
@@ -2560,10 +2596,10 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
       let (lt, tt) := (sv 0, sv 1) in
       let rec go i fs :=
         match fs with
-        | [] => app constr:(@vf_nil) [term; vr; lt; tt]
-        | (k, h, i', kw, w, it) :: fs =>
-            app constr:(@vf_cons) [term; vr; sub; lw; lt; tt; n_lit k; h; i'; kw; w; lr (Int.add i 1);
-              refl '(option $pt) (app constr:(@Some) [pt; it]);
+        | [] => app constr:(@vf_nil) [term; vr; lt; tt; it]
+        | (k, h, o, i', kw, w, itm) :: fs =>
+            app constr:(@vf_cons) [term; vr; sub; lw; lt; tt; it; n_lit k; h; o; i'; kw; w; lr (Int.add i 1);
+              refl '(option $pt) (app constr:(@Some) [pt; itm]);
               refl constr:(rvar) (app constr:(@var_raw) [kw; w]); go (Int.add i 1) fs]
         end in
       go 0 vfs) in
@@ -2572,19 +2608,19 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
       let (lt, tt, at_) := (sv 0, sv 1, sv 2) in
       let rec go i fs :=
         match fs with
-        | [] => app constr:(@nf_nil) [term; sub; lt; tt; at_]
-        | (k, k', ce, kc, mc, c, u', it) :: fs =>
-            app constr:(@nf_cons) [term; vr; sub; lw; lt; tt; at_; ce; kc; mc; c; u'; n_lit k; n_lit k'; lr (Int.add i 1);
+        | [] => app constr:(@nf_nil) [term; sub; lt; tt; it; at_]
+        | (k, k', ce, kc, mc, c, u', itm) :: fs =>
+            app constr:(@nf_cons) [term; vr; sub; lw; lt; tt; it; at_; ce; kc; mc; c; u'; n_lit k; n_lit k'; lr (Int.add i 1);
                    refl rty (app constr:(@adj_raw) [ty; kc; mc; app constr:(@fch_comp) [ty; kc; mc; c]]);
                    refl '(option $pt) (app constr:(@Some) [pt; raw_term ty kc u']);
-                   refl '(option $pt) (app constr:(@Some) [pt; it]); go (Int.add i 1) fs]
+                   refl '(option $pt) (app constr:(@Some) [pt; itm]); go (Int.add i 1) fs]
         end in
       go 0 nfs) in
-  let srel := '(fun (Ae : braun (radj $pt)) (z0 : radj $pt) (d0 : aexpN) => z0 = aedenB $lt $tt Ae d0) in
+  let srel := '(fun (Ae : braun (radj $pt)) (z0 : radj $pt) (d0 : aexpN) => z0 = aedenB $lt $tt Ae $it d0) in
   (* the arguments of a proof under the shared definitions [rs] *)
   let env_args rs := 
     let at_ := btree rty (List.append atoms rs) in
-    (at_, [list_of rty rs; at_; refl constr:(braun label) lt; refl '(braun $pt) tt; refl '(braun (radj $pt)) at_;
+    (at_, [list_of rty rs; at_; refl constr:(braun label) lt; refl '(braun $pt) tt; refl constr:(braun nat) it; refl '(braun (radj $pt)) at_;
            hn at_; hv]) in
   (* materialising what is shown: whether [safeN] holds (computed), with
      its proof; the rendering as data, and as Gallina materialised *)
@@ -2623,7 +2659,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
       { rdd with rd_defs := defs; rd_sufs := sufs; rd_term := Array.get sufs 0; rd_chain := chain (rdd.(rd_chain)) 0 } in
   let braun_rty := '(braun (radj $pt)) in
   let srel_m := '(fun (Ae' : braun (radj $pt)) (z : radj $pt) (d : aexpN) =>
-                    forall v, drel (lawbase $vr $sub) (rapply (aedenB $lt $tt Ae' d) v) (rapply z v)) in
+                    forall v, drel (lawbase $vr $sub) (rapply (aedenB $lt $tt Ae' $it d) v) (rapply z v)) in
   (* at the root of the proof: the shared variables [rs] related to the
      shown definitions, one [def_rel] each, the new atom environment, and
      the root's data *)
@@ -2693,7 +2729,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
       match safe_of shd root with
       | None => Control.zero Not_found
       | Some hm =>
-          let rdd := render_term ty '(adj $ty $n $m) ns (en.(e_labs)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb))
+          let rdd := render_term ty '(adj $ty $n $m) ns (en.(e_labs)) (en.(e_inds)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb))
                       (sh.(sh_l)) root true in
           let rd := mat_rd rdd in
           let a' := rd.(rd_term) in
@@ -2703,15 +2739,15 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
           let sty := constr:((list aexpN * aexpN)%type) in
           let ht := vm_eq '(option $sty) '(hshowDN (order_of $l) $nt $nb $defs $ce) (some sty (sh.(sh_val))) in
           let hd := defs_proof ty (app '(fun (Ae : braun (radj $pt)) (x : radj $pt) (od : option aexpN) =>
-                          match od with Some d => x = aedenB $lt $tt Ae d | None => True end) [at0]) atoms (en.(e_defl))
-                      (en.(e_sproofs)) lt (en.(e_te)) (list_of rty atoms) in
+                          match od with Some d => x = aedenB $lt $tt Ae $it d | None => True end) [at0]) atoms (en.(e_defl))
+                      (en.(e_sproofs)) lt it (en.(e_te)) (list_of rty atoms) in
           let hn0 := hn at0 in
-          let q := app '(@g_adj_mat $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; at0; fuel; e; l; defs; shd; root; n; hl; ht; hm; hd] in
+          let q := app '(@g_adj_mat $term) [vr; sub; nfc; vfc; le; te; ae; ie; lt; tt; it; at0; fuel; e; l; defs; shd; root; n; hl; ht; hm; hd] in
           let p := '(fun y : adj $ty $n $m => forall v : var $n, drel (lawbase $vr $sub) (rapply (adj_raw $a) (var_raw v)) (rapply (adj_raw y) (var_raw v))) in
           let pf := share_proof ty n m p rd (fun rs hs root_l =>
             let (at', rootd, hrel) := mat_leaf rdd rs hs in
             let hs' := forall2_proof rty constr:(aexpN) (app srel_m [at']) rs (sh.(sh_l)) hrel in
-            app q [refl constr:(braun label) lt; refl '(braun $pt) tt; refl braun_rty at0;
+            app q [refl constr:(braun label) lt; refl '(braun $pt) tt; refl constr:(braun nat) it; refl braun_rty at0;
                    hn0; hv; list_of rty rs; at'; refl braun_rty at'; hs'; app constr:(@adj_raw) [ty; n; m; root_l];
                    app constr:(@mat_rel_a) [term; vr; sub; n; m; rootd]]) in
           node_rewrite a' pf
@@ -2720,18 +2756,18 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
       match vm_show '(hshowDN (order_of $l) $nt $nb $defs $ce) with
       | Some sh => attempt (fun () => adj_path_mat sh) (fun _ =>
           let (shd, root) := (sh.(sh_c), sh.(sh_root)) in
-          let rd := render_term ty '(adj $ty $n $m) ns (en.(e_labs)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb)) (sh.(sh_l)) root false in
+          let rd := render_term ty '(adj $ty $n $m) ns (en.(e_labs)) (en.(e_inds)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb)) (sh.(sh_l)) root false in
           let a' := rd.(rd_term) in
           (if (if Constr.equal a a' then Bool.neg (is_id a') else false) then Control.zero Not_found else ());
           let sty := constr:((list aexpN * aexpN)%type) in
           let ht := vm_eq '(option $sty) '(hshowDN (order_of $l) $nt $nb $defs $ce) (some sty (sh.(sh_val))) in
-          let q := app '(@g_adj $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; defs; shd; root; n; hl; ht] in
+          let q := app '(@g_adj $term) [vr; sub; nfc; vfc; le; te; ae; ie; lt; tt; it; fuel; e; l; defs; shd; root; n; hl; ht] in
           let hrel := '(fun (Ae : braun (radj $pt)) (x : radj $pt) (od : option aexpN) =>
-                          match od with Some d => x = aedenB $lt $tt Ae d | None => True end) in
+                          match od with Some d => x = aedenB $lt $tt Ae $it d | None => True end) in
           let p := '(fun y : adj $ty $n $m => forall v : var $n, drel (lawbase $vr $sub) (rapply (adj_raw $a) (var_raw v)) (rapply (adj_raw y) (var_raw v))) in
           let pf := share_proof ty n m p rd (fun rs hs _ =>
             let (at_, args) := env_args rs in
-            let hd := defs_proof ty (app hrel [at_]) atoms (en.(e_defl)) (en.(e_sproofs)) lt (en.(e_te))
+            let hd := defs_proof ty (app hrel [at_]) atoms (en.(e_defl)) (en.(e_sproofs)) lt it (en.(e_te))
                         (list_of rty (List.append atoms rs)) in
             let hsp := forall2_proof rty constr:(aexpN) (app srel [at_]) rs (sh.(sh_l)) hs in
             app q (List.append args [hd; hsp])) in
@@ -2739,17 +2775,17 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
       | None => Control.zero Not_found
       end in
   (* a node on a variable: the normal form followed from it, once *)
-  let var_path v eh i :=
+  let var_path v eh eo i :=
       let vty := constr:(option vshowN) in
-      let look := '(hlook_showN (order_of $l) $nt $nb $ce $eh $i) in
-      let look_p := '(hlook_showN (order_of $l) $nt $nb $ce $eh $i) in
+      let look := '(hlook_showN (order_of $l) $nt $nb $ce $eh $eo $i) in
+      let look_p := '(hlook_showN (order_of $l) $nt $nb $ce $eh $eo $i) in
       let _ := () in
       match vm_vshow look with
-      | Some (SVar h' j, res) =>
-          let w := mk_var (en.(e_labs)) ns m h' j in
+      | Some (SVar h' o' j, res) =>
+          let w := mk_var (en.(e_labs)) (en.(e_inds)) ns m h' o' j in
           let hres := vm_eq vty look_p res in
           let (at_, args) := env_args [] in
-          let q := app '(@g_var_var $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; eh; i; h'; j; hl; hres] in
+          let q := app '(@g_var_var $term) [vr; sub; nfc; vfc; le; te; ae; ie; lt; tt; it; fuel; e; l; eh; eo; i; h'; o'; j; hl; hres] in
           let pf := app q args in
           push_view bt v0 '($vr $m $w) (app constr:(@node_var) [term; vr; sub; lw; n; m; a; v; w; close pf])
       | Some (STerm u sh, res) =>
@@ -2759,27 +2795,27 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
           match safe_of shd root with
           | Some hm =>
               (* the payload shown materialised ([term_rel], [mat_rel]) *)
-              let rdd := render_term ty '(adj $ty $kx $m) ns (en.(e_labs)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb))
+              let rdd := render_term ty '(adj $ty $kx $m) ns (en.(e_labs)) (en.(e_inds)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb))
                           (sh.(sh_l)) root true in
               let rd := mat_rd rdd in
               let b := rd.(rd_term) in
               let hres := vm_eq vty look_p res in
               let hn0 := hn at0 in
-              let q := app '(@g_var_term_mat $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; at0; fuel; e; l; eh; i; u; shd; root; x; hl; hres; hm] in
+              let q := app '(@g_var_term_mat $term) [vr; sub; nfc; vfc; le; te; ae; ie; lt; tt; it; at0; fuel; e; l; eh; eo; i; u; shd; root; x; hl; hres; hm] in
               let p := '(fun y : adj $ty $kx $m => drel (lawbase $vr $sub) (rapply (adj_raw $a) (var_raw $v)) (inr ($x, adj_raw y))) in
               let pf := share_proof ty kx m p rd (fun rs hs root_l =>
                 let (at', rootd, hrel) := mat_leaf rdd rs hs in
                 let hs' := forall2_proof rty constr:(aexpN) (app srel_m [at']) rs (sh.(sh_l)) hrel in
-                app q [refl constr:(braun label) lt; refl '(braun $pt) tt; refl braun_rty at0;
+                app q [refl constr:(braun label) lt; refl '(braun $pt) tt; refl constr:(braun nat) it; refl braun_rty at0;
                        refl '(option $pt) (app constr:(@Some) [pt; x]);
                        hn0; hv; list_of rty rs; at'; refl braun_rty at'; hs'; app constr:(@adj_raw) [ty; kx; m; root_l];
                        app constr:(@mat_rel_a) [term; vr; sub; kx; m; rootd]]) in
               term_rewrite b kx ux v pf
           | None =>
-          let rd := render_term ty '(adj $ty $kx $m) ns (en.(e_labs)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb)) (sh.(sh_l)) root false in
+          let rd := render_term ty '(adj $ty $kx $m) ns (en.(e_labs)) (en.(e_inds)) (Array.of_list terms) (en.(e_atoms)) (en.(e_nb)) (sh.(sh_l)) root false in
           let b := rd.(rd_term) in
           let hres := vm_eq vty look_p res in
-          let q := app '(@g_var_term $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; eh; i; u; shd; root; x; hl; hres] in
+          let q := app '(@g_var_term $term) [vr; sub; nfc; vfc; le; te; ae; ie; lt; tt; it; fuel; e; l; eh; eo; i; u; shd; root; x; hl; hres] in
           let p := '(fun y : adj $ty $kx $m => drel (lawbase $vr $sub) (rapply (adj_raw $a) (var_raw $v)) (inr ($x, adj_raw y))) in
           let pf := share_proof ty kx m p rd (fun rs hs _ =>
             let (at_, args) := env_args rs in
@@ -2787,38 +2823,38 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
                                      refl '(option $pt) (app constr:(@Some) [pt; x])])) in
           term_rewrite b kx ux v pf
           end
-      | Some (SLook g j sh, res) =>
+      | Some (SLook g og j sh, res) =>
           let (shd, root) := (sh.(sh_c), sh.(sh_root)) in
           match safe_of shd root with
           | Some hm =>
               (* the rest shown materialised ([look_rel], [mat_rel]) *)
               let shs := List.mapi (fun i d => (Int.add (en.(e_nb)) i, d)) (sh.(sh_l)) in
-              let (rdd, _) := render_all ty ns (en.(e_labs)) (en.(e_atoms)) (en.(e_nb)) shs [(root, None, m)]
+              let (rdd, _) := render_all ty ns (en.(e_labs)) (en.(e_inds)) (en.(e_atoms)) (en.(e_nb)) shs [(root, None, m)]
                                 (given_scopes (Array.of_list terms)) (given_terms (Array.of_list terms)) true in
               let rd := mat_rd rdd in
               let k := rd.(rd_n) in
               let b := rd.(rd_term) in
-              let w := mk_var (en.(e_labs)) ns k g j in
+              let w := mk_var (en.(e_labs)) (en.(e_inds)) ns k g og j in
               let hres := vm_eq vty look_p res in
               let hn0 := hn at0 in
-              let q := app '(@g_var_look_mat $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; at0; fuel; e; l; eh; i; g; j; shd; root; hl; hres; hm] in
+              let q := app '(@g_var_look_mat $term) [vr; sub; nfc; vfc; le; te; ae; ie; lt; tt; it; at0; fuel; e; l; eh; eo; i; g; og; j; shd; root; hl; hres; hm] in
               let p := '(fun y : adj $ty $k $m => drel (lawbase $vr $sub) (rapply (adj_raw $a) (var_raw $v)) (rapply (adj_raw y) (var_raw $w))) in
               let pf := share_proof ty k m p rd (fun rs hs root_l =>
                 let (at', rootd, hrel) := mat_leaf rdd rs hs in
                 let hs' := forall2_proof rty constr:(aexpN) (app srel_m [at']) rs (sh.(sh_l)) hrel in
-                app q [refl constr:(braun label) lt; refl '(braun $pt) tt; refl braun_rty at0;
+                app q [refl constr:(braun label) lt; refl '(braun $pt) tt; refl constr:(braun nat) it; refl braun_rty at0;
                        hn0; hv; list_of rty rs; at'; refl braun_rty at'; hs'; app constr:(@adj_raw) [ty; k; m; root_l];
                        app constr:(@mat_rel_a) [term; vr; sub; k; m; rootd]]) in
               push_view bt v0 (msub k m b (app vr [k; w])) (app constr:(@node_look) [term; vr; sub; lw; n; m; k; a; v; b; w; close pf])
           | None =>
           let shs := List.mapi (fun i d => (Int.add (en.(e_nb)) i, d)) (sh.(sh_l)) in
-          let (rd, _) := render_all ty ns (en.(e_labs)) (en.(e_atoms)) (en.(e_nb)) shs [(root, None, m)]
+          let (rd, _) := render_all ty ns (en.(e_labs)) (en.(e_inds)) (en.(e_atoms)) (en.(e_nb)) shs [(root, None, m)]
                            (given_scopes (Array.of_list terms)) (given_terms (Array.of_list terms)) false in
           let k := rd.(rd_n) in
           let b := rd.(rd_term) in
-          let w := mk_var (en.(e_labs)) ns k g j in
+          let w := mk_var (en.(e_labs)) (en.(e_inds)) ns k g og j in
           let hres := vm_eq vty look_p res in
-          let q := app '(@g_var_look $term) [vr; sub; nfc; vfc; le; te; ae; lt; tt; fuel; e; l; eh; i; g; j; shd; root; hl; hres] in
+          let q := app '(@g_var_look $term) [vr; sub; nfc; vfc; le; te; ae; ie; lt; tt; it; fuel; e; l; eh; eo; i; g; og; j; shd; root; hl; hres] in
           let p := '(fun y : adj $ty $k $m => drel (lawbase $vr $sub) (rapply (adj_raw $a) (var_raw $v)) (rapply (adj_raw y) (var_raw $w))) in
           let pf := share_proof ty k m p rd (fun rs hs _ =>
             let (at_, args) := env_args rs in
@@ -2828,7 +2864,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
       | None => Control.zero Not_found
       end in
   match vv with
-  | Some (v, eh, i) => attempt (fun () => var_path v eh i) (fun _ => match (nfs, vfs) with ([], []) => Control.zero Not_found | _ => adj_path () end)
+  | Some (v, eh, eo, i) => attempt (fun () => var_path v eh eo i) (fun _ => match (nfs, vfs) with ([], []) => Control.zero Not_found | _ => adj_path () end)
   | None => adj_path ()
   end.
 
