@@ -141,18 +141,20 @@ the library's design and are to be agreed before they are started.
      takes 0.3 s short (`LS`), 2.3 s with payloads or renamings
      (`LP`, `LR`) and 3.1 s in full form (`LF`, whose positional
      indices are unary too), as before (0.3, 2.2, 3.6 s).
-   - **Measuring `names` on such goals.** The goals of the benchmark
-     families are hundreds of forms, and their old elaboration did a
-     great deal of allocation, so the major GC had done its work by the
-     time `names` ran; now that work falls in the tactic, and `run.sh`
-     shows VR 300, VT 300 and LE 100 15-25% slower. The tactic does the
-     same work: on VT 300 it allocates the same (262 M minor words,
-     586 k against 588 k promoted); with the major GC quiet
-     (`OCAMLRUNPARAM=o=10000`) the families take the same time within
-     noise (VR 300 is the exception at +20% of 0.24 s, with the same
-     allocation as before); and `names` takes the old time again after
-     any allocation-heavy command. The files are
-     much faster as a whole (VT 300: 5.3 s to 2.5 s).
+   - **Measuring `names` on such goals.** `names` does the same work
+     as before on the same goal: the statement is the same term with
+     the same universe constraints, it allocates the same, and the
+     instructions it and `Qed` execute (callgrind, the call alone, after
+     `Optimize Heap`) are within 0.3% of before on VR 300, VT 300,
+     LE 100, RN 240, SN 100, US 100, UX 100 and RW 100 with the major
+     GC off, and on VR 300 and VT 300 with it on. Its time, though, depends on the heap left by what
+     ran before it, which the old elaboration made much larger: VR 300
+     and VT 300 take 40% and 20% longer after the new elaboration even
+     with `Optimize Heap` before each timing, and the same time as
+     before when the major GC is off (`OCAMLRUNPARAM=o=1000000`), with
+     a smaller minor heap (`s=4M`), with a larger initial heap
+     (`h=40M`), or after an unrelated command that allocates a lot.
+     The files are much faster as a whole (VT 300: 5.3 s to 2.5 s).
    - **Tried and dropped.** Canonical structures instead of classes:
      keyed by the projected type (cc46ed5, reverted in db863f7), `names`
      got slower (VR 300 +36%) through universe checks on the projected
