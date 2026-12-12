@@ -201,14 +201,16 @@ goal, and its output needs nothing from the steps before it.
    `pmap h a` of one (`to_adj` of a renaming written with forms), but
    not a map of an atom alone, which is its own normal form. It is not converted
    or materialised, because it has no law to justify that, and it is
-   rewritten by equality (`adj_eq`).
+   rewritten by equality (`adj_eq`). The proof is built by the same
+   code as a node's, with no conversion and equality for the relation
+   (`shown_proof`; "What could be simpler", section 2).
    Before this step, nodes under binders that use the bound variable,
    in the function argument of `map` and the like, are normalised under
    the binder by a congruence (`binder_pass`; section 3 of
    "Completeness").
 4. **`names_apply`.** This handles `apply_var a v` left in the goal, for
-   an adjustment of any family, with no law. It uses the same
-   `hlook_show` as step 3.3.
+   an adjustment of any family, with no law. It uses step 3.3's
+   read-back (`look_var`, `look_term`) with its own final lemmas.
 5. **`names_post`.** The nodes go back to `subst a t`. This needs no lemma:
    `csubst L a t` is the law's `sub` at `a t` by conversion. It is
    Ltac2's `change` with the pattern of a node, each match replaced by
@@ -367,7 +369,7 @@ the same code:
 The earlier versions took 9.5 + 4.5 s (post-pass) and 22.7 + 15.2 s
 (step 3 against the raw denotation) on PN 60.
 
-### 2. One route for proving a normalisation
+### 2. One route for proving a normalisation (done)
 
 There are two ways a normalised adjustment is rewritten into the goal:
 - **Inside a node** `csubst L a t`, by `sl_rel`. Its premise is a
@@ -377,14 +379,33 @@ There are two ways a normalised adjustment is rewritten into the goal:
   function), by `adj_eq`. Its premise is plain equality of the two
   adjustments' raw representations.
 
-Both call the same normaliser and display, but the proof plumbing is
-duplicated: the lambda that assembles the soundness proof, the facts for
-shared definitions and atoms, and the `share` chain. That is about 40
-lines each in `conv_one` and `show_adj_with`. The second route could be
-the first with no conversion and equality as the relation. This is a
-tidy-up only.
+Both call the same normaliser and display. The proof plumbing they
+duplicated, about 40 lines each in `conv_one` and `show_adj_with`, is
+now one set of functions both use:
+- `render_shown`, the rendering of a normal form;
+- `show_check`, the VM check of the normal form;
+- `defs_hd`, the facts for the atoms' definitions;
+- `shown_proof`, the `share` chain and the lambda that assembles the
+  soundness proof: the shared definitions' list, the atom environment
+  with them, its equalities, the conversion's facts (none outside a
+  node), the facts for the definitions and for the shared definitions.
+  It takes the final lemma (`g_adj` in a node, `g_show` elsewhere)
+  applied to its other arguments, and what is made of the result
+  (`adj_eq` elsewhere).
 
-### 3. `names_apply`
+So the second route is the first with no conversion and equality for the
+relation. Going further, running adjustments outside nodes through
+`conv_one` itself, would need a law, which a family with no
+substitution does not have, and a `g_adj` generalised over the relation,
+so it is not done. The three materialised cases of `conv_one` (the
+node's adjustment, a payload, the rest of a look-up) share their
+plumbing the same way (`mat_proof`); for that, the `_mat` lemmas of
+`NamesLaws` take the atom environment `Ae0` after the computed checks.
+The proof terms are the same as before, but for one empty list less for
+a node on a variable that the normal form renames (`g_var_var` now
+fixes the shared definitions to none, as `g_lvar` does).
+
+### 3. `names_apply` (done)
 
 **What it is.** `names_apply` handles goals that mention `apply_var a v`
 directly, for example in `Tests/NamesTests.v`:
@@ -396,12 +417,13 @@ apply_var (⟦ · \ x ⟧ : adj T (S N) N) bvar0 = Rename x
 There, `T` is any family of terms with no substitution and no law.
 Without a law there are no nodes, so this cannot go through step 3.
 
-**What could change.** Its code repeats step 3.3's read-back and proof
-assembly for the variable and term outcomes, about 50 lines. Two
-options:
-- share the read-back with step 3.3, parametrised by the final lemma;
-- drop `apply_var` goals from `names`, since nothing outside the tests
-  needs them.
+**What changed.** Its code repeated step 3.3's read-back and proof
+assembly for the variable and term outcomes, about 50 lines. The
+read-back is now shared (`look_var`, `look_term`), parametrised by the
+final lemma: `g_lvar` and `g_lterm` here, `g_var_var` and `g_var_term`
+in step 3.3, which also pass the conversion's facts. `names_apply`
+keeps only the reification and the final step (`apply_var_rename`,
+`apply_var_bind`); its proofs are unchanged.
 
 ### Smaller points
 

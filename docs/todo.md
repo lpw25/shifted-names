@@ -173,9 +173,10 @@ the library's design and are to be agreed before they are started.
      The typeclass search worked because it ran at the very end. A fix
      would need the payload's family to be known before the adjustment is
      elaborated, which is a design change.
-8. **Tidy-ups**: one route for proving a normalisation (`sl_rel` and
-   `adj_eq` share their plumbing, about 40 lines each); `names_apply`'s
-   read-back shared with step 3.3 or dropped.
+8. **Tidy-ups**: done: one route for proving a normalisation (`sl_rel`
+   and `adj_eq` share their plumbing, `shown_proof`; the materialised
+   cases share theirs, `mat_proof`), and `names_apply`'s read-back shared
+   with step 3.3 (`look_var`, `look_term`), the feature kept.
    [names.md, What could be simpler](names.md#what-could-be-simpler).
    *Look-ups that keep a step memoised per label and cell*: measured,
    not done. No benchmark family had such look-ups (concrete labels keep

@@ -177,6 +177,9 @@ Example apply_composite {N} (x y : label) :
   label_lt x y -> apply_var (⟦ y \ x ⟧ ⨾ ⟦ x \ y ⟧ : adj T N N) (fvar y 0) = Rename y.
 Proof. intros; names; same_form. Qed.
 
+Example apply_term {N M} x (u : T N) (s : adj T N M) : apply_var (⟦ x := u ⟧ ⨾ s) (fvar x 0) = Bind u s.
+Proof. names; same_form. Qed.
+
 End Tests.
 
 (** Slots are positions: written by number they mean the same as named
