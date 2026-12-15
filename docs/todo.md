@@ -113,37 +113,28 @@ the library's design and are to be agreed before they are started.
      is elaborated through a hole that is then unified with the whole
      elaborated subterm, at every level: one form of 400 entries took
      98 s.
-8. **A substitution's family read off a beta-redex.** Not fixed: it
-   needs a change to how a family with a second, fixed index is
-   declared, so it is a proposal.
-   - **Cause.** In System F `rename r (tsubst a t)` does not elaborate.
-     `tsubst a t` is `subst_on a t` at the family `fun K => tm K N`, so
-     its type is `(fun K => tm K N) K'`, a beta-redex, and no one reduces
-     it: unifying it with `rename`'s `?T ?M` splits the application as
-     it stands (first-order, before any reduction), giving
-     `?T := fun K => tm K N`, the types' family, where `tm K'` is meant.
-     Any type `T K'` with `T` a `fun` is such a redex; a `Definition`
-     for the family (`tm_at N K := tm K N`) is split the same wrong way,
-     as `tm_at N` and `K'`.
-     The tests in `RenamingTests.v` still write `@subst (tm 0) _ _ _ _ …`.
-     (A payload `⟦ x := tsubst a t ⟧` is fine: its type is matched
-     against a bare evar, which Rocq beta-reduces first.)
-   - **Proposal.** A class for families with a second index that the
-     substitution keeps, stated on the two-index type itself:
-     `Class SubstAt A {tvA SA} (T : nat -> nat -> Type)` with
-     `subst_at : forall {K K' N}, adj A K K' -> T K N -> T K' N` and its
-     law, and an instance `SubstAt A T -> forall N, SubstOn A (fun K => T K N)`
-     so every law and lemma about `subst_on` applies. System F would
-     declare `Instance tm_tysubst : SubstAt ty tm` and
-     `tsubst := subst_at`; the type of `tsubst a t` is then `tm K' N`,
-     split as `tm K'` and `N`, and the casts go. `names` would read a
-     `subst_at` node as the `subst_on` node it unfolds to (one more head
-     where it recognises `subst_on`: `Renaming.v`, `SingleNames.v`).
-     The lighter variant keeps `SubstOn` as users state it and adds only
-     `subst_at {A T N} {_ : SubstOn A (fun K => T K N)} {K K'} :
-     adj A K K' -> T K N -> T K' N := subst_on`, for the user's
-     abbreviation (`tsubst := subst_at`), with the same reading in
-     `names`.
+8. **A substitution's family read off a beta-redex.** Left for now.
+   - **What fails.** In System F `rename r (tsubst a t)` (and
+     `subst a (tsubst b t)` with a form that fixes no family, as
+     `⟦ · \ x ⟧`) does not elaborate when the type and term scopes are
+     the same term (`tm 0 0`, `tm N N`); with different scopes it does.
+     The tests in `RenamingTests.v` write `@subst (tm 0) _ _ _ _ …`.
+   - **Why.** A renaming fixes no family, so `subst`'s family and scope
+     are both read off the term's type by unifying `?T ?N` with it.
+     `tsubst a t` has type `(fun K => tm K N) K'` (`subst_on`'s `T K'`
+     at a family written as a function). Rocq splits the application as
+     written, before reducing, and keeps the split when the scopes agree
+     (`?T := fun K => tm K N`); instance search runs only after, on that
+     family, and finds none. A term checked against a bare type hole is
+     reduced first (a payload `⟦ x := tsubst a t ⟧` is fine).
+   - **Considered, not taken.** A wrapper `subst_at` whose declared
+     type is `T K' N` (one per number of fixed indices after the
+     varying one); a type ascription in `tsubst` (kept as a cast in the
+     term); elaborating `rename`/`subst` or `tsubst` in Ltac2 (works,
+     terms unchanged, but an elaboration game); letting instances
+     decide the split, by canonical structures (tried for 7b and
+     slower) or by typing the term with its own `U` (a coercion in every
+     `subst` term).
 9. **Look-ups that keep a step, memoised per label and cell**:
    measured, not done. No benchmark family had such look-ups (concrete labels keep
    steps only at atoms); LE and LX (label variables) now do. A memo is
@@ -242,7 +233,7 @@ the library's design and are to be agreed before they are started.
       representation, or a raw form with the canonicity stated apart.
       **(design)**
 14. **Casts left after induction hypotheses and lemmas:** the `T_TApp` cases of
-    `FSubPure.v` and `FSubTyping.v` (item 3, the statement needs `cbn`);
+    `FSubPure.v` and `FSubTyping.v` (item 2, the statement needs `cbn`);
     casts after a constructor applied to induction hypotheses where
     `names` cannot read the statement (`T_App`/`APP` in the
     `tsubstitution`s of `FSubPure.v`, `FSubTyping.v`, `SystemFTyping.v`:
@@ -262,7 +253,7 @@ D1. **`names apply`.**
      with hnf (never the goal's). The alternative is to state the
      induction hypothesis with the goal's head.
    - Whether it reads the opening's name off the goal, so that
-     `names apply IH` replaces `names apply (IH x)` (item 3).
+     `names apply IH` replaces `names apply (IH x)` (item 2).
 D2. **`lin` and its fifth law.** `lin` (`Usage.v`) is the record of
    linear maps on usage vectors (Wood and Atkey 2022): a relation `lrel`
    and four laws. The fifth law, `lgreatest Ψ` (each input has a
