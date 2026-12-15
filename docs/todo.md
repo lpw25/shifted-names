@@ -14,20 +14,22 @@ the library's design and are to be agreed before they are started.
    each monomial to all of the atom's tails; and `vshow` (a vector shown
    in normal form inside another proposition), which always
    canonicalises. [contexts.md, Scaling](contexts.md#scaling).
-2. **`names apply`, what is left** (`SingleNames.v`, `Tests/ApplyTests.v`).
+2. **`names apply`, what is left** (`SingleNames.v`, `Tests/ApplyTests.v`;
+   the study, with what can be solved and a plan, is
+   [names-apply.md](names-apply.md)).
    - *Openings recognised*: `⟦ · \ x ⟧` and `⟦ ·; · \ x; y ⟧`, by
      pattern; more binders, or another invertible renaming (`⟦ x \ y ⟧`)
      in that place, are a pattern each, or a general inverse of a
      renaming written as a context form.
-   - *The opening's name* is given when it is an argument of the
-     hypothesis (`names apply (IH x)`): it could be read off `g` (what
-     `g` sends the bound variable to).
+   - *The opening's name* is read off `g` (`names apply IH`), except
+     when the opening is under another sort's given substitution
+     (`tsubstitution`'s term-binder cases: `names apply (IH x ρ Δ' Hρ)`).
    - *Arguments only premises mention* are given
      (`Graded.v`, `Linear.v`: `names apply (IH x _ _ _ _ (env_under …))`).
-   - *The statement is not reduced*: an induction hypothesis concluding
-     `subst ρ (all A B)` (`FSubPure.v`, `FSubTyping.v`, the `T_TApp`
-     case) still needs `cbn` on it, so a cast; and a goal with an evar
-     (inside a `refine`) is not handled.
+   - *The statement is reduced* with `cbn` when it does not apply
+     (`T_TApp`), and a term under a singleton is found
+     (`subst ⟦ · := C ⟧ ?B`); the examples still have their casts
+     (adopting them is stage 2 of the study).
 3. **Completeness for renamings, what is left**
    ([names.md, Completeness](names.md#1-adjustments-mechanised);
    `RenComplete.v`, `RenScoped.v`).
@@ -253,7 +255,9 @@ D1. **`names apply`.**
      with hnf (never the goal's). The alternative is to state the
      induction hypothesis with the goal's head.
    - Whether it reads the opening's name off the goal, so that
-     `names apply IH` replaces `names apply (IH x)` (item 2).
+     `names apply IH` replaces `names apply (IH x)` (item 2; done in
+     the study, [names-apply.md](names-apply.md), with the file times
+     of the examples rewritten in section 5).
 D2. **`lin` and its fifth law.** `lin` (`Usage.v`) is the record of
    linear maps on usage vectors (Wood and Atkey 2022): a relation `lrel`
    and four laws. The fifth law, `lgreatest Ψ` (each input has a
