@@ -14,7 +14,7 @@ From Stdlib Require Import List.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Names.
 From ShiftedNames.Core Require Export SingleNames.
 From ShiftedNames.Core Require CtxNorm TeleNorm Renaming UsageNorm.
-From Ltac2 Require Import Ltac2.
+From Ltac2 Require Import Ltac2 RedFlags.
 Set Default Proof Mode "Classic".
 Import ListNotations.
 
@@ -216,13 +216,21 @@ Tactic Notation "names" "in" hyp(h) := let f := ltac2:(h |- names_in (Option.get
     concludes with as [subst σ (subst o t)], [o] an opening
     ([⟦ · \ x ⟧] or [⟦ ·; · \ x; y ⟧]), against [subst g t] in the goal,
     is [o]'s inverse then [g] ([⟦ x \ · ⟧ ⨾ g]), which [names] then
-    writes as [⟦ x | σ ⟧] when [g] is [⟦ · | G \ x | G[σ] ⟧].  So an
-    induction hypothesis under an opened binder is applied as
-    [names apply (IH x)], with no substitution and no cast written.  The
-    other arguments are given ([names apply (IH x _ _ H)]); the
-    statement left must have none missing, as [names] reads it.  Only
-    the statement is unfolded, at its head when the goal's is another
-    ([wfk Δ A k], defined as [wf Δ A]); the goal is read as it is. *)
+    writes as [⟦ x | σ ⟧] when [g] is [⟦ · | G \ x | G[σ] ⟧]; the
+    opening's labels, when they are arguments not given, are the ones
+    [g] sends the bound variables to, as [names] shows it.  A term [t]
+    that [c] concludes with as [subst ⟦ · := u ⟧ t] (the type of a type
+    application), against [subst g t₀], is [t₀] under
+    [⟦ · | ⟦ \ · as _ ⟧ ⨾ g ⟧].  So an induction hypothesis under an
+    opened binder is applied as [names apply IH], with no substitution
+    and no cast written.  The other arguments are given
+    ([names apply (IH x _ _ H)]); the statement left must have none
+    missing, as [names] reads it.  Only the statement is unfolded, at
+    its head when the goal's is another ([wfk Δ A k], defined as
+    [wf Δ A]), and, when it does not apply as it is, by [cbn] (its
+    substitutions pushed through the syntax's constructors), then put
+    in normal form again; the goal is read as it is.  The design, and
+    what is left, are in [docs/names-apply.md]. *)
 
 (** The adjustment [σ] (of type [ty]) with [o ⨾ σ = g], for an opening
     [o] ([⟦ · \ x ⟧] or [⟦ ·; · \ x; y ⟧], matched as the terms they are:
@@ -235,46 +243,109 @@ Ltac2 divide (ty : constr) (o : constr) (g : constr) : constr option :=
   | _ => None
   end.
 
+(** [c] with its evars that are set replaced by their values. *)
+Ltac2 rec nf_evars (c : constr) : constr := Constr.Unsafe.map nf_evars c.
+
 Ltac2 try_unify (a : constr) (b : constr) : unit :=
   match Control.case (fun () => Unification.unify_with_current_ts a b) with
   | Val _ => ()
   | Err _ => ()
   end.
 
+(** The labels the goal's adjustment [g] sends its bound variables
+    [·⁰], [·¹], … to, as [names] shows an opened binder:
+    [⟦ · | G \ y | G[h] ⟧] (its [h] then read for [·¹]) or [⟦ · \ y ⟧].
+    Read off the form; another form gives no label. *)
+Ltac2 rec shown_bound (g : constr) : constr list :=
+  let is_h h c n := (let (f, a) := Names.split_app c in if Constr.equal f h then Int.equal (Array.length a) n else false) in
+  let last c := (let (_, a) := Names.split_app c in Array.get a (Int.sub (Array.length a) 1)) in
+  let last2 c := (let (_, a) := Names.split_app c in Array.get a (Int.sub (Array.length a) 2)) in
+  let one_in c := (if is_h constr:(@IPosB) c 7 then is_h constr:(@IEmpty) (last c) 4 else false) in
+  let (f, a) := Names.split_app g in
+  if (if Constr.equal f constr:(@cform) then Int.equal (Array.length a) 9 else false) then
+    match Constr.Unsafe.kind (Array.get a 7) with
+    | Constr.Unsafe.Lambda _ b =>
+        if (if is_h constr:(@OPosF) b 12 then (if is_h constr:(@OEndT) (last2 b) 8 then one_in (last (last2 b)) else false) else false)
+        then last b :: shown_bound (Array.get a 8) else []
+    | _ => []
+    end
+  else if (if Constr.equal f constr:(@cform_id) then Int.equal (Array.length a) 7 else false) then
+    let b := Array.get a 6 in
+    if (if is_h constr:(@OPosF) b 12 then (if is_h constr:(@OEnd) (last2 b) 7 then one_in (last (last2 b)) else false) else false)
+    then [last b] else []
+  else [].
+
+(** An opening [o] whose labels are evars (the statement's arguments not
+    given, [names apply IH] for [names apply (IH x)]): each the label the
+    goal's [g] sends its bound variable to. *)
+Ltac2 fill_open (o : constr) (g : constr) : unit :=
+  let ls := shown_bound g in
+  let put x i := if Constr.is_evar x then (if Int.lt i (List.length ls) then try_unify x (List.nth ls i) else ()) else () in
+  lazy_match! o with
+  | cform_id (OPosF (OEnd (cbnd cnil)) ?x) => put x 0
+  | cform_id (OPosF (OPosF (OEnd (cbnd (cbnd cnil))) ?x) ?y) => put x 0; put y 1
+  | _ => ()
+  end.
+
+(** A term [?t] under a known [⟦ · := u ⟧], against the goal's
+    [subst g t₀]: [?t := subst ⟦ · | ⟦ \ · as _ ⟧ ⨾ g ⟧ t₀], the bound
+    variable abstracted where [g] sends it (to [u] when it is a
+    solution, which [names] then checks; [t₀]'s scope must be a
+    successor). *)
+Ltac2 under_single (c : constr) (xc : constr array) (xg : constr array) : constr option :=
+  lazy_match! nf_evars (Array.get xc 2) with
+  | cform_id (OShort (csubb cnil _)) =>
+      let (_, ca) := Names.split_app c in
+      let (tT, tv, sb) := (Array.get ca 0, Array.get ca 1, Array.get ca 2) in
+      let (g0, t0) := (Array.get xg 2, Array.get xg 3) in
+      match Control.case (fun () =>
+        open_constr:(@NamesLaws.subst $tT $tv $sb _ _ ⟦ · | compose $g0 ⟦ \ · as _ ⟧ ⟧ $t0)) with
+      | Val (r, _) => Some r
+      | Err _ => None
+      end
+  | _ => None
+  end.
+
 (** [c] (a statement with evars for the arguments not given) and the
-    goal [g], walked together while they have the same head: an evar
-    of [c] is set from [g] as above, at substitutions first ([bare]
-    false), then where it is bare ([bare] true), so that an adjustment
-    is not taken from where it is not one of a substitution
-    ([ctx_subst ?σ Γ]). *)
-Ltac2 rec na_walk (bare : bool) (c : constr) (g : constr) : unit :=
-  if Constr.is_evar c then (if bare then try_unify c g else ()) else
+    goal [g], walked together while they have the same head, in three
+    rounds ([mode]): an adjustment evar of [c] at a substitution (0),
+    then an evar where it is bare (1), so that an adjustment is not
+    taken from where it is not one of a substitution ([ctx_subst ?σ Γ]);
+    then a term evar under a known singleton (2, [under_single]). *)
+Ltac2 rec na_walk (mode : int) (c : constr) (g : constr) : unit :=
+  if Constr.is_evar c then (if Int.equal mode 1 then try_unify c g else ()) else
   match subst_parts c, subst_parts g with
   | Some (_, xc), Some (_, xg) =>
       let (a, t) := (Array.get xc 2, Array.get xc 3) in
       if Constr.is_evar a then
-        match subst_parts t with
-        | Some (_, xt) =>
-            match divide (Constr.type a) (Array.get xt 2) (Array.get xg 2) with
-            | Some d => try_unify a d
-            | None => ()
-            end
-        | None => try_unify a (Array.get xg 2)
-        end
+        (if Int.equal mode 0 then
+          match subst_parts t with
+          | Some (_, xt) =>
+              fill_open (Array.get xt 2) (Array.get xg 2);
+              match divide (Constr.type a) (nf_evars (Array.get xt 2)) (Array.get xg 2) with
+              | Some d => try_unify a d
+              | None => ()
+              end
+          | None => try_unify a (Array.get xg 2)
+          end
+        else ())
+      else if (if Int.equal mode 2 then Constr.is_evar t else false) then
+        (match under_single c xc xg with Some d => try_unify t d | None => () end)
       else ()
   | _, _ =>
       let (fc, ac) := Names.split_app c in
       let (fg, ag) := Names.split_app g in
       if (if Int.equal (Array.length ac) (Array.length ag) then Constr.equal fc fg else false)
-      then Array.iter2 (na_walk bare) ac ag else ()
+      then Array.iter2 (na_walk mode) ac ag else ()
   end.
 
 (** The statement's conclusion [c] against the goal [g]; with different
     heads, [c] unfolded to the goal's ([wfk Δ A k] defined as [wf Δ A]). *)
-Ltac2 na_root (bare : bool) (c : constr) (g : constr) : unit :=
+Ltac2 na_root (mode : int) (c : constr) (g : constr) : unit :=
   let (fc, _) := Names.split_app c in
   let (fg, _) := Names.split_app g in
-  if Constr.equal fc fg then na_walk bare c g else na_walk bare (Std.eval_hnf c) g.
+  let c := nf_evars c in
+  if Constr.equal fc fg then na_walk mode c g else na_walk mode (Std.eval_hnf c) g.
 
 (** [t : ty] applied to an evar for each argument a later one or the
     conclusion depends on, up to the first that none does (a premise). *)
@@ -294,8 +365,6 @@ Ltac2 rec na_concl (ty : constr) : constr :=
   | _ => ty
   end.
 
-(** [c] with its evars that are set replaced by their values. *)
-Ltac2 rec nf_evars (c : constr) : constr := Constr.Unsafe.map nf_evars c.
 
 (** The evars left in [c], each once, in order. *)
 Ltac2 na_holes (c : constr) : evar list :=
@@ -315,8 +384,9 @@ Ltac2 names_apply_tac (p : preterm) : unit :=
                Constr.Pretype.expected_without_type_constraint p in
     let (t, ty) := na_inst c (Constr.type c) in
     let (cc, g) := (na_concl ty, Control.goal ()) in
-    na_root false cc g;
-    na_root true cc g;
+    na_root 0 cc g;
+    na_root 1 cc g;
+    na_root 2 cc g;
     let t := nf_evars t in
     let ty := Constr.type t in
     (if Constr.has_evar ty then
@@ -327,12 +397,21 @@ Ltac2 names_apply_tac (p : preterm) : unit :=
     Std.assert (Std.AssertValue h t);
     names_in h;
     Control.enter (fun () =>
-      let hty := Constr.type (Control.hyp h) in
-      Control.plus (fun () => Std.apply false false [fun () => (Control.hyp h, Std.NoBindings)] None)
-        (fun _ => Control.zero (Tactic_failure (Some (Message.concat
+      let app () := Control.case (fun () => Std.apply false false [fun () => (Control.hyp h, Std.NoBindings)] None) in
+      let fail () := Control.zero (Tactic_failure (Some (Message.concat
           (Message.of_string "names apply: in normal form, the statement is ")
-          (Message.concat (Message.of_constr hty) (Message.concat (Message.of_string " and the goal ")
-          (Message.of_constr (Control.goal ())))))))));
+          (Message.concat (Message.of_constr (Constr.type (Control.hyp h))) (Message.concat (Message.of_string " and the goal ")
+          (Message.of_constr (Control.goal ()))))))) in
+      match app () with
+      | Val _ => ()
+      | Err _ =>
+          (* the statement reduced, the user's substitutions pushed through
+             constructors ([subst ρ (all A B)] as [all (subst ρ A) (subst ⟦ · | ρ ⟧ B)]),
+             and in normal form again *)
+          Std.cbn RedFlags.all { Std.on_hyps := Some [(h, Std.AllOccurrences, Std.InHyp)]; Std.on_concl := Std.NoOccurrences };
+          names_in h;
+          Control.enter (fun () => match app () with Val _ => () | Err _ => fail () end)
+      end);
     Control.enter (fun () => Std.clear [h]; names_tac ());
     List.iter Control.new_goal (na_holes (nf_evars t))).
 

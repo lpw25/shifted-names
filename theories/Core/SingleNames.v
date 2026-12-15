@@ -2273,9 +2273,10 @@ Ltac2 root_form (st : rstate) (c : constr) : (constr * constr option) option :=
   let c := if (let (h0, _) := Names.split_app c in is_const reference:(var_at) h0) then
              (match var_at_form st c with Some c' => c' | None => c end) else c in
   let (h, args) := Names.split_app c in
-  let laws := if is_const reference:(SingleNamesLaws.lsub) h then true else is_const reference:(gfsub) h in
-  if is_const reference:(amorph) h then empty_form st c else
   let n := Array.length args in
+  let laws := if is_const reference:(SingleNamesLaws.lsub) h then Int.equal n 11
+              else if is_const reference:(gfsub) h then Int.equal n 14 else false in
+  if is_const reference:(amorph) h then empty_form st c else
   if Int.lt n 5 then (if laws then Some (c, None) else None) else
   let (hb, _) := Names.split_app (Array.get args (Int.sub n 2)) in
   if (if is_const reference:(asub) hb then true else is_const reference:(gsub) hb) then Some (at_fun_fam st c, None)
@@ -2291,8 +2292,8 @@ Ltac2 sub_head (c : constr) : bool :=
   if is_subst c then true
   else if is_const reference:(var_at) h then true
   else if is_const reference:(amorph) h then true
-  else if is_const reference:(SingleNamesLaws.lsub) h then true
-  else if is_const reference:(gfsub) h then true
+  else if is_const reference:(SingleNamesLaws.lsub) h then Int.equal (Array.length args) 11
+  else if is_const reference:(gfsub) h then Int.equal (Array.length args) 14
   else
     let n := Array.length args in
     if Int.lt n 5 then false else
@@ -3272,6 +3273,33 @@ Ltac2 lift_of (sg : constr) (x : constr) (y : constr) : constr option :=
     end
   else None.
 
+(** The short form of a lift, [⟦ x | s ⟧], as [names] shows it, and the
+    same lift as [lift_of] reads it, [⟦ x | Γ \ x | Γ[s] ⟧] (the two are
+    convertible). *)
+Ltac2 short_lift_body () : constr :=
+  constr:(fun (T : nat -> Type) (x : label) (s : adj T 0 0) => (⟦ x | s ⟧ : adj T 0 0)).
+Ltac2 short_lift_shown () : constr :=
+  constr:(fun (T : nat -> Type) (x : label) (s : adj T 0 0) =>
+            @cform_id T 0 0 0 0 0 (@OShortT T 0 0 0 0 0 (@STail T 0 0 0 0 (@SLiftF T 0 0 0 0 (@SEmpty T 0 0) x) s))).
+Ltac2 rlift_body () : constr :=
+  constr:(fun (T : nat -> Type) (x : label) (s : adj T 0 0) => (⟦ x | R \ x | R[s] ⟧ : adj T 0 0)).
+
+(** [sg] as [lift_of] reads it, when it is [⟦ y | s ⟧]. *)
+Ltac2 short_lift (tT : constr) (sg : constr) (y : constr) : constr option :=
+  let (f, a) := Names.split_app sg in
+  if (if Constr.equal f constr:(@cform_id) then Int.equal (Array.length a) 7 else false) then
+    let (o, oa) := Names.split_app (Array.get a 6) in
+    if (if Constr.equal o constr:(@OShortT) then Int.equal (Array.length oa) 7 else false) then
+      let (st, sa) := Names.split_app (Array.get oa 6) in
+      if (if Constr.equal st constr:(@STail) then Int.equal (Array.length sa) 7 else false) then
+        let s := Array.get sa 6 in
+        if (if Constr.equal (Constr.Unsafe.substnl [s; y; tT] 0 (lam_body 3 (short_lift_body ()))) sg then true
+            else Constr.equal (Constr.Unsafe.substnl [s; y; tT] 0 (lam_body 3 (short_lift_shown ()))) sg)
+        then Some (Constr.Unsafe.substnl [s; y; tT] 0 (lam_body 3 (rlift_body ()))) else None
+      else None
+    else None
+  else None.
+
 (** The kits found in this run of [names], by [P]: an entry's kit is
     the one of the relation it came from (found with the family, which
     [P] alone does not give). *)
@@ -3407,6 +3435,7 @@ Ltac2 fill_step (kits : kit_cache) (fill : bool) (k : relk) (a : constr array) :
       end
     else if (if fill then (if Constr.equal fd (k.(r_cons)) then Int.equal (Array.length da) 4 else false) else false) then
       let y := Array.get da 2 in
+      let sg := if gc then (match short_lift tT sg y with Some r => r | None => sg end) else sg in
       match (if gc then lift_of sg (Array.get ga 2) y else None) with
       | Some sg' =>
           let (_, sa) := Names.split_app sg in
