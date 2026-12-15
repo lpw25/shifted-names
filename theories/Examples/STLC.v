@@ -39,7 +39,7 @@ Proof.
   intros HP Γ e A H; induction H as [Γ v A Hv|Γ k|Γ body A B _ IH|Γ f e A B _ IHf _ IHe]; intros σ Δ Hσ.
   - apply HP, Hσ, Hv.
   - constructor.
-  - cbn; constructor; intros x; names apply (IH x); assumption.
+  - cbn; constructor; intros x; names apply IH; assumption.
   - cbn; econstructor; [apply IHf|apply IHe]; exact Hσ.
 Qed.
 
@@ -49,7 +49,7 @@ Proof. apply typing_along; [exact _|intros D t B [w [-> Hw]]; constructor; exact
 
 Corollary weakening1 {Γ e A} x B : Γ ⊢ e ~ A -> Γ & x ~ B ⊢ subst ⟦ \ x as _ ⟧ e ~ A.
 Proof.
-  intros H; refine (conv _ (weakening H ⟦ \ x as _ ⟧ (Γ & x ~ B) _) _); names; same_form.
+  intros H; names apply (weakening H).
 Qed.
 
 (** The judgement's kit: [names] then rewrites relation goals on
@@ -69,13 +69,12 @@ Proof. apply crel_comp; exact @substitution. Qed.
 
 Corollary renaming1 {Γ e A} x y B : Γ & x ~ B ⊢ e ~ A -> Γ & y ~ B ⊢ subst ⟦ x \ y ⟧ e ~ A.
 Proof.
-  intros H; refine (conv _ (weakening H ⟦ x \ y ⟧ (Γ & y ~ B) _) _); names; same_form.
+  intros H; names apply (weakening H).
 Qed.
 
 Corollary renaming1' {Γ e A} x y B : Γ & y ~ B ⊢ subst ⟦ x \ y ⟧ e ~ A -> Γ & x ~ B ⊢ e ~ A.
 Proof.
-  intros H; apply (conv _ (renaming1 y x _ H)).
-  names; same_form.
+  intros H; names apply (renaming1 y x _ H).
 Qed.
 
 Corollary substitution1 {Γ e e' A} x B : Γ & x ~ B ⊢ e ~ A -> Γ ⊢ e' ~ B -> Γ ⊢ subst ⟦ x := e' ⟧ e ~ A.
@@ -87,5 +86,5 @@ Qed.
 Lemma LAM' x {Γ body A B} : Γ & x ~ A ⊢ subst ⟦ · \ x ⟧ body ~ B -> Γ ⊢ tlam body ~ Fn A B.
 Proof.
   intros H; apply LAM; intros y; apply (renaming1' y x).
-  apply (conv _ H); names; same_form.
+  names apply H.
 Qed.

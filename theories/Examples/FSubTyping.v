@@ -86,7 +86,7 @@ Theorem trenaming Δ Γ :
 Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv σ Γ' Hσ; destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; apply T_Var, Hw.
-  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x; names apply (IH x); assumption.
+  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x; names apply IH; assumption.
   - intros Δ Γ t u A B _ IHt _ IHu σ Γ' Hσ; cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_TAbs; intros x.
     names apply (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
@@ -98,15 +98,14 @@ Proof.
   - intros Δ Γ t k A B _ IHt _ IHk σ Γ' Hσ; cbn; apply (T_Let _ _ _ _ A); [apply IHt|apply IHk]; exact Hσ.
   - intros Δ Γ t A B _ IH HB σ Γ' Hσ; apply (T_Sub _ _ _ A); [apply IH, Hσ|exact HB].
   - intros Δ Γ k B _ IH σ Γ' Hσ; apply P_Body, IH, Hσ.
-  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x; names apply (IH x); assumption.
+  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x; names apply IH; assumption.
   - intros Δ Γ fs k As B Hd _ IH σ Γ' Hσ; cbn; apply P_Rcd; [exact Hd|apply IH, Hσ].
 Qed.
 
 (** Weakening by a term variable [y]. *)
 Corollary weakening {Δ Γ t A} y B : Δ ;; Γ ⊢ t ~ A -> Δ ;; Γ & y ~ B ⊢ subst ⟦ \ y as _ ⟧ t ~ A.
 Proof.
-  intros H; refine (conv _ _ _ (proj1 (trenaming _ _) _ _ H ⟦ \ y as _ ⟧ (Γ & y ~ B)%ctx _) eq_refl _ eq_refl);
-    names; same_form.
+  intros H; names apply (proj1 (trenaming _ _) _ _ H).
 Qed.
 
 (** The term judgement at fixed type variables, for [⇒[ ]]. *)
@@ -139,18 +138,15 @@ Theorem tsubstitution Δ Γ :
 Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv ρ Δ' Hρ.
-    refine (conv _ _ _ (T_Var _ _ v _ (has_ctx_subst ρ _ _ _ Hv)) eq_refl _ eq_refl); names; same_form.
+    names; names apply (T_Var _ _ v _ (has_ctx_subst ρ _ _ _ Hv)).
   - intros Δ Γ A b B _ IH ρ Δ' Hρ.
-    refine (conv _ _ _ (T_Abs _ _ (subst ρ A) (tsubst ρ b) (subst ρ B) _) eq_refl _ _); [|cbn; names; same_form..].
-    intros x; names apply (IH x ρ Δ' Hρ).
+    cbn; names; apply T_Abs; intros x; names apply (IH x ρ Δ' Hρ).
   - intros Δ Γ t u A B _ IHt _ IHu ρ Δ' Hρ.
-    refine (conv _ _ _ (T_App _ _ _ _ (subst ρ A) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
+    cbn; names; apply (T_App _ _ _ _ (subst ρ A)); [apply IHt|apply IHu]; exact Hρ.
   - intros Δ Γ A b B _ IH ρ Δ' Hρ.
-    refine (conv _ _ _ (T_TAbs _ _ (subst ρ A) (tsubst (lift ρ) b) (subst (lift ρ) B) _) eq_refl _ _); [|cbn; names; same_form..].
-    intros x; names apply (IH x); assumption.
+    cbn; names; apply T_TAbs; intros x; names apply IH; assumption.
   - intros Δ Γ t A B C _ IH HC ρ Δ' Hρ.
-    refine (conv _ _ _ (T_TApp _ _ _ (subst ρ A) (subst (lift ρ) B) (subst ρ C) _ (sub_subst HC _ _ Hρ)) eq_refl _ _);
-      [refine (conv _ _ _ (IH _ _ Hρ) eq_refl eq_refl _)|..]; cbn; names; same_form.
+    cbn; names; names apply (T_TApp _ _ _ (subst ρ A)); [names apply IH; exact Hρ|exact (sub_subst HC _ _ Hρ)].
   - intros Δ Γ ρ Δ' Hρ; apply T_RNil.
   - intros Δ Γ l t r A R _ IHt _ IHr ρ Δ' Hρ; cbn; apply T_RCons; [apply IHt|apply IHr]; exact Hρ.
   - intros Δ Γ t l R A _ IH Hl ρ Δ' Hρ; cbn; apply (T_Proj _ _ _ _ (subst ρ R)); [apply IH, Hρ|apply rlook_subst, Hl].
@@ -158,9 +154,7 @@ Proof.
   - intros Δ Γ t A B _ IH HB ρ Δ' Hρ; apply (T_Sub _ _ _ (subst ρ A)); [apply IH, Hρ|apply (sub_subst HB _ _ Hρ)].
   - intros Δ Γ k B _ IH ρ Δ' Hρ; apply P_Body, IH, Hρ.
   - intros Δ Γ A k As B _ IH ρ Δ' Hρ.
-    refine (pconv _ _ _ _ (P_Var _ _ (subst ρ A) (tsubst ρ k) (map (subst ρ) As) (subst ρ B) _)
-              eq_refl _ eq_refl eq_refl); [|cbn; names; same_form].
-    intros x; names apply (IH x ρ Δ' Hρ).
+    cbn; names; apply P_Var; intros x; names apply (IH x ρ Δ' Hρ).
   - intros Δ Γ fs k As B Hd _ IH ρ Δ' Hρ.
     refine (pconv _ _ _ _ (P_Rcd _ _ (rsubst ρ fs) (tsubst ρ k) (map (subst ρ) As) (subst ρ B) _ _)
               eq_refl _ _ eq_refl).
@@ -179,7 +173,7 @@ Proof. intros H; apply (proj1 (tsubstitution _ _) _ _ H); names. Qed.
 Corollary tinstantiate {Δ Γ t B x Q} C :
   tcons Δ x Q ;; ctx_subst ⟦ \ x as _ ⟧ Γ ⊢ t ~ B -> Δ ⊢ C <: Q -> Δ ;; Γ ⊢ tsubst ⟦ x := C ⟧ t ~ subst ⟦ x := C ⟧ B.
 Proof.
-  intros H HC; refine (conv _ _ _ (proj1 (tsubstitution _ _) _ _ H ⟦ x := C ⟧ Δ _) _ eq_refl eq_refl); names; first [assumption|same_form].
+  intros H HC; names apply (proj1 (tsubstitution _ _) _ _ H); assumption.
 Qed.
 
 (** ** Substituting terms *)
@@ -191,7 +185,7 @@ Theorem substitution Δ Γ :
 Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv σ Γ' Hσ; exact (Hσ v A Hv).
-  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x; names apply (IH x); assumption.
+  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x; names apply IH; assumption.
   - intros Δ Γ t u A B _ IHt _ IHu σ Γ' Hσ; cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_TAbs; intros x.
     names apply (IH x _ _ (crel_tsub (typesk Δ) (typesk (tcons Δ x A)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
@@ -203,7 +197,7 @@ Proof.
   - intros Δ Γ t k A B _ IHt _ IHk σ Γ' Hσ; cbn; apply (T_Let _ _ _ _ A); [apply IHt|apply IHk]; exact Hσ.
   - intros Δ Γ t A B _ IH HB σ Γ' Hσ; apply (T_Sub _ _ _ A); [apply IH, Hσ|exact HB].
   - intros Δ Γ k B _ IH σ Γ' Hσ; apply P_Body, IH, Hσ.
-  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x; names apply (IH x); assumption.
+  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x; names apply IH; assumption.
   - intros Δ Γ fs k As B Hd _ IH σ Γ' Hσ; cbn; apply P_Rcd; [exact Hd|apply IH, Hσ].
 Qed.
 
@@ -359,7 +353,7 @@ Proof.
   - inversion Hvs; subst; exists (subst σ k); constructor.
   - inversion Hvs as [|v A' vs' As' [Hv HvA] Hvs']; subst.
     destruct ((fun x : string => IH x ⟦ x := v | σ ⟧ vs' Hvs') "x"%string) as [t Ht]; exists t.
-    cbn; apply PM_Var; refine (pmconv _ Ht _); names; same_form.
+    cbn; apply PM_Var; names apply Ht.
   - inversion Hvs as [|r A' vs' As' [Hv HvA] Hvs']; subst.
     destruct (rcd_fields fs HvA Hv (fun l A' Hin => rlook_mk_rcd fs l A' Hd Hin)) as [us [Hus Hall] ].
     destruct (IH σ (us ++ vs')) as [t Ht]; [apply Forall2_app; assumption|].
@@ -374,7 +368,7 @@ Proof.
   - inversion Hvs as [|? A' ? As' [Hv HvA] Hvs']; subst.
     inversion Hk as [|? k0 ? ? Hk0|]; subst.
     apply (IH As'); [|exact Hvs'].
-    refine (pconv _ _ _ _ (pinstantiate "x"%string v _ (Hk0 "x"%string) HvA) _ _ eq_refl eq_refl); names; same_form.
+    names apply (pinstantiate "x"%string v _ (Hk0 "x"%string) HvA).
   - inversion Hvs as [|? A' ? As' [Hv HvA] Hvs']; subst.
     inversion Hk as [| |fs k0 ? ? Hd Hk0]; subst.
     destruct (rcd_fields fs HvA Hv (fun l A' Hin => rlook_mk_rcd fs l A' Hd Hin)) as [us' [Hus' Hall] ].
@@ -407,7 +401,7 @@ Proof.
     destruct (rcd_field Ht Hvt Hl) as [u [Hu _] ]; exists u; apply E_ProjRcd; assumption.
   - right; destruct (IH eq_refl) as [Hvt|[t' Hs] ]; [|exists (plet t' k); apply E_Let, Hs].
     destruct (pm_exists Hk identity (t :: nil) (Forall2_cons _ _ (conj Hvt Ht) (Forall2_nil _))) as [t' Hm].
-    exists t'; apply E_LetV; [exact Hvt|refine (pmconv _ Hm _); names; reflexivity].
+    exists t'; apply E_LetV; [exact Hvt|names apply Hm].
   - exact (IH eq_refl).
 Qed.
 
@@ -420,15 +414,15 @@ Proof.
     inversion Hs as [A9 b9 v9 Hvu|t9 t9' u9 Hs'|v9 u9 u' Hvt Hs'| | | | | | | |]; subst.
     + destruct (abs_inv Ht I (SA_Refl _ _)) as [S1 [b' [S2 [E [HA [Hb HB] ] ] ] ] ]; injection E as -> ->.
       apply (T_Sub _ _ _ S2 _); [|exact HB].
-      refine (conv _ _ _ (instantiate "x"%string u S1 (Hb "x"%string) (T_Sub _ _ _ _ _ Hu HA)) eq_refl _ eq_refl); names; same_form.
+      names apply (instantiate "x"%string u S1 (Hb "x"%string) (T_Sub _ _ _ _ _ Hu HA)).
     + apply (T_App _ _ _ _ A); [apply IHt, Hs'|exact Hu].
     + apply (T_App _ _ _ _ A); [exact Ht|apply IHu, Hs'].
   - (* tapp *)
     inversion Hs as [| | |A9 b9 C9|t9 t9' C9 Hs'| | | | | |]; subst.
     + destruct (tabs_inv Ht I (SA_Refl _ _)) as [S1 [b' [S2 [E [HA [Hb HB] ] ] ] ] ]; injection E as -> ->.
       apply (T_Sub _ _ _ (subst ⟦ · := C ⟧ S2) _).
-      * refine (conv _ _ _ (tinstantiate C (Hb "x"%string) (sub_trans HC HA)) _ _ _); names; same_form.
-      * refine (sconv _ _ (sub_instantiate C (HB "x"%string) HC) _ _); names; same_form.
+      * names apply (tinstantiate C (Hb "x"%string) (sub_trans HC HA)).
+      * names apply (sub_instantiate C (HB "x"%string) HC).
     + apply (T_TApp _ _ _ A); [apply IH, Hs'|exact HC].
   - (* rcons *)
     inversion Hs as [| | | | |l9 t9 t9' r9 Hs'|l9 v9 r9 r' Hv Hs'| | | |]; subst.

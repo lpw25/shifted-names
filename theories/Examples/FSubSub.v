@@ -173,7 +173,7 @@ Proof.
   - apply SA_Refl.
   - exact (HP _ _ _ _ (Hσ v U Hv) (IH _ _ Hσ)).
   - cbn; apply SA_Arrow; [apply IH1|apply IH2]; exact Hσ.
-  - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x; names apply (IH2 x); assumption].
+  - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x; names apply IH2; assumption].
   - apply SA_RNil, is_rcd_subst, Hs.
   - change (Δ' ⊢ subst σ S <: trcons l (subst σ U) (subst σ R)).
     apply (SA_RCons _ _ _ _ _ (subst σ V)); [apply rlook_subst, Hl|apply IHV, Hσ|].
@@ -253,7 +253,7 @@ Qed.
 (** Narrowing the last entry, through a [Q] transitivity goes through. *)
 Lemma narrow_last {Δ x Q P S T} : trans_ren Q -> tcons Δ x Q ⊢ S <: T -> Δ ⊢ P <: Q -> tcons Δ x P ⊢ S <: T.
 Proof.
-  intros HQ H HP; refine (sconv _ _ (sub_narrow H identity (tcons Δ x P) _) _ _); [|names; same_form..].
+  intros HQ H HP; names apply (sub_narrow H identity (tcons Δ x P)).
   names; right; split; [apply trans_ren_wk, HQ|].
   exists (fvar x 0), (subst ⟦ \ x as _ ⟧ P); split; [reflexivity|split; [apply thas_here|apply sub_weaken, HP] ].
 Qed.
