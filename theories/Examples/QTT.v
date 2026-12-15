@@ -85,11 +85,11 @@ Proof.
   - exact (HP _ _ _ (Hσ v A Hv)).
   - cbn; constructor.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv0 _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); cbn; names; first [assumption|same_form].
+    names apply IH; assumption.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv0 _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); names; first [assumption|same_form].
+    names apply IH; assumption.
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
-    refine (conv0 _ _ (Z_APP _ _ _ _ _ _ Ht (IHs _ _ Hσ)) _ _); cbn; names; same_form.
+    cbn; names; names apply (Z_APP _ _ _ _ _ _ Ht (IHs _ _ Hσ)).
 Qed.
 
 Theorem renaming0 {Γ t A} :
