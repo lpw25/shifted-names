@@ -45,7 +45,7 @@ Proof.
   intros HP Δ0 A0 [] H; induction H as [Δ v Hv|Δ A B _ IHA _ IHB|Δ B _ IH]; intros ρ Δ' Hρ.
   - exact (HP _ _ _ (Hρ v tt Hv)).
   - cbn; constructor; [apply IHA|apply IHB]; exact Hρ.
-  - cbn; constructor; intros x; names apply IH; assumption.
+  - cbn; constructor; intros x; names apply (IH x); assumption.
 Qed.
 
 Lemma wfk_ren : stable_along wfk is_var wfk.
@@ -84,13 +84,15 @@ Theorem tsubstitution {Δ Γ t A} :
 Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B HA _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ b B _ IH|Δ Γ t B A _ IH HA];
     intros ρ Δ' Hρ.
-  - names; names apply (VAR _ _ v _ (has_ctx_subst ρ _ _ _ Hv)).
-  - cbn; names; apply LAM; [exact (wf_subst HA _ _ Hρ)|].
+  - refine (conv _ _ _ (VAR _ _ v _ (has_ctx_subst ρ _ _ _ Hv)) eq_refl _ eq_refl); names; same_form.
+  - refine (conv _ _ _ (LAM _ _ (subst ρ A) (tsubst ρ b) (subst ρ B) (wf_subst HA _ _ Hρ) _) eq_refl _ _);
+      [|cbn; names; same_form..].
     intros x; names apply (IH x ρ Δ' Hρ).
-  - cbn; names; apply (APP _ _ _ _ (subst ρ A)); [apply IHt|apply IHu]; exact Hρ.
-  - cbn; names; apply TLAM.
-    intros x; names apply IH; assumption.
-  - cbn; names; names apply TAPP; [names apply IH; exact Hρ|exact (wf_subst HA _ _ Hρ)].
+  - refine (conv _ _ _ (APP _ _ _ _ (subst ρ A) _ (IHt _ _ Hρ) (IHu _ _ Hρ)) eq_refl _ eq_refl); cbn; names; same_form.
+  - refine (conv _ _ _ (TLAM _ _ (tsubst (lift ρ) b) (subst (lift ρ) B) _) eq_refl _ _); [|cbn; names; same_form..].
+    intros x; names apply (IH x); assumption.
+  - refine (conv _ _ _ (TAPP _ _ _ _ (subst ρ A) (IH _ _ Hρ) (wf_subst HA _ _ Hρ)) eq_refl _ _);
+      cbn; names; same_form.
 Qed.
 
 (** ** Corollaries *)
@@ -99,14 +101,14 @@ Qed.
 Corollary tweakening {Δ Γ t A} y :
   Δ ;; Γ ⊢ t ~ A -> Δ & y ~ tt ;; ctx_subst ⟦ \ y as _ ⟧ Γ ⊢ tsubst ⟦ \ y as _ ⟧ t ~ subst ⟦ \ y as _ ⟧ A.
 Proof.
-  intros H; names apply (tsubstitution H).
+  intros H; refine (conv _ _ _ (tsubstitution H ⟦ \ y as _ ⟧ (Δ & y ~ tt)%ctx _) _ _ _); names; same_form.
 Qed.
 
 (** Instantiating a type variable [x]. *)
 Corollary tinstantiate {Δ Γ t B} x A :
   Δ & x ~ tt ;; ctx_subst ⟦ \ x as _ ⟧ Γ ⊢ t ~ B -> wf Δ A -> Δ ;; Γ ⊢ tsubst ⟦ x := A ⟧ t ~ subst ⟦ x := A ⟧ B.
 Proof.
-  intros H HA; names apply (tsubstitution H); assumption.
+  intros H HA; refine (conv _ _ _ (tsubstitution H ⟦ x := A ⟧ Δ _) _ eq_refl eq_refl); names; first [assumption|same_form].
 Qed.
 
 (** A type binder can be typed by opening with one chosen name. *)
@@ -114,7 +116,7 @@ Lemma TLAM' x {Δ Γ b B} :
   Δ & x ~ tt ;; ctx_subst ⟦ \ x as _ ⟧ Γ ⊢ tsubst ⟦ · \ x ⟧ b ~ subst ⟦ · \ x ⟧ B -> Δ ;; Γ ⊢ tlam b ~ tyall B.
 Proof.
   intros H; apply TLAM; intros y.
-  names apply (tsubstitution H).
+  refine (conv _ _ _ (tsubstitution H ⟦ x \ y ⟧ (Δ & y ~ tt)%ctx _) _ _ _); names; same_form.
 Qed.
 
 (** The type β-rule preserves types. *)
@@ -122,7 +124,7 @@ Theorem tbeta_preserve {Δ Γ b A C} : Δ ;; Γ ⊢ tapp (tlam b) A ~ C -> Δ ;;
 Proof.
   intros H; inversion H as [| | | |t B A' Hb HA]; subst.
   inversion Hb as [| | |b' B' Hb'|]; subst.
-  names apply (tinstantiate "x" A (Hb' "x") HA).
+  refine (conv _ _ _ (tinstantiate "x" A (Hb' "x") HA) eq_refl _ _); names; same_form.
 Qed.
 
 (** ** Renaming and substituting terms *)
@@ -146,7 +148,7 @@ Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B HA _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ b B _ IH|Δ Γ t B A _ IH HA];
     intros σ Γ' Hσ.
   - destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; constructor; exact Hw.
-  - cbn; constructor; [exact HA|intros x; names apply IH; assumption].
+  - cbn; constructor; [exact HA|intros x; names apply (IH x); assumption].
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
     names apply (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
@@ -157,7 +159,7 @@ Qed.
 (** Weakening by a term variable [y]. *)
 Corollary weakening {Δ Γ t A} y B : Δ ;; Γ ⊢ t ~ A -> Δ ;; Γ & y ~ B ⊢ subst ⟦ \ y as _ ⟧ t ~ A.
 Proof.
-  intros H; names apply (trenaming H).
+  intros H; refine (conv _ _ _ (trenaming H ⟦ \ y as _ ⟧ (Γ & y ~ B)%ctx _) eq_refl _ eq_refl); names; same_form.
 Qed.
 
 #[local] Instance typesk_kit Δ : Kit (typesk Δ) := kit_of_ren (typesk Δ) (VAR Δ) (fun Γ t A H => trenaming H).
@@ -170,7 +172,7 @@ Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B HA _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ b B _ IH|Δ Γ t B A _ IH HA];
     intros σ Γ' Hσ.
   - exact (Hσ v A Hv).
-  - cbn; constructor; [exact HA|intros x; names apply IH; assumption].
+  - cbn; constructor; [exact HA|intros x; names apply (IH x); assumption].
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
     names apply (IH x _ _ (crel_tsub (typesk Δ) (typesk (Δ & x ~ tt)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
@@ -190,5 +192,5 @@ Theorem beta_preserve {Δ Γ A b u C} : Δ ;; Γ ⊢ app (lam A b) u ~ C -> Δ ;
 Proof.
   intros H; inversion H as [| |t u' A' C' Hl Hu| |]; subst.
   inversion Hl as [|? ? ? _ Hb| | |]; subst.
-  names apply (instantiate "x" u A' (Hb "x") Hu).
+  refine (conv _ _ _ (instantiate "x" u A' (Hb "x") Hu) eq_refl _ eq_refl); names; same_form.
 Qed.

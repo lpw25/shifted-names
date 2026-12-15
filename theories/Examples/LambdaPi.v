@@ -74,8 +74,8 @@ Proof.
   induction H as [Γ v A Hv|Γ|Γ A B _ IHA _ IH|Γ A b B _ IHA _ IH|Γ t u A B _ IHt _ IHu]; intros σ Δ Hσ.
   - exact (HP _ _ _ (Hσ v A Hv)).
   - cbn; constructor.
-  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply IH; assumption].
-  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply IH; assumption].
+  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply (IH x); assumption].
+  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply (IH x); assumption].
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
     cbn; names apply (APP _ _ _ _ _ Ht (IHu _ _ Hσ)).
 Qed.
@@ -86,7 +86,7 @@ Proof. apply typing_along; [exact _|intros D t' B [w [-> Hw] ]; constructor; exa
 
 Corollary weakening {Γ t A} y B : Γ ⊢ t ~ A -> tcons Γ y B ⊢ subst ⟦ \ y as _ ⟧ t ~ subst ⟦ \ y as _ ⟧ A.
 Proof.
-  intros H; names apply (renaming H).
+  intros H; refine (conv _ _ (renaming H ⟦ \ y as _ ⟧ (tcons Γ y B) _) _ _); names; same_form.
 Qed.
 
 #[local] Instance types_kit : TKit types := tkit_of_ren types VAR (@renaming).
@@ -108,5 +108,5 @@ Theorem beta_preserve {Γ A b u C} : Γ ⊢ app (lam A b) u ~ C -> Γ ⊢ subst 
 Proof.
   intros H; inversion H as [| | | |t u' A' B' Hl Hu]; subst.
   inversion Hl as [| | |? ? ? _ Hb|]; subst.
-  names apply (instantiate "x"%string u A' (Hb "x"%string) Hu).
+  refine (conv _ _ (instantiate "x"%string u A' (Hb "x"%string) Hu) _ _); names; same_form.
 Qed.

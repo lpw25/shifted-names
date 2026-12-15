@@ -85,8 +85,9 @@ Qed.
 Corollary weakening {Γ u e A} y B : Γ ; u ⊢ e ~ A -> Γ & y ~ B ; ucons u y rzero ⊢ subst ⟦ \ y as _ ⟧ e ~ A.
 Proof.
   intros H.
-  names apply (renaming H _ _ _ _ (env_weaken uis_var identity lid Γ Γ y B uis_var_kit (env_id uis_var Γ uis_var_kit))).
-  exists u; split; [apply ule_refl|apply ule_refl].
+  refine (conv _ (renaming H _ _ _ _ (env_weaken uis_var identity lid Γ Γ y B uis_var_kit (env_id uis_var Γ uis_var_kit)) _) _).
+  - exists u; split; [apply ule_refl|apply ule_refl].
+  - names; same_form.
 Qed.
 
 (** Contraction: [x¹] and [x⁰], of the same type, made one ([⟦ x as x⁰ ⟧])
@@ -126,7 +127,7 @@ Proof.
   intros H; inversion H as [| |u' ? ? ? ? Hl|? u1 u2 ? ? r A ? Hu Hl He]; subst.
   inversion Hl as [| |? ? ? ? ? Hb|]; subst.
   apply (subusage (u' := uadd u1 (uscale r u2))); [|exact Hu].
-  names apply (instantiate "x"%string r (Hb "x"%string) He).
+  apply (conv _ (instantiate "x"%string r (Hb "x"%string) He)); names; same_form.
 Qed.
 
 End Linear.
