@@ -85,11 +85,11 @@ Proof.
   - exact (HP _ _ _ (Hσ v A Hv)).
   - cbn; constructor.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv0 _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); cbn; names; first [assumption|same_form].
+    names apply (IH x); assumption.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    refine (conv0 _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (tcons Δ x (subst σ A)) _) _ _); names; first [assumption|same_form].
+    names apply (IH x); assumption.
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
-    refine (conv0 _ _ (Z_APP _ _ _ _ _ _ Ht (IHs _ _ Hσ)) _ _); cbn; names; same_form.
+    cbn; names apply (Z_APP _ _ _ _ _ _ Ht (IHs _ _ Hσ)).
 Qed.
 
 Theorem renaming0 {Γ t A} :
@@ -168,14 +168,12 @@ Lemma tenv_under P σ Ψ Γ Δ x y A :
 Proof.
   intros K H v B Hv u w [H1 H2] Hu.
   destruct (thas_cons_cases _ _ _ _ _ Hv) as [[-> ->]|[v' [B' [-> [Hv' ->]]]]].
-  - refine (pconv _ _ (uk_psh _ K _ w (udelta (fvar y 0)) _ _ _ (uk_vr _ K _ _ _ (thas_here Δ y (subst σ A)))) _ _);
-      [|names; same_form..].
+  - names apply (uk_psh _ K _ w (udelta (fvar y 0)) _ _ _ (uk_vr _ K _ _ _ (thas_here Δ y (subst σ A)))).
     rewrite udelta_here; apply (ule_ucons_iff _ _ y); rewrite utail_ucons, uhead_ucons; split.
     + eapply lin_zero; [|exact H1]; rewrite <- (utail_udelta_here x); apply ule_utail, Hu.
     + eapply rle_trans; [exact H2|]; rewrite <- (uhead_udelta_here x); apply Hu.
   - assert (Hw : ule (utail x u) (udelta v')) by (rewrite <- (utail_udelta_shift x v'); apply ule_utail, Hu).
-    refine (pconv _ _ (uk_psh _ K _ w (ucons (utail y w) y rzero) _ _ _ (uk_wk _ K _ _ _ _ y (subst σ A) (H v' B' Hv' _ _ H1 Hw))) _ _);
-      [|names; same_form..].
+    names apply (uk_psh _ K _ w (ucons (utail y w) y rzero) _ _ _ (uk_wk _ K _ _ _ _ y (subst σ A) (H v' B' Hv' _ _ H1 Hw))).
     apply (ule_ucons_iff _ _ y); rewrite utail_ucons, uhead_ucons; split; [apply ule_refl|].
     eapply rle_trans; [exact H2|]; rewrite <- (uhead_udelta_shift x v'); apply Hu.
 Qed.
@@ -184,12 +182,12 @@ Lemma tenv_single P Γ x A p s : ukit P -> P Γ p s A -> tenv P ⟦ x := s ⟧ (
 Proof.
   intros K Hs v B Hv u w Hw Hu.
   destruct (thas_cons_cases _ _ _ _ _ Hv) as [[-> ->]|[v' [B' [-> [Hv' ->]]]]].
-  - refine (pconv _ _ (uk_psh _ K _ w p _ _ _ Hs) _ _); [|names; same_form..].
+  - names apply (uk_psh _ K _ w p _ _ _ Hs).
     eapply ule_trans; [exact Hw|].
     apply (ule_trans _ (uadd uzero (uscale rone p))); [|rewrite uadd_zero_l, uscale_one; apply ule_refl].
     apply ule_add; [rewrite <- (utail_udelta_here x); apply ule_utail, Hu|].
     apply ule_scale; [rewrite <- (uhead_udelta_here x); apply Hu|apply ule_refl].
-  - refine (pconv _ _ (uk_psh _ K _ w (udelta v') _ _ _ (uk_vr _ K _ _ _ Hv')) _ _); [|names; same_form..].
+  - names apply (uk_psh _ K _ w (udelta v') _ _ _ (uk_vr _ K _ _ _ Hv')).
     eapply ule_trans; [exact Hw|].
     apply (ule_trans _ (uadd (udelta v') (uscale rzero p))); [|rewrite uscale_zero, uadd_zero_r; apply ule_refl].
     apply ule_add; [rewrite <- (utail_udelta_shift x v'); apply ule_utail, Hu|].
@@ -212,13 +210,11 @@ Proof.
     intros σ Ψ Δ w HΨ Hσ Hw.
   - apply HP, (Hσ v A Hv u w Hw Hu).
   - cbn; constructor; [exact (substitution0 HA σ Δ (tenv_erase P σ Ψ Γ Δ K HΨ Hσ))|intros x].
-    refine (conv _ _ (IH x ⟦ x | R \ x | R[σ] ⟧ (lunder x x Ψ) (tcons Δ x (subst σ A)) (ucons w x r)
-                       (lgreatest_lunder x x Ψ HΨ) (tenv_under P σ Ψ Γ Δ x x A K Hσ) _) _ _);
-      [names; exact Hw|names; same_form..].
+    names apply (IH x _ _ _ _ (lgreatest_lunder x x Ψ HΨ) (tenv_under P σ Ψ Γ Δ x x A K Hσ)); exact Hw.
   - destruct (psem_lin Ψ _ _ _ _ HΨ Hu Hw) as [b [Hb Hu']].
     inversion Hb as [|? w1 ? b1 H1 Hb1]; subst; inversion Hb1 as [|? w2 ? b2 H2 Hb2]; subst; inversion Hb2; subst.
     pose proof (IHt σ Ψ Δ w1 HΨ Hσ H1) as Ht; cbn in Ht.
-    refine (conv _ _ (APP _ _ _ _ _ _ _ _ _ Hu' Ht (IHs σ Ψ Δ w2 HΨ Hσ H2)) _ _); cbn; names; same_form.
+    cbn; names apply (APP _ _ _ _ _ _ _ _ _ Hu' Ht (IHs σ Ψ Δ w2 HΨ Hσ H2)).
 Qed.
 
 End Traverse.
@@ -289,7 +285,7 @@ Proof.
   inversion Hl as [|? ? ? ? ? _ Hb|]; subst.
   destruct Hu as [u1' [u2' [Hu [H1 [u2'' [H2 H3]]]]]]; cbn [nth] in H1, H3.
   apply (subusage (u' := uadd u1 (uscale r u2))).
-  - refine (conv _ _ (instantiate "x"%string r (Hb "x"%string) Hs) _ _); names; same_form.
+  - names apply (instantiate "x"%string r (Hb "x"%string) Hs).
   - eapply ule_trans; [exact Hu|apply ule_add; [exact H1|eapply ule_trans; [exact H2|apply ule_scale; [apply rle_refl|exact H3]]]].
 Qed.
 
@@ -316,7 +312,7 @@ Proof.
   intros H y.
   pose proof (renaming H _ _ (tcons Γ y (subst identity A)) (ucons u y r) (lgreatest_lunder x y lid lgreatest_lid)
                 (tenv_under uvar identity lid Γ Γ x y A uvar_kit (tenv_id Γ))) as H'.
-  rewrite subst_id in H'; refine (conv _ _ (H' _) _ _); names; same_form.
+  names apply H'.
 Qed.
 
 Lemma gVAR {Γ} v A : thas Γ v A -> types Γ (udelta v) (tvar v) A.

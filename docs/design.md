@@ -176,23 +176,35 @@ normal nodes. A second `names` changes nothing in the examples
 
 `names in H` does the same to a hypothesis. `names apply c`
 (`Core/NamesTac.v`, `Tests/ApplyTests.v`) is `apply c` up to
-`names`: the goal and `c`'s statement are each put in normal form, `c`
-is applied, and its premises are left as goals, after `names`. The
-arguments of `c` not given are found from the goal, walking `c`'s
-conclusion and the goal together while their heads agree: an argument
-that stands alone where the goal has a term (`Δ` in `Δ ⊢ …`) is that
-term, and an adjustment `σ` that `c` concludes with as
-`subst σ (subst o t)`, `o` an opening (`⟦ · \ x ⟧`, `⟦ ·; · \ x; y ⟧`),
-where the goal has `subst g t`, is `o`'s inverse followed by `g`. This
-is what an induction hypothesis under an opened binder needs: it
-concludes `subst σ (subst ⟦ · \ x ⟧ B)`, the goal (after `names`)
-`subst ⟦ · | G \ x | G[ρ] ⟧ B`, and they meet only at `σ := ⟦ x | ρ ⟧`,
-which unification cannot find; `⟦ x \ · ⟧ ⨾ ⟦ · | G \ x | G[ρ] ⟧` is it,
-opening being invertible, and `names` writes it so. A binder case is
-then `intros x; names apply (IH x); assumption`, with no substitution
-and no cast written. Arguments that only premises mention are given
-(`names apply (IH x _ _ _ _ (env_under …))`), and so is the name the
-hypothesis opens with when it is one of its arguments.
+`names`. The arguments of `c` that a later one or its conclusion
+depends on, not given, are holes. `c`'s conclusion and the goal are
+walked together while their heads agree, and a hole is filled only
+where the goal gives it one solution: an argument that stands alone
+where the goal has a term (`Δ` in `Δ ⊢ …`) is that term; an adjustment
+`σ` that `c` concludes with as `subst σ (subst p t)`, where the goal
+has `subst g t`, is `p`'s inverse followed by `g`, read off a table of
+the context forms' inverses (an opening's is the closing, an entry's
+pre-inverse a weakening, a weakening's post-inverse the contraction);
+past a weakening, `⟦ x := ?r | … ⟧`, the most general solution, with
+`?r` left to the user. This is what an induction hypothesis under an
+opened binder needs: it concludes `subst σ (subst ⟦ · \ x ⟧ B)`, the
+goal `subst ⟦ · \ x ⟧ (subst (lift ρ) B)`, and they meet only at
+`σ := ⟦ x \ · ⟧ ⨾ lift ρ ⨾ ⟦ · \ x ⟧`, which unification cannot find;
+it is written `⟦ x | R \ x | R[ρ] ⟧` (`⟦ x | ρ ⟧`), the form `names`
+reads a lift in. Where the two still differ, they are unified
+up to conversion, as `apply` does (the statement's head unfolded once
+when it is another constant, never the goal's); a part that does not
+convert is proved equal to the goal's by `names`, and the goal moved
+along that equation, a cast on that part only. Then `c` is applied and
+its premises are left as goals, after `names`. A binder case is
+`intros x; names apply (IH x); assumption`, with no substitution and
+no cast written. The label `x` is given: any label solves the
+conclusion, and `names apply` does not pick one. Arguments that only
+premises mention are given too (`names apply (IH x _ _ _ _ (env_under
+…))`). Like `names`, it never pushes a substitution through a
+constructor: an induction hypothesis concluding `subst ρ (all A B)` is
+the user's `cbn in H` first. Its design is in
+[names-apply.md](names-apply.md).
 
 The laws `sl_rel` and `sl_res` are about results related by `drel
 (lawbase tvar sub)` (`Conv`): a variable with a payload `W` against

@@ -14,22 +14,21 @@ the library's design and are to be agreed before they are started.
    each monomial to all of the atom's tails; and `vshow` (a vector shown
    in normal form inside another proposition), which always
    canonicalises. [contexts.md, Scaling](contexts.md#scaling).
-2. **`names apply`, what is left** (`SingleNames.v`, `Tests/ApplyTests.v`;
-   the study, with what can be solved and a plan, is
+2. **`names apply`, what is left** (`NamesTac.v`, `Tests/ApplyTests.v`;
+   the design, what is implemented and the limits are in
    [names-apply.md](names-apply.md)).
-   - *Openings recognised*: `⟦ · \ x ⟧` and `⟦ ·; · \ x; y ⟧`, by
-     pattern; more binders, or another invertible renaming (`⟦ x \ y ⟧`)
-     in that place, are a pattern each, or a general inverse of a
-     renaming written as a context form.
-   - *The opening's name* is read off `g` (`names apply IH`), except
-     when the opening is under another sort's given substitution
-     (`tsubstitution`'s term-binder cases: `names apply (IH x ρ Δ' Hρ)`).
+   - *The opening's label* is given (`names apply (IH x)`): any label
+     solves the conclusion. It is fixed by the premise, by unifying the
+     context entries `Γ & ?x ~ A` with the goal's `Δ & y ~ A`; left for
+     later.
    - *Arguments only premises mention* are given
      (`Graded.v`, `Linear.v`: `names apply (IH x _ _ _ _ (env_under …))`).
-   - *The statement is reduced* with `cbn` when it does not apply
-     (`T_TApp`), and a term under a singleton is found
-     (`subst ⟦ · := C ⟧ ?B`); the examples still have their casts
-     (adopting them is stage 2 of the study).
+   - *An opening under another sort's given substitution*
+     (`tsubstitution`'s term-binder cases, `names apply (IH x ρ Δ' Hρ)`):
+     the walk does not meet the two openings at one place; a solver on
+     the normal forms with holes as atoms would (names-apply.md, M2).
+   - *Context holes* `?Γ & x ~ ?A` against a context (names-apply.md,
+     2.8) are not solved.
 3. **Completeness for renamings, what is left**
    ([names.md, Completeness](names.md#1-adjustments-mechanised);
    `RenComplete.v`, `RenScoped.v`).
@@ -234,30 +233,21 @@ the library's design and are to be agreed before they are started.
       are non-default by construction. Options: that split
       representation, or a raw form with the canonicity stated apart.
       **(design)**
-14. **Casts left after induction hypotheses and lemmas:** the `T_TApp` cases of
-    `FSubPure.v` and `FSubTyping.v` (item 2, the statement needs `cbn`);
-    casts after a constructor applied to induction hypotheses where
-    `names` cannot read the statement (`T_App`/`APP` in the
-    `tsubstitution`s of `FSubPure.v`, `FSubTyping.v`, `SystemFTyping.v`:
-    `names: no SubstOn instance for a family's function`), and after the
-    constructors `T_Var`, `T_Abs`, `T_TAbs` there; and casts after
-    lemmas, not induction hypotheses (weakening and renaming
-    corollaries, `instantiate`, `sub_narrow`, `ctx_conv`), which
+14. **Casts left after induction hypotheses and lemmas:** `FSubTyping.v`'s
+    `P_Rcd` (`rsubst` on field lists, which `names` does not read);
+    the casts after lemmas in `Interp.v` (`conv_eq _ (c_beta …)`), which
     `names apply` may also replace.
 ## Decisions to take
 
-D1. **`names apply`.**
-   - Its cost: the binder cases of `STLC.v`, `FSubTyping.v` and
-     `SystemFTyping.v` are shorter with it than with the rewrites and
-     casts they had, but those files take 8–18% longer to compile.
-   - When the hypothesis's conclusion has another head than the goal
-     (`wfk` against `wf` in `SystemFTyping.v`), it unfolds that head once
-     with hnf (never the goal's). The alternative is to state the
-     induction hypothesis with the goal's head.
-   - Whether it reads the opening's name off the goal, so that
-     `names apply IH` replaces `names apply (IH x)` (item 2; done in
-     the study, [names-apply.md](names-apply.md), with the file times
-     of the examples rewritten in section 5).
+D1. **`names apply`, its cost.** A binder case (`STLC.v`'s `LAM`) takes
+   1.5–1.7 times the tactic time of the cheapest hand cast (75 against
+   45–52 ms, `Qed` the same), most of it `names` on the one equation
+   the hand cast proves too. The rewritten examples are 0–16% slower
+   per file in wall time and 1–26% in instructions (`QTT.v` the most:
+   its binder goals have the Kleisli form `cbn` leaves, and the
+   equation is normalised twice); figures in
+   [names-apply.md, section 5](names-apply.md#5-cost). Accept, or make
+   the hole's equation cheaper (one `names` call, not two).
 D2. **`lin` and its fifth law.** `lin` (`Usage.v`) is the record of
    linear maps on usage vectors (Wood and Atkey 2022): a relation `lrel`
    and four laws. The fifth law, `lgreatest Ψ` (each input has a

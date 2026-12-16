@@ -15,10 +15,32 @@ It covers:
 - what it covers in the examples;
 - a plan in stages, and the decisions it needs.
 
-The code is the `names apply` section of `NamesTac.v`, with
-`short_lift` in `SingleNames.v`. The tests are in `Tests/ApplyTests.v`.
+The code is the `names apply` section of `NamesTac.v`. The tests are
+in `Tests/ApplyTests.v`.
 The experiments behind the figures were scratch files and are not
 kept. Todo item 2 and decision D1 point here.
+
+**What is implemented now.** The study was followed by the decisions
+of section 8. The tactic solves only what has a unique solution:
+- the rules kept are 2.1 (the full inverse table, pre- and
+  post-inverses, with `⟦ x \ · ⟧ ⨾ lift s ⨾ ⟦ · \ x ⟧` written
+  `⟦ x | R \ x | R[s] ⟧`), 2.2 (the weakening on the left, with a fresh hole),
+  2.4 (the identity), 2.5 (bare holes) and 2.7 (`ucons`), unique
+  classes first (2.9);
+- the canonical choices are gone: the opening's name (2.6) is given,
+  `names apply (IH x)`, and so is the term under a singleton (2.3:
+  `T_TApp`'s `B`, given through the induction hypothesis);
+- there is no `cbn` and no full reduction of the statement (3.5, 3.7):
+  the conclusion and the goal are walked together, unified up to
+  conversion where they differ (the statement's head unfolded once
+  when it is another constant than the goal's), and a part that does
+  not convert is proved equal by `names` as an equation, the goal
+  moved along it (M4, an automatic cast on that part only);
+- `names` on the goal and on the statement whole is kept as the
+  fallback when this fails.
+
+Sections 4, 5 and 7 say what changed; the rest is the study as it
+was.
 
 ## 1. The problem
 
@@ -146,17 +168,19 @@ Two points about the table:
   pre-inverse. Weakenings are only injective, so they have only a
   post-inverse.
 
-**Implemented now:** `divide` handles the openings `⟦ · \ x ⟧` and
-`⟦ ·; · \ x; y ⟧` on the left of `?σ`. With the opening `o` and
-`?σ` given by `subst ?σ (subst o t)` against `subst g t`, the
-candidate is `?σ := ⟦ x \ · ⟧ ⨾ g`.
-
-How the candidate is then shown:
-- When `g` is the goal's `⟦ · | G \ x | G[σ] ⟧`, `names` writes the
-  candidate as `⟦ x | σ ⟧`.
-- `short_lift` in `fill_step` makes `⟦ x | σ ⟧` the short form
-  `⟦ x | R \ x | R[σ] ⟧`, so that it costs as little as a lift in
-  later relation steps (section 5).
+**Implemented now:** the whole table, as `inv` in `NamesTac.v`, on
+context forms (any number of binders in an opening or a renaming
+written as one form). A hole with a known chain on either side,
+`subst q (subst ?σ (subst p t))` against `subst g t` (`t` the same),
+takes `p̄ ⨾ g ⨾ q̄`; a term hole under known steps,
+`subst a ?t` against `subst g t₀`, takes `subst (g ⨾ ā) t₀`, `ā`
+the post-inverse. Where the candidate has `⟦ x \ · ⟧ ⨾ lift s ⨾
+⟦ · \ x ⟧`, or `⟦ x \ · ⟧ ⨾ ⟦ · | G \ x | G[s] ⟧` (the same lift as
+`names` shows it), it is written `⟦ x | R \ x | R[s] ⟧`, the same
+substitution, which `names` reads at the cost of a lift (section 5;
+the study's `short_lift` in `fill_step`, which did this inside
+`names`, is not needed any more and is gone). The candidate is
+checked by the equation of the part (section 4).
 
 ### 2.2 A weakening on the left: `⟦ \ x as _ ⟧ ⨾ ?σ = g`
 
@@ -202,13 +226,11 @@ is `subst (lift ρ) B`, which is
 The trivial solution gives `?B` without the bound variable. Its
 premise `t : all A ?B` is then false.
 
-**Implemented now:** `under_single`, for the term hole under a
-singleton `⟦ · := v ⟧`: `?t := subst ⟦ · | ⟦ \ · as _ ⟧ ⨾ g ⟧ t₀`.
-The check `g(·⁰) = v` is done by `names` and `apply`.
-
 **Status.** This is a canonical choice and not a most general solution.
-It is sound, because it is checked, but it is complete only for goals
-where the bound variable is sent to `u` itself.
+It was implemented in the study (`under_single`) and removed: the user
+gives `?B`. In `T_TApp` it comes with the induction hypothesis, after
+the user's `cbn in H` (the substitution pushed through `all` is the
+user's, not the tactic's).
 
 ### 2.4 The identity: `subst ?σ t = t`
 
@@ -216,8 +238,10 @@ In the free algebra, `subst σ t = t` for an atom `t` only when
 `σ = identity`. So the hole is `identity`, and the solution is unique.
 
 `narrow_last` (`sub_narrow`) and `ctx_conv` (`substitution`) need
-this. In the examples the user gives `identity` there. The walk could
-fill it in, as the `?σ = g` case with `g` the empty word.
+this. In the examples the user gives `identity` there. **Implemented
+now**, as the `?σ = g` case with `g` the empty word, tried after the
+holes whose goal side has a substitution, and not when `t`'s head is a
+constructor (`subst ?σ star` against `star` has any `?σ`).
 
 ### 2.5 Bare holes: `?σ = g`, `?Δ = Δ`
 
@@ -241,20 +265,17 @@ that must be the goal's.
 variable to. Then `?σ` is the short lift `⟦ x | σ ⟧`, and the premise
 context is the goal's `Δ & x ~ A`.
 
-**Implemented now:** `shown_bound` reads it off `names`' display of
-`g`, either `⟦ · | G \ x | G[h] ⟧` (with `h` read again for `·¹`) or
-`⟦ · \ x ⟧`.
-
-When `g` sends `·⁰` to a term, there is no label to choose. The tactic
-then fails and the user gives it (test in `ApplyTests.v`).
-
-**Status.** Sound, because any label gives a solution. Its usefulness
-rests on a heuristic that is right for induction hypotheses under
-binders. It depends on the display's shapes.
+**Status.** Sound, because any label gives a solution, but a choice.
+It was implemented in the study (`shown_bound`, reading the label off
+`names`' display of `g`) and removed: the user gives the label,
+`names apply (IH x)`, and a call without it fails, asking for it
+(test in `ApplyTests.v`). The label is in fact fixed by the premise
+`?σ ∷ Γ & ?x ~ A ⇒ Δ & y ~ A`, by unifying context entries (2.8); that
+is left for later (todo item 2).
 
 ### 2.7 Usage vectors
 
-- **`ucons ?u x ?r = w`.** The solution is `?u := utail x w`,
+- **`ucons ?u x ?r = w`** (implemented now). The solution is `?u := utail x w`,
   `?r := uhead x w`. It is unique, because `ucons`, `utail` and `uhead`
   form a bijection between the vector and the pair (tail, head), and
   `names`' usage pass normalises `ucons (utail x w) x (uhead x w)` to
@@ -302,11 +323,11 @@ that value, so nothing is lost. A canonical choice made before another
 occurrence fixed the hole can be the wrong one. That is why canonical
 choices come last.
 
-The three rounds of `na_walk` are a first approximation of this order:
-1. round 0: adjustments at substitutions, with the label read just
-   before;
-2. round 1: bare holes;
-3. round 2: a term under a singleton.
+With no canonical choices left, the order implemented (`na_solve`) is:
+1. holes in a substitution chain whose goal side has substitutions
+   (2.1, 2.2), and `ucons` (2.7);
+2. the identity (2.4), where the goal side has none;
+3. bare holes (2.5).
 
 ## 3. Limits
 
@@ -314,8 +335,8 @@ The three rounds of `na_walk` are a first approximation of this order:
 
 | case | example | what is done |
 |---|---|---|
-| label in an opening | `IH : ∀ y τ, … subst τ (subst ⟦ · \ y ⟧ b)` | canonical: the label `g` binds (2.6); fails if there is none |
-| entry on the right / `?B[u/x]` | `T_TApp`'s `subst ⟦ · := C ⟧ ?B` | canonical: abstract where `g` binds (2.3); the trivial solution is never taken |
+| label in an opening | `IH : ∀ y τ, … subst τ (subst ⟦ · \ y ⟧ b)` | given by the user, `names apply (IH x)` (2.6); fixed by the premise's context, which is left for later |
+| entry on the right / `?B[u/x]` | `T_TApp`'s `subst ⟦ · := C ⟧ ?B` | given by the user (2.3) |
 | weakening on the left | `subst ?σ (subst ⟦ \ x as _ ⟧ t)` | most general, with a fresh hole (2.2) |
 | context with a label hole | `?Γ & ?x ~ ?A = Γ & x ~ A & y ~ B` | two solutions: not solved |
 | sums and scalings of usage | `?u + v = w` | not solved |
@@ -353,12 +374,11 @@ read labels at any opening that `names` shows at the same position.
 ### 3.5 Heads that differ: `wfk` against `wf`
 
 The walk compares heads. When the statement's head is not the goal's
-(`wfk Δ A k`, defined as `wf Δ A`, in `SystemFTyping.v`), it unfolds
-the statement once with hnf, and never the goal. Whether a reduction
-of the statement fits the rule on reductions is decision 3 of section 8.
-
-The alternative is to state the induction hypothesis with the goal's
-head (D1).
+(`wfk Δ A k`, defined as `wf Δ A`, in `SystemFTyping.v`), the two are
+first unified up to conversion, as `apply` does; when the statement's
+subterm has holes or does not convert, its head constant is unfolded
+once (`red`, never the goal's) and the walk goes on if the heads then
+agree. There is no hnf.
 
 ### 3.6 Evars in the goal
 
@@ -382,24 +402,51 @@ examples write `cbn; names` on goals. The goal, after the user's `cbn`,
 has `all (subst ρ A) (subst ⟦ · | ρ ⟧ B)`, and the statement has
 `subst ρ (all A B)`. No choice of holes makes the two equal in `E`.
 
-**Implemented now:** when `apply` fails, the statement, and only the
-statement, is reduced with `cbn` and put in normal form again
-(`T_TApp`, test in `ApplyTests.v`). The goal is never reduced.
-
-This is a `cbn` on a hypothesis that the tactic made. Whether the rule
-"no `cbn` on the goal" allows it is a decision (section 8).
+The study's tactic reduced the statement with `cbn` when `apply`
+failed. That is gone: `names`, and the tactics built on it, never push
+a substitution through a constructor. The user does it, in the
+examples as `pose proof (IH _ _ Hρ) as H; cbn in H; names apply
+(T_TApp _ _ _ _ _ _ H …)`, with no cast (test in `ApplyTests.v`).
+Where a part of the statement converts with the goal's
+(`kl (up 0 (asub ρ)) B` against `subst ⟦ · | ρ ⟧ B`, after `cbn`), the
+conversion is `apply`'s; where it does not, it is an equation by
+`names` (section 4).
 
 ### 3.8 Dependence on the display
 
-The label (2.6) is read off the shapes `names` displays. If the display
-changes, `shown_bound` finds nothing and the user gives the label.
-
-M2 (section 4) reads the word instead of the display and would not
-depend on its shapes.
+The study read the label (2.6) off the shapes `names` displays. With
+the label given, nothing is read off the display: the holes are solved
+on the raw forms of the statement and the goal. When a hole in a
+differing part is still open, `names` is run on its equation with the
+hole as an atom, and the chain rule is tried again against the goal's
+side as `names` shows it.
 
 ## 4. Mechanism
 
-**The current tactic, after this study** (commit 363b2ad):
+**The tactic now** is M1 and M4 together, by parts:
+1. the statement's arguments that a later one or the conclusion
+   depends on are holes, up to the first premise;
+2. the walk (`na_pairs`) takes the conclusion and the goal apart while
+   they have one head, and stops at a pair that differs, at a hole, or
+   at a term `names` reads whole (a substitution, an adjustment, a
+   context, a telescope, usage); at another head constant, the two are
+   unified up to conversion, or the statement's side is unfolded once;
+3. the holes are solved on those pairs with the table of section 2
+   (`na_solve`), unique classes first;
+4. each pair left either converts (plain unification, as `apply`; a
+   pair `names` reads whole, syntactically only) or is an equation
+   `c = g` proved by `names`, and the goal is moved along it
+   (`eq_ind` with the goal abstracted at the pair's position): a cast
+   on the differing parts only (`na_parts`);
+5. `apply`, then `names` on the premises left; the holes not found are
+   reported, or left as goals when they come from the table (2.2).
+
+When any of this fails, the fallback is the full mode: `names` on the
+goal, the holes solved against it, `names in` on the statement, and
+`apply`, with an error showing both normal forms when that fails. In
+the examples every use goes by parts.
+
+**The study's tactic** (commit 363b2ad):
 1. `names` on the goal (call 1);
 2. the walk (`na_walk`), on the *raw* statement against the
    *normalised* goal, with a fixed table:
@@ -429,6 +476,8 @@ Add to the walk:
 | Gains | all of 2.1–2.7 when the known steps are written in the statement as context forms, which is how induction hypotheses and lemmas are stated |
 | Loses | cases where the hole's neighbours appear only after normalisation (3.4) |
 | Cost | as now |
+
+**Done**, without the canonical rules (2.3, 2.6).
 
 ### M2: holes as atoms, a residual solver on normal words
 
@@ -475,10 +524,71 @@ differing argument, each closed by `names; same_form`.
 
 Premises of `c` would then be left as they are and not normalised
 (the casts did the same). The hand casts are this mechanism written
-out, so their cost (section 5) is its estimate. It is not
-prototyped.
+out, so their cost (section 5) is its estimate.
+
+**Done**, with two differences: the motive is the goal with the pair's
+position abstracted (`eq_ind`, one equation per differing part), and
+the premises are put in normal form after all (they are goals the user
+proves, and some examples need it: `DTT.v`, `QTT.v`, `FSubPure.v`).
 
 ## 5. Cost
+
+### Now
+
+**Per case** (`STLC`'s binder case, `LAM`, 30 copies, three alternating
+runs; milliseconds, tactic and `Qed`):
+
+| version | tactic | `Qed` |
+|---|---|---|
+| hand cast, IH at `⟦ x \| R \ x \| R[σ] ⟧` | 45–52 | 19–22 |
+| `names apply (IH x); assumption` | 75–78 | 17 |
+
+Where the 75 ms go: `names` on the one equation, `subst ⟦ x | R \ x |
+R[σ] ⟧ (subst ⟦ · \ x ⟧ b) = subst ⟦ · \ x ⟧ (subst (lift σ) b)`, 28
+(36–41 in place, with the heap of the run); the premise, 3–4; the walk
+and the holes, 10; the transport and `apply`, 2. The equation is what
+the hand cast proves too. Writing the lift as `⟦ x | R \ x | R[σ] ⟧`
+matters for the premise: as `⟦ x \ · ⟧ ⨾ lift σ ⨾ ⟦ · \ x ⟧` it takes
+30–45 ms, as `⟦ x | σ ⟧` 26 ms without `short_lift`.
+
+**Per file** (`rocq compile` of the example alone; base 3711d2d against
+now; wall time, minimum of 5 alternating runs, in ms; and instructions,
+`callgrind`, in 10⁹):
+
+| file | base | now | | base | now | |
+|---|---|---|---|---|---|---|
+| `STLC.v` | 898 | 905 | +1% | 2.94 | 3.54 | +20% |
+| `SystemFTyping.v` | 3608 | 3573 | −1% | 15.52 | 15.94 | +3% |
+| `FSubTyping.v` | 4999 | 4916 | −2% | 21.42 | 21.60 | +1% |
+| `FSubPure.v` | 5073 | 5242 | +3% | 22.51 | 23.59 | +5% |
+| `FSubSub.v` | 2134 | 2337 | +10% | 8.77 | 9.47 | +8% |
+| `Graded.v` | 4133 | 4493 | +9% | 17.79 | 19.39 | +9% |
+| `Linear.v` | 909 | 945 | +4% | 2.82 | 3.10 | +10% |
+| `LambdaPi.v` | 1647 | 1905 | +16% | 6.07 | 6.84 | +13% |
+| `QTT.v` | 3100 | 3252 | +5% | 10.88 | 13.74 | +26% |
+| `DTT.v` | 2938 | 3217 | +10% | 12.19 | 13.30 | +9% |
+
+The wall times vary by 10–30% between runs on this machine; the
+instruction counts are exact but do not follow the wall time
+everywhere: `STLC.v`'s `LAM'` (`names apply H` for `apply (conv _ H);
+names; same_form`) is 0.53·10⁹ instructions more but 36 ms more in
+wall time (minimum of 6 runs). Where the time goes in `QTT.v`, the
+most: the binder cases' goals have the Kleisli form
+`kl (up 0 (asub σ)) B` that `cbn` leaves, so the hole is found only
+after `names` on the equation (the hole an atom), and `names` runs
+again; `names` on the premise (`trel P ⟦ x | R \ x | R[σ] ⟧ …`, 0.1 s)
+is the hand cast's too.
+
+**`names` itself.** The only change left in its code is the
+`lsub`/`gfsub` arity fix (`SingleNames.v`). The 24 families of
+`tests/bench/names` (D 300, PC 50, PN 30, SN 100, VR, VT and VA 300,
+NS 30, MV, MO, FC and MB 20, LE and LX 30, CX, CL, TL, RW and RB 100,
+UX 160, US and UT 100, RA and RN 30), base against now, alternating,
+`Optimize Heap` before each timing, best of three: all within noise,
+−3% to +4% on tactic + `Qed`, RW +10% on 0.1 s (0% on a rerun of
+five).
+
+### The study's figures
 
 **Per case** (`STLC`'s binder case, `LAM`, 30 copies; milliseconds for
 the tactic plus `Qed`):
@@ -554,9 +664,20 @@ with `names apply (IH x)` against the older rewrites.
 
 ## 6. Coverage
 
-The coverage was checked by rewriting the examples, in commit 9fccd47
-and commit 0e13ee2, both reverted in commit 770cd18 (the task was a study,
-not a rewrite of the examples). The full build passes with them.
+**Now.** The rewrites of commits 9fccd47 and 0e13ee2 are in, with the
+label given (`names apply (IH x)` alone 21 times, `(IH x …)` with more
+arguments 17 times) and `T_TApp` as `pose proof (IH _ _ Hρ) as H; cbn
+in H; names apply (T_TApp _ _ _ _ _ _ H …)`. In the examples, `names
+apply` has 95 uses (40 at the base) and lines with a cast (`conv _`,
+`conv0 _`, `retype _`, `same_form`) are 89 (173); in the ten files
+rewritten, 7 (91): `FSubTyping.v`'s `P_Rcd`, and six `same_form` on
+goals, not casts. Every use goes by parts; the full mode is reached
+only by the `Fail` tests of `ApplyTests.v`.
+
+**In the study**, the coverage was checked by rewriting the examples,
+in commit 9fccd47 and commit 0e13ee2, both reverted in commit 770cd18
+(the task was a study, not a rewrite of the examples). The full build
+passes with them.
 
 **`names apply` uses and cast lines in the examples:**
 - `names apply` uses: 40 in A, 89 in C.
@@ -599,59 +720,47 @@ the call stays `names apply (IH x ρ Δ' Hρ)`.
 
 ## 7. Plan
 
-**Stage 1 (done, commit 363b2ad).**
-- The opening's name read off the goal (2.6).
-- The term under a singleton (2.3).
-- The statement reduced with `cbn` when it does not apply (3.7).
-- `short_lift` in `fill_step`.
-- The `lsub`/`gfsub` arity fix in `root_form` and `sub_head`.
-- Tests in `ApplyTests.v`.
+**Stage 1 (commit 363b2ad).** The opening's name read off the goal
+(2.6), the term under a singleton (2.3), `cbn` on the statement (3.7),
+`short_lift` in `fill_step`, the `lsub`/`gfsub` arity fix in
+`root_form` and `sub_head`, tests. The first three were removed by the
+decisions of section 8, and `short_lift` because `names apply` now
+writes the lift in the form `names` reads cheaply; the arity fix and
+the tests are kept.
 
-**Stage 2: adopt in the examples.** Re-apply commits 9fccd47 and 0e13ee2
-if D1 accepts their cost (section 5), then update todo items 2 and 14.
-This is mechanical: each line is listed in section 6.
+**Stage 2 (done).** The rewrites of commits 9fccd47 and 0e13ee2,
+re-applied with the label given (`names apply (IH x)`) and `T_TApp`'s
+`B` given through `cbn in H`.
 
-**Stage 3: M1, the full table in the walk.**
-- The inverse table of 2.1 written as a function from a context form
-  to its inverse: any number of binders, renamings, entries,
-  contractions, lifts and compositions.
-- Post-inverses.
-- The weakening-left rule with a fresh hole (2.2).
-- The identity rule (2.4).
-- `ucons` (2.7).
-- The ordering of 2.9: unique classes first, canonical ones last.
-- An error that names the holes not solved and why.
-- Each class gets a test in `ApplyTests.v`.
-- No extra `names` call.
+**Stage 3 (done): M1.** The inverse table of 2.1 (`inv`), post-inverses,
+the weakening on the left with a fresh hole (2.2), the identity (2.4),
+`ucons` (2.7), unique classes first; an error naming the statement
+when holes are left; a test for each class in `ApplyTests.v`.
 
-**Stage 4: cost.** Prototype M4, the automatic cast. Measure it
-against the hand casts and the current `names apply` on the files of
-section 5. If it reaches the hand casts' cost, it answers D1.
+**Stage 4 (done): M4**, the automatic cast on the differing parts,
+measured in section 5.
 
-**Stage 5 (only if needed): M2.** This is the reflected residual
-solver on normal words, with its correctness lemma. Do it only if 3.4
-(openings under another sort's substitution) or the display dependence
-(3.8) matters in practice.
+**Stage 5 (left): M2**, the reflected residual solver on normal words,
+only if 3.4 (openings under another sort's substitution) matters in
+practice. **Left too:** the opening's label from the premise's context
+(2.6, 2.8; todo item 2).
 
 ## 8. Decisions
 
-1. **Cost (D1).** The rewritten examples are up to 11–12% slower per
-   file than the base (`SystemFTyping.v`; 6–7% for `STLC.v`,
-   `FSubTyping.v`, `FSubPure.v`), and a binder case takes about a
-   third more time than with the cheapest hand cast. Either accept
-   that, or wait for stage 4.
-2. **Canonical choices.** Should `names apply` pick a solution when
-   several exist?
-   - The label `g` binds (2.6).
-   - The abstraction where `g` binds (2.3).
+Taken:
+1. **Unique solutions only.** The canonical choices (2.3, 2.6) are
+   removed; the most general solution with a fresh hole (2.2) is kept.
+   The opening's label is given, `names apply (IH x)`; it is fixed by
+   the premise, by unifying context entries, which is left for later.
+   `T_TApp`'s `B` is given, with no cast.
+2. **No `cbn` and no full reduction of the statement.** Conversion as
+   `apply` does it, one head unfolding of the statement's side, and an
+   equation by `names` where conversion fails (M4).
+3. **The cheap unique rules** (2.1 in full, 2.4, 2.7, the order of
+   2.9) are added.
+4. **The example rewrites** are adopted (stage 2).
 
-   Both are checked, so they are sound. They may pick a solution the
-   user did not mean, and they fail rather than guess when nothing is
-   canonical.
-3. **Reducing the statement.** `cbn` on the statement (3.7) and hnf on
-   its head (3.5) are reductions of a hypothesis the tactic makes, never
-   of the goal. Is that within the rule? The alternative for 3.5 is to
-   state the induction hypothesis with the goal's head. For 3.7 there is
-   no alternative short of a cast.
-4. **Adopting the example rewrites** (stage 2). They are reverted here
-   because the task was a study.
+Open:
+- **Cost (D1)**: the figures of section 5 for M4 against the hand
+  casts: a binder case 1.5–1.7 times the hand cast's tactic time; the
+  files 0–16% slower in wall time, 1–26% in instructions.

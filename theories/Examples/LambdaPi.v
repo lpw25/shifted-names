@@ -86,7 +86,7 @@ Proof. apply typing_along; [exact _|intros D t' B [w [-> Hw] ]; constructor; exa
 
 Corollary weakening {Γ t A} y B : Γ ⊢ t ~ A -> tcons Γ y B ⊢ subst ⟦ \ y as _ ⟧ t ~ subst ⟦ \ y as _ ⟧ A.
 Proof.
-  intros H; refine (conv _ _ (renaming H ⟦ \ y as _ ⟧ (tcons Γ y B) _) _ _); names; same_form.
+  intros H; names apply (renaming H).
 Qed.
 
 #[local] Instance types_kit : TKit types := tkit_of_ren types VAR (@renaming).
@@ -108,5 +108,5 @@ Theorem beta_preserve {Γ A b u C} : Γ ⊢ app (lam A b) u ~ C -> Γ ⊢ subst 
 Proof.
   intros H; inversion H as [| | | |t u' A' B' Hl Hu]; subst.
   inversion Hl as [| | |? ? ? _ Hb|]; subst.
-  refine (conv _ _ (instantiate "x"%string u A' (Hb "x"%string) Hu) _ _); names; same_form.
+  names apply (instantiate "x"%string u A' (Hb "x"%string) Hu).
 Qed.

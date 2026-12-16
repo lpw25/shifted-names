@@ -274,7 +274,7 @@ Proof. apply typing_along; [exact _|intros D t' B [w [-> Hw] ]; constructor; exa
 
 Corollary weakening {Γ t A} y B : Γ ⊢ t ~ A -> tcons Γ y B ⊢ subst ⟦ \ y as _ ⟧ t ~ subst ⟦ \ y as _ ⟧ A.
 Proof.
-  intros H; refine (retype _ _ (renaming H ⟦ \ y as _ ⟧ (tcons Γ y B) _) _ _); names; same_form.
+  intros H; names apply (renaming H).
 Qed.
 
 #[local] Instance types_kit : TKit types := tkit_of_ren types VAR (@renaming).
@@ -291,7 +291,7 @@ Proof. intros H Hu; apply (substitution H); names; exact Hu. Qed.
 Lemma ctx_conv {Γ x A A' t C} :
   tcons Γ x A ⊢ t ~ C -> conv A A' -> Γ ⊢ A ~ star -> tcons Γ x A' ⊢ t ~ C.
 Proof.
-  intros H Hc HA; refine (retype _ _ (substitution H identity (tcons Γ x A') _) _ _); [names|names; same_form..].
+  intros H Hc HA; names apply (substitution H identity (tcons Γ x A')).
   apply (CONV _ _ (subst ⟦ \ x as _ ⟧ A')).
   - constructor; apply thas_here.
   - apply conv_subst, conv_sym, Hc.
@@ -336,7 +336,7 @@ Proof.
   - constructor; [exact HA|intros x].
     exact (IH x (twf_cons _ _ _ _ W HA)).
   - destruct (gen_pi (IHt W)) as [_ HB].
-    refine (retype _ _ (instantiate "x"%string u A (HB "x"%string) Hu) _ _); cbn; names; same_form.
+    cbn; names apply (instantiate "x"%string u A (HB "x"%string) Hu).
   - exact HB.
 Qed.
 
@@ -368,7 +368,7 @@ Proof.
       destruct (pi_inj Hc0) as [HcA HcB].
       assert (Hu' : Γ ⊢ u' ~ A0) by (apply (CONV _ _ A); [apply (IHu W _ Hpu)|apply conv_sym, HcA|exact HA0]).
       pose proof (instantiate "x"%string u' A0 (Hb0 "x"%string) Hu') as Hi.
-      apply (CONV _ _ (subst ⟦ · := u' ⟧ B0)); [refine (retype _ _ Hi _ _); names; same_form| |exact Hs].
+      apply (CONV _ _ (subst ⟦ · := u' ⟧ B0)); [names apply Hi| |exact Hs].
       apply (conv_trans (u := subst ⟦ · := u' ⟧ B)); [apply conv_subst, HcB|].
       apply conv_sym, par_conv, par_inst; [apply par_refl|exact Hpu].
   - apply (CONV _ _ A); [apply (IHt W _ Hp)|exact Hc|exact HB].

@@ -253,7 +253,7 @@ Qed.
 (** Narrowing the last entry, through a [Q] transitivity goes through. *)
 Lemma narrow_last {Δ x Q P S T} : trans_ren Q -> tcons Δ x Q ⊢ S <: T -> Δ ⊢ P <: Q -> tcons Δ x P ⊢ S <: T.
 Proof.
-  intros HQ H HP; refine (sconv _ _ (sub_narrow H identity (tcons Δ x P) _) _ _); [|names; same_form..].
+  intros HQ H HP; names apply (sub_narrow H identity (tcons Δ x P)).
   names; right; split; [apply trans_ren_wk, HQ|].
   exists (fvar x 0), (subst ⟦ \ x as _ ⟧ P); split; [reflexivity|split; [apply thas_here|apply sub_weaken, HP] ].
 Qed.

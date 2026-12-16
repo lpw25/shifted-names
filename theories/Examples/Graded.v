@@ -218,9 +218,8 @@ Qed.
 Corollary weakening {Γ u e A} y B : Γ ; u ⊢ e ~ A -> Γ & y ~ B ; ucons u y rzero ⊢ subst ⟦ \ y as _ ⟧ e ~ A.
 Proof.
   intros H.
-  refine (conv _ (renaming H _ _ _ _ (env_weaken uis_var identity lid Γ Γ y B uis_var_kit (env_id uis_var Γ uis_var_kit)) _) _).
-  - exists u; split; [apply ule_refl|apply ule_refl].
-  - names; same_form.
+  names apply (renaming H _ _ _ _ (env_weaken uis_var identity lid Γ Γ y B uis_var_kit (env_id uis_var Γ uis_var_kit))).
+  exists u; split; [apply ule_refl|apply ule_refl].
 Qed.
 
 Lemma types_kit : kit types.
@@ -290,8 +289,7 @@ Proof.
   intros H; inversion H; subst.
   match goal with Hf : _ ; _ ⊢ tlam _ ~ _ |- _ => inversion Hf; subst end.
   match goal with Hu : ule u _, Hb : forall x, _ ; _ ⊢ subst _ b ~ _, He : _ ; _ ⊢ e ~ _ |- _ =>
-    eapply subusage; [|exact Hu]; refine (conv _ (instantiate "x"%string _ (Hb "x"%string) He) _) end.
-  names; same_form.
+    eapply subusage; [|exact Hu]; names apply (instantiate "x"%string _ (Hb "x"%string) He) end.
 Qed.
 
 Lemma beta_unit {Γ u b C} : Γ ; u ⊢ tletunit tunit b ~ C -> Γ ; u ⊢ b ~ C.
@@ -310,8 +308,8 @@ Proof.
   match goal with Hp : _ ; _ ⊢ tpair _ _ ~ _ |- _ => inversion Hp; subst end.
   match goal with Hu : ule u _, Hp : ule _ (uadd _ _), Hb : forall x, _ ; _ ⊢ subst _ b ~ _,
                   H1 : _ ; _ ⊢ e1 ~ _, H2 : _ ; _ ⊢ e2 ~ _ |- _ =>
-    eapply subusage; [refine (conv _ (instantiate2 "x"%string (Hb "x"%string) H1 H2) _)|];
-    [names; same_form|eapply ule_trans; [exact Hu|]];
+    eapply subusage; [names apply (instantiate2 "x"%string (Hb "x"%string) H1 H2)|];
+    eapply ule_trans; [exact Hu|];
     eapply ule_trans; [apply ule_add; [exact Hp|apply ule_refl]|] end.
   names.
 Qed.
@@ -322,8 +320,8 @@ Proof.
   match goal with Hp : _ ; _ ⊢ tbox _ ~ _ |- _ => inversion Hp; subst end.
   match goal with Hu : ule u _, Hp : ule _ (uscale _ _), Hb : forall x, _ ; _ ⊢ subst _ b ~ _,
                   He : _ ; _ ⊢ e ~ _ |- _ =>
-    eapply subusage; [refine (conv _ (instantiate "x"%string _ (Hb "x"%string) He) _)|];
-    [names; same_form|eapply ule_trans; [exact Hu|]];
+    eapply subusage; [names apply (instantiate "x"%string _ (Hb "x"%string) He)|];
+    eapply ule_trans; [exact Hu|];
     eapply ule_trans; [apply ule_add; [exact Hp|apply ule_refl]|] end.
   names.
 Qed.
@@ -335,8 +333,8 @@ Proof.
   split; intros H; inversion H; subst;
     match goal with Hp : _ ; _ ⊢ _ e ~ Sum _ _ |- _ => inversion Hp; subst end;
     match goal with Hu : ule u _, Hb : forall x, _ ; _ ⊢ subst _ ?b ~ _, He : _ ; _ ⊢ e ~ _ |- _ ; _ ⊢ subst _ ?b ~ _ =>
-      eapply subusage; [refine (conv _ (instantiate "x"%string _ (Hb "x"%string) He) _)|];
-      [names; same_form|eapply ule_trans; [exact Hu|]] end;
+      eapply subusage; [names apply (instantiate "x"%string _ (Hb "x"%string) He)|];
+      eapply ule_trans; [exact Hu|] end;
     names.
 Qed.
 
@@ -366,8 +364,7 @@ Lemma open_any {Γ u b r A B} x :
   Γ & x ~ A ; ucons u x r ⊢ subst ⟦ · \ x ⟧ b ~ B -> forall y, Γ & y ~ A ; ucons u y r ⊢ subst ⟦ · \ y ⟧ b ~ B.
 Proof.
   intros H y.
-  refine (conv _ (renaming H _ _ _ _ (env_under uis_var identity lid Γ Γ x y A uis_var_kit (env_id uis_var Γ uis_var_kit)) _) _);
-    [names|names; same_form].
+  names apply (renaming H _ _ _ _ (env_under uis_var identity lid Γ Γ x y A uis_var_kit (env_id uis_var Γ uis_var_kit))).
 Qed.
 
 Lemma open_any2 {Γ u b A B C} x :
@@ -375,9 +372,8 @@ Lemma open_any2 {Γ u b A B C} x :
   forall y, Γ & y ~ A & y ~ B ; ucons (ucons u y rone) y rone ⊢ subst ⟦ ·; · \ y; y ⟧ b ~ C.
 Proof.
   intros H y.
-  refine (conv _ (renaming H _ _ _ _ (env_under uis_var _ _ _ _ x y B uis_var_kit
-            (env_under uis_var identity lid Γ Γ x y A uis_var_kit (env_id uis_var Γ uis_var_kit))) _) _);
-    [names|names; same_form].
+  names apply (renaming H _ _ _ _ (env_under uis_var _ _ _ _ x y B uis_var_kit
+            (env_under uis_var identity lid Γ Γ x y A uis_var_kit (env_id uis_var Γ uis_var_kit)))).
 Qed.
 
 Lemma ule_cons_l u x r w : ule u (utail x w) -> rle r (uhead x w) -> ule (ucons u x r) w.
