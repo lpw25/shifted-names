@@ -124,12 +124,11 @@ alone.
      (`NamesLaws.SubstOn`, `lawful_subst_on`), read as the function
      along `asub` or `gsub` its instance unfolds to;
    - a variable of a passive sort under one is the variable;
-   - a sort's variable at a function on variables, `tv K (vshift_free x w)`,
-     `tv (S K) (vshift_bound w)` or `tv M (rn_var r w)`, is the
-     substitution `subst ⟦ \ x as _ ⟧ (tv K w)` (and the like), by the
-     function's lemma, not by conversion (section 3 of "Completeness",
-     "Variables that are not written out"), and shown as the variable
-     again after (step 6);
+   - a sort's variable at a renaming, `tv M (rn_var r w)` (a weakening
+     `tv K (rn_var ⟦ \ x as _ ⟧ w)` among them), is the substitution
+     `rename r (tv N w)`, by its lemma, not by conversion (section 3 of
+     "Completeness", "Variables that are not written out"), and shown
+     as the variable again after (step 6);
    - what `cbn` leaves under binders (the function along `up`s of a
      `gsub`, along `narrow f`, which `on` leaves, a variable's `var_at`,
      or the adjustment's morphism at a variable) is the substitution at
@@ -274,11 +273,13 @@ alone.
    a variable that is not written out, `subst a (tv K v)`, whose
    adjustment is a renaming (no terms; its atoms, if any, renamings
    `to_adj r`), is shown as the variable `a` sends `v` to: the inverse
-   of step 2's reading of `tv K (vshift_free x v)` and the like.
+   of step 2's reading of `tv M (rn_var r v)`.
    `a`'s normal form is split at its composites, each step shown as a
    function on variables, the first innermost:
-   - a weakening `⟦ \ x as _ ⟧` or `⟦ \ · as _ ⟧` as `vshift_free x`
-     or `vshift_bound` (`RenamingBase.subst_wk_tv`, `subst_wkb_tv`);
+   - a weakening `⟦ \ x as _ ⟧` or `⟦ \ · as _ ⟧` as `rn_var` of it,
+     in the form `names` leaves an adjustment in (its class methods
+     unfolded; it prints as written) (`RenamingBase.subst_wk_tv`,
+     `subst_wkb_tv`);
    - an atom `to_adj r` as `rn_var r` (`rename_var`);
    - any other renaming `a'` (`⟦ x \ y ⟧`, `⟦ · | to_adj r ⟧`, …) as
      `rn_var r'`, `r'` being `a'` at `noterm` with `to_adj` taken off
@@ -287,17 +288,18 @@ alone.
      (`subst_ren_tv`);
    - a composite by `subst_compose_tv`.
 
-   So `subst ⟦ \ x as _ ⟧ (tvar v)` is `tvar (vshift_free x v)`,
+   So `subst ⟦ \ x as _ ⟧ (tvar v)` is `tvar (rn_var ⟦ \ x as _ ⟧ v)`,
    `subst (⟦ \ x as _ ⟧ ⨾ ⟦ \ y as _ ⟧) (tvar v)` is
-   `tvar (vshift_free y (vshift_free x v))`, `rename r (tvar v)` and
-   `subst (to_adj r) (tvar v)` are `tvar (rn_var r v)`, and
-   `rename (⟦ \ x as _ ⟧ ⨾ r) (tvar v)` is
-   `tvar (rn_var r (vshift_free x v))`. Why this rule: it is a function
-   of the adjustment's normal form, so there is one form per meaning;
-   read again (step 2), it is that normal form, so a second `names`
-   leaves it as it is and both ways of writing are decided; and the
-   pieces are the functions a proof writes (`has_cons_cases` gives
-   `vshift_free`, a constructor for variables takes `tv (rn_var r v)`).
+   `tvar (rn_var ⟦ \ y as _ ⟧ (rn_var ⟦ \ x as _ ⟧ v))`,
+   `rename r (tvar v)` and `subst (to_adj r) (tvar v)` are
+   `tvar (rn_var r v)`, and `rename (⟦ \ x as _ ⟧ ⨾ r) (tvar v)` is
+   `tvar (rn_var r (rn_var ⟦ \ x as _ ⟧ v))`. Why this rule: it is a
+   function of the adjustment's normal form, so there is one form per
+   meaning; read again (step 2), it is that normal form, so a second
+   `names` leaves it as it is and both ways of writing are decided; and
+   the pieces are what a proof writes (`has_cons_cases` gives
+   `rn_var ⟦ \ x as _ ⟧ v`, a constructor for variables takes
+   `tv (rn_var r v)`).
    A substitution with terms, or by an atom that is not a renaming,
    stays a substitution, as the result depends on `v`. Each display is
    a rewrite proved by the lemmas above, none by conversion. A goal with
@@ -667,22 +669,21 @@ it builds check the first; the second is `Conv.conv_sound`.
     `subst a (tvar v) = subst b (tvar v)` is decided when `a` and `b` have the
     same normal form. It is not decided when they agree only on the one
     variable `v`.
-  - *Variables computed from one (done).* A sort's variable at one of
-    the library's functions on variables, `tvar (vshift_free x v)` (what
-    `Context.has_cons_cases` gives), `tvar (vshift_bound v)` or
-    `tvar (rn_var r v)`, is read as the substitution it is:
-    `subst ⟦ \ x as _ ⟧ (tvar v)`, `subst ⟦ \ · as _ ⟧ (tvar v)`,
-    `rename r (tvar v)`. The node takes part in chains and evaluation
+  - *Variables computed from one (done).* A sort's variable at a
+    renaming, `tvar (rn_var r v)`, is read as the substitution it is,
+    `rename r (tvar v)`; so `tvar (rn_var ⟦ \ x as _ ⟧ v)` (what
+    `Context.has_cons_cases` gives) is `subst ⟦ \ x as _ ⟧ (tvar v)`
+    and `tvar (rn_var ⟦ \ · as _ ⟧ v)` is `subst ⟦ \ · as _ ⟧ (tvar v)`.
+    The node takes part in chains and evaluation
     like any other: under `σ` it fuses
     (`subst (⟦ \ x as _ ⟧ ⨾ σ) (tvar v)`), and under `⟦ x := u ⟧` it is
     `tvar v`. What is left a substitution by a renaming is shown as the
-    variable again (step 6), so `names` leaves `tvar (vshift_free x v)`
-    and `tvar (rn_var r v)`.
+    variable again (step 6), so `names` leaves
+    `tvar (rn_var ⟦ \ x as _ ⟧ v)` and `tvar (rn_var r v)`.
     - *Why a lemma.* For an opaque `v` the two sides are not
-      convertible, so the reading is not by conversion: each function
-      has a lemma (`Context.tv_shift_free`, `tv_shift_bound`,
-      `RenamingBase.tv_rn_var`), stated for any `Subst T tv`, whose right
-      side is a substitution the reader then reads as usual
+      convertible, so the reading is not by conversion: `rn_var` has a
+      lemma (`RenamingBase.tv_rn_var`), stated for any `Subst T tv`,
+      whose right side is a substitution the reader then reads as usual
       (`SingleNames.var_read`). The view's proof is the lemma, composed
       with the substitution's reading.
     - *How it is found.* The reader, at a subterm that is not a
@@ -699,9 +700,14 @@ it builds check the first; the second is `Conv.conv_sound`.
       `Core/RenamingBase.v`, which `Names` and `SingleNames` load
       (`Renaming.v` re-exports it).
     - *What is not read.* Such a variable as an adjustment's entry,
-      `⟦ y := tvar (vshift_free x v) ⟧`: terms inside an adjustment are
-      read by conversion only (`conv_one`), so the entry stays an
-      opaque term. A contraction onto an opaque variable,
+      `⟦ y := tvar (rn_var ⟦ \ x as _ ⟧ v) ⟧`: terms inside an adjustment
+      are read by conversion only (`conv_one`), so the entry stays an
+      opaque term. A renaming's entry onto one,
+      `⟦ y as (rn_var ⟦ \ x as _ ⟧ w) ⟧`, even with `w` written out: the
+      variables of a form are read by their constructors
+      (`Names.reify_var`, checked by conversion, and `rn_var` of a
+      weakening on a variable with a label atom does not compute), so the
+      form is read as an atom. A contraction onto an opaque variable,
       `subst ⟦ x as w ⟧ (tvar v)`, is not shown as a variable: the form
       is read as an atom, at the family and at `noterm` alike, so the
       equation `to_adj ⟦ x as w ⟧ = ⟦ x as w ⟧` is not proved.

@@ -22,9 +22,8 @@
        ([asub_commute], [bmap_asub]);
     3. the substitutions at the root as nodes of the laws of
        [SingleNamesLaws], by conversion;
-    4. a sort's variable at a function on variables
-       ([tv K (vshift_free x w)], [vshift_bound], [rn_var]) as
-       the substitution it is, by the function's lemma ([var_laws]);
+    4. a sort's variable at a renaming, [tv K (rn_var r w)], as the
+       substitution it is, by its lemma ([var_laws]);
     and after, ([post]) the nodes as the user's substitutions again.  The
     laws are read off the user's instances: the syntax's, [Lawful S]
     of its definition [S := Syn sig ks cs], off a sort's [Subst] instance, and a family's that is no sort's
@@ -2503,20 +2502,16 @@ with stack_level (v : Names.view) (copy : bool) (t : constr) (ot : constr) (nx :
 
 (** *** Variables computed from one
 
-    A variable written with a function on variables, [vshift_free x w]
-    or [vshift_bound w] or [rn_var r w], as the argument of
-    a sort's variable constructor, [tv K (vshift_free x w)]: read as
-    the substitution it is, [subst ⟦ \ x as _ ⟧ (tv K w)], by the
-    function's lemma ([Context.tv_shift_free], [tv_shift_bound],
-    [RenamingBase.tv_rn_var]; not by
-    conversion, as [w] is not written out).  Each lemma's arguments are
-    the sort's [T tv Sb], then the function's; its right side is read
-    as any substitution, so a chain of such functions is a chain of
-    substitutions. *)
+    A variable written with a function on variables, [rn_var r w] (a
+    weakening [rn_var ⟦ \ x as _ ⟧ w] among them), as the argument of a
+    sort's variable constructor, [tv K (rn_var r w)]: read as the
+    substitution it is, [rename r (tv K w)], by the function's lemma
+    ([RenamingBase.tv_rn_var]; not by conversion, as [w] is not written
+    out).  Each lemma's arguments are the sort's [T tv Sb], then the
+    function's; its right side is read as any substitution, so a chain
+    of such functions is a chain of substitutions. *)
 Ltac2 var_laws () : (pattern * constr * constr) list :=
-  [(pat:(@vshift_free), constr:(@vshift_free), constr:(@Context.tv_shift_free));
-   (pat:(@vshift_bound), constr:(@vshift_bound), constr:(@Context.tv_shift_bound));
-   (pat:(@rn_var), constr:(@rn_var), constr:(@tv_rn_var))].
+  [(pat:(@rn_var), constr:(@rn_var), constr:(@tv_rn_var))].
 
 (** The functions' heads and lemmas, once per call. *)
 Ltac2 rs_vlaws (st : rstate) : (constr * constr) list :=
@@ -2851,8 +2846,10 @@ Ltac2 rn_unmap (atoms : bool) (t : constr) (a : constr) : constr option :=
     [a] is a renaming (no terms, its atoms renamings [to_adj r]): the
     variable [a] sends [v] to, the inverse of the reading of [var_laws].
     [a] is split at its composites, each step shown as its function on
-    variables, the first one innermost: a weakening as [vshift_free x] or
-    [vshift_bound] ([subst_wk_tv], [subst_wkb_tv]), an atom [to_adj r]
+    variables, the first one innermost: a weakening as [rn_var] of it,
+    in the form [names] leaves an adjustment in (printed
+    [rn_var ⟦ \ x as _ ⟧] or [rn_var ⟦ \ · as _ ⟧]; [subst_wk_tv],
+    [subst_wkb_tv]), an atom [to_adj r]
     as [rn_var r] ([rename_var]), and any other renaming [a'] as
     [rn_var r'], [r'] being [a'] at [noterm] with [to_adj] taken off its
     atoms ([rn_unmap]), by the equation [to_adj r' = a'], proved by the
@@ -2868,8 +2865,9 @@ Ltac2 Type rec vstep := [ VWk (constr, constr list, constr -> constr)
                     | VComp (constr, constr, constr, constr, constr, vstep, vstep)
                         (* [N M P a b] of [compose a b], [b]'s step, [a]'s *) ].
 
-(** The weakenings' lemmas, with their adjustment under their binders. *)
-Ltac2 Type vwk := { vw_free : (constr * constr) list; vw_bound : (constr * constr) list }.
+(** The weakenings' lemmas, with their adjustment and the variable
+    they show under their binders. *)
+Ltac2 Type vwk := { vw_free : (constr * constr * constr) list; vw_bound : (constr * constr * constr) list }.
 
 Ltac2 vs_lemmas () : vwk :=
   let adj_of lem k :=
@@ -2877,7 +2875,8 @@ Ltac2 vs_lemmas () : vwk :=
                          match Constr.Unsafe.kind c with Constr.Unsafe.Prod _ b => strip b (Int.sub k 1) | _ => c end in
     let (_, ea) := Names.split_app (strip (Constr.type lem) k) in
     let (_, la) := Names.split_app (Array.get ea 1) in
-    (lem, Array.get la 5) in
+    let (_, ra) := Names.split_app (Array.get ea 2) in
+    (lem, Array.get la 5, Array.get ra 1) in
   { vw_free := [adj_of constr:(@subst_wk_tv) 6; adj_of constr:(@subst_wk_tv_written) 6];
     vw_bound := [adj_of constr:(@subst_wkb_tv) 5; adj_of constr:(@subst_wkb_tv_written) 5] }.
 
@@ -2899,16 +2898,16 @@ Ltac2 rec vs_plan (wk : vwk) (tT : constr) (tv : constr) (sb : constr) (n : cons
       if (if Constr.equal f constr:(@cform_id) then Int.equal (Array.length fa) 7 else false) then
         let (o, oa) := Names.split_app (Array.get fa 6) in
         let at_ l args :=
-          List.find_opt (fun (_, b) => Constr.equal a (Constr.Unsafe.substnl args 0 b)) l in
+          List.find_opt (fun (_, b, _) => Constr.equal a (Constr.Unsafe.substnl args 0 b)) l in
         if (if Constr.equal o constr:(@ONamF) then Int.equal (Array.length oa) 12 else false) then
           let x := Array.get oa 10 in
           match at_ (wk.(vw_free)) [constr:(I); x; n; sb; tv; tT] with
-          | Some (lem, _) => Some (VWk lem [n; x] (fun v => Names.app constr:(@vshift_free) [n; x; v]))
+          | Some (lem, _, w) => Some (VWk lem [n; x] (fun v => Constr.Unsafe.substnl [v; x; n; sb; tv; tT] 0 w))
           | None => None
           end
         else if Constr.equal o constr:(@ONamB) then
           match at_ (wk.(vw_bound)) [constr:(I); n; sb; tv; tT] with
-          | Some (lem, _) => Some (VWk lem [n] (fun v => Names.app constr:(@vshift_bound) [n; v]))
+          | Some (lem, _, w) => Some (VWk lem [n] (fun v => Constr.Unsafe.substnl [v; n; sb; tv; tT] 0 w))
           | None => None
           end
         else None

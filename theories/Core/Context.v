@@ -16,7 +16,7 @@
     singleton substitution, and an empty binding in the source. *)
 
 From Stdlib Require Import List String Bool StrictProp Arith Lia PArith.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed VMap NamesLaws.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed VMap NamesLaws RenamingBase.
 Import ListNotations.
 
 Abbreviation ctx V := (vmap (option V)).
@@ -43,10 +43,11 @@ Proof. unfold has, vat, ctx_empty; destruct (var_raw v) as [[x|] i]; [rewrite vg
 Lemma has_here {N} Γ x A : has (N:=N) (ctx_cons Γ x A) (fvar x 0) A.
 Proof. unfold has, vat, ctx_cons; cbn [var_raw fvar]; rewrite vget_vcons, String.eqb_refl; reflexivity. Qed.
 
-Lemma has_shift {N} Γ x A (v : var N) B : has Γ v B -> has (ctx_cons Γ x A) (vshift_free x v) B.
+Lemma has_shift {N} Γ x A (v : var N) B : has Γ v B -> has (ctx_cons Γ x A) (rn_var ⟦ \ x as _ ⟧ v) B.
 Proof.
-  destruct v as [[[y|] i] Hv]; unfold has, vat, ctx_cons; cbn [var_raw]; [|discriminate].
-  unfold vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb].
+  unfold has, vat, ctx_cons; rewrite rn_var_weaken_raw.
+  destruct v as [[[y|] i] Hv]; cbn [var_raw]; [|discriminate].
+  unfold shift_rvar; cbn [v_label v_index label_eqb].
   intros H; destruct (String.eqb_spec x y) as [->|Hne]; cbn [andb Nat.leb].
   - rewrite vget_vcons, String.eqb_refl; exact H.
   - rewrite vget_vcons, (proj2 (String.eqb_neq _ _) Hne); exact H.
@@ -54,16 +55,16 @@ Qed.
 
 Lemma has_cons_cases {N} Γ x A (v : var N) B :
   has (ctx_cons Γ x A) v B ->
-  (var_raw v = mk_rvar (Some x) 0 /\ B = A) \/ (exists v', v = vshift_free x v' /\ has Γ v' B).
+  (var_raw v = mk_rvar (Some x) 0 /\ B = A) \/ (exists v', v = rn_var ⟦ \ x as _ ⟧ v' /\ has Γ v' B).
 Proof.
   destruct v as [[[y|] i] Hv]; unfold has, vat, ctx_cons; cbn [var_raw]; [|discriminate].
   rewrite vget_vcons; destruct (String.eqb_spec x y) as [<-|Hne].
   - destruct i as [|i]; intros H.
     + left; split; [reflexivity|congruence].
     + right; exists (mk_var (mk_rvar (Some x) i) stt); split; [|exact H].
-      apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite String.eqb_refl; reflexivity.
+      apply var_eq; rewrite rn_var_weaken_raw; unfold shift_rvar; cbn; rewrite String.eqb_refl; reflexivity.
   - intros H; right; exists (mk_var (mk_rvar (Some y) i) Hv); split; [|exact H].
-    apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite (proj2 (String.eqb_neq _ _) Hne); reflexivity.
+    apply var_eq; rewrite rn_var_weaken_raw; unfold shift_rvar; cbn; rewrite (proj2 (String.eqb_neq _ _) Hne); reflexivity.
 Qed.
 
 (** [Γ & x]: an empty binding for [x], a variable with no value.  It
@@ -74,25 +75,26 @@ Definition ctx_skip Γ (x : label) : ctx V := vcons Γ x None.
 Lemma has_skip_here {N} Γ x A : ~ has (N:=N) (ctx_skip Γ x) (fvar x 0) A.
 Proof. unfold has, vat, ctx_skip; cbn [var_raw fvar]; rewrite vget_vcons, String.eqb_refl; discriminate. Qed.
 
-Lemma has_skip_shift {N} Γ x (v : var N) B : has Γ v B -> has (ctx_skip Γ x) (vshift_free x v) B.
+Lemma has_skip_shift {N} Γ x (v : var N) B : has Γ v B -> has (ctx_skip Γ x) (rn_var ⟦ \ x as _ ⟧ v) B.
 Proof.
-  destruct v as [[[y|] i] Hv]; unfold has, vat, ctx_skip; cbn [var_raw]; [|discriminate].
-  unfold vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb].
+  unfold has, vat, ctx_skip; rewrite rn_var_weaken_raw.
+  destruct v as [[[y|] i] Hv]; cbn [var_raw]; [|discriminate].
+  unfold shift_rvar; cbn [v_label v_index label_eqb].
   intros H; destruct (String.eqb_spec x y) as [->|Hne]; cbn [andb Nat.leb].
   - rewrite vget_vcons, String.eqb_refl; exact H.
   - rewrite vget_vcons, (proj2 (String.eqb_neq _ _) Hne); exact H.
 Qed.
 
 Lemma has_skip_cases {N} Γ x (v : var N) B :
-  has (ctx_skip Γ x) v B -> exists v', v = vshift_free x v' /\ has Γ v' B.
+  has (ctx_skip Γ x) v B -> exists v', v = rn_var ⟦ \ x as _ ⟧ v' /\ has Γ v' B.
 Proof.
   destruct v as [[[y|] i] Hv]; unfold has, vat, ctx_skip; cbn [var_raw]; [|discriminate].
   rewrite vget_vcons; destruct (String.eqb_spec x y) as [<-|Hne].
   - destruct i as [|i]; intros H; [discriminate|].
     exists (mk_var (mk_rvar (Some x) i) stt); split; [|exact H].
-    apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite String.eqb_refl; reflexivity.
+    apply var_eq; rewrite rn_var_weaken_raw; unfold shift_rvar; cbn; rewrite String.eqb_refl; reflexivity.
   - intros H; exists (mk_var (mk_rvar (Some y) i) Hv); split; [|exact H].
-    apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite (proj2 (String.eqb_neq _ _) Hne); reflexivity.
+    apply var_eq; rewrite rn_var_weaken_raw; unfold shift_rvar; cbn; rewrite (proj2 (String.eqb_neq _ _) Hne); reflexivity.
 Qed.
 
 (** ** [All]: a property at every entry *)
@@ -103,7 +105,7 @@ Lemma All_empty (Q : var 0 -> V -> Prop) : All ctx_empty Q.
 Proof. intros v A H; contradiction (has_empty v A H). Qed.
 
 Theorem All_cons Γ x A (Q : var 0 -> V -> Prop) :
-  All (ctx_cons Γ x A) Q <-> Q (fvar x 0) A /\ All Γ (fun v B => Q (vshift_free x v) B).
+  All (ctx_cons Γ x A) Q <-> Q (fvar x 0) A /\ All Γ (fun v B => Q (rn_var ⟦ \ x as _ ⟧ v) B).
 Proof.
   split.
   - intros H; split; [apply H, has_here|intros v B Hv; apply H, has_shift, Hv].
@@ -113,7 +115,7 @@ Proof.
 Qed.
 
 Theorem All_skip Γ x (Q : var 0 -> V -> Prop) :
-  All (ctx_skip Γ x) Q <-> All Γ (fun v B => Q (vshift_free x v) B).
+  All (ctx_skip Γ x) Q <-> All Γ (fun v B => Q (rn_var ⟦ \ x as _ ⟧ v) B).
 Proof.
   split.
   - intros H v B Hv; apply H, has_skip_shift, Hv.
@@ -244,16 +246,16 @@ Proof.
   cbn [adj_raw out_free compose]; apply rpush_outer_as_compose.
 Qed.
 
-Lemma apply_var_weaken {N} x (v : var N) : apply_var (⟦ \ x as _ ⟧ : adj T N N) v = Rename (vshift_free x v).
+Lemma apply_var_weaken {N} x (v : var N) : apply_var (⟦ \ x as _ ⟧ : adj T N N) v = Rename (rn_var ⟦ \ x as _ ⟧ v).
 Proof.
   apply apply_var_rename; change (adj_raw (⟦ \ x as _ ⟧ : adj T N N)) with (rpush_outer (Some x) (@ridentity (sigT T))).
-  rewrite rapply_push_outer, rapply_identity; reflexivity.
+  rewrite rapply_push_outer, rapply_identity, rn_var_weaken_raw; reflexivity.
 Qed.
 
-Lemma apply_var_weaken_bound {N} (v : var N) : apply_var (⟦ \ · as _ ⟧ : adj T N (S N)) v = Rename (vshift_bound v).
+Lemma apply_var_weaken_bound {N} (v : var N) : apply_var (⟦ \ · as _ ⟧ : adj T N (S N)) v = Rename (rn_var ⟦ \ · as _ ⟧ v).
 Proof.
   apply apply_var_rename; change (adj_raw (⟦ \ · as _ ⟧ : adj T N (S N))) with (rpush_outer None (@ridentity (sigT T))).
-  rewrite rapply_push_outer, rapply_identity; reflexivity.
+  rewrite rapply_push_outer, rapply_identity, rn_var_weaken_bound_raw; reflexivity.
 Qed.
 
 Lemma apply_var_in_free_here {N M} x (t : target T M) (σ : adj T N M) :
@@ -264,10 +266,9 @@ Proof.
 Qed.
 
 Lemma apply_var_in_free_shift {N M} x (t : target T M) (σ : adj T N M) (v : var N) :
-  apply_var (in_free x t σ) (vshift_free x v) = apply_var σ v.
+  apply_var (in_free x t σ) (rn_var ⟦ \ x as _ ⟧ v) = apply_var σ v.
 Proof.
-  apply apply_var_of; unfold apply; cbn [adj_raw in_free]; rewrite rapply_push_inner.
-  cbn [var_raw vshift_free].
+  apply apply_var_of; unfold apply; cbn [adj_raw in_free]; rewrite rapply_push_inner, rn_var_weaken_raw.
   destruct (rvar_eqb_spec (shift_rvar (mk_rvar (Some x) 0) (var_raw v)) (mk_rvar (Some x) 0)) as [E|E].
   - exfalso; destruct v as [[[z|] i] ?]; unfold shift_rvar in E; cbn in E;
       [destruct (String.eqb x z) eqn:Exz; cbn in E; [injection E; lia|]|discriminate].
@@ -276,19 +277,10 @@ Proof.
 Qed.
 
 (** Contracting [x] into [w] undoes the weakening past [x]. *)
-Lemma apply_var_contract_shift {N} x (w : var N) (v : var N) : apply_var (⟦ x as w ⟧ : adj T N N) (vshift_free x v) = Rename v.
+Lemma apply_var_contract_shift {N} x (w : var N) (v : var N) : apply_var (⟦ x as w ⟧ : adj T N N) (rn_var ⟦ \ x as _ ⟧ v) = Rename v.
 Proof.
   replace (⟦ x as w ⟧ : adj T N N) with (in_free x (Rename w) (@identity T N)) by (apply adj_eq; reflexivity).
   rewrite apply_var_in_free_shift; apply apply_var_identity.
-Qed.
-
-Lemma apply_var_compose_weaken x σ (v : var 0) :
-  apply_var (compose σ ⟦ \ x as _ ⟧) v = apply_var σ (vshift_free x v).
-Proof.
-  apply apply_var_of; unfold apply; change (⟦ \ x as _ ⟧ : adj T 0 0) with (out_free x (@identity T 0)).
-  cbn [adj_raw compose out_free identity]; rewrite rapply_compose, rapply_push_outer, rapply_identity.
-  change (shift_rvar (mk_rvar (Some x) 0) (var_raw v)) with (var_raw (vshift_free x v)).
-  fold (apply σ (vshift_free x v)); rewrite to_target_apply_var; reflexivity.
 Qed.
 
 (** A composition at a variable the first renames. *)
@@ -299,6 +291,10 @@ Proof.
   fold (apply b v); rewrite <- (to_target_apply_var b v), E; cbn [to_target rtarget_result].
   fold (apply a w); rewrite to_target_apply_var; reflexivity.
 Qed.
+
+Lemma apply_var_compose_weaken x σ (v : var 0) :
+  apply_var (compose σ ⟦ \ x as _ ⟧) v = apply_var σ (rn_var ⟦ \ x as _ ⟧ v).
+Proof. exact (apply_var_compose_rename σ _ v _ (apply_var_weaken x v)). Qed.
 
 (** Contracting [x] after weakening past it is the identity. *)
 Lemma compose_contract_weaken x (w : var 0) : compose (⟦ x as w ⟧ : adj T 0 0) ⟦ \ x as _ ⟧ = identity.
@@ -346,17 +342,9 @@ Proof. intros E; rewrite (sl_var _ _ _ L); unfold Indexed.eval; rewrite E; refle
 Lemma sub_tv_bind {N M K} (a : adj T N M) v (u : T K) ρ : apply_var a v = Bind u ρ -> subst a (tv N v) = subst ρ u.
 Proof. intros E; rewrite (sl_var _ _ _ L); unfold Indexed.eval; rewrite E; reflexivity. Qed.
 
-(** A variable shifted past a label, or past [·], is the variable
-    weakened; [names] reads one so ([SingleNames.var_laws]). *)
-Lemma tv_shift_free {N} x (v : var N) : tv N (vshift_free x v) = subst ⟦ \ x as _ ⟧ (tv N v).
-Proof. symmetry; apply sub_tv_rename, apply_var_weaken. Qed.
-
-Lemma tv_shift_bound {N} (v : var N) : tv (S N) (vshift_bound v) = subst ⟦ \ · as _ ⟧ (tv N v).
-Proof. symmetry; apply sub_tv_rename, apply_var_weaken_bound. Qed.
-
 Lemma is_var_wk : wk_stable (Sb := Sb) (V := V) is_var.
 Proof.
-  intros Δ t A y B [w [-> Hw]]; exists (vshift_free y w); split; [|apply has_shift, Hw].
+  intros Δ t A y B [w [-> Hw]]; exists (rn_var ⟦ \ y as _ ⟧ w); split; [|apply has_shift, Hw].
   apply sub_tv_rename, apply_var_weaken.
 Qed.
 
@@ -444,7 +432,7 @@ Theorem crel_skip_iff P σ Γ Δ x :
   crel (Sb := Sb) P σ (ctx_skip Γ x) Δ <-> crel (Sb := Sb) P (compose σ ⟦ \ x as _ ⟧) Γ Δ.
 Proof.
   unfold crel; rewrite All_skip; split; intros H v B Hv;
-    [rewrite (sub_tv_same _ σ v (vshift_free x v)) by apply apply_var_compose_weaken
+    [rewrite (sub_tv_same _ σ v (rn_var ⟦ \ x as _ ⟧ v)) by apply apply_var_compose_weaken
     |rewrite (sub_tv_same _ (compose σ ⟦ \ x as _ ⟧) _ v) by (symmetry; apply apply_var_compose_weaken)];
     apply H, Hv.
 Qed.
@@ -517,7 +505,7 @@ Lemma vrel_id Γ : vrel identity Γ Γ.
 Proof. intros v A Hv; rewrite apply_var_identity; exact Hv. Qed.
 
 (** Weakened past an entry or an empty binding the target adds. *)
-Lemma vrel_wk_gen σ Γ Δ Δ' y : (forall (w : var 0) A, has Δ w A -> has Δ' (vshift_free y w) A) ->
+Lemma vrel_wk_gen σ Γ Δ Δ' y : (forall (w : var 0) A, has Δ w A -> has Δ' (rn_var ⟦ \ y as _ ⟧ w) A) ->
   vrel σ Γ Δ -> vrel (compose ⟦ \ y as _ ⟧ σ) Γ Δ'.
 Proof.
   intros Hs H v A Hv; specialize (H v A Hv); unfold vhas in *.
@@ -595,7 +583,7 @@ Theorem crel_cons_iff (P : ctx V -> T 0 -> V -> Prop) σ Γ Δ x A :
 Proof.
   split; [|intros [H0 H]; apply crel_cons_intro; assumption].
   intros H; split; [apply H, has_here|].
-  intros v B Hv; rewrite <- (sub_tv_same σ (compose σ ⟦ \ x as _ ⟧) (vshift_free x v) v)
+  intros v B Hv; rewrite <- (sub_tv_same σ (compose σ ⟦ \ x as _ ⟧) (rn_var ⟦ \ x as _ ⟧ v) v)
     by (symmetry; apply apply_var_compose_weaken).
   apply H, has_shift, Hv.
 Qed.

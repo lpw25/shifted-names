@@ -29,7 +29,7 @@
     coefficient conditions are left as goals unless both sides are the
     same). *)
 From Stdlib Require Import List String Bool NArith Arith Lia Permutation Sorted.
-From ShiftedNames.Core Require Import Strict Label Var Indexed VMap Normalise LabelDec Usage.
+From ShiftedNames.Core Require Import Strict Label Var Indexed VMap Normalise LabelDec RenamingBase Usage.
 Import ListNotations.
 
 (** ** Pointwise facts about vectors *)
@@ -116,7 +116,8 @@ End Pointwise.
 
 (** ** Syntax *)
 
-(** A variable: [fvar x i], an atom, or one shifted past a label. *)
+(** A variable: [fvar x i], an atom, or one past a new label,
+    [rn_var ⟦ \ y as _ ⟧ v]. *)
 Inductive xexp : Type := XF (x : lexp) (i : N) | XA (n : N) | XS (y : lexp) (v : xexp).
 
 Inductive vexp : Type :=
@@ -1124,7 +1125,7 @@ Fixpoint xden (v : xexp) : var 0 :=
   match v with
   | XF x i => fvar (lab x) (N.to_nat i)
   | XA n => nth (N.to_nat n) xe (fvar EmptyString 0)
-  | XS y v => vshift_free (lab y) (xden v)
+  | XS y v => rn_var ⟦ \ (lab y) as _ ⟧ (xden v)
   end.
 
 Fixpoint vden (e : vexp) : use :=
@@ -3488,7 +3489,7 @@ Set Default Proof Mode "Classic".
 
 Ltac2 Type uh := {
   u_zero : constr; u_add : constr; u_scale : constr; u_cons : constr; u_tail : constr; u_head : constr; u_delta : constr;
-  s_zero : constr; s_one : constr; s_add : constr; s_mul : constr; x_fvar : constr; x_shift : constr;
+  s_zero : constr; s_one : constr; s_add : constr; s_mul : constr; x_fvar : constr;
   h_ule : constr; h_lrel : constr; h_rle : constr; h_eq : constr; h_use : constr;
   h_lid : constr; h_lunder : constr; h_lsingle : constr; h_lwk : constr; h_limg : constr }.
 
@@ -3496,7 +3497,7 @@ Ltac2 mk_uh () : uh := {
   u_zero := constr:(@uzero); u_add := constr:(@uadd); u_scale := constr:(@uscale); u_cons := constr:(@ucons);
   u_tail := constr:(@utail); u_head := constr:(@uhead); u_delta := constr:(@udelta);
   s_zero := constr:(@rzero); s_one := constr:(@rone); s_add := constr:(@radd); s_mul := constr:(@rmul);
-  x_fvar := constr:(@fvar); x_shift := constr:(@vshift_free);
+  x_fvar := constr:(@fvar);
   h_ule := constr:(@ule); h_lrel := constr:(@lrel); h_rle := constr:(@rle); h_eq := constr:(@eq); h_use := constr:(@use);
   h_lid := constr:(@lid); h_lunder := constr:(@lunder); h_lsingle := constr:(@lsingle); h_lwk := constr:(@lwk); h_limg := constr:(@limg) }.
 
@@ -3521,8 +3522,10 @@ Ltac2 rec reify_x (u : ust) (v : constr) : constr :=
     (if Names.is_nat_lit (Array.get a 2) then
        Names.app constr:(XF) [lab u (Array.get a 1); Names.n_lit (Names.int_of_nat (Array.get a 2))]
      else Names.app constr:(XA) [Names.n_lit (Names.tbl_add (u.(ulets)) (u.(xa)) v)])
-  else if is_h f (h.(x_shift)) a 3 then Names.app constr:(XS) [lab u (Array.get a 1); reify_x u (Array.get a 2)]
-  else Names.app constr:(XA) [Names.n_lit (Names.tbl_add (u.(ulets)) (u.(xa)) v)].
+  else match Names.wk_view v with
+       | Some (_, y, w) => Names.app constr:(XS) [lab u y; reify_x u w]
+       | None => Names.app constr:(XA) [Names.n_lit (Names.tbl_add (u.(ulets)) (u.(xa)) v)]
+       end.
 
 Ltac2 rec reify_v (u : ust) (c : constr) : constr :=
   let h := u.(hs) in
@@ -3580,7 +3583,7 @@ Ltac2 rec rb_x (u : ust) (e : uenv) (c : constr) : constr :=
   let (f, a) := Names.split_app c in
   if Constr.equal f constr:(XF) then Names.app (h.(x_fvar)) [constr:(O); rb_lab e (Array.get a 0); nat_of (Names.int_of_n (Array.get a 1))]
   else if Constr.equal f constr:(XA) then Array.get (e.(a_xa)) (Names.int_of_n (Array.get a 0))
-  else Names.app (h.(x_shift)) [constr:(O); rb_lab e (Array.get a 0); rb_x u e (Array.get a 1)].
+  else Names.wk_var constr:(O) (rb_lab e (Array.get a 0)) (rb_x u e (Array.get a 1)).
 
 Ltac2 rec rb_v (u : ust) (e : uenv) (c : constr) : constr :=
   let h := u.(hs) in

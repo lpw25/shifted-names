@@ -115,7 +115,7 @@ Fixpoint dwk (x : label) (d : dom) : dom :=
   end
 with nwk (x : label) (n : neu) : neu :=
   match n with
-  | nvar v => nvar (vshift_free x v)
+  | nvar v => nvar (rn_var ⟦ \ x as _ ⟧ v)
   | napp n d => napp (nwk x n) (dwk x d)
   end
 with ewk (x : label) {N} (ρ : env N) : env N :=

@@ -28,9 +28,9 @@ Definition thas Γ (v : var 0) A : Prop :=
 Lemma thas_here Γ x A : thas (tcons Γ x A) (fvar x 0) (subst ⟦ \ x as _ ⟧ A).
 Proof. unfold thas; cbn [var_raw fvar]; apply tval_here. Qed.
 
-Lemma thas_shift Γ x A (v : var 0) B : thas Γ v B -> thas (tcons Γ x A) (vshift_free x v) (subst ⟦ \ x as _ ⟧ B).
+Lemma thas_shift Γ x A (v : var 0) B : thas Γ v B -> thas (tcons Γ x A) (rn_var ⟦ \ x as _ ⟧ v) (subst ⟦ \ x as _ ⟧ B).
 Proof.
-  destruct v as [[[y|] i] Hv]; unfold thas, vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|contradiction].
+  unfold thas; rewrite rn_var_weaken_raw; destruct v as [[[y|] i] Hv]; unfold shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|contradiction].
   intros H; destruct (String.eqb_spec x y) as [->|Hne]; cbn [andb Nat.leb].
   - rewrite tval_there, H; reflexivity.
   - rewrite tval_other, H by exact Hne; reflexivity.
@@ -39,7 +39,7 @@ Qed.
 Lemma thas_cons_cases Γ x A (v : var 0) B :
   thas (tcons Γ x A) v B ->
   (v = fvar x 0 /\ B = subst ⟦ \ x as _ ⟧ A) \/
-  (exists v' B', v = vshift_free x v' /\ thas Γ v' B' /\ B = subst ⟦ \ x as _ ⟧ B').
+  (exists v' B', v = rn_var ⟦ \ x as _ ⟧ v' /\ thas Γ v' B' /\ B = subst ⟦ \ x as _ ⟧ B').
 Proof.
   destruct v as [[[y|] i] Hv]; unfold thas; cbn [var_raw]; [|contradiction].
   destruct (String.eqb_spec x y) as [<-|Hne].
@@ -47,36 +47,36 @@ Proof.
     + left; rewrite tval_here in H; injection H as <-; split; [apply var_eq; reflexivity|reflexivity].
     + right; rewrite tval_there in H; destruct (tval Γ x i) as [B'|] eqn:E; [|discriminate].
       injection H as <-; exists (mk_var (mk_rvar (Some x) i) stt), B'; split; [|split; [exact E|reflexivity]].
-      apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite String.eqb_refl; reflexivity.
+      apply var_eq; rewrite rn_var_weaken_raw; unfold shift_rvar; cbn; rewrite String.eqb_refl; reflexivity.
   - intros H; right; rewrite tval_other in H by exact Hne; destruct (tval Γ y i) as [B'|] eqn:E; [|discriminate].
     injection H as <-; exists (mk_var (mk_rvar (Some y) i) Hv), B'; split; [|split; [exact E|reflexivity]].
-    apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite (proj2 (String.eqb_neq _ _) Hne); reflexivity.
+    apply var_eq; rewrite rn_var_weaken_raw; unfold shift_rvar; cbn; rewrite (proj2 (String.eqb_neq _ _) Hne); reflexivity.
 Qed.
 
 (** An empty binding [tskip Γ x]: no value at [x⁰], the rest shifted. *)
 Lemma thas_skip_here Γ x A : ~ thas (tskip Γ x) (fvar x 0) A.
 Proof. unfold thas; cbn [var_raw fvar]; rewrite tval_skip_here; discriminate. Qed.
 
-Lemma thas_skip_shift Γ x (v : var 0) B : thas Γ v B -> thas (tskip Γ x) (vshift_free x v) (subst ⟦ \ x as _ ⟧ B).
+Lemma thas_skip_shift Γ x (v : var 0) B : thas Γ v B -> thas (tskip Γ x) (rn_var ⟦ \ x as _ ⟧ v) (subst ⟦ \ x as _ ⟧ B).
 Proof.
-  destruct v as [[[y|] i] Hv]; unfold thas, vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|contradiction].
+  unfold thas; rewrite rn_var_weaken_raw; destruct v as [[[y|] i] Hv]; unfold shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|contradiction].
   intros H; destruct (String.eqb_spec x y) as [->|Hne]; cbn [andb Nat.leb].
   - rewrite tval_skip_there, H; reflexivity.
   - rewrite tval_skip_other, H by exact Hne; reflexivity.
 Qed.
 
 Lemma thas_skip_cases Γ x (v : var 0) B :
-  thas (tskip Γ x) v B -> exists v' B', v = vshift_free x v' /\ thas Γ v' B' /\ B = subst ⟦ \ x as _ ⟧ B'.
+  thas (tskip Γ x) v B -> exists v' B', v = rn_var ⟦ \ x as _ ⟧ v' /\ thas Γ v' B' /\ B = subst ⟦ \ x as _ ⟧ B'.
 Proof.
   destruct v as [[[y|] i] Hv]; unfold thas; cbn [var_raw]; [|contradiction].
   destruct (String.eqb_spec x y) as [<-|Hne].
   - destruct i as [|i]; intros H; [rewrite tval_skip_here in H; discriminate|].
     rewrite tval_skip_there in H; destruct (tval Γ x i) as [B'|] eqn:E; [|discriminate].
     injection H as <-; exists (mk_var (mk_rvar (Some x) i) stt), B'; split; [|split; [exact E|reflexivity]].
-    apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite String.eqb_refl; reflexivity.
+    apply var_eq; rewrite rn_var_weaken_raw; unfold shift_rvar; cbn; rewrite String.eqb_refl; reflexivity.
   - intros H; rewrite tval_skip_other in H by exact Hne; destruct (tval Γ y i) as [B'|] eqn:E; [|discriminate].
     injection H as <-; exists (mk_var (mk_rvar (Some y) i) Hv), B'; split; [|split; [exact E|reflexivity]].
-    apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite (proj2 (String.eqb_neq _ _) Hne); reflexivity.
+    apply var_eq; rewrite rn_var_weaken_raw; unfold shift_rvar; cbn; rewrite (proj2 (String.eqb_neq _ _) Hne); reflexivity.
 Qed.
 
 (** The relation: each entry's variable substituted by [σ] is accepted
@@ -93,7 +93,7 @@ Definition twk_stable (P : tele -> T 0 -> T 0 -> Prop) : Prop :=
 
 Lemma tis_var_wk : twk_stable tis_var.
 Proof.
-  intros Δ t A y B [w [-> Hw]]; exists (vshift_free y w); split; [|apply thas_shift, Hw].
+  intros Δ t A y B [w [-> Hw]]; exists (rn_var ⟦ \ y as _ ⟧ w); split; [|apply thas_shift, Hw].
   apply sub_tv_rename, apply_var_weaken.
 Qed.
 
@@ -168,7 +168,7 @@ Qed.
 Theorem trel_skip_iff P σ Γ Δ x : trel P σ (tskip Γ x) Δ <-> trel P (compose σ ⟦ \ x as _ ⟧) Γ Δ.
 Proof.
   split; intros H v B Hv.
-  - rewrite (sub_tv_same _ σ v (vshift_free x v)) by apply apply_var_compose_weaken.
+  - rewrite (sub_tv_same _ σ v (rn_var ⟦ \ x as _ ⟧ v)) by apply apply_var_compose_weaken.
     rewrite <- (sl_comp _ _ _ L); apply H, thas_skip_shift, Hv.
   - destruct (thas_skip_cases _ _ _ _ Hv) as [v' [B' [-> [Hv' ->]]]].
     rewrite (sub_tv_same _ (compose σ ⟦ \ x as _ ⟧) _ v') by (symmetry; apply apply_var_compose_weaken).
@@ -230,7 +230,7 @@ Proof. intros v A Hv; apply tis_var_wk; exists v; split; [reflexivity|exact Hv].
     entry's value: renamings. *)
 Lemma trel_is_var_weaken_skip (Δ : tele) y : trel tis_var ⟦ \ y as _ ⟧ Δ (tskip Δ y).
 Proof.
-  intros v A Hv; exists (vshift_free y v); split; [apply sub_tv_rename, apply_var_weaken|apply thas_skip_shift, Hv].
+  intros v A Hv; exists (rn_var ⟦ \ y as _ ⟧ v); split; [apply sub_tv_rename, apply_var_weaken|apply thas_skip_shift, Hv].
 Qed.
 
 Lemma trel_is_var_contract_skip (Δ : tele) y (w : var 0) : trel tis_var ⟦ y as w ⟧ (tskip Δ y) Δ.
@@ -243,7 +243,7 @@ Qed.
 Lemma trel_is_var_forget (Δ : tele) y B : trel tis_var identity (tskip Δ y) (tcons Δ y B).
 Proof.
   intros v A Hv; destruct (thas_skip_cases _ _ _ _ Hv) as [v' [A' [-> [Hv' ->]]]].
-  exists (vshift_free y v'); split; [apply sub_tv_rename, apply_var_identity|].
+  exists (rn_var ⟦ \ y as _ ⟧ v'); split; [apply sub_tv_rename, apply_var_identity|].
   rewrite (sl_id _ _ _ (@subst_law T tv Sb)); apply thas_shift, Hv'.
 Qed.
 

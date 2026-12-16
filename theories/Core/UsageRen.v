@@ -19,20 +19,14 @@ Context {R : Type} {RS : PoSemiring R} {RL : PoSemiringLaws R}.
 Lemma rn_var_id (v : var 0) : rn_var (identity : renaming 0 0) v = v.
 Proof. unfold rn_var; rewrite apply_var_identity; reflexivity. Qed.
 
-Lemma rn_var_weaken x (v : var 0) : rn_var (⟦ \ x as _ ⟧ : renaming 0 0) v = vshift_free x v.
-Proof. unfold rn_var; rewrite apply_var_weaken; reflexivity. Qed.
-
 Lemma rn_var_contract_here x (w : var 0) : rn_var (⟦ x as w ⟧ : renaming 0 0) (fvar x 0) = w.
 Proof. unfold rn_var; rewrite form_contract, apply_var_in_free_here; reflexivity. Qed.
 
-Lemma rn_var_contract_shift x (w : var 0) v : rn_var (⟦ x as w ⟧ : renaming 0 0) (vshift_free x v) = v.
-Proof. unfold rn_var; rewrite form_contract, apply_var_in_free_shift, apply_var_identity; reflexivity. Qed.
+Lemma rn_var_contract_shift x (w : var 0) v : rn_var (⟦ x as w ⟧ : renaming 0 0) (rn_var ⟦ \ x as _ ⟧ v) = v.
+Proof. unfold rn_var at 1; rewrite form_contract, apply_var_in_free_shift, apply_var_identity; reflexivity. Qed.
 
 Lemma uimg_ren_id u : uimg (rn_var identity) u = u.
 Proof. rewrite (uimg_ext _ (fun v => v)) by apply rn_var_id; apply uimg_id. Qed.
-
-Lemma uimg_weaken x u : uimg (rn_var ⟦ \ x as _ ⟧) u = ucons u x rzero.
-Proof. rewrite (uimg_ext _ (vshift_free x)) by apply rn_var_weaken; apply uimg_shift. Qed.
 
 (** Contracting [x¹] into [x⁰]: their usages added. *)
 Lemma uimg_contract x u p q : uimg (rn_var ⟦ x as (fvar x 0) ⟧) (ucons (ucons u x p) x q) = ucons u x (radd p q).

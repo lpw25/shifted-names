@@ -13,9 +13,9 @@
       [cnorm_complete]: two contexts whose labels are all decided are equal
       for every value of their atoms exactly when their normal forms are
       the same.
-    - A variable's normal form is a run of shifts [vshift_free y] on a
-      variable [x^i] or an atom; a shift by a label decided against [x]
-      goes into the index.
+    - A variable's normal form is a run of weakenings
+      [rn_var ⟦ \ y as _ ⟧] on a variable [x^i] or an atom; a weakening
+      by a label decided against [x] goes into the index.
     - A look-up removes the entries the variable's shifts skip (each
       shift by [y] skips one entry on [y]), then follows [x^i] down the
       entries: the value, nothing ([∅]), or a look-up stuck at an
@@ -28,7 +28,7 @@
     [cmap_cons] and the like), not here. *)
 
 From Stdlib Require Import List String Bool NArith Arith Lia.
-From ShiftedNames.Core Require Import Strict Label Var Indexed VMap Normalise LabelDec Context.
+From ShiftedNames.Core Require Import Strict Label Var Laws Indexed VMap Normalise LabelDec RenamingBase Context.
 Import ListNotations.
 
 (** ** Facts about variables and look-ups *)
@@ -37,29 +37,25 @@ Section Vars.
 
 Context {M : nat}.
 
-Lemma vshift_free_comm y z (w : var M) : vshift_free y (vshift_free z w) = vshift_free z (vshift_free y w).
+Lemma rn_var_weaken_comm y z (w : var M) :
+  rn_var ⟦ \ y as _ ⟧ (rn_var ⟦ \ z as _ ⟧ w) = rn_var ⟦ \ z as _ ⟧ (rn_var ⟦ \ y as _ ⟧ w).
+Proof. apply var_eq; rewrite !rn_var_weaken_raw; apply shift_rvar_comm. Qed.
+
+Lemma rn_var_weaken_same x i : rn_var ⟦ \ x as _ ⟧ (fvar (M := M) x i) = fvar x (S i).
+Proof. apply var_eq; rewrite rn_var_weaken_raw; unfold shift_rvar; cbn; rewrite String.eqb_refl; reflexivity. Qed.
+
+Lemma rn_var_weaken_other y x i : y <> x -> rn_var ⟦ \ y as _ ⟧ (fvar (M := M) x i) = fvar x i.
 Proof.
-  apply var_eq; destruct w as [[[x|] i] Hw]; unfold vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|reflexivity].
-  destruct (String.eqb_spec z x) as [<-|Hz], (String.eqb_spec y z) as [<-|Hy]; cbn [andb Nat.leb v_label v_index label_eqb];
-    rewrite ?String.eqb_refl; try reflexivity.
-  - rewrite (proj2 (String.eqb_neq _ _) Hy); reflexivity.
-  - destruct (String.eqb_spec y x) as [<-|Hx]; cbn [andb Nat.leb v_label v_index label_eqb];
-      [rewrite (proj2 (String.eqb_neq _ _) Hz); reflexivity|rewrite (proj2 (String.eqb_neq _ _) Hz); reflexivity].
-  - destruct (String.eqb_spec y x) as [<-|Hx]; cbn [andb Nat.leb v_label v_index label_eqb];
-      rewrite ?String.eqb_refl, ?(proj2 (String.eqb_neq _ _) Hz); reflexivity.
+  intros H; apply var_eq; rewrite rn_var_weaken_raw; unfold shift_rvar; cbn;
+    rewrite (proj2 (String.eqb_neq _ _) H); reflexivity.
 Qed.
-
-Lemma vshift_free_same x i : vshift_free (M := M) x (fvar x i) = fvar x (S i).
-Proof. apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite String.eqb_refl; reflexivity. Qed.
-
-Lemma vshift_free_other y x i : y <> x -> vshift_free (M := M) y (fvar x i) = fvar x i.
-Proof. intros H; apply var_eq; unfold vshift_free, shift_rvar; cbn; rewrite (proj2 (String.eqb_neq _ _) H); reflexivity. Qed.
 
 Context {D : Type} `{VDefault D} `{!VDefaultOk D}.
 
-Lemma vat_vcons_shift (m : vmap D) y a (w : var M) : vat (vcons m y a) (vshift_free y w) = vat m w.
+Lemma vat_vcons_shift (m : vmap D) y a (w : var M) : vat (vcons m y a) (rn_var ⟦ \ y as _ ⟧ w) = vat m w.
 Proof.
-  destruct w as [[[x|] i] Hw]; unfold vat, vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|reflexivity].
+  unfold vat; rewrite rn_var_weaken_raw.
+  destruct w as [[[x|] i] Hw]; unfold shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|reflexivity].
   destruct (String.eqb_spec y x) as [<-|Hx]; cbn [andb Nat.leb v_label v_index]; rewrite vget_vcons.
   - rewrite String.eqb_refl; reflexivity.
   - rewrite (proj2 (String.eqb_neq _ _) Hx); reflexivity.
@@ -194,14 +190,14 @@ Fixpoint kden (v : kexp) : var M :=
   match v with
   | KF x i => fvar (lab x) (N.to_nat i)
   | KA n => nth (N.to_nat n) xe vdummy
-  | KS y v => vshift_free (lab y) (kden v)
+  | KS y v => rn_var ⟦ \ (lab y) as _ ⟧ (kden v)
   end.
 
 Definition kcden (k : kcore) : var M :=
   match k with KFc x i => fvar (lab x) i | KAc n => nth (N.to_nat n) xe vdummy end.
 
 Fixpoint shifts (κ : list lexp) (w : var M) : var M :=
-  match κ with [] => w | y :: κ' => vshift_free (lab y) (shifts κ' w) end.
+  match κ with [] => w | y :: κ' => rn_var ⟦ \ (lab y) as _ ⟧ (shifts κ' w) end.
 
 Definition knden (v : knf) : var M := shifts (fst v) (kcden (snd v)).
 
@@ -228,8 +224,8 @@ Hypothesis HF : facts_ok le F.
 Local Abbreviation ldec_eq := (LabelDec.ldec_eq le F HF).
 Local Abbreviation ldec_neq := (LabelDec.ldec_neq le F HF).
 
-Lemma shifts_comm κ y w : shifts κ (vshift_free y w) = vshift_free y (shifts κ w).
-Proof. induction κ as [|z κ IH]; cbn [shifts]; [reflexivity|rewrite IH; apply vshift_free_comm]. Qed.
+Lemma shifts_comm κ y w : shifts κ (rn_var ⟦ \ y as _ ⟧ w) = rn_var ⟦ \ y as _ ⟧ (shifts κ w).
+Proof. induction κ as [|z κ IH]; cbn [shifts]; [reflexivity|rewrite IH; apply rn_var_weaken_comm]. Qed.
 
 Theorem knorm_sound v : knden (knorm F v) = kden v.
 Proof.
@@ -237,8 +233,8 @@ Proof.
   cbn [knorm kden]; destruct (knorm F v) as [κ k]; unfold knden in *; cbn [fst snd] in *.
   destruct k as [x i|n]; [|cbn [fst snd shifts]; rewrite IH; reflexivity].
   destruct (ldec F y x) as [[]|] eqn:E; cbn [fst snd shifts kcden] in *; rewrite <- IH.
-  - rewrite <- shifts_comm, (ldec_eq _ _ E), vshift_free_same; reflexivity.
-  - rewrite <- shifts_comm, vshift_free_other by exact (ldec_neq _ _ E); reflexivity.
+  - rewrite <- shifts_comm, (ldec_eq _ _ E), rn_var_weaken_same; reflexivity.
+  - rewrite <- shifts_comm, rn_var_weaken_other by exact (ldec_neq _ _ E); reflexivity.
   - reflexivity.
 Qed.
 
@@ -788,12 +784,12 @@ From ShiftedNames.Core Require Names.
 Set Default Proof Mode "Classic".
 
 Ltac2 Type ch := { c_cons : constr; c_skip : constr; c_empty : constr; c_map : constr; c_subst : constr; c_vat : constr;
-                   c_vget : constr; c_has : constr; c_fvar : constr; c_shift : constr; c_option : constr }.
+                   c_vget : constr; c_has : constr; c_fvar : constr; c_option : constr }.
 
 Ltac2 mk_ch () : ch := {
   c_cons := constr:(@ctx_cons); c_skip := constr:(@ctx_skip); c_empty := constr:(@ctx_empty); c_map := constr:(@cmap); c_subst := constr:(@ctx_subst);
   c_vat := constr:(@vat); c_vget := constr:(@vget); c_has := constr:(@has); c_fvar := constr:(@fvar);
-  c_shift := constr:(@vshift_free); c_option := constr:(@option) }.
+  c_option := constr:(@option) }.
 
 Ltac2 is_app (f : constr) (h : constr) (a : constr array) (n : int) : bool :=
   if Constr.equal f h then Int.equal (Array.length a) n else false.
@@ -988,9 +984,10 @@ Ltac2 rec reify_k (h : ch) (s : Names.st) (ls : ident FSet.t) (k : cand) (v : co
   let (f, a) := Names.split_app v in
   if (if is_app f (h.(c_fvar)) a 3 then Names.is_nat_lit (Array.get a 2) else false) then
     Names.app constr:(KF) [Names.reify_lab s (Array.get a 1); Names.n_lit (Names.int_of_nat (Array.get a 2))]
-  else if is_app f (h.(c_shift)) a 3 then
-    Names.app constr:(KS) [Names.reify_lab s (Array.get a 1); reify_k h s ls k (Array.get a 2)]
-  else Names.app constr:(KA) [Names.n_lit (Names.tbl_add ls (k.(xt)) v)].
+  else match Names.wk_view v with
+       | Some (_, y, w) => Names.app constr:(KS) [Names.reify_lab s y; reify_k h s ls k w]
+       | None => Names.app constr:(KA) [Names.n_lit (Names.tbl_add ls (k.(xt)) v)]
+       end.
 
 (** The number of entries over the base. *)
 Ltac2 rec entries (h : ch) (c : constr) : int :=
@@ -1028,7 +1025,7 @@ Ltac2 rb_knf (h : ch) (labs : constr array) (k : cand) (m : constr) (kn : constr
   let (cf, ca) := Names.split_app core in
   let base := if Constr.equal cf constr:(KFc) then Names.app (h.(c_fvar)) [m; rb_lab labs (Array.get ca 0); Array.get ca 1]
               else item (k.(xt)) (Array.get ca 0) in
-  List.fold_right (fun y acc => Names.app (h.(c_shift)) [m; rb_lab labs y; acc]) (list_items ks) base.
+  List.fold_right (fun y acc => Names.wk_var m (rb_lab labs y) acc) (list_items ks) base.
 
 (** A look-up's result; [a] the arguments of the look-up as written. *)
 Ltac2 rb_lres (h : ch) (labs : constr array) (k : cand) (r : constr) : constr :=
@@ -1064,8 +1061,8 @@ Ltac2 new_cand (x : constr) (look : int) (oa : constr array) (vty : constr) (c :
   { orig := x; look := look; oargs := oa; vty := vty; pctx := c; ppf := p;
     vt := Names.new_tbl (); ct := Names.new_tbl (); xt := Names.new_tbl (); ce := constr:(I); ke := constr:(I) }.
 
-Ltac2 rec has_shift (h : ch) (v : constr) : bool :=
-  let (f, a) := Names.split_app v in if is_app f (h.(c_shift)) a 3 then true else false.
+Ltac2 has_shift (v : constr) : bool :=
+  match Names.wk_view v with Some _ => true | None => false end.
 
 (** [x] as a candidate: a context with maps to push or entries to sort, or
     a look-up past an entry or a shift. *)
@@ -1087,7 +1084,7 @@ Ltac2 cand_of (h : ch) (x : constr) : cand option :=
       let g := Array.get a (if Int.equal look 1 then 3 else 2) in
       let (c, p) := push h g in
       let worth := match p with Some _ => true | None =>
-                     if Int.lt 0 (entries h c) then true else if Int.equal look 1 then has_shift h (Array.get a 4) else false end in
+                     if Int.lt 0 (entries h c) then true else if Int.equal look 1 then has_shift (Array.get a 4) else false end in
       if worth then Some (new_cand x look a (Array.get da 0) c p) else None
     else None
   else None.

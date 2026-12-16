@@ -1,19 +1,22 @@
 (** * Renamings: the definitions [names] uses
 
     [renaming N M] is [adj noterm N M], the adjustments over the family
-    with no terms ([noterm]); [rn_var r v] is where [r] sends [v];
+    with no terms ([noterm]); [rn_var r v] is where [r] sends [v], so
+    [rn_var ⟦ \ x as _ ⟧ v] is [v] past a new [x] (its index up by one if
+    it is an [x]) and [rn_var ⟦ \ · as _ ⟧ v] past a new bound variable;
     [to_adj r] makes [r] an adjustment of any family (its [pmap] by the
     empty elimination [noterm_elim]); [rename r t] is [subst (to_adj r) t].
     [Renaming] re-exports this file and has the rest: the forms of
     renamings, renamings between contexts and kits.
 
-    They come before [Names] and [SingleNames], which use them directly:
+    They come before [Context], whose statements are about variables
+    weakened so, and before [Names] and [SingleNames], which use them directly:
     [names] shows a renaming mapped by any [h] as [to_adj r]
     ([pmap_noterm]), reads [tv M (rn_var r v)] as [rename r (tv N v)]
     ([tv_rn_var]), and shows a substitution by a renaming on a variable as
     the variable it gives ([subst_ren_tv], [subst_compose_tv]). *)
 From Stdlib Require Import List StrictProp.
-From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed GPMap NamesLaws Context.
+From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed GPMap NamesLaws.
 
 (** The family with no terms. *)
 Definition noterm (K : nat) : Set := Empty_set.
@@ -30,6 +33,33 @@ Proof. unfold rn_var; destruct (apply_var r v) as [w|K u ρ]; [reflexivity|destr
 
 Lemma apply_rn_var {N M} (r : renaming N M) (v : var N) : apply r v = inl (var_raw (rn_var r v)).
 Proof. rewrite <- to_target_apply_var, apply_var_rn; reflexivity. Qed.
+
+(** ** Where a weakening sends a variable
+
+    Past a new [x], the index of an [x] goes up by one; past a new bound
+    variable, that of every bound one. *)
+
+Section Weaken.
+
+#[local] Transparent identity out_free out_bound cform cform_id.
+
+Lemma rn_var_weaken_raw {N} x (v : var N) :
+  var_raw (rn_var ⟦ \ x as _ ⟧ v) = shift_rvar (mk_rvar (Some x) 0) (var_raw v).
+Proof.
+  pose proof (apply_rn_var (⟦ \ x as _ ⟧ : renaming N N) v) as E; unfold apply in E.
+  change (adj_raw (⟦ \ x as _ ⟧ : renaming N N)) with (rpush_outer (Some x) (@ridentity (sigT noterm))) in E.
+  rewrite rapply_push_outer, rapply_identity in E; injection E as E; exact (eq_sym E).
+Qed.
+
+Lemma rn_var_weaken_bound_raw {N} (v : var N) :
+  var_raw (rn_var ⟦ \ · as _ ⟧ v) = shift_rvar (mk_rvar None 0) (var_raw v).
+Proof.
+  pose proof (apply_rn_var (⟦ \ · as _ ⟧ : renaming N (S N)) v) as E; unfold apply in E.
+  change (adj_raw (⟦ \ · as _ ⟧ : renaming N (S N))) with (rpush_outer None (@ridentity (sigT noterm))) in E.
+  rewrite rapply_push_outer, rapply_identity in E; injection E as E; exact (eq_sym E).
+Qed.
+
+End Weaken.
 
 (** ** As adjustments of any family *)
 
@@ -77,24 +107,36 @@ Lemma tv_rn_var {N M} (r : renaming N M) (v : var N) : tv M (rn_var r v) = renam
 Proof. symmetry; apply rename_var. Qed.
 
 (** What [names] shows a substitution on a variable by: a weakening,
-    as [names] leaves it and as written; an adjustment that is
-    [to_adj r] ([names] proves the equation); and a composite, one step
-    after the other. *)
+    as [names] leaves it and as written, as [rn_var] of the weakening as
+    [names] leaves it (the same form as written, its entries' class
+    methods unfolded: [⟦ \ x as _ ⟧] too when printed); an adjustment
+    that is [to_adj r] ([names] proves the equation); and a composite,
+    one step after the other. *)
 Lemma subst_wk_tv {N} x (v : var N) :
   subst (@cform_id T (S O) N N N O (@ONamF T (S O) N N N O O N O None x (fun _ => @OEnd T (S O) N N N O (@IEmpty T (S O) N N))))
-    (tv N v) = tv N (vshift_free x v).
-Proof. exact (eq_sym (tv_shift_free x v)). Qed.
+    (tv N v)
+  = tv N (rn_var (@cform_id noterm (S O) N N N O (@ONamF noterm (S O) N N N O O N O None x
+                    (fun _ => @OEnd noterm (S O) N N N O (@IEmpty noterm (S O) N N)))) v).
+Proof. exact (rename_var (⟦ \ x as _ ⟧ : renaming N N) v). Qed.
 
-Lemma subst_wk_tv_written {N} x (v : var N) : subst ⟦ \ x as _ ⟧ (tv N v) = tv N (vshift_free x v).
-Proof. exact (eq_sym (tv_shift_free x v)). Qed.
+Lemma subst_wk_tv_written {N} x (v : var N) :
+  subst ⟦ \ x as _ ⟧ (tv N v)
+  = tv N (rn_var (@cform_id noterm (S O) N N N O (@ONamF noterm (S O) N N N O O N O None x
+                    (fun _ => @OEnd noterm (S O) N N N O (@IEmpty noterm (S O) N N)))) v).
+Proof. exact (rename_var (⟦ \ x as _ ⟧ : renaming N N) v). Qed.
 
 Lemma subst_wkb_tv {N} (v : var N) :
   subst (@cform_id T (S O) N N (S N) O (@ONamB T (S O) N N (S N) O O N O None (fun _ => @OEnd T (S O) N N (S N) O (@IEmpty T (S O) (S N) N))))
-    (tv N v) = tv (S N) (vshift_bound v).
-Proof. exact (eq_sym (tv_shift_bound v)). Qed.
+    (tv N v)
+  = tv (S N) (rn_var (@cform_id noterm (S O) N N (S N) O (@ONamB noterm (S O) N N (S N) O O N O None
+                        (fun _ => @OEnd noterm (S O) N N (S N) O (@IEmpty noterm (S O) (S N) N)))) v).
+Proof. exact (rename_var (⟦ \ · as _ ⟧ : renaming N (S N)) v). Qed.
 
-Lemma subst_wkb_tv_written {N} (v : var N) : subst ⟦ \ · as _ ⟧ (tv N v) = tv (S N) (vshift_bound v).
-Proof. exact (eq_sym (tv_shift_bound v)). Qed.
+Lemma subst_wkb_tv_written {N} (v : var N) :
+  subst ⟦ \ · as _ ⟧ (tv N v)
+  = tv (S N) (rn_var (@cform_id noterm (S O) N N (S N) O (@ONamB noterm (S O) N N (S N) O O N O None
+                        (fun _ => @OEnd noterm (S O) N N (S N) O (@IEmpty noterm (S O) (S N) N)))) v).
+Proof. exact (rename_var (⟦ \ · as _ ⟧ : renaming N (S N)) v). Qed.
 
 Lemma subst_ren_tv {N M} (a : adj T N M) (r : renaming N M) (v : var N) :
   to_adj r = a -> subst a (tv N v) = tv M (rn_var r v).

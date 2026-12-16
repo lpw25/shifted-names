@@ -300,23 +300,23 @@ Section Context.
 
 Context {T : nat -> Type@{ctx_u}}.
 
-Lemma vshift_bound_ok {M} (v : var M) : Is_true_s (wf_var (S M) (shift_rvar (mk_rvar None 0) (var_raw v))).
+(** A variable of an output's scope seen past a new innermost bound or
+    named output: how an output context ([octx_probe]) gives its
+    variables.  Outside the forms, this is [rn_var] of the weakening
+    ([RenamingBase.rn_var_weaken_raw]). *)
+#[local] Lemma shift_bound_ok {M} (v : var M) : Is_true_s (wf_var (S M) (shift_rvar (mk_rvar None 0) (var_raw v))).
 Proof.
   apply Is_true_s_intro; pose proof (Is_true_s_elim (var_ok v)) as H.
   destruct v as [[[y|] i] Hv]; unfold shift_rvar, wf_var in *; cbn in *; [reflexivity|].
   apply Nat.ltb_lt in H; apply Nat.ltb_lt; lia.
 Qed.
 
-Lemma vshift_free_ok {M} y (v : var M) : Is_true_s (wf_var M (shift_rvar (mk_rvar (Some y) 0) (var_raw v))).
+#[local] Lemma shift_free_ok {M} y (v : var M) : Is_true_s (wf_var M (shift_rvar (mk_rvar (Some y) 0) (var_raw v))).
 Proof.
   apply Is_true_s_intro; pose proof (Is_true_s_elim (var_ok v)) as H.
   destruct v as [[[x|] i] Hv]; unfold shift_rvar, wf_var in *; cbn in *;
     [destruct (String.eqb y x && _); reflexivity|exact H].
 Qed.
-
-(** Shifting a variable past a new innermost bound or named output. *)
-Definition vshift_bound {M} (v : var M) : var (S M) := mk_var _ (vshift_bound_ok v).
-Definition vshift_free {M} (y : label) (v : var M) : var M := mk_var _ (vshift_free_ok y v).
 
 Definition vdummy {M} : var M := fvar EmptyString 0.
 
@@ -437,10 +437,10 @@ Definition slot_at {K n} (H : S n <= K) : slot K := mk_slot K n (Is_true_s_intro
 Fixpoint octx_probe {K Nt N M P Po J n b} (o : octx K Nt N M P Po J n b) : n <= K -> var J -> var M :=
   match o in octx _ _ _ _ _ _ J n _ return n <= K -> var J -> var M with
   | OEnd _ | OEndT _ _ => fun _ v => v
-  | OPosF o y => fun H v => octx_probe o (Nat.lt_le_incl _ _ H) (vshift_free y v)
-  | OPosB o => fun H v => octx_probe o (Nat.lt_le_incl _ _ H) (vshift_bound v)
-  | ONamF y k => fun H v => octx_probe (k (slot_at H)) (Nat.lt_le_incl _ _ H) (vshift_free y v)
-  | ONamB k => fun H v => octx_probe (k (slot_at H)) (Nat.lt_le_incl _ _ H) (vshift_bound v)
+  | OPosF o y => fun H v => octx_probe o (Nat.lt_le_incl _ _ H) (mk_var _ (shift_free_ok y v))
+  | OPosB o => fun H v => octx_probe o (Nat.lt_le_incl _ _ H) (mk_var _ (shift_bound_ok v))
+  | ONamF y k => fun H v => octx_probe (k (slot_at H)) (Nat.lt_le_incl _ _ H) (mk_var _ (shift_free_ok y v))
+  | ONamB k => fun H v => octx_probe (k (slot_at H)) (Nat.lt_le_incl _ _ H) (mk_var _ (shift_bound_ok v))
   | OShort _ | OShortT _ => fun _ _ => vdummy
   end.
 

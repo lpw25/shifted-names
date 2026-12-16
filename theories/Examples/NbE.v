@@ -140,11 +140,11 @@ Definition env_ren {Γ} (r : renaming 0 0) (ρ : env Γ) : env Γ := fun v A h =
 Definition ty_eq_dec (A B : ty) : {A = B} + {A <> B}.
 Proof. decide equality. Defined.
 
-Lemma rn_var_contract_shift x (v : var 0) : rn_var ⟦ x as (fvar x 0) ⟧ (vshift_free x v) = v.
-Proof. unfold rn_var; rewrite apply_var_contract_shift; reflexivity. Qed.
+Lemma rn_var_contract_shift x (v : var 0) : rn_var ⟦ x as (fvar x 0) ⟧ (rn_var ⟦ \ x as _ ⟧ v) = v.
+Proof. unfold rn_var at 1; rewrite apply_var_contract_shift; reflexivity. Qed.
 
 Definition cons_view {Γ : ctx ty} {x A} (v : var 0) {B} (h : Γ & x ~ A ∋ v ~ B) :
-  (A = B /\ v = fvar x 0) + {v' : var 0 | v = vshift_free x v' /\ Γ ∋ v' ~ B}.
+  (A = B /\ v = fvar x 0) + {v' : var 0 | v = rn_var ⟦ \ x as _ ⟧ v' /\ Γ ∋ v' ~ B}.
 Proof.
   destruct (rvar_eqb (var_raw v) (mk_rvar (Some x) 0)) eqn:E.
   - assert (e : v = fvar x 0) by (apply var_eq, (reflect_iff _ _ (rvar_eqb_spec _ _)), E).

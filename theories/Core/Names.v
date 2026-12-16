@@ -226,7 +226,7 @@ Ltac2 Type rh := {
   h_SEmpty : constr; h_SLiftF : constr; h_SLiftB : constr; h_SSubF : constr; h_SSubB : constr; h_SRenF : constr;
   h_SRenB : constr; h_SSubFA : constr; h_SSubBA : constr; h_SLookF : constr; h_SLookB : constr;
   h_methods : (constr * int) list; h_insts : (constr * constr) list;
-  h_bvar : constr; h_bvar0 : constr; h_mkvar : constr; h_fvar : constr; h_lvar : constr; h_vshift_free : constr; h_vshift_bound : constr;
+  h_bvar : constr; h_bvar0 : constr; h_mkvar : constr; h_fvar : constr; h_lvar : constr;
   h_O : constr; h_S : constr;
   r_NId : constr; r_NAtom : constr; r_NCompose : constr; r_NOuter : constr; r_NInner : constr;
   r_NVarE : constr; r_NBindE : constr; r_NShiftE : constr; r_NLookE : constr;
@@ -260,7 +260,6 @@ Ltac2 mk_rh () : rh := {
               (constr:(@csuba_full), constr:(@ISubFA)); (constr:(@csuba_short), constr:(@SSubFA));
               (constr:(@csubba_full), constr:(@ISubBA)); (constr:(@csubba_short), constr:(@SSubBA))];
   h_bvar := constr:(@bvar); h_bvar0 := constr:(@bvar0); h_mkvar := constr:(@Indexed.mk_var); h_fvar := constr:(@fvar); h_lvar := constr:(@lvar);
-  h_vshift_free := constr:(@vshift_free); h_vshift_bound := constr:(@vshift_bound);
   h_O := constr:(O); h_S := constr:(S);
   r_NId := constr:(NId); r_NAtom := constr:(NAtom); r_NCompose := constr:(NCompose); r_NOuter := constr:(NOuter);
   r_NInner := constr:(NInner); r_NVarE := constr:(NVarE); r_NBindE := constr:(NBindE); r_NShiftE := constr:(NShiftE);
@@ -403,9 +402,9 @@ Ltac2 reify_bvar (s : st) (k : constr) (i : constr) (p : constr) : constr :=
   let (o, n) := idx_expr s ip in
   app (h.(r_NVarE)) [h.(r_LNone); o; n].
 
-(** A variable as written: [x ^ i], [· ^ i], or one shifted.  Only a
-    named variable has an index atom. *)
-Ltac2 rec reify_var (s : st) (w : constr) : constr :=
+(** A variable as written: [x ^ i] or [· ^ i].  Only a named variable
+    has an index atom. *)
+Ltac2 reify_var (s : st) (w : constr) : constr :=
   let h := s.(heads) in
   let (f, a) := split_app w in
   if is_h f (h.(h_fvar)) then
@@ -423,9 +422,53 @@ Ltac2 rec reify_var (s : st) (w : constr) : constr :=
       else reify_bvar s (Array.get a 0) (Array.get b 1) (Array.get a 2)
     else Control.zero Not_found
   else if is_h f (h.(h_bvar0)) then app (h.(r_NVarE)) [h.(r_LNone); h.(r_NoneN); h.(r_N0)]
-  else if is_h f (h.(h_vshift_free)) then app (h.(r_NShiftE)) [reify_lab s (Array.get a 1); reify_var s (Array.get a 2)]
-  else if is_h f (h.(h_vshift_bound)) then app (h.(r_NShiftE)) [h.(r_LNone); reify_var s (Array.get a 1)]
   else Control.zero Not_found.
+
+(** A variable past a new [y], [rn_var ⟦ \ y as _ ⟧ w], as the passes
+    on contexts, telescopes and usage vectors read and write it.  The
+    weakening at scope [m], as written ([wk_written], taken from the
+    statement of [RenamingBase.rn_var_weaken_raw]) and as [names] leaves
+    it, its class methods unfolded ([wk_ren], from that of
+    [RenamingBase.subst_wk_tv]; it prints the same); the variable, with
+    the latter ([wk_var]); and one with either taken apart ([wk_view]:
+    [m], [y], [w]). *)
+Ltac2 strip_prods (c : constr) (k : int) : constr :=
+  let rec strip c k := if Int.equal k 0 then c else
+                       match Constr.Unsafe.kind c with Constr.Unsafe.Prod _ b => strip b (Int.sub k 1) | _ => c end in
+  strip c k.
+
+Ltac2 wk_written (m : constr) (y : constr) : constr :=
+  let (_, ea) := split_app (strip_prods (Constr.type constr:(@rn_var_weaken_raw)) 3) in
+  (* [var_raw] is a projection *)
+  let r := match Constr.Unsafe.kind (Array.get ea 1) with
+           | Constr.Unsafe.Proj _ _ c => c
+           | _ => Control.throw Not_found
+           end in
+  let (_, va) := split_app r in
+  Constr.Unsafe.substnl [constr:(I); y; m] 0 (Array.get va 2).
+
+Ltac2 wk_ren (m : constr) (y : constr) : constr :=
+  let (_, ea) := split_app (strip_prods (Constr.type constr:(@subst_wk_tv)) 6) in
+  let (_, ta) := split_app (Array.get ea 2) in
+  let (_, va) := split_app (Array.get ta 1) in
+  Constr.Unsafe.substnl [constr:(I); y; m; constr:(I); constr:(I); constr:(I)] 0 (Array.get va 2).
+
+Ltac2 wk_var (m : constr) (y : constr) (w : constr) : constr := app constr:(@rn_var) [m; m; wk_ren m y; w].
+
+Ltac2 wk_view (v : constr) : (constr * constr * constr) option :=
+  let (f, a) := split_app v in
+  if (if Constr.equal f constr:(@rn_var) then Int.equal (Array.length a) 4 else false) then
+    let r := Array.get a 2 in
+    let (g, ga) := split_app r in
+    if (if Constr.equal g constr:(@cform_id) then Int.equal (Array.length ga) 7 else false) then
+      let (o, oa) := split_app (Array.get ga 6) in
+      if (if Constr.equal o constr:(@ONamF) then Int.equal (Array.length oa) 12 else false) then
+        let (m, y) := (Array.get a 0, Array.get oa 10) in
+        if (if Constr.equal r (wk_ren m y) then true else Constr.equal r (wk_written m y))
+        then Some (m, y, Array.get a 3) else None
+      else None
+    else None
+  else None.
 
 (** An index [o + j] as a [nat]: the numeral [j], or [S] applied [j]
     times to the index atom [o]; whether it is the latter. *)

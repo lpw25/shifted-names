@@ -4,7 +4,7 @@
     orders), look-ups of every form, maps pushed into the entries, and
     [names in H]. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Indexed VMap Context Names NamesTac.
+From ShiftedNames.Core Require Import Label Var Indexed VMap RenamingBase Context Names NamesTac.
 Open Scope string_scope.
 
 Section T.
@@ -28,7 +28,7 @@ Proof. intros. names. Qed.
 Goal forall (G : ctx V) A B, has (N := 0) (G & "x" ~ A & "y" ~ B)%ctx (fvar "x" 1) A.
 Proof. intros. names. lazymatch goal with |- has G (fvar "x" 0) A => idtac end. Abort.
 
-Goal forall (G : ctx V) A B (v : var 0), has (G & "x" ~ A & "y" ~ B)%ctx (vshift_free "x" v) A.
+Goal forall (G : ctx V) A B (v : var 0), has (G & "x" ~ A & "y" ~ B)%ctx (rn_var ⟦ \ "x" as _ ⟧ v) A.
 Proof. intros. names. lazymatch goal with |- has (G & "y" ~ B)%ctx v A => idtac end. Abort.
 
 Goal forall A B, ~ has (N := 0) (∅ & "x" ~ A & "y" ~ B : ctx V)%ctx (fvar "z" 0) A.

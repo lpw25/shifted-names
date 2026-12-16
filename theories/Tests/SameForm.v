@@ -40,3 +40,16 @@ Ltac2 cbn_lhs_tac () : unit :=
 Ltac2 Notation "cbn_lhs" := cbn_lhs_tac ().
 
 Ltac cbn_lhs := ltac2:(cbn_lhs_tac ()).
+
+(** [shows t]: the goal prints as [t], for a goal that is not an
+    equation (a weakening [names] leaves, [⟦ \ x as _ ⟧] with its class
+    methods unfolded, prints as written, and is not syntactically the
+    written one). *)
+Ltac2 shows_tac (t : constr) : unit :=
+  Control.enter (fun () =>
+    let g := Control.goal () in
+    if String.equal (Message.to_string (Message.of_constr g)) (Message.to_string (Message.of_constr t)) then ()
+    else Control.zero (Tactic_failure (Some (Message.concat (Message.of_string "the goal does not show as ")
+           (Message.of_constr t))))).
+
+Ltac shows t := let f := ltac2:(t |- shows_tac (Option.get (Ltac1.to_constr t))) in f t.

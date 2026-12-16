@@ -18,7 +18,7 @@
 
 From Stdlib Require Import List String Bool NArith Arith Lia.
 From ShiftedNames.Core Require Import Label Var Adjustment Laws Scoped Indexed VMap NamesLaws
-  Normalise LabelDec Tele CtxNorm TeleRel.
+  Normalise LabelDec RenamingBase Tele CtxNorm TeleRel.
 Import ListNotations.
 
 (** ** Look-ups of variables *)
@@ -39,17 +39,17 @@ Proof. reflexivity. Qed.
 Lemma tvat_empty v : tvat tempty v = None.
 Proof. destruct v as [[[x|] i] Hv]; unfold tvat; cbn [var_raw]; [apply tval_empty|reflexivity]. Qed.
 
-Lemma tvat_shift Γ y A (w : var 0) : tvat (tcons Γ y A) (vshift_free y w) = option_map (subst ⟦ \ y as _ ⟧) (tvat Γ w).
+Lemma tvat_shift Γ y A (w : var 0) : tvat (tcons Γ y A) (rn_var ⟦ \ y as _ ⟧ w) = option_map (subst ⟦ \ y as _ ⟧) (tvat Γ w).
 Proof.
-  destruct w as [[[x|] i] Hw]; unfold tvat, vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|reflexivity].
+  unfold tvat; rewrite rn_var_weaken_raw; destruct w as [[[x|] i] Hw]; unfold shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|reflexivity].
   destruct (String.eqb_spec y x) as [<-|Hne]; cbn [andb Nat.leb v_label v_index].
   - apply tval_there.
   - apply tval_other, Hne.
 Qed.
 
-Lemma tvat_skip_shift Γ y (w : var 0) : tvat (tskip Γ y) (vshift_free y w) = option_map (subst ⟦ \ y as _ ⟧) (tvat Γ w).
+Lemma tvat_skip_shift Γ y (w : var 0) : tvat (tskip Γ y) (rn_var ⟦ \ y as _ ⟧ w) = option_map (subst ⟦ \ y as _ ⟧) (tvat Γ w).
 Proof.
-  destruct w as [[[x|] i] Hw]; unfold tvat, vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|reflexivity].
+  unfold tvat; rewrite rn_var_weaken_raw; destruct w as [[[x|] i] Hw]; unfold shift_rvar; cbn [var_raw v_label v_index label_eqb]; [|reflexivity].
   destruct (String.eqb_spec y x) as [<-|Hne]; cbn [andb Nat.leb v_label v_index].
   - apply tval_skip_there.
   - apply tval_skip_other, Hne.
@@ -324,9 +324,10 @@ Ltac2 rec reify_v (s : Names.st) (ls : ident FSet.t) (k : tcand) (v : constr) : 
   let (f, a) := Names.split_app v in
   if (if is_app f constr:(@fvar) a 3 then Names.is_nat_lit (Array.get a 2) else false) then
     Names.app constr:(KF) [Names.reify_lab s (Array.get a 1); Names.n_lit (Names.int_of_nat (Array.get a 2))]
-  else if is_app f constr:(@vshift_free) a 3 then
-    Names.app constr:(KS) [Names.reify_lab s (Array.get a 1); reify_v s ls k (Array.get a 2)]
-  else Names.app constr:(KA) [Names.n_lit (Names.tbl_add ls (k.(t_xt)) v)].
+  else match Names.wk_view v with
+       | Some (_, y, w) => Names.app constr:(KS) [Names.reify_lab s y; reify_v s ls k w]
+       | None => Names.app constr:(KA) [Names.n_lit (Names.tbl_add ls (k.(t_xt)) v)]
+       end.
 
 Ltac2 treify (s : Names.st) (ls : ident FSet.t) (k : tcand) : unit :=
   k.(t_te) := reify_t s ls k (k.(t_gam));
@@ -355,7 +356,7 @@ Ltac2 rb_v (labs : constr array) (k : tcand) (kn : constr) : (constr * constr) o
       let (x, i) := (CtxNorm.rb_lab labs (Array.get ca 0), Array.get ca 1) in (Some (x, i), fvar0 x i)
     else (None, item (k.(t_xt)) (Array.get ca 0)) in
   let ys := CtxNorm.list_items ks in
-  let w := List.fold_right (fun y acc => Names.app constr:(@vshift_free) [constr:(0); CtxNorm.rb_lab labs y; acc]) ys w in
+  let w := List.fold_right (fun y acc => Names.wk_var constr:(0) (CtxNorm.rb_lab labs y) acc) ys w in
   match ys with [] => (fx, w) | _ => (None, w) end.
 
 (** The weakening past [x]. *)

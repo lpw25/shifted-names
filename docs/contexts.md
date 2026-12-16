@@ -195,8 +195,9 @@ others, and a look-up that ends at it finds nothing.
   one entry `inr n` at a label fresh for the goal.
 
 **Look-ups in unordered contexts.** A variable is put in normal form, a
-run of shifts `vshift_free y` on `x^i` or on a variable atom, a shift by
-a label decided against `x` going into the index. The look-up removes an
+run of shifts (weakenings `rn_var ⟦ \ y as _ ⟧`) on `x^i` or on a
+variable atom, a shift by a label decided against `x` going into the
+index. The look-up removes an
 entry on `y` for each shift by `y` (one is found past entries decided
 distinct), then follows `x^i` down the entries: to the value, to nothing
 (at `∅`), or stuck at an undecided label or at the base, as a look-up in
@@ -667,14 +668,17 @@ variable goes to a variable, `rn_var r v` (`apply_var_to_adj`).
   `SubstOn` instance (types renamed in terms, say); both are
   abbreviations. A variable goes to `tv (rn_var r v)` (`rename_var`).
   `names` reads `tv (rn_var r v)` as `rename r (tv v)` (`tv_rn_var`),
-  and `tv (vshift_free x v)`, which `has_cons_cases` gives, as
-  `subst ⟦ \ x as _ ⟧ (tv v)` (`tv_shift_free`), and shows what it
-  leaves of these the other way: a substitution by a renaming on a
-  variable `v` not written out is the variable, `tv (rn_var r v)`,
-  `tv (vshift_free x v)` or `tv (vshift_bound v)`, nested for a
-  composite (`rename (⟦ \ x as _ ⟧ ⨾ r) (tv v)` is
-  `tv (rn_var r (vshift_free x v))`), so a constructor for variables
-  applies after `names` ([names.md, step 6](names.md#the-steps)).
+  so `tv (rn_var ⟦ \ x as _ ⟧ v)`, which `has_cons_cases` gives, as
+  `subst ⟦ \ x as _ ⟧ (tv v)`, and shows what it leaves of these the
+  other way: a substitution by a renaming on a variable `v` not written
+  out is the variable, `tv (rn_var r v)`, a weakening
+  `tv (rn_var ⟦ \ x as _ ⟧ v)` or `tv (rn_var ⟦ \ · as _ ⟧ v)`, nested
+  for a composite (`rename (⟦ \ x as _ ⟧ ⨾ r) (tv v)` is
+  `tv (rn_var r (rn_var ⟦ \ x as _ ⟧ v))`), so a constructor for
+  variables applies after `names` ([names.md, step 6](names.md#the-steps)).
+  The variable past a new `x` (its index up by one if it is an `x`) is
+  `rn_var ⟦ \ x as _ ⟧ v` itself: the library has no separate shift
+  function (`rn_var_weaken_raw` says what it is).
 - `r ∷ Γ ⇒ Δ`, for `r : renaming 0 0`, says that `r` sends each entry
   of `Γ` to an entry of `Δ` with the same value (`crel_renaming_iff`).
   It is `vrel r Γ Δ` (`Core/Context.v`), read off `apply_var`

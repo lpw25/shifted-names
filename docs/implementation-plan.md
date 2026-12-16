@@ -839,7 +839,8 @@ comprehension models (`HRefine.hn_eq_correct`, `CFree.v`) are done.
 - **Redesign the context API** (to revisit with the user; expected to
   change a lot). The current one leaks implementation details into user
   proofs: context morphisms are stated with `apply_var`/`Rename`, and
-  extending a context hands back variables built with `vshift_free`.
+  extending a context hands back variables built with `vshift_free`
+  (since removed: such a variable is `rn_var ⟦ \ x as _ ⟧ v`).
   User code should need nothing from the library beyond `names` and the
   context API itself, and should not see `apply_var`, `Rename` or
   `vshift`.

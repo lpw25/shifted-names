@@ -229,7 +229,7 @@ Proof.
   constructor.
   - intros Δ w w' t A Hw [y [-> [Hy Hr]]]; exists y; split; [reflexivity|split; [exact Hy|eapply ule_trans; eassumption]].
   - intros Δ v A Hv; exists v; split; [reflexivity|split; [exact Hv|apply ule_refl]].
-  - intros Δ w t A y B [z [-> [Hz Hr]]]; exists (vshift_free y z); split; [names; reflexivity|].
+  - intros Δ w t A y B [z [-> [Hz Hr]]]; exists (rn_var ⟦ \ y as _ ⟧ z); split; [names; reflexivity|].
     split; [apply thas_shift, Hz|rewrite udelta_shift; apply ule_ucons; [exact Hr|apply rle_refl]].
   - intros Δ w t A [y [-> [Hy _]]]; apply Z_VAR, Hy.
 Qed.
@@ -245,7 +245,7 @@ Qed.
 (** Weakening, by a [y] used [0]. *)
 Lemma tenv_weaken Γ y B : tenv uvar ⟦ \ y as _ ⟧ (lwk y) Γ (tcons Γ y B).
 Proof.
-  intros v A Hv u w Hw Hu; exists (vshift_free y v); split; [names; reflexivity|split; [apply thas_shift, Hv|]].
+  intros v A Hv u w Hw Hu; exists (rn_var ⟦ \ y as _ ⟧ v); split; [names; reflexivity|split; [apply thas_shift, Hv|]].
   eapply ule_trans; [exact Hw|]; rewrite udelta_shift; apply ule_ucons; [exact Hu|apply rle_refl].
 Qed.
 

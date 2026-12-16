@@ -13,7 +13,7 @@
     context and a usage vector are separate: rules share the context and
     split the usages.  See [docs/contexts.md]. *)
 From Stdlib Require Import List String Bool StrictProp Arith Lia Permutation.
-From ShiftedNames.Core Require Import Strict Label Var Adjustment Indexed VMap NamesLaws Context.
+From ShiftedNames.Core Require Import Strict Label Var Adjustment Indexed VMap NamesLaws RenamingBase Context.
 
 (** ** Partially ordered semirings *)
 
@@ -214,11 +214,11 @@ Qed.
 Lemma uhead_udelta_here x : uhead x (udelta (fvar x 0)) = rone.
 Proof. unfold uhead; rewrite vget_udelta, String.eqb_refl; reflexivity. Qed.
 
-Lemma utail_udelta_shift x (v : var 0) : utail x (udelta (vshift_free x v)) = udelta v.
+Lemma utail_udelta_shift x (v : var 0) : utail x (udelta (rn_var ⟦ \ x as _ ⟧ v)) = udelta v.
 Proof.
+  apply vmap_ext; intros z i; rewrite vget_utail; unfold udelta; rewrite rn_var_weaken_raw.
   destruct v as [[[y|] j] Hv]; [|exfalso; apply Is_true_s_elim in Hv; destruct j; discriminate].
-  apply vmap_ext; intros z i; rewrite vget_utail.
-  unfold udelta, vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb].
+  unfold shift_rvar; cbn [var_raw v_label v_index label_eqb].
   destruct (String.eqb_spec x y) as [<-|Hne]; cbn [andb Nat.leb].
   - destruct (String.eqb_spec x z) as [<-|Hxz]; rewrite !vget_vupd, ?vget_empty, ?String.eqb_refl; cbn [andb].
     + destruct (Nat.eqb_spec i j), (Nat.eqb_spec (S i) (S j)); try lia; reflexivity.
@@ -228,10 +228,11 @@ Proof.
     + reflexivity.
 Qed.
 
-Lemma uhead_udelta_shift x (v : var 0) : uhead x (udelta (vshift_free x v)) = rzero.
+Lemma uhead_udelta_shift x (v : var 0) : uhead x (udelta (rn_var ⟦ \ x as _ ⟧ v)) = rzero.
 Proof.
+  unfold uhead, udelta; rewrite rn_var_weaken_raw.
   destruct v as [[[y|] j] Hv]; [|exfalso; apply Is_true_s_elim in Hv; destruct j; discriminate].
-  unfold uhead, udelta, vshift_free, shift_rvar; cbn [var_raw v_label v_index label_eqb].
+  unfold shift_rvar; cbn [var_raw v_label v_index label_eqb].
   destruct (String.eqb_spec x y) as [<-|Hne]; cbn [andb Nat.leb]; rewrite vget_vupd, ?vget_empty.
   - rewrite String.eqb_refl; reflexivity.
   - rewrite (proj2 (String.eqb_neq y x)) by congruence; reflexivity.
@@ -242,7 +243,7 @@ Qed.
 Lemma udelta_here x : udelta (fvar x 0) = ucons uzero x rone.
 Proof. rewrite <- (ucons_utail x (udelta _)), utail_udelta_here, uhead_udelta_here; reflexivity. Qed.
 
-Lemma udelta_shift x (v : var 0) : udelta (vshift_free x v) = ucons (udelta v) x rzero.
+Lemma udelta_shift x (v : var 0) : udelta (rn_var ⟦ \ x as _ ⟧ v) = ucons (udelta v) x rzero.
 Proof. rewrite <- (ucons_utail x (udelta _)), utail_udelta_shift, uhead_udelta_shift; reflexivity. Qed.
 
 Lemma ucons_uzero x : ucons uzero x rzero = uzero.
@@ -619,8 +620,9 @@ Lemma uimg_comp f g u : uimg g (uimg f u) = uimg (fun v => g (f v)) u.
 Proof. exact (uimg_usum g (fun k => vget u (fst k) (snd k)) (fun k => f (fvar (fst k) (snd k))) (ukeys u)). Qed.
 
 
-(** A vector extended by [x] is its shift past [x] plus [x⁰]'s usage. *)
-Lemma uimg_shift x u : uimg (vshift_free x) u = ucons u x rzero.
+(** A vector extended by [x] is its image along the weakening past [x]
+    plus [x⁰]'s usage. *)
+Lemma uimg_weaken x u : uimg (rn_var ⟦ \ x as _ ⟧) u = ucons u x rzero.
 Proof.
   transitivity (ucons (uimg (fun v => v) u) x rzero); [|rewrite uimg_id; reflexivity].
   unfold uimg; induction (ukeys u) as [|k l IH]; rewrite ?usum_cons, ?usum_nil; [symmetry; apply ucons_uzero|].
@@ -628,11 +630,11 @@ Proof.
 Qed.
 
 Lemma uimg_ucons f u x q :
-  uimg f (ucons u x q) = uadd (uimg (fun v => f (vshift_free x v)) u) (uscale q (udelta (f (fvar x 0)))).
+  uimg f (ucons u x q) = uadd (uimg (fun v => f (rn_var ⟦ \ x as _ ⟧ v)) u) (uscale q (udelta (f (fvar x 0)))).
 Proof.
   assert (E : ucons u x q = uadd (ucons u x rzero) (uscale q (udelta (fvar x 0)))).
   { rewrite udelta_here, uscale_ucons, uscale_uzero, rmul_one_r, uadd_ucons, uadd_zero_r, radd_zero_l; reflexivity. }
-  rewrite E, uimg_uadd, uimg_uscale, uimg_udelta, <- uimg_shift, uimg_comp; reflexivity.
+  rewrite E, uimg_uadd, uimg_uscale, uimg_udelta, <- uimg_weaken, uimg_comp; reflexivity.
 Qed.
 
 End Image.
@@ -787,7 +789,7 @@ Proof.
   constructor.
   - intros Δ w w' t A Hw [y [-> [Hy Hr]]]; exists y; split; [reflexivity|split; [exact Hy|eapply ule_trans; eassumption]].
   - intros Δ v A Hv; exists v; split; [reflexivity|split; [exact Hv|apply ule_refl]].
-  - intros Δ w t A y B [z [-> [Hz Hr]]]; exists (vshift_free y z); split; [apply sub_tv_rename, apply_var_weaken|].
+  - intros Δ w t A y B [z [-> [Hz Hr]]]; exists (rn_var ⟦ \ y as _ ⟧ z); split; [apply sub_tv_rename, apply_var_weaken|].
     split; [apply has_shift, Hz|rewrite udelta_shift; apply ule_ucons; [exact Hr|apply rle_refl]].
 Qed.
 

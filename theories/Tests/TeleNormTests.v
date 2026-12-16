@@ -4,7 +4,7 @@
     variables the context orders, shifts, look-ups stuck at an atom or a
     variable, and [names in H]. *)
 From Stdlib Require Import String.
-From ShiftedNames.Core Require Import Label Var Adjustment Indexed Tele TeleRel Names NamesTac TeleNorm.
+From ShiftedNames.Core Require Import Label Var Adjustment Indexed RenamingBase Tele TeleRel Names NamesTac TeleNorm.
 Open Scope string_scope.
 
 Section T.
@@ -34,8 +34,8 @@ Proof.
   lazymatch goal with |- option_map (subst _) (option_map (subst _) (tval G "x" 0)) = Some A => idtac end.
 Abort.
 
-(** A shift skips the entry on its label. *)
-Goal forall (G : tele) A B (v : var 0) C, thas (tcons (tcons G "x" A) "y" B) (vshift_free "y" v) C.
+(** A weakened variable skips the entry on its label. *)
+Goal forall (G : tele) A B (v : var 0) C, thas (tcons (tcons G "x" A) "y" B) (rn_var ⟦ \ "y" as _ ⟧ v) C.
 Proof.
   intros. names.
   lazymatch goal with |- option_map (subst _) (tvat (tcons G "x" A) v) = Some C => idtac end.

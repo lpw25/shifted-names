@@ -42,19 +42,22 @@ the library's design and are to be agreed before they are started.
    `names` does not use them. Those files apply the laws by hand
    (`subst_lift_bvar0` and the like).
 4. **Variables computed from an opaque one, what is left**
-   (`SingleNames.var_laws`, `var_show`; `Tests/ShiftedVarTests.v`):
-   - such a variable as an adjustment's entry
-     (`⟦ y := tvar (vshift_free x v) ⟧`) is an opaque term: terms inside
-     an adjustment are read by conversion only;
-   - generic proofs over an abstract `Subst T tv` (`TeleRel.v`,
-     `Usage.v`, `ScopedRel.v`, `UsageRen.v`) are not read by `names` at
-     all, and keep `sub_tv_rename` with `apply_var_weaken` (or
-     `rename_var`);
+   (`SingleNames.var_laws`, `var_show`; `Tests/ShiftedVarTests.v`).
+   `names` reads `tvar (rn_var r v)` as `rename r (tvar v)` and shows a
+   renaming left on `tvar v` as `rn_var` of it; inside an adjustment it
+   does not:
+   - such a variable as an adjustment's entry,
+     `⟦ y := tvar (rn_var ⟦ \ x as _ ⟧ v) ⟧`, is an opaque term: terms
+     inside an adjustment are read by conversion only; and a renaming's
+     entry onto one, `⟦ y as (rn_var ⟦ \ x as _ ⟧ w) ⟧`, makes the form
+     an atom, even with `w` written out (a form's variables are read by
+     their constructors, and `rn_var` of a weakening does not compute on
+     a label atom);
    - a contraction onto an opaque variable, `⟦ \ x as _ ⟧ ⨾ ⟦ x as w ⟧`
      with `w` not written out, is not normalised to the identity: the
      form is read as an atom. For the same reason
      `subst ⟦ x as w ⟧ (tvar v)` stays a substitution (its equation with
-     `to_adj ⟦ x as w ⟧` is not proved).
+     `to_adj ⟦ x as w ⟧` is not proved), not `tvar (rn_var ⟦ x as w ⟧ v)`.
    [names.md](names.md#3-what-is-not-covered-and-why).
 5. **Elaborating large adjustments, what is left.** Chains of forms
    are no longer quadratic: each form is elaborated on its own
