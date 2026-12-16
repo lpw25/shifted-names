@@ -757,7 +757,7 @@ passes with them.
   - 6 are `same_form` on goals, not casts;
   - 5 are left: `FSubTyping.v`'s `P_Rcd` and `NbE.v`'s `R_conv`.
 
-**Todo item 11's casts:**
+**Todo item 10's casts:**
 
 | file | case | what replaces the cast | needs |
 |---|---|---|---|

@@ -27,26 +27,21 @@ the library's design and are to be agreed before they are started.
        fails for them already (case splits, names.md section 3); the
        statement to prove there is relative to comprehension models
        with renaming atoms.
-3. **Terms of a syntax only known by its `Subst` instance.** In a
-   development generic over any syntax (`Context {T} {tv} {Sb : Subst
-   T tv}`, as in `ScopedRel.v`), `names` proves equations between
-   adjustments (`compose (lift a) ⟦ \ · as _ ⟧ = compose ⟦ \ · as _ ⟧ a`)
-   but leaves terms alone: it does not turn `subst ⟦ x := u ⟧ (tv N x)`
-   into `u`, nor `subst b (subst a t)` into `subst (compose a b) t`. It
-   reads terms only of a syntax whose constructors it can see, and the
-   laws of an abstract instance are not reflected. `ScopedRel.v` uses
-   the laws by hand (`subst_lift_bvar0` and the like).
-4. **Substitutions under a binder that uses the bound variable**
-   (`map (fun z => subst ⟦ x := tvar z ⟧ t) l`), and `names in H` under
-   the quantifiers of `H` when the nodes mention them, beyond what is
-   handled (an operation with a congruence of `map_ext`'s shape, and
-   the leading variables of `H`): any other binder, for
-   which a rewrite needs functional extensionality (a `fun` under an
-   operation with no congruence, several binders at once as in
-   `fold_right`, `∃` in a proposition), and quantifiers of `H` after a
-   premise (`∀ x, A x -> ∀ y, B x y`, its `y` not opened).
-   [names.md](names.md#3-what-is-not-covered-and-why).
-5. **Variables computed from an opaque one, what is left**
+3. **`names` on an instance it cannot look inside.** `names` reads
+   a term `subst a t` through its `Subst` instance only when the
+   instance is the library's `lawful_subst` of a syntax description: it
+   takes the description out of the instance and works with the
+   constructors. An instance it cannot look inside (a section variable
+   `Sb : Subst T tv`, as in `ScopedRel.v`, `TeleRel.v`, `Usage.v`,
+   `UsageRen.v`; or one written by hand) gives it nothing, so it leaves
+   the terms alone: not `subst ⟦ x := u ⟧ (tv N x)` to `u`, not
+   `subst b (subst a t)` to `subst (a ⨾ b) t`, not `subst ⟦⟧ t` to `t`.
+   The class's own laws (`sl_var`, `sl_id`, `sl_comp`) are enough for
+   these, as for terms `names` treats as opaque in a known syntax
+   ([names.md, section 2](names.md#2-substitutions-on-opaque-terms-mechanised));
+   `names` does not use them. Those files apply the laws by hand
+   (`subst_lift_bvar0` and the like).
+4. **Variables computed from an opaque one, what is left**
    (`SingleNames.var_laws`, `var_show`; `Tests/ShiftedVarTests.v`):
    - such a variable as an adjustment's entry
      (`⟦ y := tvar (vshift_free x v) ⟧`) is an opaque term: terms inside
@@ -61,7 +56,7 @@ the library's design and are to be agreed before they are started.
      `subst ⟦ x as w ⟧ (tvar v)` stays a substitution (its equation with
      `to_adj ⟦ x as w ⟧` is not proved).
    [names.md](names.md#3-what-is-not-covered-and-why).
-6. **Elaborating large adjustments, what is left.** Chains of forms
+5. **Elaborating large adjustments, what is left.** Chains of forms
    are no longer quadratic: each form is elaborated on its own
    (`Indexed.elab_form`; [implementation-plan.md](implementation-plan.md)).
    - What superlinearity remains is Rocq's own: chains
@@ -100,7 +95,7 @@ the library's design and are to be agreed before they are started.
      98 s.
 ## Library
 
-7. **Closed terms (`closed_all`, `Core/ClosedAll.v`), what is left**
+6. **Closed terms (`closed_all`, `Core/ClosedAll.v`), what is left**
    ([contexts.md, Induction on closed terms](contexts.md#induction-on-closed-terms)).
    - *Mutual families* (CBPV's values and computations with one
      predicate each): a combined scheme, one generalised statement per
@@ -129,7 +124,7 @@ the library's design and are to be agreed before they are started.
      terms 0.70 s (0.90), `Graded.v` 0.65 s (0.92), `Regions.v` terms
      1.73 s (2.16) and types 0.63 s (0.75), CBPV 0.36 s (0.46); a `Set`
      predicate on λ-terms 0.35 s.
-8. **Usage vectors, what is left** (`Usage.v`, `UsageRen.v`, `Examples/QTT.v`).
+7. **Usage vectors, what is left** (`Usage.v`, `UsageRen.v`, `Examples/QTT.v`).
     - `names` reads `uimg f u` as an atom: it does not push an image
       through sums, scalings and `ucons` (`uimg_uadd`, `uimg_ucons`, …),
       so goals at `lren r` other than `UsageRen`'s (identity, weakening,
@@ -146,7 +141,7 @@ the library's design and are to be agreed before they are started.
       (so a type cannot be passed as an argument); with it, the β-rule
       needs a substitution by a term typed only at `0`.
     [contexts.md, Usage vectors](contexts.md#usage-vectors).
-9. **A Rocq 9.2 deprecation warning left:** a chain of three or more outputs after `\` in
+8. **A Rocq 9.2 deprecation warning left:** a chain of three or more outputs after `\` in
     `⟦ … ⟧` (`⟦ "z" \ "a"; "p"; "q" ⟧`) warns `level-tolerance` in the
     `adj_out` grammar (`o ; y` at level 4, left associative); the
     leftmost operand's level cannot be declared. Two uses, in
@@ -154,7 +149,7 @@ the library's design and are to be agreed before they are started.
 
 ## Examples
 
-10. **NbE (`NbE.v`), what is left:**
+9. **NbE (`NbE.v`), what is left:**
     - *A cast in `NbE.ext`.* Evaluation recurses on a typing derivation
       in `Type` (`deriv`), as `STLC.types` is in `Prop`, with an
       environment `forall v A, Γ ∋ v ~ A -> sem A`. Extending it at `x⁰`
@@ -183,7 +178,7 @@ the library's design and are to be agreed before they are started.
       are non-default by construction. Options: that split
       representation, or a raw form with the canonicity stated apart.
       **(design)**
-11. **Casts left after induction hypotheses and lemmas:** `FSubTyping.v`'s
+10. **Casts left after induction hypotheses and lemmas:** `FSubTyping.v`'s
     `P_Rcd` (`rsubst` on field lists, which `names` does not read);
     the casts after lemmas in `Interp.v` (`conv_eq _ (c_beta …)`), which
     `names apply` may also replace.
@@ -225,7 +220,7 @@ D3. **The cost of always loading the usage pass.** `NamesTac` loads
 
 Ideas that might be done, after their uses are looked at further.
 
-12. **Extensionality for lawful syntaxes** (`subst_ext`: substitutions
+11. **Extensionality for lawful syntaxes** (`subst_ext`: substitutions
     equal at every variable give equal substitutions), from the square
     law, as `SingleNamesLaws.asub_rv` does for results equal at every
     depth. `Interp.v` proves it for its syntax (`subst_seq`, six lines).
@@ -243,7 +238,7 @@ Ideas that might be done, after their uses are looked at further.
     `names` with payloads pushed into their terms, with hypotheses
     `seq σ τ` usable under the forms, and `subst_ext` to use one under
     `subst`.
-13. **Judgements at scope `N`** **(design)**: contexts and relations are
+12. **Judgements at scope `N`** **(design)**: contexts and relations are
     stated at scope 0, so a judgement's rules open binders with names,
     and inductions on types go through every renaming. Stated at scope
     `N`, with the bound variables in the context, a rule could keep the
