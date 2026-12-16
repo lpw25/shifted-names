@@ -593,7 +593,7 @@ atoms that range only over renamings (`Renaming.v`). For those:
 - *Not covered.* Label atoms (an equation that needs a case split on
   labels is not decided, see section 3), index atoms, `TLookE` entries
   and term atoms. `tests/renaming/run.sh` tests the scoped case at
-  random. What is left is in [todo.md](todo.md), item 3.
+  random. What is left is in [todo.md](todo.md), item 2.
 
 ### 2. Substitutions on opaque terms (mechanised)
 

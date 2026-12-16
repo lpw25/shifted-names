@@ -18,7 +18,7 @@ It covers:
 The code is the `names apply` section of `NamesTac.v`. The tests are
 in `Tests/ApplyTests.v`.
 The experiments behind the figures were scratch files and are not
-kept. Todo item 2 and decision D1 point here.
+kept. Decision D1 points here.
 
 **What is implemented now.** The study was followed by the decisions
 of section 8. The tactic solves only what has a unique solution:
@@ -757,7 +757,7 @@ passes with them.
   - 6 are `same_form` on goals, not casts;
   - 5 are left: `FSubTyping.v`'s `P_Rcd` and `NbE.v`'s `R_conv`.
 
-**Todo item 14's casts:**
+**Todo item 11's casts:**
 
 | file | case | what replaces the cast | needs |
 |---|---|---|---|
