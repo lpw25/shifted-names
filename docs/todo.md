@@ -17,16 +17,8 @@ the library's design and are to be agreed before they are started.
 2. **`names apply`, what is left** (`NamesTac.v`, `Tests/ApplyTests.v`;
    the design, what is implemented and the limits are in
    [names-apply.md](names-apply.md)).
-   - *The opening's label* is given (`names apply (IH x)`): any label
-     solves the conclusion. It is fixed by the premise, by unifying the
-     context entries `Γ & ?x ~ A` with the goal's `Δ & y ~ A`; left for
-     later.
    - *Arguments only premises mention* are given
-     (`Graded.v`, `Linear.v`: `names apply (IH x _ _ _ _ (env_under …))`).
-   - *An opening under another sort's given substitution*
-     (`tsubstitution`'s term-binder cases, `names apply (IH x ρ Δ' Hρ)`):
-     the walk does not meet the two openings at one place; a solver on
-     the normal forms with holes as atoms would (names-apply.md, M2).
+     (`Graded.v`, `Linear.v`: `names apply (IH _ _ _ _ _ (env_under …))`).
    - *Context holes* `?Γ & x ~ ?A` against a context (names-apply.md,
      2.8) are not solved.
 3. **Completeness for renamings, what is left**

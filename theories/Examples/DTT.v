@@ -261,8 +261,8 @@ Proof.
     intros σ Δ Hσ.
   - exact (HP _ _ _ (Hσ v A Hv)).
   - cbn; constructor.
-  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply (IH x); assumption].
-  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply (IH x); assumption].
+  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply IH; assumption].
+  - cbn; constructor; [apply (IHA _ _ Hσ)|intros x; names apply IH; assumption].
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
     cbn; names apply (APP _ _ _ _ _ Ht (IHu _ _ Hσ)).
   - apply (CONV _ _ (subst σ A)); [apply (IHt _ _ Hσ)|apply conv_subst, Hc|apply (IHB _ _ Hσ)].

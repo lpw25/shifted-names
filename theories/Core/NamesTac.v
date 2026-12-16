@@ -216,14 +216,22 @@ Tactic Notation "names" "in" hyp(h) := let f := ltac2:(h |- names_in (Option.get
     [subst q (subst ?σ (subst p t))] against [subst g t], by [p]'s
     pre-inverse, [g], [q]'s post-inverse (an opening's inverse is the
     closing, a weakening's the contraction, a lift's the lift of the
-    inverse), written [⟦ x | R \ x | R[s] ⟧] for [⟦ x \ · ⟧ ⨾ lift s ⨾
-    ⟦ · \ x ⟧];
+    inverse), written [⟦ y | R \ x | R[s] ⟧] for [⟦ y \ · ⟧ ⨾ lift s ⨾
+    ⟦ · \ x ⟧], the goal's side read past what [cbn] leaves of a
+    substitution under binders ([kl (up 0 (asub s)) t], as [subst ⟦ · |
+    s ⟧ t]);
     past a weakening [⟦ \ x as _ ⟧], by [⟦ x := ?r | … ⟧], [?r] a hole
     left to the user (the most general solution); a term [?t] under known
     adjustments [a], [subst (g ⨾ ā) t₀]; usage [ucons ?u x ?q] against
-    [w], [utail x w] and [uhead x w].  Where there is no unique
-    solution (an opening's label, the body of a type application) the
-    argument is given: [names apply (IH x)].  Where the two sides still
+    [w], [utail x w] and [uhead x w].  An opening's label not given,
+    [⟦ · \ ?x ⟧], is not looked for (any label solves an opening, up to
+    the adjustment found): it is an atom for [names], compared with
+    [Constr.equal] only, and a hole left to the user, a goal after the
+    premises; a premise's context or the user's tactic on it ([exact H],
+    [eassumption]) fixes it by unification, or the conclusion does,
+    where no adjustment hole takes the opening.  Where there is no
+    unique solution otherwise (the body of a type application) the
+    argument is given.  Where the two sides still
     differ, they are first unified up to conversion, as [apply] does,
     the statement's head unfolded once when it is another constant than
     the goal's (never the goal's); a part that does not convert is
@@ -325,10 +333,28 @@ Ltac2 wk_form (x : constr option) : constr :=
   | None => open_constr:(cform_id (ONamB (fun _ => OEnd $n)))
   end.
 
+(** Whether the evar [c] is a label. *)
+Ltac2 is_label_evar (c : constr) : bool :=
+  let t := Constr.type c in
+  Bool.or (Constr.equal t constr:(label)) (Constr.equal t constr:(String.string)).
+
+(** Whether [c] has an evar that is not a label: a label hole ([⟦ · \ ?x
+    ⟧]) is an atom, as any label [names] does not know, and a form with
+    one is read as with a label there. *)
+Ltac2 has_open_evar (c : constr) : bool :=
+  let r := { contents := false } in
+  let rec go c :=
+    if r.(contents) then () else
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.Evar _ _ => if is_label_evar c then () else r.(contents) := true
+    | _ => Constr.Unsafe.iter go c
+    end in
+  if Constr.has_evar c then (go c; r.(contents)) else false.
+
 (** A pre-inverse ([pre]: [p̄ ⨾ a = id]) or post-inverse ([a ⨾ p̄ = id])
     of [a], read off its form; none for an atom. *)
 Ltac2 rec inv (pre : bool) (a : constr) : constr option :=
-  if Constr.has_evar a then None else
+  if has_open_evar a then None else
   match wk_of a with
   | Some x => if pre then None else
       (match x with Some x => Some (s_contr x) | None => None end)
@@ -380,16 +406,17 @@ Ltac2 lift_arg (a : constr) : constr option :=
   | _ => None
   end.
 
-(** [⟦ x | R \ x | R[b] ⟧], the lift as [names] reads it at the least
-    cost; [⟦ x | b ⟧] when [b]'s type is not read. *)
+(** [⟦ y | R \ x | R[b] ⟧] ([⟦ y \ · ⟧ ⨾ lift b ⨾ ⟦ · \ x ⟧]), the lift
+    as [names] reads it at the least cost; [⟦ x | b ⟧] when [b]'s type
+    is not read and [y] is [x]. *)
 Ltac2 rlift_body () : constr :=
-  constr:(fun (T : nat -> Type) (N M : nat) (x : label) (s : adj T N M) => (⟦ x | R \ x | R[s] ⟧ : adj T N M)).
+  constr:(fun (T : nat -> Type) (N M : nat) (y x : label) (s : adj T N M) => (⟦ y | R \ x | R[s] ⟧ : adj T N M)).
 
-Ltac2 rlift (x : constr) (b : constr) : constr :=
+Ltac2 rlift (y : constr) (x : constr) (b : constr) : constr option :=
   let (f, a) := Names.split_app (Constr.type b) in
   if Bool.and (Constr.equal f constr:(@adj)) (Int.equal (Array.length a) 3) then
-    Constr.Unsafe.substnl [b; x; Array.get a 2; Array.get a 1; Array.get a 0] 0 (lam_body 5 (rlift_body ()))
-  else s_ent x b.
+    Some (Constr.Unsafe.substnl [b; x; y; Array.get a 2; Array.get a 1; Array.get a 0] 0 (lam_body 6 (rlift_body ())))
+  else if Constr.equal x y then Some (s_ent x b) else None.
 
 (** [⟦ · | G \ x | G[b] ⟧] (a lift then [⟦ · \ x ⟧], as [names]
     shows it, its input [·] read as [cbnd cnil] or as [names]' own
@@ -430,19 +457,20 @@ Ltac2 shown_lift (a : constr) : (constr * constr) option :=
   | None => None
   end.
 
-(** [⟦ x \ · ⟧ ⨾ lift b ⨾ ⟦ · \ x ⟧], and [⟦ x \ · ⟧ ⨾ ⟦ · | G \ x |
-    G[b] ⟧], written [⟦ x | R \ x | R[b] ⟧]: the same substitution, in
-    the form [names] reads a lift in. *)
+(** [⟦ y \ · ⟧ ⨾ lift b ⨾ ⟦ · \ x ⟧], and [⟦ y \ · ⟧ ⨾ ⟦ · | G \ x |
+    G[b] ⟧], written [⟦ y | R \ x | R[b] ⟧]: the same substitution, in
+    the form [names] reads a lift in ([y] the label of an opening the
+    statement has, [x] the goal's: the same, or [y] a label hole). *)
 Ltac2 rec peep (l : na_item list) : na_item list :=
   match l with
   | c :: NPlain m :: NPlain o :: r =>
       let next () := c :: peep (NPlain m :: NPlain o :: r) in
       (match closing_of c, lift_arg m, ren1 o with
-       | Some x, Some b, Some ([Some y], [None]) =>
-           if Constr.equal x y then peep (NPlain (rlift x b) :: r) else next ()
-       | Some x, _, _ =>
+       | Some y, Some b, Some ([Some x], [None]) =>
+           (match rlift y x b with Some d => peep (NPlain d :: r) | None => next () end)
+       | Some y, _, _ =>
            (match shown_lift m with
-            | Some (y, b) => if Constr.equal x y then peep (NPlain (rlift x b) :: NPlain o :: r) else next ()
+            | Some (x, b) => (match rlift y x b with Some d => peep (NPlain d :: NPlain o :: r) | None => next () end)
             | None => next ()
             end)
        | _, _, _ => next ()
@@ -450,9 +478,9 @@ Ltac2 rec peep (l : na_item list) : na_item list :=
   | c :: NPlain m :: r =>
       let next () := c :: peep (NPlain m :: r) in
       (match closing_of c with
-       | Some x =>
+       | Some y =>
            (match shown_lift m with
-            | Some (y, b) => if Constr.equal x y then peep (NPlain (rlift x b) :: r) else next ()
+            | Some (x, b) => (match rlift y x b with Some d => peep (NPlain d :: r) | None => next () end)
             | None => next ()
             end)
        | None => next ()
@@ -500,12 +528,56 @@ Ltac2 chain (c : constr) : (constr * constr list * constr) option :=
   | None => None
   end.
 
-(** The goal's side of a substitution of instance [sb]: its
-    adjustments and term. *)
-Ltac2 gchain (sb : constr) (g : constr) : constr list * constr :=
+(** What [cbn] leaves of [subst a t] under [d] binders of [a]'s sort,
+    the user's function along [up i (… (up i (asub a)))] (or [gsub]),
+    read as [subst ⟦ · | … ⟦ · | a ⟧ … ⟧ t] (the substitution it is, by
+    [names]' emptying lemma): its adjustment and term.  A reading of
+    the goal for the holes only, nothing rewritten (the candidate is
+    checked with the rest by [names]); none unless [a] is a
+    [T]-adjustment and each binder is of [a]'s sort. *)
+Ltac2 kl_read (ty : constr) (c : constr) : (constr * constr) option :=
+  match SingleNames.kl_app c with
+  | None => None
+  | Some (_, _, _, _, sb, t) =>
+      let rec ups s acc :=
+        match is_app constr:(@ShiftedNames.Core.Single.up) 8 s with
+        | Some x => ups (Array.get x 7) (Array.get x 6 :: acc)
+        | None => (s, acc)
+        end in
+      let (base, is) := ups sb [] in
+      match SingleNames.gs_of base with
+      | None => None
+      | Some g =>
+          let a := g.(SingleNames.g_a) in
+          let i0 := SingleNames.cnt_before (g.(SingleNames.g_tg)) (g.(SingleNames.g_gii)) in
+          let own := List.for_all (fun i => match SingleNames.int_of_nat i with Some k => Int.equal k i0 | None => false end) is in
+          let (h, aa) := Names.split_app (Constr.type a) in
+          if Bool.and own (Bool.and (Constr.equal h constr:(@adj))
+                                    (Bool.and (Int.equal (Array.length aa) 3) (Constr.equal (Array.get aa 0) ty)))
+          then Some (List.fold_left (fun a _ => s_bnd a) a is, t)
+          else None
+      end
+  end.
+
+(** The goal's side of a substitution of instance [sb] on [ty]-terms
+    ([None]: not read past a [subst]): its adjustments and term, the
+    term past what [cbn] leaves of a substitution ([kl_read]). *)
+Ltac2 gchain (sb : constr) (ty : constr option) (g : constr) : constr list * constr :=
+  let past l b :=
+    match ty with
+    | Some ty => (match kl_read ty b with Some (a, t) => (a :: l, t) | None => (l, b) end)
+    | None => (l, b)
+    end in
   match chain g with
-  | Some (sb', l, b) => if Constr.equal sb sb' then (l, b) else ([], g)
-  | None => ([], g)
+  | Some (sb', l, b) => if Constr.equal sb sb' then past l b else ([], g)
+  | None => past [] g
+  end.
+
+(** The family of a substitution [c] ([subst a t]): its first argument. *)
+Ltac2 subst_ty (c : constr) : constr option :=
+  match is_app constr:(@NamesLaws.subst) 7 c with
+  | Some x => Some (Array.get x 0)
+  | None => None
   end.
 
 (** The evars of [c]. *)
@@ -520,6 +592,23 @@ Ltac2 evars_of (c : constr) : evar list :=
   go c; List.rev (acc.(contents)).
 
 Ltac2 Type na_state := { mutable fresh : evar list }.
+
+(** The labels of [t] not given ([?x] in [⟦ · \ ?x ⟧]): any label
+    solves an opening in the conclusion, so they are not looked for but
+    left to the user, as atoms for [names] (compared with
+    [Constr.equal] only, decided distinct from no other label), each a
+    goal after the premises, which a premise's context entries can
+    fix. *)
+Ltac2 label_holes (t : constr) : evar list :=
+  let acc := { contents := [] } in
+  let rec go c :=
+    match Constr.Unsafe.kind c with
+    | Constr.Unsafe.Evar e _ =>
+        if List.exist (Evar.equal e) (acc.(contents)) then ()
+        else if is_label_evar c then acc.(contents) := e :: acc.(contents) else ()
+    | _ => Constr.Unsafe.iter go c
+    end in
+  go t; acc.(contents).
 
 (** Unify the hole [h] with [d], the evars [d] brings being holes the
     user is left with. *)
@@ -544,7 +633,7 @@ Ltac2 solve_chain (st : na_state) (c : constr) (gl : constr list) (gb : constr) 
   | Some (_, cl, cb) =>
       let cl := List.map nf_evars cl in
       let cb := nf_evars cb in
-      let holes := List.filter (fun a => Constr.has_evar a) cl in
+      let holes := List.filter has_open_evar cl in
       match holes with
       | [h] =>
           if Bool.neg (Constr.is_evar h) then false else
@@ -666,7 +755,7 @@ Ltac2 na_solve (st : na_state) (ps : na_pair list) : unit :=
       if Constr.has_evar c then
         (match subst_parts c with
          | Some (sb, _) =>
-             let (gl, gb) := gchain sb (p.(pg)) in
+             let (gl, gb) := gchain sb (subst_ty c) (p.(pg)) in
              (match gl with
               | [] => if Bool.and empty (Bool.neg (Constr.is_constructor (fst (Names.split_app gb))))
                       then let _ := solve_chain st c gl gb in () else ()
@@ -732,7 +821,7 @@ Ltac2 na_equation (st : na_state) (p : na_pair) : ident :=
            | [ |- _ = ?r ] =>
                match subst_parts c with
                | Some (sb, _) =>
-                   let (gl, gb) := gchain sb r in
+                   let (gl, gb) := gchain sb (subst_ty c) r in
                    if solve_chain st c gl gb then () else Control.zero (Tactic_failure None)
                | None => Control.zero (Tactic_failure None)
                end
@@ -796,7 +885,7 @@ Ltac2 na_missing (st : na_state) (t : constr) : unit :=
 (** By parts: the goal and the statement compared, the parts that
     differ each an equation by [names]; then [apply]. *)
 Ltac2 na_by_parts (t : constr) (cc : constr) : unit :=
-  let st := { fresh := [] } in
+  let st := { fresh := label_holes t } in
   let g := Control.goal () in
   let ps := na_pairs [] cc g [] in
   na_solve st ps;
@@ -811,7 +900,7 @@ Ltac2 na_by_parts (t : constr) (cc : constr) : unit :=
 Ltac2 na_full (t : constr) (cc : constr) : unit :=
   names_tac ();
   Control.enter (fun () =>
-    let st := { fresh := [] } in
+    let st := { fresh := label_holes t } in
     let g := Control.goal () in
     na_solve st (na_pairs [] cc g []);
     let t := nf_evars t in

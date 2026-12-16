@@ -86,10 +86,10 @@ Theorem trenaming Δ Γ :
 Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv σ Γ' Hσ; destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; apply T_Var, Hw.
-  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x; names apply (IH x); assumption.
+  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x; names apply IH; assumption.
   - intros Δ Γ t u A B _ IHt _ IHu σ Γ' Hσ; cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_TAbs; intros x.
-    names apply (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    names apply (IH _ _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
     intros t A' [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu].
   - intros Δ Γ t A B C _ IH HC σ Γ' Hσ; cbn; apply (T_TApp _ _ _ A); [apply IH, Hσ|exact HC].
   - intros Δ Γ σ Γ' Hσ; apply T_RNil.
@@ -98,7 +98,7 @@ Proof.
   - intros Δ Γ t k A B _ IHt _ IHk σ Γ' Hσ; cbn; apply (T_Let _ _ _ _ A); [apply IHt|apply IHk]; exact Hσ.
   - intros Δ Γ t A B _ IH HB σ Γ' Hσ; apply (T_Sub _ _ _ A); [apply IH, Hσ|exact HB].
   - intros Δ Γ k B _ IH σ Γ' Hσ; apply P_Body, IH, Hσ.
-  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x; names apply (IH x); assumption.
+  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x; names apply IH; assumption.
   - intros Δ Γ fs k As B Hd _ IH σ Γ' Hσ; cbn; apply P_Rcd; [exact Hd|apply IH, Hσ].
 Qed.
 
@@ -140,11 +140,11 @@ Proof.
   - intros Δ Γ v A Hv ρ Δ' Hρ.
     names apply (T_Var _ _ v _ (has_ctx_subst ρ _ _ _ Hv)).
   - intros Δ Γ A b B _ IH ρ Δ' Hρ.
-    cbn; names; apply T_Abs; intros x; names apply (IH x ρ Δ' Hρ).
+    cbn; names; apply T_Abs; intros x; names apply (IH _ ρ Δ' Hρ).
   - intros Δ Γ t u A B _ IHt _ IHu ρ Δ' Hρ.
     cbn; names; apply (T_App _ _ _ _ (subst ρ A)); [apply IHt|apply IHu]; exact Hρ.
   - intros Δ Γ A b B _ IH ρ Δ' Hρ.
-    cbn; names; apply T_TAbs; intros x; names apply (IH x); assumption.
+    cbn; names; apply T_TAbs; intros x; names apply IH; assumption.
   - intros Δ Γ t A B C _ IH HC ρ Δ' Hρ.
     pose proof (IH _ _ Hρ) as H; cbn in H; names apply (T_TApp _ _ _ _ _ _ H (sub_subst HC _ _ Hρ)).
   - intros Δ Γ ρ Δ' Hρ; apply T_RNil.
@@ -154,7 +154,7 @@ Proof.
   - intros Δ Γ t A B _ IH HB ρ Δ' Hρ; apply (T_Sub _ _ _ (subst ρ A)); [apply IH, Hρ|apply (sub_subst HB _ _ Hρ)].
   - intros Δ Γ k B _ IH ρ Δ' Hρ; apply P_Body, IH, Hρ.
   - intros Δ Γ A k As B _ IH ρ Δ' Hρ.
-    cbn; names; apply P_Var; intros x; names apply (IH x ρ Δ' Hρ).
+    cbn; names; apply P_Var; intros x; names apply (IH _ ρ Δ' Hρ).
   - intros Δ Γ fs k As B Hd _ IH ρ Δ' Hρ.
     refine (pconv _ _ _ _ (P_Rcd _ _ (rsubst ρ fs) (tsubst ρ k) (map (subst ρ) As) (subst ρ B) _ _)
               eq_refl _ _ eq_refl).
@@ -185,10 +185,10 @@ Theorem substitution Δ Γ :
 Proof.
   revert Δ Γ; apply typing_mut.
   - intros Δ Γ v A Hv σ Γ' Hσ; exact (Hσ v A Hv).
-  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x; names apply (IH x); assumption.
+  - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_Abs; intros x; names apply IH; assumption.
   - intros Δ Γ t u A B _ IHt _ IHu σ Γ' Hσ; cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - intros Δ Γ A b B _ IH σ Γ' Hσ; cbn; apply T_TAbs; intros x.
-    names apply (IH x _ _ (crel_tsub (typesk Δ) (typesk (tcons Δ x A)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    names apply (IH _ _ _ (crel_tsub (typesk Δ) (typesk (tcons Δ x A)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
     intros t A' H; exact (tweakening x A H).
   - intros Δ Γ t A B C _ IH HC σ Γ' Hσ; cbn; apply (T_TApp _ _ _ A); [apply IH, Hσ|exact HC].
   - intros Δ Γ σ Γ' Hσ; apply T_RNil.
@@ -197,7 +197,7 @@ Proof.
   - intros Δ Γ t k A B _ IHt _ IHk σ Γ' Hσ; cbn; apply (T_Let _ _ _ _ A); [apply IHt|apply IHk]; exact Hσ.
   - intros Δ Γ t A B _ IH HB σ Γ' Hσ; apply (T_Sub _ _ _ A); [apply IH, Hσ|exact HB].
   - intros Δ Γ k B _ IH σ Γ' Hσ; apply P_Body, IH, Hσ.
-  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x; names apply (IH x); assumption.
+  - intros Δ Γ A k As B _ IH σ Γ' Hσ; cbn; apply P_Var; intros x; names apply IH; assumption.
   - intros Δ Γ fs k As B Hd _ IH σ Γ' Hσ; cbn; apply P_Rcd; [exact Hd|apply IH, Hσ].
 Qed.
 

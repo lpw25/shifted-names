@@ -64,7 +64,7 @@ Proof.
   - apply HP, (Hσ v A Hv u w Hw Hu).
   - apply CONST, (lin_zero Ψ u w Hu Hw).
   - cbn; constructor; intros x.
-    names apply (IH x _ _ _ _ (env_under P σ Ψ Γ Δ x x A K Hσ)); exact Hw.
+    names apply (IH _ _ _ _ _ (env_under P σ Ψ Γ Δ x x A K Hσ)); exact Hw.
   - destruct (lin_add Ψ u u1 (uscale r u2) w Hu Hw) as [w1 [w2' [H1 [H2 H3]]]].
     destruct (lin_scale Ψ (uscale r u2) r u2 w2' (ule_refl _) H2) as [w2 [H4 H5]].
     cbn; eapply APP; [|apply (IHf σ Ψ Δ w1 Hσ H1)|apply (IHe σ Ψ Δ w2 Hσ H4)].

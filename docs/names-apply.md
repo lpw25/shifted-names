@@ -27,9 +27,14 @@ of section 8. The tactic solves only what has a unique solution:
   `⟦ x | R \ x | R[s] ⟧`), 2.2 (the weakening on the left, with a fresh hole),
   2.4 (the identity), 2.5 (bare holes) and 2.7 (`ucons`), unique
   classes first (2.9);
-- the canonical choices are gone: the opening's name (2.6) is given,
-  `names apply (IH x)`, and so is the term under a singleton (2.3:
-  `T_TApp`'s `B`, given through the induction hypothesis);
+- the canonical choices are gone. The opening's name (2.6) is left a
+  hole, as `eapply` leaves an argument: an atom for `names`, a goal
+  of the user's after the premises, fixed by unification where
+  something fixes it (a premise the user closes with `exact H`, the
+  conclusion where no adjustment hole takes the opening), else left
+  open; `names apply (IH x)` still gives it. The term under a
+  singleton (2.3: `T_TApp`'s `B`) is given through the induction
+  hypothesis;
 - there is no `cbn` and no full reduction of the statement (3.5, 3.7):
   the conclusion and the goal are walked together, unified up to
   conversion where they differ (the statement's head unfolded once
@@ -267,11 +272,47 @@ context is the goal's `Δ & x ~ A`.
 
 **Status.** Sound, because any label gives a solution, but a choice.
 It was implemented in the study (`shown_bound`, reading the label off
-`names`' display of `g`) and removed: the user gives the label,
-`names apply (IH x)`, and a call without it fails, asking for it
-(test in `ApplyTests.v`). The label is in fact fixed by the premise
-`?σ ∷ Γ & ?x ~ A ⇒ Δ & y ~ A`, by unifying context entries (2.8); that
-is left for later (todo item 2).
+`names`' display of `g`) and removed.
+
+**Now: a hole left to the user.** `names apply IH` makes `?x` a hole
+like any other argument, but does not look for it:
+- the chain rule (2.1) takes `⟦ · \ ?x ⟧` as a known step with an
+  atom for a label, so `?σ := ⟦ ?x \ · ⟧ ⨾ g`, written
+  `⟦ ?x | R \ x | R[s] ⟧` where `g` is a lift then `⟦ · \ x ⟧` (the
+  same substitution as `⟦ ?x \ · ⟧ ⨾ lift s ⨾ ⟦ · \ x ⟧`);
+- `names` proves the conclusion's equation with `?x` an atom: `⟦ · \
+  ?x ⟧ ⨾ ⟦ ?x \ · ⟧` cancels, the two `?x` being `Constr.equal`, and
+  nothing else about `?x` is needed;
+- `apply`, then `names` on the premises, with `?x` in them, then `?x`
+  added as a goal after the premises (as `eapply` leaves an argument;
+  not shelved). When the user's tactic on a premise instantiates it
+  (`exact H`, `eassumption`), the goal is closed with it.
+
+**What `names` decides about `?x`.** Nothing that is not proved. A
+label atom is entered in the atom table by `Constr.equal`
+(`tbl_add`), so `?x` is equal only to itself; two labels are decided
+distinct only by a literal comparison or a fact `label_lt` in the
+context (`collect_facts`, `LabelDec.ldec`), and no fact mentions a new
+evar. So the context and usage normalisers do not exchange an entry
+`?x ~ A` with another, do not make a look-up past it (`Δ & ?x ~ A ∋
+y` stays), and do not decide `x <> ?x`: every decision is the
+reflected one, its proof checked by the kernel for any value of the
+atom, so it stays valid once `?x` is instantiated. Tests in
+`ApplyTests.v`: a context `Δ & ?y ~ tt & z ~ tt` keeps its order, a
+look-up past `?y` is not made. (`names`' own `Std.unify` calls are on
+evars it makes itself.)
+
+**What fixes it, in the examples.** Not the premises: the relation
+step of `names` reduces `⟦ ?x | R \ x | R[σ] ⟧ ∷ Γ & ?x ~ A ⇒ Δ & x ~
+A` to `σ ∷ Γ ⇒ Δ` for any label, as it should, so `?x` leaves the
+premise. The label goal is then closed by the user's `assumption`
+(`names apply IH; assumption`), which takes the context's `x`: any
+label is a solution. Where the opening is under another sort's given
+substitution (3.4), the conclusion fixes it: `names` puts the
+equation in normal form with `?x` an atom, and the two sides are then
+unified (`na_close`), which instantiates `?x`. Where an argument the
+user gives mentions it (`env_under … x x …`, `crel_tsub … ⟦ \ x as _
+⟧ …`), pretyping does.
 
 ### 2.7 Usage vectors
 
@@ -335,7 +376,7 @@ With no canonical choices left, the order implemented (`na_solve`) is:
 
 | case | example | what is done |
 |---|---|---|
-| label in an opening | `IH : ∀ y τ, … subst τ (subst ⟦ · \ y ⟧ b)` | given by the user, `names apply (IH x)` (2.6); fixed by the premise's context, which is left for later |
+| label in an opening | `IH : ∀ y τ, … subst τ (subst ⟦ · \ y ⟧ b)` | left a hole, an atom for `names`, and a goal; fixed by unification where something fixes it, else open (2.6) |
 | entry on the right / `?B[u/x]` | `T_TApp`'s `subst ⟦ · := C ⟧ ?B` | given by the user (2.3) |
 | weakening on the left | `subst ?σ (subst ⟦ \ x as _ ⟧ t)` | most general, with a fresh hole (2.2) |
 | context with a label hole | `?Γ & ?x ~ ?A = Γ & x ~ A & y ~ B` | two solutions: not solved |
@@ -362,8 +403,10 @@ now. Only the singleton case of 2.3 is handled.
 In `tsubstitution`'s term-binder case, the induction hypothesis's
 conclusion has the term opening `⟦ · \ ?x ⟧` under `tsubst ρ`, with `ρ`
 a *type* substitution that the user gives. There is no adjustment hole
-at that substitution, so `fill_open` is never reached, and the user
-writes `names apply (IH x ρ Δ' Hρ)`.
+at that substitution, so `fill_open` is never reached. With the label
+a hole (2.6) this is no longer a limit: `names apply (IH _ ρ Δ' Hρ)`
+proves the equation by `names` with `?x` an atom, and the normal forms
+are unified, which fixes `?x`.
 
 The goal has the two substitutions in the order `names` gives them, so
 the walk, which compares heads, does not meet the two openings at the
@@ -414,12 +457,17 @@ conversion is `apply`'s; where it does not, it is an equation by
 
 ### 3.8 Dependence on the display
 
-The study read the label (2.6) off the shapes `names` displays. With
-the label given, nothing is read off the display: the holes are solved
-on the raw forms of the statement and the goal. When a hole in a
-differing part is still open, `names` is run on its equation with the
-hole as an atom, and the chain rule is tried again against the goal's
-side as `names` shows it.
+The study read the label (2.6) off the shapes `names` displays. Now
+nothing is read off the display: the holes are solved on the raw forms
+of the statement and the goal. The goal's side is read past what the
+user's `cbn` leaves of a substitution under binders, `kl (up 0 … (up 0
+(asub s))) t` (or along `gsub`), as `subst ⟦ · | … ⟦ · | s ⟧ … ⟧ t`
+(`kl_read`): the substitution it is by `names`' emptying lemma, read
+only where `s` is an adjustment of the statement's family and each
+binder of `s`'s sort; a reading, nothing rewritten, the candidate
+checked with the rest. When a hole in a differing part is still open,
+`names` is run on its equation with the hole as an atom, and the chain
+rule is tried again against the goal's side as `names` shows it.
 
 ## 4. Mechanism
 
@@ -439,7 +487,8 @@ side as `names` shows it.
    (`eq_ind` with the goal abstracted at the pair's position): a cast
    on the differing parts only (`na_parts`);
 5. `apply`, then `names` on the premises left; the holes not found are
-   reported, or left as goals when they come from the table (2.2).
+   reported, or left as goals when they come from the table (2.2) or
+   are labels (2.6).
 
 When any of this fails, the fallback is the full mode: `names` on the
 goal, the holes solved against it, `names in` on the statement, and
@@ -572,12 +621,18 @@ The wall times vary by 10–30% between runs on this machine; the
 instruction counts are exact but do not follow the wall time
 everywhere: `STLC.v`'s `LAM'` (`names apply H` for `apply (conv _ H);
 names; same_form`) is 0.53·10⁹ instructions more but 36 ms more in
-wall time (minimum of 6 runs). Where the time goes in `QTT.v`, the
-most: the binder cases' goals have the Kleisli form
-`kl (up 0 (asub σ)) B` that `cbn` leaves, so the hole is found only
-after `names` on the equation (the hole an atom), and `names` runs
-again; `names` on the premise (`trel P ⟦ x | R \ x | R[σ] ⟧ …`, 0.1 s)
-is the hand cast's too.
+wall time (minimum of 6 runs). Where the time goes in `QTT.v`: the
+binder cases' goals have the Kleisli form `kl (up 0 (asub σ)) B` that
+`cbn` leaves. The hole was found only after `names` on the equation
+(the hole an atom), and `names` ran again; the goal's side is now read
+past that form (`kl_read`, section 3.8), and `names` runs once. That
+was not where the time went: the walk and the equation of
+`typing0_along`'s binder case take 70 ms instead of 86 (minimum of 5),
+and the file 13.56·10⁹ instructions instead of 13.78 (−1.6%), wall
+time within noise (3009 ms against 3019). Most of a binder case is
+`names` on the premise (`trel P ⟦ x | R \ x | R[σ] ⟧ …`, 0.12 s of
+0.3), which the hand cast has too. With the label a hole as well
+(`names apply IH; assumption`), 13.69·10⁹ (−0.7%), 2985 ms.
 
 **`names` itself.** The only change left in its code is the
 `lsub`/`gfsub` arity fix (`SingleNames.v`). The 24 families of
@@ -665,8 +720,8 @@ with `names apply (IH x)` against the older rewrites.
 ## 6. Coverage
 
 **Now.** The rewrites of commits 9fccd47 and 0e13ee2 are in, with the
-label given (`names apply (IH x)` alone 21 times, `(IH x …)` with more
-arguments 17 times) and `T_TApp` as `pose proof (IH _ _ Hρ) as H; cbn
+label given at first (`names apply (IH x)` alone 21 times, `(IH x …)`
+with more arguments 17 times; now a hole, below) and `T_TApp` as `pose proof (IH _ _ Hρ) as H; cbn
 in H; names apply (T_TApp _ _ _ _ _ _ H …)`. In the examples, `names
 apply` has 95 uses (40 at the base) and lines with a cast (`conv _`,
 `conv0 _`, `retype _`, `same_form`) are 89 (173); in the ten files
@@ -710,10 +765,14 @@ passes with them.
 | `DTT.v` | `ctx_conv`, `retype` casts | `names apply (substitution H identity (tcons Γ x A'))`, `names apply (renaming H)`, `names apply Hi` | 2.4 (given), 2.5 |
 | `NbE.v` | `R_conv` | — (left) | `R_conv` is the example's own conversion, not an equation |
 
-**Uses of `names apply (IH x)`.** All 23 uses of `names apply (IH x)`
-or `(IH2 x)` become `names apply IH` (2.6). Where the opening is under
-a given type substitution (3.4, `tsubstitution`'s term-binder cases),
-the call stays `names apply (IH x ρ Δ' Hρ)`.
+**Uses of `names apply (IH x)`.** None is left in the examples (2.6).
+The 21 `names apply (IH x); assumption` (and `IH2`) are `names apply
+IH; assumption`, the label goal closed by `assumption`; the four
+openings under a given type substitution (3.4) are `names apply (IH _
+ρ Δ' Hρ)`, the label fixed by the conclusion; the thirteen where a given
+argument mentions it (`env_under … x x …`, `lgreatest_lunder x x …`,
+`crel_tsub … ⟦ \ x as _ ⟧ …`) are `(IH _ …)`, the label fixed when
+the argument is typed.
 
 **Arguments only premises mention** (`env_under …`, `lgreatest_lunder
 …`) are still given (3.1).
@@ -742,16 +801,17 @@ measured in section 5.
 
 **Stage 5 (left): M2**, the reflected residual solver on normal words,
 only if 3.4 (openings under another sort's substitution) matters in
-practice. **Left too:** the opening's label from the premise's context
-(2.6, 2.8; todo item 2).
+practice. 3.4 itself is solved with the opening's label a hole
+(2.6).
 
 ## 8. Decisions
 
 Taken:
 1. **Unique solutions only.** The canonical choices (2.3, 2.6) are
    removed; the most general solution with a fresh hole (2.2) is kept.
-   The opening's label is given, `names apply (IH x)`; it is fixed by
-   the premise, by unifying context entries, which is left for later.
+   The opening's label is a hole left to the user, an atom for
+   `names` (2.6), fixed by Rocq's unification where something fixes
+   it, else left open.
    `T_TApp`'s `B` is given, with no cast.
 2. **No `cbn` and no full reduction of the statement.** Conversion as
    `apply` does it, one head unfolding of the statement's side, and an
