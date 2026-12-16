@@ -167,8 +167,8 @@ the library's design and are to be agreed before they are started.
      the renamed term (not the goal): under a binder the Kleisli
      function's `up 0 (asub a)` is not convertible with a lifted
      renaming's `asub`, so no form the tactic could write converts.
-     `names` pushing renamings through constructors itself (it knows
-     the syntax) would remove it.
+     (`names` itself never pushes a substitution through a constructor:
+     [design.md](design.md).)
    - *`Set` goals.* `names` rewrites `Prop` goals only (`eq_ind_r`, a
      `Prop` motive); in `Set` the tactic moves the goal along an
      equation `names` proves, read off a `Prop` copy, two `names` on an
