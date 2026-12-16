@@ -119,7 +119,7 @@ Proof.
   - apply sub_refl.
   - exact (HP _ _ _ _ (Hσ v U Hv) (IH _ _ Hσ)).
   - cbn; apply SA_Arrow; [apply IH1|apply IH2]; exact Hσ.
-  - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x; names apply (IH2 x); assumption].
+  - cbn; apply SA_All; [apply (IH1 _ _ Hσ)|intros x; names apply IH2; assumption].
 Qed.
 
 Theorem sub_rename {Δ S T} : Δ ⊢ S <: T -> forall (σ : tsub 0 0) Δ', trel tis_var σ Δ Δ' -> Δ' ⊢ subst σ S <: subst σ T.
@@ -268,10 +268,10 @@ Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ A b B _ IH|Δ Γ t A B C _ IH HC|Δ Γ t A B _ IH HB];
     intros σ Γ' Hσ.
   - destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; apply T_Var, Hw.
-  - cbn; apply T_Abs; intros x; names apply (IH x); assumption.
+  - cbn; apply T_Abs; intros x; names apply IH; assumption.
   - cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - cbn; apply T_TAbs; intros x.
-    names apply (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    names apply (IH _ _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
     intros t A' [u [-> Hu] ]; exists u; split; [names; reflexivity|apply has_cmap, Hu].
   - cbn; apply (T_TApp _ _ _ A); [apply IH, Hσ|exact HC].
   - apply (T_Sub _ _ _ A); [apply IH, Hσ|exact HB].
@@ -287,9 +287,9 @@ Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ A b B _ IH|Δ Γ t A B C _ IH HC|Δ Γ t A B _ IH HB];
     intros ρ Δ' Hρ.
   - names apply (T_Var _ _ v _ (has_ctx_subst ρ _ _ _ Hv)).
-  - cbn; names; apply T_Abs; intros x; names apply (IH x ρ Δ' Hρ).
+  - cbn; names; apply T_Abs; intros x; names apply (IH _ ρ Δ' Hρ).
   - cbn; names; apply (T_App _ _ _ _ (subst ρ A)); [apply IHt|apply IHu]; exact Hρ.
-  - cbn; names; apply T_TAbs; intros x; names apply (IH x); assumption.
+  - cbn; names; apply T_TAbs; intros x; names apply IH; assumption.
   - pose proof (IH _ _ Hρ) as H; cbn in H; names apply (T_TApp _ _ _ _ _ _ H (sub_subst HC _ _ Hρ)).
   - apply (T_Sub _ _ _ (subst ρ A)); [apply IH, Hρ|apply (sub_subst HB _ _ Hρ)].
 Qed.
@@ -300,10 +300,10 @@ Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ A b B _ IH|Δ Γ t A B C _ IH HC|Δ Γ t A B _ IH HB];
     intros σ Γ' Hσ.
   - exact (Hσ v A Hv).
-  - cbn; apply T_Abs; intros x; names apply (IH x); assumption.
+  - cbn; apply T_Abs; intros x; names apply IH; assumption.
   - cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - cbn; apply T_TAbs; intros x.
-    names apply (IH x _ _ (crel_tsub (typesk Δ) (typesk (tcons Δ x A)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    names apply (IH _ _ _ (crel_tsub (typesk Δ) (typesk (tcons Δ x A)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
     intros t A' H; apply (tsubstitution _ _ _ H); names.
   - cbn; apply (T_TApp _ _ _ A); [apply IH, Hσ|exact HC].
   - apply (T_Sub _ _ _ A); [apply IH, Hσ|exact HB].

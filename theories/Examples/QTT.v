@@ -84,9 +84,9 @@ Proof.
   - exact (HP _ _ _ (Hσ v A Hv)).
   - cbn; constructor.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    names apply (IH x); assumption.
+    names apply IH; assumption.
   - cbn; constructor; [apply (IHA _ _ Hσ)|intros x].
-    names apply (IH x); assumption.
+    names apply IH; assumption.
   - pose proof (IHt _ _ Hσ) as Ht; cbn in Ht.
     cbn; names apply (Z_APP _ _ _ _ _ _ Ht (IHs _ _ Hσ)).
 Qed.
@@ -209,7 +209,7 @@ Proof.
     intros σ Ψ Δ w HΨ Hσ Hw.
   - apply HP, (Hσ v A Hv u w Hw Hu).
   - cbn; constructor; [exact (substitution0 HA σ Δ (tenv_erase P σ Ψ Γ Δ K HΨ Hσ))|intros x].
-    names apply (IH x _ _ _ _ (lgreatest_lunder x x Ψ HΨ) (tenv_under P σ Ψ Γ Δ x x A K Hσ)); exact Hw.
+    names apply (IH _ _ _ _ _ (lgreatest_lunder x x Ψ HΨ) (tenv_under P σ Ψ Γ Δ x x A K Hσ)); exact Hw.
   - destruct (psem_lin Ψ _ _ _ _ HΨ Hu Hw) as [b [Hb Hu']].
     inversion Hb as [|? w1 ? b1 H1 Hb1]; subst; inversion Hb1 as [|? w2 ? b2 H2 Hb2]; subst; inversion Hb2; subst.
     pose proof (IHt σ Ψ Δ w1 HΨ Hσ H1) as Ht; cbn in Ht.

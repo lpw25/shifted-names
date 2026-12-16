@@ -44,7 +44,7 @@ Proof.
   intros HP Δ0 A0 [] H; induction H as [Δ v Hv|Δ A B _ IHA _ IHB|Δ B _ IH]; intros ρ Δ' Hρ.
   - exact (HP _ _ _ (Hρ v tt Hv)).
   - cbn; constructor; [apply IHA|apply IHB]; exact Hρ.
-  - cbn; constructor; intros x; names apply (IH x); assumption.
+  - cbn; constructor; intros x; names apply IH; assumption.
 Qed.
 
 Lemma wfk_ren : stable_along wfk is_var wfk.
@@ -85,10 +85,10 @@ Proof.
     intros ρ Δ' Hρ.
   - names apply (VAR _ _ v _ (has_ctx_subst ρ _ _ _ Hv)).
   - cbn; names; apply LAM; [exact (wf_subst HA _ _ Hρ)|].
-    intros x; names apply (IH x ρ Δ' Hρ).
+    intros x; names apply (IH _ ρ Δ' Hρ).
   - cbn; names; apply (APP _ _ _ _ (subst ρ A)); [apply IHt|apply IHu]; exact Hρ.
   - cbn; names; apply TLAM.
-    intros x; names apply (IH x); assumption.
+    intros x; names apply IH; assumption.
   - pose proof (IH _ _ Hρ) as H; cbn in H; names apply (TAPP _ _ _ _ _ H (wf_subst HA _ _ Hρ)).
 Qed.
 
@@ -145,10 +145,10 @@ Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B HA _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ b B _ IH|Δ Γ t B A _ IH HA];
     intros σ Γ' Hσ.
   - destruct (Hσ v A Hv) as [w [E Hw] ]; rewrite E; constructor; exact Hw.
-  - cbn; constructor; [exact HA|intros x; names apply (IH x); assumption].
+  - cbn; constructor; [exact HA|intros x; names apply IH; assumption].
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
-    names apply (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    names apply (IH _ _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
     intros t A [u [-> Hu] ]; exists u; split; [names; reflexivity|apply has_cmap, Hu].
   - cbn; constructor; [apply IH, Hσ|exact HA].
 Qed.
@@ -169,10 +169,10 @@ Proof.
   induction 1 as [Δ Γ v A Hv|Δ Γ A b B HA _ IH|Δ Γ t u A B _ IHt _ IHu|Δ Γ b B _ IH|Δ Γ t B A _ IH HA];
     intros σ Γ' Hσ.
   - exact (Hσ v A Hv).
-  - cbn; constructor; [exact HA|intros x; names apply (IH x); assumption].
+  - cbn; constructor; [exact HA|intros x; names apply IH; assumption].
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
-    names apply (IH x _ _ (crel_tsub (typesk Δ) (typesk (Δ & x ~ tt)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
+    names apply (IH _ _ _ (crel_tsub (typesk Δ) (typesk (Δ & x ~ tt)) σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
     intros t A H; exact (tweakening x H).
   - cbn; constructor; [apply IH, Hσ|exact HA].
 Qed.

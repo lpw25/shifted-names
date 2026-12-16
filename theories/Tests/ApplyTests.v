@@ -26,10 +26,49 @@ Goal forall (R : sub 0 0 -> ctx unit -> Prop) (Q : ctx unit -> tm 0 -> Prop) (b 
   (forall τ Δ', R τ Δ' -> Q Δ' (subst τ (subst ⟦ · \ x ⟧ b))) -> Q (Δ & x ~ tt)%ctx (subst ⟦ · \ x ⟧ (subst (lift σ) b)).
 Proof. intros R Q b x σ Δ HR H. names apply H. exact HR. Qed.
 
-(** The opening's name has many solutions (any name opens): given. *)
+(** The opening's name has many solutions (any name opens): when
+    nothing fixes it, it is left, a goal of the user's. *)
 Goal forall (P : tm 0 -> Prop) (b : tm 1) x (σ : sub 0 0),
   (forall y τ, P (subst τ (subst ⟦ · \ y ⟧ b))) -> P (subst ⟦ · \ x ⟧ (subst (lift σ) b)).
-Proof. intros P b x σ H. Fail names apply H. names apply (H x). Qed.
+Proof. intros P b x σ H. names apply H. match goal with |- label => exact "z" end. Qed.
+
+(** Given, as before. *)
+Goal forall (P : tm 0 -> Prop) (b : tm 1) x (σ : sub 0 0),
+  (forall y τ, P (subst τ (subst ⟦ · \ y ⟧ b))) -> P (subst ⟦ · \ x ⟧ (subst (lift σ) b)).
+Proof. intros P b x σ H. names apply (H x). Qed.
+
+(** Fixed by a premise: the label left in its context, and found by
+    the user's [exact HQ] (or [eassumption]), by unification.  [names]
+    on the premise decides nothing about the label, an atom distinct
+    from no other: the entries keep their order. *)
+Goal forall (Q : ctx unit -> Prop) (P : tm 0 -> Prop) (b : tm 1) x z (σ : sub 0 0) Δ,
+  Q (Δ & x ~ tt & z ~ tt)%ctx ->
+  (forall y τ, Q (Δ & y ~ tt & z ~ tt)%ctx -> P (subst τ (subst ⟦ · \ y ⟧ b))) ->
+  P (subst ⟦ · \ x ⟧ (subst (lift σ) b)).
+Proof. intros Q P b x z σ Δ HQ H. names apply H. exact HQ. Qed.
+
+(** Likewise a look-up past the label's entry: not made. *)
+Goal forall (P : tm 0 -> Prop) (b : tm 1) x (σ : sub 0 0) (Δ : ctx unit),
+  (Δ & x ~ tt ∋ (fvar x 0 : var 0) ~ tt)%ctx ->
+  (forall y τ, (Δ & y ~ tt ∋ (fvar x 0 : var 0) ~ tt)%ctx -> P (subst τ (subst ⟦ · \ y ⟧ b))) ->
+  P (subst ⟦ · \ x ⟧ (subst (lift σ) b)).
+Proof.
+  intros P b x σ Δ Hx H. names apply H.
+  match goal with |- (Δ & ?y ~ tt ∋ fvar x 0 ~ tt)%ctx => is_evar y end.
+  exact Hx.
+Qed.
+
+(** Fixed by the conclusion, where no substitution hole takes the
+    opening: as [apply] unifies. *)
+Goal forall (P : tm 0 -> Prop) (b : tm 1) x,
+  (forall y, P (subst ⟦ · \ y ⟧ b)) -> P (subst ⟦ · \ x ⟧ b).
+Proof. intros P b x H. names apply H. Qed.
+
+(** The goal as the user's [cbn] leaves a substitution under a binder,
+    [kl (up 0 (asub σ)) b]: read as [subst ⟦ · | σ ⟧ b] for the hole. *)
+Goal forall (P : tm 0 -> Prop) (b : tm 1) (σ : sub 0 0),
+  (forall τ, P (tlam (subst τ b))) -> P (subst σ (tlam b)).
+Proof. intros P b σ H. cbn. names apply H. Qed.
 
 (** The goal's substitution sends the bound variable to a term. *)
 Goal forall (P : tm 0 -> Prop) (b : tm 1) u (σ : sub 0 0),
