@@ -621,44 +621,54 @@ Ltac2 put (st : na_state) (h : constr) (d : constr) : bool :=
      true)
   else false.
 
+(** An adjustment hole [?σ] between known ones, [p ⨾ ?σ ⨾ q = g] ([cl]
+    the statement's adjustments, [gl] the goal's, innermost first):
+    [p]'s pre-inverse, [g], [q]'s post-inverse; past a weakening
+    [⟦ \ x as _ ⟧] next to it, [⟦ x := ?r | … ⟧] with a hole [?r]. *)
+Ltac2 solve_adjs (st : na_state) (cl : constr list) (gl : constr list) : bool :=
+  let cl := List.map nf_evars cl in
+  match List.filter has_open_evar cl with
+  | [h] =>
+      if Bool.neg (Constr.is_evar h) then false else
+      if List.exist has_open_evar gl then false else
+      let rec cut_at l acc := match l with
+                             | [] => (List.rev acc, [])
+                             | a :: r => if Constr.equal a h then (List.rev acc, r) else cut_at r (a :: acc)
+                             end in
+      let (p, q) := cut_at cl [] in
+      let cand pre := resolve (List.append (List.map (fun a => NPre a) pre)
+                                 (List.append (List.map (fun a => NPlain a) gl)
+                                    (List.map (fun a => NPost a) (List.rev q)))) in
+      (match List.rev p with
+       | w :: p' =>
+           match wk_of w with
+           | Some x =>
+               (match cand p' with
+                | Some r => put st h (match x with Some x => s_sub x r | None => s_subb r end)
+                | None => false
+                end)
+           | None => match cand (w :: p') with Some d => put st h d | None => false end
+           end
+       | [] => match cand [] with Some d => put st h d | None => false end
+       end)
+  | _ => false
+  end.
+
 (** A substitution [c] of the statement with a hole, against [g]
-    ([gl], [gb]: the goal's adjustments and term).  An adjustment hole
-    [?σ] between known ones, [p ⨾ ?σ ⨾ q = g]: [p]'s pre-inverse, [g],
-    [q]'s post-inverse; past a weakening [⟦ \ x as _ ⟧] next to it, [⟦ x
-    := ?r | … ⟧] with a hole [?r].  A term hole [?t] under known ones
-    [a]: [subst (g ⨾ ā) t₀], [ā] the post-inverse. *)
+    ([gl], [gb]: the goal's adjustments and term): an adjustment hole
+    by [solve_adjs]; a term hole [?t] under known ones [a]:
+    [subst (g ⨾ ā) t₀], [ā] the post-inverse. *)
 Ltac2 solve_chain (st : na_state) (c : constr) (gl : constr list) (gb : constr) : bool :=
   match chain c with
   | None => false
   | Some (_, cl, cb) =>
       let cl := List.map nf_evars cl in
       let cb := nf_evars cb in
-      let holes := List.filter has_open_evar cl in
-      match holes with
-      | [h] =>
-          if Bool.neg (Constr.is_evar h) then false else
+      match List.filter has_open_evar cl with
+      | [_] =>
           if Constr.has_evar cb then false else
           if Bool.neg (Constr.equal cb gb) then false else
-          let rec cut_at l acc := match l with
-                                 | [] => (List.rev acc, [])
-                                 | a :: r => if Constr.equal a h then (List.rev acc, r) else cut_at r (a :: acc)
-                                 end in
-          let (p, q) := cut_at cl [] in
-          let cand pre := resolve (List.append (List.map (fun a => NPre a) pre)
-                                     (List.append (List.map (fun a => NPlain a) gl)
-                                        (List.map (fun a => NPost a) (List.rev q)))) in
-          (match List.rev p with
-           | w :: p' =>
-               match wk_of w with
-               | Some x =>
-                   (match cand p' with
-                    | Some r => put st h (match x with Some x => s_sub x r | None => s_subb r end)
-                    | None => false
-                    end)
-               | None => match cand (w :: p') with Some d => put st h d | None => false end
-               end
-           | [] => match cand [] with Some d => put st h d | None => false end
-           end)
+          solve_adjs st cl gl
       | [] =>
           if Bool.neg (Constr.is_evar cb) then false else
           (match is_app constr:(@NamesLaws.subst) 7 c with
@@ -678,6 +688,18 @@ Ltac2 solve_chain (st : na_state) (c : constr) (gl : constr list) (gb : constr) 
       | _ => false
       end
   end.
+
+(** An adjustment [a₁ ⨾ … ⨾ aₙ] as [a₁ … aₙ] (innermost first). *)
+Ltac2 rec adj_list (a : constr) : constr list :=
+  match is_app constr:(@Indexed.compose) 6 a with
+  | Some x => List.append (adj_list (Array.get x 5)) (adj_list (Array.get x 4))
+  | None => [a]
+  end.
+
+(** Whether [c] is an adjustment. *)
+Ltac2 is_adj (c : constr) : bool :=
+  let (f, a) := Names.split_app (Constr.type c) in
+  Bool.and (Constr.equal f constr:(@adj)) (Int.equal (Array.length a) 3).
 
 (** [ucons ?u x ?q] against [w]: [utail x w], [uhead x w]. *)
 Ltac2 solve_ucons (st : na_state) (c : constr) (g : constr) : bool :=
@@ -761,7 +783,10 @@ Ltac2 na_solve (st : na_state) (ps : na_pair list) : unit :=
                       then let _ := solve_chain st c gl gb in () else ()
               | _ => if empty then () else let _ := solve_chain st c gl gb in ()
               end)
-         | None => if empty then () else let _ := solve_ucons st c (p.(pg)) in ()
+         | None =>
+             if empty then () else
+             if Bool.and (is_adj c) (Bool.neg (Constr.is_evar c)) then let _ := solve_adjs st (adj_list c) (adj_list (p.(pg))) in ()
+             else let _ := solve_ucons st c (p.(pg)) in ()
          end)
       else ()) ps in
   chains false;
@@ -833,7 +858,7 @@ Ltac2 na_equation (st : na_state) (p : na_pair) : ident :=
 (** The pairs [c ≠ g] left: [c] converts to [g] (as [apply] unifies;
     a pair [names] reads as a whole, syntactically only), or an
     equation by [names] and the goal moved along it. *)
-Ltac2 na_parts (st : na_state) (ps : na_pair list) : ident list :=
+Ltac2 na_parts (st : na_state) (pre : int list) (ps : na_pair list) : ident list :=
   let es := { contents := [] } in
   List.iter (fun p =>
     let c := nf_evars (p.(pc)) in
@@ -853,8 +878,36 @@ Ltac2 na_parts (st : na_state) (ps : na_pair list) : ident list :=
     let e := na_equation st p in
     es.(contents) := e :: es.(contents);
     let c := nf_evars (p.(pc)) in
-    na_transport (p.(ppath)) c g (Control.hyp e)) ps;
+    na_transport (List.append pre (p.(ppath))) c g (Control.hyp e)) ps;
   es.(contents).
+
+(** [names_eq]: an equation [l = r] whose sides may have holes, solved
+    as [names apply] solves its statement's against the goal: the holes
+    with a unique solution filled in (an adjustment between known ones,
+    [p ⨾ ?σ ⨾ q = g]; a term under known adjustments; [ucons]; a bare
+    hole), the parts still differing each proved by [names], the rest
+    by conversion.  The holes are looked for on the left, or on the
+    right when only it has some.  A label hole is an atom.  Fails when
+    a hole is not found or the sides differ in normal form. *)
+Ltac2 names_eq_tac () : unit :=
+  Control.enter (fun () =>
+    lazy_match! goal with
+    | [ |- ?l = ?r ] =>
+        let (l, r) :=
+          if Bool.and (Bool.neg (has_open_evar l)) (has_open_evar r) then
+            (Std.symmetry { Std.on_hyps := Some []; Std.on_concl := Std.AllOccurrences }; (r, l))
+          else (l, r) in
+        let st := { fresh := label_holes (Control.goal ()) } in
+        na_solve st (na_pairs [] l r []);
+        let l := nf_evars l in
+        if is_adj l then (names_tac (); Control.enter na_close)
+        else
+          let es := na_parts st [2] (na_pairs [] l r []) in
+          Control.enter (fun () => Std.clear es; na_close ())
+    | [ |- _ ] => Control.zero (Tactic_failure (Some (Message.of_string "names_eq: not an equation")))
+    end).
+
+Ltac2 Notation "names_eq" := names_eq_tac ().
 
 (** [t : ty] applied to an evar for each argument a later one or the
     conclusion depends on, up to the first that none does (a premise). *)
@@ -890,7 +943,7 @@ Ltac2 na_by_parts (t : constr) (cc : constr) : unit :=
   let ps := na_pairs [] cc g [] in
   na_solve st ps;
   let ps := na_pairs [] (nf_evars cc) g [] in
-  let es := na_parts st ps in
+  let es := na_parts st [] ps in
   let t := nf_evars t in
   na_missing st t;
   Std.apply false false [fun () => (t, Std.NoBindings)] None;
@@ -942,3 +995,4 @@ Tactic Notation "names" "apply" uconstr(c) :=
 (** For Ltac1 proofs. *)
 Ltac names := ltac2:(names_tac ()).
 Ltac names_equiv := ltac2:(names_with false).
+Ltac names_eq := ltac2:(names_eq_tac ()).

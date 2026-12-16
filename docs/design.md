@@ -198,14 +198,27 @@ when it is another constant, never the goal's); a part that does not
 convert is proved equal to the goal's by `names`, and the goal moved
 along that equation, a cast on that part only. Then `c` is applied and
 its premises are left as goals, after `names`. A binder case is
-`intros x; names apply (IH x); assumption`, with no substitution and
-no cast written. The label `x` is given: any label solves the
-conclusion, and `names apply` does not pick one. Arguments that only
-premises mention are given too (`names apply (IH x _ _ _ _ (env_under
-…))`). Like `names`, it never pushes a substitution through a
+`intros x; names apply IH; assumption`, with no substitution and
+no cast written. The opening's label is left a hole: any label solves
+the conclusion, and `names apply` does not pick one; it is a goal after
+the premises, which the user's tactic closes (here `assumption`, with
+the `x` in the context), or a premise's context entry fixes by
+unification. Arguments that only premises mention are given
+(`names apply (IH _ _ _ _ _ (env_under …))`). Like `names`, it never pushes a substitution through a
 constructor: an induction hypothesis concluding `subst ρ (all A B)` is
 the user's `cbn in H` first. Its design is in
 [names-apply.md](names-apply.md).
+
+`names_eq` (`Tests/NamesEqTests.v`) is the hole-filling part of
+`names apply` on its own: on a goal `l = r` whose sides have holes, it
+fills in those with one solution as above (an adjustment between known
+ones, `p ⨾ ?σ ⨾ q = g`, as `p`'s pre-inverse, `g`, `q`'s post-inverse;
+a term under known adjustments; usage; a bare hole), looking on the
+left, or on the right when only it has holes, then proves the parts
+that still differ by `names` and the rest by conversion. A label hole
+is an atom: left when any label does, found when the sides differ
+otherwise. It fails when a hole is not found or the sides differ in
+normal form.
 
 The laws `sl_rel` and `sl_res` are about results related by `drel
 (lawbase tvar sub)` (`Conv`): a variable with a payload `W` against

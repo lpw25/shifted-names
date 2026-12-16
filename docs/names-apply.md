@@ -580,6 +580,20 @@ position abstracted (`eq_ind`, one equation per differing part), and
 the premises are put in normal form after all (they are goals the user
 proves, and some examples need it: `DTT.v`, `QTT.v`, `FSubPure.v`).
 
+### `names_eq`: the solver on its own
+
+The hole solver is also a tactic, `names_eq`, on an equation `l = r`
+whose sides have holes (`Tests/NamesEqTests.v`). The adjustment rule
+of 2.1–2.2 is `solve_adjs` on two lists of adjustments; it serves a
+hole in a substitution chain (`solve_chain`, as before) and, since,
+a pair of adjustments the walk meets (`p ⨾ ?σ ⨾ q` against `g`, in
+`names apply` too). `names_eq` walks `l` against `r` (`na_pairs`),
+fills the holes (`na_solve`), moves `r` along an equation by `names`
+for each part still differing (`na_parts`, its path under `eq`'s third
+argument), and closes the rest by conversion; on adjustments, `names`
+on the whole equation. Holes are looked for on the left, or on the
+right (the equation turned round) when only it has some.
+
 ## 5. Cost
 
 ### Now
