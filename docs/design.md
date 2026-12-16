@@ -122,7 +122,9 @@ none of them is a hook another file sets.
 print the same, where `reflexivity` would also accept a form `names`
 should have rewritten). It knows nothing about any term language: `subst` is
 an abbreviation for the Kleisli extension of the library's `apply` at the
-top, users push it through their own constructors with `cbn`, and a
+top, users push it through their own constructors with `cbn` (**a
+rule: `names` never pushes a substitution through a constructor
+itself, and no tactic built on it should either**), and a
 library contributes monad laws (a rewrite database) and, from the
 syntax's instances, its substitution law. `names` makes one pass:
 
