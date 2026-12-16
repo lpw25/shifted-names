@@ -117,10 +117,11 @@ telescopes', renamings' and usage vectors'), called in a fixed order;
 none of them is a hook another file sets.
 
 `names` normalises; it does not close goals (`names; reflexivity` or
-`names; easy` does; the examples and tests use `names; same_form`, from
-`theories/Tests/SameForm.v`, which closes `x = y` only when both sides
-print the same, where `reflexivity` would also accept a form `names`
-should have rewritten). It knows nothing about any term language: `subst` is
+`names; easy` does, as in the examples; the tests use `names;
+same_form`, from `theories/Tests/SameForm.v`, which closes `x = y` only
+when both sides print the same, where `reflexivity` would also accept a
+form `names` should have rewritten; `Tests/ExampleForms.v` checks the
+examples' showcase equations so). It knows nothing about any term language: `subst` is
 an abbreviation for the Kleisli extension of the library's `apply` at the
 top, users push it through their own constructors with `cbn` (**a
 rule: `names` never pushes a substitution through a constructor

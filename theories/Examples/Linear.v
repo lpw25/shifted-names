@@ -10,7 +10,6 @@
 From Stdlib Require Import String StrictProp.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names VMap Context Usage Single SingleSubst NamesTac.
 From ShiftedNames.Core Require Import Renaming UsageRen.
-From ShiftedNames.Tests Require Import SameForm.
 From ShiftedNames.Examples Require Import Lambda.
 From ShiftedNames.Examples Require STLC.
 Open Scope ctx_scope.

@@ -11,7 +11,6 @@
 From Stdlib Require Import Arith List StrictProp Lia String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap
   Single SingleLaws SingleSubst SingleNamesLaws NamesTac.
-From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
 
 (** ** The syntax *)
@@ -103,61 +102,61 @@ Abbreviation pmap_tsubst b a := (@pmap (tm _) (tm _) (fun k u => tsubst b u) _ _
 
 Example tsub_tlam {N M K} (a : tsub N M) (b : tm (S N) K) :
   tsubst a (tlam b) = tlam (tsubst (lift a) b).
-Proof. cbn_lhs; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Example tsub_lam {N M K} (a : tsub N M) (A : ty N) (b : tm N (S K)) :
   tsubst a (lam A b) = lam (subst a A) (tsubst a b).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Example tsub_id {N K} (t : tm N K) : tsubst ⟦⟧ t = t.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 Example tsub_fuse {N M P K} (a : tsub M P) (b : tsub N M) (t : tm N K) :
   tsubst a (tsubst b t) = tsubst (b ⨾ a) t.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 Theorem topen_close {N K} x (t : tm N K) : tsubst ⟦ · \ x ⟧ (tsubst ⟦ x \ · ⟧ t) = t.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 Theorem tinst_subst_lift {N M K} (A : ty M) (a : tsub N M) (t : tm (S N) K) :
   tsubst ⟦ · := A ⟧ (tsubst (lift a) t) = tsubst ⟦ · := A | a ⟧ t.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 Example tbeta {N K} (b : tm (S N) K) (A : ty N) x :
   tsubst ⟦ · \ x ⟧ (tsubst ⟦ x \ · ⟧ (tapp (tlam b) A)) = tapp (tlam b) A.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 Example tsub_tapp {N M K} (a : tsub N M) (t : tm N K) (A : ty N) :
   tsubst a (tapp t A) = tapp (tsubst a t) (subst a A).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** A term variable under a type substitution: only its type scope
     changes, with or without [cbn] first. *)
 Example tsub_tmvar {N M K} (a : tsub N M) (v : var K) :
   tsubst a (tmvar v) = tmvar v.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 Example tsub_lam_tmvar {N M K} (a : tsub N M) (A : ty N) :
   tsubst a (lam A (tapp (tmvar (K := S K) bvar0) A)) = lam (subst a A) (tapp (tmvar bvar0) (subst a A)).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Example tsub_mat x y (A B : ty 0) (s : tsub 0 0) (t : tm 0 0) :
   tsubst s (tsubst ⟦ y := B ⟧ (tsubst ⟦ x := A ⟧ t)) = tsubst ⟦ x := (subst (⟦ y := B ⟧ ⨾ s) A); y := (subst s B) | s ⟧ t.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 (** ** Term substitution *)
 
 Example sub_lam {N K K'} (a : sub N K K') (A : ty N) (b : tm N (S K)) :
   subst a (lam A b) = lam A (subst (lift a) b).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Example sub_fuse {N K K' K''} (a : sub N K' K'') (b : sub N K K') (t : tm N K) :
   subst a (subst b t) = subst (b ⨾ a) t.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 Example sub_var {N K K'} x (u : tm N K') (a : sub N K K') :
   subst ⟦ x := u | a ⟧ (tmvar (fvar x 0)) = u.
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Open Scope string_scope.
 
@@ -174,38 +173,38 @@ Proof. reflexivity. Qed.
     shows them mapped by the type substitution [⟦ \ · as _ ⟧]: [pmap_tsubst ⟦ \ · as _ ⟧ a]. *)
 Example sub_tlam_compose {N K K' K''} (a1 : sub N K K') (a2 : sub N K' K'') (b : tm (S N) K) :
   subst a2 (subst a1 (tlam b)) = subst (a1 ⨾ a2) (tlam b).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Example sub_tlam_lam {N K K'} (a : sub N K K') (A : ty (S N)) (b : tm (S N) (S K)) :
   subst ⟦⟧ (subst a (tlam (lam A b))) = subst a (tlam (lam A b)).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** Types under a type binder in a term: substituted with the lifted
     adjustment. *)
 Example tsub_tlam_lam {N M K} (a : tsub N M) (A : ty (S N)) (b : tm (S N) (S K)) :
   tsubst a (tlam (lam A b)) = tlam (lam (subst (lift a) A) (tsubst (lift a) b)).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** Types under type binders in a term: [cbn] leaves the term's type
     substitution lifted and narrowed to types. *)
 Example tsub_tapp_tyall {N M K} (a : tsub N M) (t : tm N K) (B : ty (S (S N))) :
   tsubst a (tapp t (tyall (tyall B))) = tapp (tsubst a t) (tyall (tyall (subst (lift (lift a)) B))).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Example tsub_lam_tapp {N M K} (a : tsub N M) (A B : ty N) (b : tm N (S K)) :
   tsubst a (lam A (tapp b B)) = lam (subst a A) (tapp (tsubst a b) (subst a B)).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** A named variable's payload, under a type binder: its types weakened
     past it, by type substitution. *)
 Example sub_tlam_inst x (u : tm 0 0) (b : tm 1 0) :
   subst ⟦ x := u ⟧ (tlam b) = tlam (subst ⟦ x := (tsubst ⟦ \ · as _ ⟧ u) ⟧ b).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** Any substitution: its payloads mapped by that type substitution. *)
 Example sub_tlam {N K K'} (a : sub N K K') (b : tm (S N) K) :
   subst a (tlam b) = tlam (subst (pmap_tsubst ⟦ \ · as _ ⟧ a) b).
-Proof. cbn_lhs; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** ** Commuting
 
@@ -213,8 +212,8 @@ Proof. cbn_lhs; names; same_form. Qed.
     the term substitution's payloads type-substituted. *)
 Example comm_sub {N M K K'} (b : tsub N M) (a : sub N K K') (t : tm N K) :
   tsubst b (subst a t) = subst (pmap_tsubst b a) (tsubst b t).
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 Example comm_sub_lam {N M K K'} (b : tsub N M) (a : sub N K K') (A : ty N) (t : tm N (S K)) :
   tsubst b (subst a (lam A t)) = lam (subst b A) (subst (lift (pmap_tsubst b a)) (tsubst b t)).
-Proof. cbn_lhs; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.

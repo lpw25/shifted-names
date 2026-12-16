@@ -25,7 +25,6 @@ From Stdlib Require Import Bool StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names Context
   Single SingleSubst NamesTac Renaming.
 From ShiftedNames.Examples Require Import Lambda STLC.
-From ShiftedNames.Tests Require Import SameForm.
 Open Scope ctx_scope.
 
 (** ** βη-conversion, at any scope *)
@@ -51,8 +50,8 @@ Proof.
   - apply c_refl.
   - apply c_sym, IH.
   - eapply c_trans; [apply IH1|apply IH2].
-  - cbn; names; refine (conv_eq _ (c_beta _ _ _) _); names; same_form.
-  - cbn; names; refine (conv_eq _ (c_eta _ _) _); cbn; names; same_form.
+  - cbn; names; refine (conv_eq _ (c_beta _ _ _) _); names; reflexivity.
+  - cbn; names; refine (conv_eq _ (c_eta _ _) _); cbn; names; reflexivity.
   - cbn; names; apply c_app; [apply IHt|apply IHu].
   - cbn; names; apply c_lam, IH.
 Qed.
@@ -253,7 +252,7 @@ Proof.
     + apply Renv_ext; [names; exact Ha|].
       intros v B' h; pose proof (R_ren _ r _ _ (Hρ v B' h)) as H.
       unfold env_ren; names in H; names; exact H.
-    + cbn; names; refine (conv_eq _ (c_beta _ _ _) _); names; same_form.
+    + cbn; names; refine (conv_eq _ (c_beta _ _ _) _); names; reflexivity.
   - pose proof (IHf σ ρ Hρ identity _ _ (IHe σ ρ Hρ)) as H.
     cbn; names; names in H; exact H.
 Qed.

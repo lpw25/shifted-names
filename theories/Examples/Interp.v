@@ -30,7 +30,6 @@ From Stdlib Require Import Arith List Lia Bool StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws
   Single SingleLaws SingleSubst SingleNamesLaws NamesTac Context Renaming ScopedRel.
 From ShiftedNames.Examples Require Import Lambda.
-From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
 
 (** ** β-conversion, at any scope *)
@@ -57,7 +56,7 @@ Proof.
   - apply c_refl.
   - apply c_sym, IH.
   - eapply c_trans; [apply IH1|apply IH2].
-  - cbn; names; refine (conv_eq _ (c_beta _ _ _) _); names; same_form.
+  - cbn; names; refine (conv_eq _ (c_beta _ _ _) _); names; reflexivity.
   - cbn; names; apply c_app; [apply IHt|apply IHu].
   - cbn; names; apply c_lam, IH.
 Qed.
@@ -188,7 +187,7 @@ Lemma seq_lift {N M} (σ τ : sub N M) : seq σ τ -> seq (lift σ) (lift τ).
 Proof. apply srel_lift; [intros K v; reflexivity|intros K t u ->; reflexivity]. Qed.
 
 Lemma subst_tlam {N M} (σ : sub N M) b : subst σ (tlam b) = tlam (subst (lift σ) b).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Lemma subst_id {N} (t : tm N) : subst identity t = t.
 Proof. exact (sl_id _ _ _ tm_law _ t). Qed.
@@ -212,16 +211,16 @@ Lemma wk_mind x :
   (forall N (ρ : env N), seq (esub (ewk x ρ)) ⟦ x | esub ρ ⟧).
 Proof.
   apply dom_neu_env_mind.
-  - intros n; cbn; names; same_form.
+  - intros n; cbn; names; reflexivity.
   - intros N ρ IH b; cbn [dwk quote].
-    rewrite (subst_seq _ _ _ _ (seq_lift _ _ IH)); cbn; names; same_form.
+    rewrite (subst_seq _ _ _ _ (seq_lift _ _ IH)); cbn; names; reflexivity.
   - intros n IH; exact IH.
   - intros v; cbn [nwk qneu]; names; reflexivity.
-  - intros n IHn d IHd; cbn [nwk qneu]; rewrite IHn, IHd; cbn; names; same_form.
-  - intros v; cbn [ewk esub]; names; same_form.
+  - intros n IHn d IHd; cbn [nwk qneu]; rewrite IHn, IHd; cbn; names; reflexivity.
+  - intros v; cbn [ewk esub]; names; reflexivity.
   - intros N d IHd ρ IHρ v; cbn [ewk esub]; destruct (tv_S_cases (tv := @tvar) v) as [->|[w ->]].
-    + names; rewrite IHd; same_form.
-    + names; rewrite IHρ; names; same_form.
+    + names; rewrite IHd; reflexivity.
+    + names; rewrite IHρ; names; reflexivity.
 Qed.
 
 Lemma quote_wk x d : quote (dwk x d) = subst ⟦ \ x as _ ⟧ (quote d).
@@ -241,7 +240,7 @@ Proof.
   - intros N ρ t u f a d _ IHt _ IHu _ IHd; cbn; names.
     exact (c_trans _ _ _ _ (c_app _ _ _ _ _ IHt IHu) IHd).
   - intros N ρ b a d _ IH; cbn [quote].
-    refine (c_trans _ _ _ _ (c_beta _ _ _) (conv_eq_l _ _ IH)); cbn [esub]; names; same_form.
+    refine (c_trans _ _ _ _ (c_beta _ _ _) (conv_eq_l _ _ IH)); cbn [esub]; names; reflexivity.
   - intros n a; apply c_refl.
 Qed.
 
@@ -249,7 +248,7 @@ Qed.
 Lemma conv_eta_lam {N} (B : tm (S N)) :
   conv (tlam B) (tlam (tapp (subst ⟦ \ · as _ ⟧ (tlam B)) (tvar bvar0))).
 Proof.
-  apply c_lam, c_sym; refine (conv_eq _ (c_beta _ _ _) _); cbn; names; same_form.
+  apply c_lam, c_sym; refine (conv_eq _ (c_beta _ _ _) _); cbn; names; reflexivity.
 Qed.
 
 Theorem rb_sound :
@@ -262,7 +261,7 @@ Proof.
     pose proof (conv_subst (c_trans _ _ _ _ H IH) _ ⟦ xl \ · ⟧) as H'.
     cbn [quote qneu] in H' |- *.
     refine (c_trans _ _ _ _ (conv_eta_lam _) (c_lam _ _ _ (conv_eq_l _ _ H'))).
-    cbn; names; same_form.
+    cbn; names; reflexivity.
   - intros n m _ IH; exact IH.
   - intros v; apply c_refl.
   - intros n d m t _ IHn _ IHd; exact (c_app _ _ _ _ _ IHn IHd).
@@ -482,7 +481,7 @@ Proof.
   - intros N ρ b a d _ IH t u Ht Hu; cbn [quote] in Ht.
     refine (bs_beta _ _ _ _ _ Ht Hu _).
     replace (subst ⟦ · := (quote a) ⟧ (subst (lift (esub ρ)) b)) with (subst (esub (econs a ρ)) b)
-      by (cbn [esub]; names; same_form).
+      by (cbn [esub]; names; reflexivity).
     exact IH.
   - intros n a t u Ht Hu; exact (bs_stuck _ _ _ _ Ht (proj1 (proj1 (proj2 quote_val) n)) Hu).
 Qed.

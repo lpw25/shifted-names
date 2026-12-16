@@ -20,7 +20,6 @@
 From Stdlib Require Import String StrictProp.
 From ShiftedNames.Core Require Import Label Var Adjustment Indexed Syntax Names NamesLaws Context
   Single SingleSubst NamesTac Renaming.
-From ShiftedNames.Tests Require Import SameForm.
 From ShiftedNames.Examples Require Import SystemF.
 
 (** ** Well-formed types *)
@@ -137,7 +136,7 @@ Lemma crel_tsub (P Q : ctx (ty 0) -> tm 0 0 -> ty 0 -> Prop) (σ : sub 0 0 0) Γ
   σ ∷ Γ ⇒[P] Γ' -> pmap_tsubst w σ ∷ (ctx_subst w Γ) ⇒[Q] (ctx_subst w Γ').
 Proof.
   intros Hf Hσ; refine (crel_cmap (T := tm 0) P Q (subst w) (fun t => tsubst w t) σ (pmap_tsubst w σ) Γ Γ' Hf _ Hσ).
-  intros v; names; same_form.
+  intros v; names; reflexivity.
 Qed.
 
 Theorem trenaming {Δ Γ t A} :
@@ -150,7 +149,7 @@ Proof.
   - cbn; econstructor; [apply IHt|apply IHu]; exact Hσ.
   - cbn; constructor; intros x.
     names apply (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
-    intros t A [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu].
+    intros t A [u [-> Hu] ]; exists u; split; [names; reflexivity|apply has_cmap, Hu].
   - cbn; constructor; [apply IH, Hσ|exact HA].
 Qed.
 

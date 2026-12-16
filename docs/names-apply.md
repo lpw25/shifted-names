@@ -513,7 +513,7 @@ cast comes from *what* is normalised, not from the number of calls
 
 The hand casts this tactic replaces are cheap because they normalise
 only the differing subterms: `conv` lemmas with an equation per
-differing argument, each closed by `names; same_form`.
+differing argument, each closed by `names; reflexivity`.
 
 `names apply` could do the same:
 1. Walk `C θ` and `G` (same heads).

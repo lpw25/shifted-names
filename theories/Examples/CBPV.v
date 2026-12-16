@@ -12,7 +12,6 @@
 From Stdlib Require Import Arith List StrictProp Lia.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap
   Single SingleLaws SingleSubst SingleNamesLaws NamesTac.
-From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
 
 (** ** The syntax *)
@@ -135,49 +134,49 @@ Abbreviation vsub N M := (adj val N M).
 
 Example sub_clam {N M} (a : vsub N M) (c : comp (S N)) :
   subst_on a (clam c) = clam (subst_on (lift a) c).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Example sub_cbind {N M} (a : vsub N M) (c : comp N) (k : comp (S N)) :
   subst_on a (cbind c k) = cbind (subst_on a c) (subst_on (lift a) k).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Example sub_csplit {N M} (a : vsub N M) (v : val N) (c : comp (S (S N))) :
   subst_on a (csplit v c) = csplit (subst a v) (subst_on (lift (lift a)) c).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Example sub_vthunk {N M} (a : vsub N M) (c : comp N) :
   subst a (vthunk c) = vthunk (subst_on a c).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** A computation under a binder in a value: [cbn] leaves the value's
     substitution lifted, as a substitution of computations. *)
 Example sub_vthunk_clam {N M} (a : vsub N M) (c : comp (S N)) :
   subst a (vthunk (clam c)) = vthunk (clam (subst_on (lift a) c)).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** A value in a computation in a value: [cbn] leaves the substitution
     passed from family to family as it was built. *)
 Example sub_vthunk_cret {N M} (a : vsub N M) (w : val (S N)) :
   subst a (vthunk (clam (cret (vthunk (cret w))))) = vthunk (clam (cret (vthunk (cret (subst (lift a) w))))).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Example csub_fuse {N M P} (a : vsub M P) (b : vsub N M) (c : comp N) :
   subst_on a (subst_on b c) = subst_on (b ⨾ a) c.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 Theorem copen_close {N} x (c : comp N) : subst_on ⟦ · \ x ⟧ (subst_on ⟦ x \ · ⟧ c) = c.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 Theorem cinst_subst_lift {N M} (v : val M) (a : vsub N M) (c : comp (S N)) :
   subst_on ⟦ · := v ⟧ (subst_on (lift a) c) = subst_on ⟦ · := v | a ⟧ c.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 (** Payloads are values, substituted as values. *)
 Example csub_mat x y (v w : val 0) (s : vsub 0 0) (c : comp 0) :
   subst_on s (subst_on ⟦ y := w ⟧ (subst_on ⟦ x := v ⟧ c)) = subst_on ⟦ x := (subst (⟦ y := w ⟧ ⨾ s) v); y := (subst s w) | s ⟧ c.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 (** A value variable substituted, inside a computation. *)
 Example sub_cret_var x (v : val 0) :
   subst_on ⟦ x := v ⟧ (cret (vvar (fvar x 0))) = cret v.
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.

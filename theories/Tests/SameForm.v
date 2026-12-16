@@ -1,7 +1,8 @@
 (** * Checking the form [names] leaves
 
-    The examples and tests close an equation after [names] with
-    [same_form] rather than [reflexivity]: [reflexivity] also accepts a
+    The tests close an equation after [names] with [same_form] rather
+    than [reflexivity] (the examples use [reflexivity]; their showcase
+    equations are checked so in [ExampleForms.v]): [reflexivity] also accepts a
     form [names] should have rewritten, since the two sides are
     convertible. *)
 

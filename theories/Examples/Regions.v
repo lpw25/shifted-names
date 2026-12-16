@@ -10,7 +10,6 @@
 From Stdlib Require Import Arith List StrictProp Lia.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap
   Single SingleLaws SingleSubst SingleNamesLaws NamesTac.
-From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
 
 (** ** The syntax *)
@@ -133,45 +132,45 @@ Abbreviation pmap_tsubst b a := (@pmap (tm _ _) (tm _ _) (fun k u => tsubst b u)
 (** Regions in types, under a region binder: lifted. *)
 Example rsub_tyrall {R R' N} (r : rsub R R') (A : ty (S R) N) :
   rsubst_ty r (tyrall A) = tyrall (rsubst_ty (lift r) A).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** Types under a region binder: the payloads' regions weakened. *)
 Example tsub_tyrall {R N M} (a : tsub R N M) (A : ty (S R) N) :
   subst a (tyrall A) = tyrall (subst (pmap_rsubst_ty ⟦ \ · as _ ⟧ a) A).
-Proof. cbn_lhs; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** Types in terms, under a region binder (a sort the carrier, types,
     keeps): the same. *)
 Example tsub_rlam {R N M K} (a : tsub R N M) (b : tm (S R) N K) :
   tsubst a (rlam b) = rlam (tsubst (pmap_rsubst_ty ⟦ \ · as _ ⟧ a) b).
-Proof. cbn_lhs; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** Terms under a region binder, and under a type binder: the payloads
     weakened past it by that sort's substitution. *)
 Example sub_rlam {R N K K'} (a : sub R N K K') (b : tm (S R) N K) :
   subst a (rlam b) = rlam (subst (pmap_rsubst_tm ⟦ \ · as _ ⟧ a) b).
-Proof. cbn_lhs; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 Example sub_tlam {R N K K'} (a : sub R N K K') (b : tm R (S N) K) :
   subst a (tlam b) = tlam (subst (pmap_tsubst ⟦ \ · as _ ⟧ a) b).
-Proof. cbn_lhs; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** Under both: the payloads mapped past each, in turn. *)
 Example sub_rlam_tlam {R N K K'} (a : sub R N K K') (b : tm (S R) (S N) K) :
   subst a (rlam (tlam b)) = rlam (tlam (subst (pmap_tsubst ⟦ \ · as _ ⟧ (pmap_rsubst_tm ⟦ \ · as _ ⟧ a)) b)).
-Proof. cbn_lhs; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** Under both, composed. *)
 Example sub_rlam_compose {R N K K' K''} (a1 : sub R N K K') (a2 : sub R N K' K'') (b : tm (S R) (S N) K) :
   subst a2 (subst a1 (rlam (tlam b))) = subst (a1 ⨾ a2) (rlam (tlam b)).
-Proof. cbn; names; same_form. Qed.
+Proof. cbn; names; reflexivity. Qed.
 
 (** ** Fusing *)
 
 Example sub_fuse {R N K K' K''} (a1 : sub R N K K') (a2 : sub R N K' K'') (t : tm R N K) :
   subst a2 (subst a1 t) = subst (a1 ⨾ a2) t.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.
 
 Example rsub_fuse {R R' R'' N K} (r1 : rsub R R') (r2 : rsub R' R'') (t : tm R N K) :
   rsubst_tm r2 (rsubst_tm r1 t) = rsubst_tm (r1 ⨾ r2) t.
-Proof. names; same_form. Qed.
+Proof. names; reflexivity. Qed.

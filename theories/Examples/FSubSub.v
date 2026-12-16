@@ -35,7 +35,6 @@
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
   Context Single SingleSubst NamesTac TeleRel Renaming.
-From ShiftedNames.Tests Require Import SameForm.
 From ShiftedNames.Examples Require Import FSub.
 Import ListNotations.
 

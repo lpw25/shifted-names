@@ -11,7 +11,6 @@
 From Stdlib Require Import List StrictProp String.
 From ShiftedNames.Core Require Import Label Var Adjustment Scoped Indexed Syntax Names GPMap NamesLaws Tele
   Context Single SingleLaws SingleSubst SingleNamesLaws NamesTac TeleRel Renaming ClosedAll.
-From ShiftedNames.Tests Require Import SameForm.
 Import ListNotations.
 
 (** ** Syntax *)
@@ -261,7 +260,7 @@ Lemma crel_tsub (P Q : ctx (ty 0) -> tm 0 0 -> ty 0 -> Prop) (σ : sub 0 0 0) Γ
   σ ∷ Γ ⇒[P] Γ' -> pmap_tsubst w σ ∷ (ctx_subst w Γ) ⇒[Q] (ctx_subst w Γ').
 Proof.
   intros Hf Hσ; refine (crel_cmap (T := tm 0) P Q (subst w) (fun t => tsubst w t) σ (pmap_tsubst w σ) Γ Γ' Hf _ Hσ).
-  intros v; names; same_form.
+  intros v; names; reflexivity.
 Qed.
 
 Theorem trenaming {Δ} Γ t A : Δ ;; Γ ⊢ t ~ A -> forall (σ : sub 0 0 0) Γ', σ ∷ Γ ⇒[is_var] Γ' -> Δ ;; Γ' ⊢ subst σ t ~ A.
@@ -273,7 +272,7 @@ Proof.
   - cbn; apply (T_App _ _ _ _ A); [apply IHt|apply IHu]; exact Hσ.
   - cbn; apply T_TAbs; intros x.
     names apply (IH x _ _ (crel_tsub is_var is_var σ Γ Γ' ⟦ \ x as _ ⟧ _ Hσ)).
-    intros t A' [u [-> Hu] ]; exists u; split; [names; same_form|apply has_cmap, Hu].
+    intros t A' [u [-> Hu] ]; exists u; split; [names; reflexivity|apply has_cmap, Hu].
   - cbn; apply (T_TApp _ _ _ A); [apply IH, Hσ|exact HC].
   - apply (T_Sub _ _ _ A); [apply IH, Hσ|exact HB].
 Qed.

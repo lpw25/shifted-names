@@ -451,7 +451,8 @@ and look-ups of the goal in normal form
 substitution is left at each context atom with its adjustment
 normalised by the pass; after it, an identity there goes
 (`ctx_subst_id`). An equation between contexts equal in general is then
-one between the same forms (`same_form`). It looks for contexts where
+one between the same forms (`reflexivity`; the tests check them with
+`same_form`). It looks for contexts where
 they are (an argument of a proposition, along its `&`s, under
 connectives and quantifiers), not inside terms, which would mean
 traversing every term.
@@ -512,7 +513,7 @@ payloads alike (`crel_tsub`, from `crel_cmap`):
 its equation (`σ`'s variables mapped are `pmap_tsubst w σ`'s) shown by
 `names`. Then weakening by a term variable, the substitution lemma
 (type weakening, `tweakening`, as `crel_tsub`'s premise), instantiation
-and the β-rule, each case `names; same_form` as in STLC.
+and the β-rule, each case `names; reflexivity` as in STLC.
 
 ### A dependent calculus: telescopes
 
@@ -536,7 +537,7 @@ opening binders as STLC does (`tcons Γ x A ⊢ subst ⟦ · \ x ⟧ B ~ star`),
 the substitution lemma, instantiation and the β-rule are the STLC proofs
 with `trel` (`typing_along` at `tis_var` and at typing, `tstable_along`,
 `tkit_of_ren`, `trel_comp`), every
-relation goal `names` and every equation `names; same_form`. Context well-formedness
+relation goal `names` and every equation `names; reflexivity`. Context well-formedness
 (`⊢ Γ`) is not stated: the lemmas do not need it.
 
 `Examples/DTT.v` is the same calculus with a conversion rule and the
@@ -1219,7 +1220,7 @@ variable in typing is the substitution lemma at `⟦ x := C ⟧` with
 
 `names` proves every equation between terms, types, adjustments and
 contexts that the proofs need, and every relation goal under a binder:
-42 calls, each followed by `same_form` where it leaves `X = X`. What it
+42 calls, each followed by `reflexivity` where it leaves `X = X`. What it
 does not do: the equations of the records' own functions (`rlook`,
 `rdrop`, `mk_rcd`) under substitution are lemmas by induction, and a
 substitution is pushed through a constructor by `cbn`, as in the other

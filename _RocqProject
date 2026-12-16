@@ -105,3 +105,4 @@ theories/Tests/ApplyTests.v
 theories/Tests/ClosedAllTests.v
 theories/Tests/BinderTests.v
 theories/Tests/ShiftedVarTests.v
+theories/Tests/ExampleForms.v
