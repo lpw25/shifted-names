@@ -235,11 +235,12 @@ D1. **`names apply`, its cost.** A binder case (`STLC.v`'s `LAM`) takes
    1.5–1.7 times the tactic time of the cheapest hand cast (75 against
    45–52 ms, `Qed` the same), most of it `names` on the one equation
    the hand cast proves too. The rewritten examples are 0–16% slower
-   per file in wall time and 1–26% in instructions (`QTT.v` the most:
-   its binder goals have the Kleisli form `cbn` leaves, and the
-   equation is normalised twice); figures in
-   [names-apply.md, section 5](names-apply.md#5-cost). Accept, or make
-   the hole's equation cheaper (one `names` call, not two).
+   per file in wall time and 1–26% in instructions; figures in
+   [names-apply.md, section 5](names-apply.md#5-cost). The Kleisli
+   form `cbn` leaves is now read directly, so `QTT.v`'s binder
+   equation is normalised once (−0.7% on the file: most of its time is
+   `names` on the premise, which the hand cast pays too). Accept, or
+   look for further savings.
 D2. **`lin` and its fifth law.** `lin` (`Usage.v`) is the record of
    linear maps on usage vectors (Wood and Atkey 2022): a relation `lrel`
    and four laws. The fifth law, `lgreatest Ψ` (each input has a
