@@ -84,6 +84,83 @@ Lemma pmap_noterm {U : nat -> Type} (h : forall K, noterm K -> U K) {N M} (r : r
   to_adj r = pmap h r.
 Proof. apply pmap_ext; intros k []. Qed.
 
+(** ** A variable looked up through renamings
+
+    [names] reads [rn_var r w] as the look-up of [w] through [r], as it
+    reads [apply_var r w]: [sends a w v] says that [a] sends [w] to [v],
+    which [rn_var r w] is for [r] ([sends_rn]) and for [to_adj r]
+    ([sends_to_adj]); a nested one, [rn_var r₂ (rn_var r₁ w)], is [w]
+    looked up through the composite ([sends_compose]).  Where [w] is a
+    variable written out, the look-up is evaluated ([sends_var]), or
+    left as a look-up through the rest of the composite's normal form
+    ([sends_look]); an entry of a short form that is such a variable is
+    the entry looking [w] up ([sctx_ren_look_f] and the like), which
+    [names] reads. *)
+Definition sends {T : nat -> Type} {N M} (a : adj T N M) (v : var N) (w : var M) : Prop :=
+  apply a v = inl (var_raw w).
+
+Lemma sends_rn {N M} (r : renaming N M) (v : var N) : sends r v (rn_var r v).
+Proof. exact (apply_rn_var r v). Qed.
+
+Lemma sends_to_adj {T : nat -> Type} {N M} (r : renaming N M) (v : var N) : sends (pmap (@noterm_elim T) r) v (rn_var r v).
+Proof. exact (apply_var_rename_inv _ _ _ (apply_var_to_adj r v)). Qed.
+
+Lemma sends_compose {T : nat -> Type} {N M P} (b : adj T M P) (a : adj T N M) (v : var N) (w : var M) (u : var P) :
+  sends a v w -> sends b w u -> sends (compose b a) v u.
+Proof. unfold sends, apply; intros Ha Hb; cbn [compose adj_raw]; rewrite rapply_compose, Ha; exact Hb. Qed.
+
+Lemma sends_var {T : nat -> Type} {N M} (a : adj T N M) (v : var N) (u w : var M) :
+  sends a v u -> rapply (adj_raw a) (var_raw v) = inl (var_raw w) -> u = w.
+Proof. unfold sends, apply; intros Hu Hw; rewrite Hu in Hw; injection Hw as Hw; apply var_eq, Hw. Qed.
+
+Lemma sends_look {N M K} (a : renaming N M) (v : var N) (u : var M) (r : renaming K M) (w : var K) :
+  sends a v u -> rapply (adj_raw a) (var_raw v) = rapply (adj_raw r) (var_raw w) -> u = rn_var r w.
+Proof.
+  intros Hu Hw; apply (sends_var a v u (rn_var r w) Hu); rewrite Hw; apply sends_rn.
+Qed.
+
+(** A composite renaming on a variable, as the steps nested, the first
+    innermost: how [names] writes a look-up through a composite. *)
+Lemma rn_var_compose {N M P} (a : renaming M P) (b : renaming N M) (v : var N) :
+  rn_var (compose a b) v = rn_var a (rn_var b v).
+Proof. symmetry; exact (sends_var _ _ _ _ (sends_compose a b v _ _ (sends_rn b v) (sends_rn a _)) (sends_rn _ v)). Qed.
+
+Section Entries.
+
+Context {T : nat -> Type}.
+
+Lemma sctx_ren_look_f {Nb Mb N M K} (s : sctx Nb Mb N M) (x : label) (b : adj T K Mb) (w : var K) (v : var Mb) X :
+  sends b w v -> sctx_den (SRenF s x v) X = sctx_den (SLookF s x w b) X.
+Proof.
+  unfold sends, apply; intros H; cbn [sctx_den]; f_equal; apply adj_eq; cbn [in_free in_look_free adj_raw].
+  unfold rapply_target; rewrite H; reflexivity.
+Qed.
+
+Lemma sctx_ren_look_b {Nb Mb N M K} (s : sctx (S Nb) Mb N M) (b : adj T K Mb) (w : var K) (v : var Mb) X :
+  sends b w v -> sctx_den (SRenB s v) X = sctx_den (SLookB s w b) X.
+Proof.
+  unfold sends, apply; intros H; cbn [sctx_den]; f_equal; apply adj_eq; cbn [in_bound in_look_bound adj_raw].
+  unfold rapply_target; rewrite H; reflexivity.
+Qed.
+
+Lemma sctx_look_look_f {Nb Mb N M K L} (s : sctx Nb Mb N M) (x : label) (a : adj T L Mb) (b : adj T K L) (w : var K)
+    (v : var L) X :
+  sends b w v -> sctx_den (SLookF s x v a) X = sctx_den (SLookF s x w (compose a b)) X.
+Proof.
+  unfold sends, apply; intros H; cbn [sctx_den]; f_equal; apply adj_eq; cbn [in_look_free compose adj_raw].
+  unfold rapply_target; rewrite rapply_compose, H; reflexivity.
+Qed.
+
+Lemma sctx_look_look_b {Nb Mb N M K L} (s : sctx (S Nb) Mb N M) (a : adj T L Mb) (b : adj T K L) (w : var K)
+    (v : var L) X :
+  sends b w v -> sctx_den (SLookB s v a) X = sctx_den (SLookB s w (compose a b)) X.
+Proof.
+  unfold sends, apply; intros H; cbn [sctx_den]; f_equal; apply adj_eq; cbn [in_look_bound compose adj_raw].
+  unfold rapply_target; rewrite rapply_compose, H; reflexivity.
+Qed.
+
+End Entries.
+
 (** ** Applying a renaming *)
 
 Abbreviation rename r := (subst (to_adj r)).
