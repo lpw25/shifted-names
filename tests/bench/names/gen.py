@@ -67,7 +67,7 @@ elif fam == 'SN':   # n nested substitutions on an opaque term
     for i in range(1, n+1): t = '(subst ⟦ %s := (f %d%%N) ⟧ %s)' % (x(i), i, t)
     print(hdrL + f'Lemma L (M : tm 0) (f : BinNums.N -> tm 0) (P : tm 0 -> Prop) : P {t} -> True.\nProof.\n' + tail())
 elif fam == 'VR':   # a variable through a chain of renamings
-    a = lnest(['⟦ %s as (fvar %s 0) ⟧' % (x(i), x(i+1)) for i in range(1, n+1)])
+    a = lnest(['⟦ %s as a; %s as a \\ %s as a ⟧' % (x(i), x(i+1), x(i+1)) for i in range(1, n+1)])
     print(hdrL + f'Lemma L (P : tm 0 -> Prop) : P (subst ({a}) (tvar (fvar {x(1)} 0) : tm 0)) -> True.\nProof.\n' + tail())
 elif fam == 'VT':   # a variable through a chain of substitutions by variables (converted)
     a = lnest(['⟦ %s := (tvar (fvar %s 0)) ⟧' % (x(i), x(i+1)) for i in range(1, n+1)])

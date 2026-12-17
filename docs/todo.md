@@ -41,26 +41,36 @@ the library's design and are to be agreed before they are started.
    ([names.md, section 2](names.md#2-substitutions-on-opaque-terms-mechanised));
    `names` does not use them. Those files apply the laws by hand
    (`subst_lift_bvar0` and the like).
-4. **Variables computed from an opaque one, what is left**
-   (`SingleNames.var_laws`, `var_show`; `Tests/ShiftedVarTests.v`).
-   `names` reads `tvar (rn_var r v)` as `rename r (tvar v)`, also as a
-   term entry of a node's adjustment (`⟦ y := tvar (rn_var r v) ⟧`), and
-   shows a renaming left on `tvar v` as `rn_var` of it, also on an
-   entry's term; what is left is a form whose *variable* is computed
-   from an opaque one:
-   - a renaming's entry onto one, `⟦ y as (rn_var ⟦ \ x as _ ⟧ v) ⟧` with
-     `v` opaque, makes the form an atom (a form's variables are read by
-     their constructors; with `v` written out the entry is a look-up,
-     `Names.names_rn`): `rename ⟦ "y" as (rn_var ⟦ \ x as _ ⟧ v) ⟧ (tvar "y")`
-     is left `tvar (rn_var ⟦ "y" as (rn_var ⟦ \ x as _ ⟧ v) ⟧ "y")`, not
-     `tvar (rn_var ⟦ \ x as _ ⟧ v)`, and `"z"` for `"y"` is not
-     `tvar "z"`;
-   - a contraction onto an opaque variable, `⟦ \ x as _ ⟧ ⨾ ⟦ x as w ⟧`
-     with `w` not written out, is not normalised to the identity: the
-     form is read as an atom. For the same reason
-     `subst ⟦ x as w ⟧ (tvar v)` stays a substitution (its equation with
-     `to_adj ⟦ x as w ⟧` is not proved), not `tvar (rn_var ⟦ x as w ⟧ v)`.
-   [names.md](names.md#3-what-is-not-covered-and-why).
+4. **Contractions with no form, left unreduced (accepted loss).**
+   What follows `as` in a context form is a slot, never a variable:
+   the short-form entries sending an input to a variable, and the
+   look-up entries sending it to a variable looked up through an
+   adjustment, were removed, and with them the contraction onto a
+   variable that is not written out. `names` shows a contraction
+   onto a written variable with slots (`⟦ x as a; y as a \ y as a ⟧`,
+   `⟦ x as a; y; y as a \ y; y as a ⟧` for `y¹`), and leaves these as
+   they are (`Tests/ShiftedVarTests.v`;
+   [names.md](names.md#3-what-is-not-covered-and-why)):
+   - a term entry on a variable with an index atom or an opaque one,
+     `⟦ x := tvar (y ^ n) ⟧`, `⟦ x := tvar (· ^ n) ⟧`, `⟦ x := tvar w ⟧`,
+     `⟦ x := tvar (rn_var r w) ⟧`: a term entry, so a renaming over
+     one, `rename r (subst ⟦ x := tvar (y ^ n) ⟧ t)`, stays a
+     substitution, `subst (⟦ x := tvar (y ^ n) ⟧ ⨾ to_adj r) t`, not
+     `rename` of a form;
+   - an entry whose variable is looked up through an atom,
+     `⟦ x := subst r (tvar y) ⟧`, `⟦ "y" := tvar (rn_var r "x"¹) ⟧`:
+     stays as written;
+   - a composite that would need such a look-up to be shown in one
+     form, `⟦ z \ y ⟧ ⨾ ⟦ x | r ⟧ ⨾ ⟦ x as a; y as a \ y as a ⟧` with
+     `r` an atom: stays as written (it was shown as one form, with a
+     look-up entry for `z`).
+   Before, `⟦ x := tvar (y ^ n) ⟧` was shown with `y ^ n` as an entry's
+   target, and an entry looked up through `s`, `⟦ x := tvar y | s ⟧`
+   with `y` written out, as a look-up entry; it is now
+   `⟦ x | s ⟧ ⨾ ⟦ x as a; y as a \ y as a ⟧` (or
+   `⟦ x as a; y as a \ y as a ⟧ ⨾ s` when the payload is `s`).
+   Showing the first two in a form would need a form whose output is a
+   given variable, which the decision rules out.
 5. **Elaborating large adjustments, what is left.** Chains of forms
    are no longer quadratic: each form is elaborated on its own
    (`Indexed.elab_form`; [implementation-plan.md](implementation-plan.md)).
@@ -220,6 +230,15 @@ D3. **The cost of always loading the usage pass.** `NamesTac` loads
    (`Env.get` on a pass constant, `Usage` re-exporting `UsageNorm`):
    `names` would again depend on what is imported, as with hooks.
    Currently accepted.
+D4. **How renamings are shown.** With the short entries onto a variable
+   removed, two renamings or more onto distinct outputs are one form,
+   `⟦ x; y \ y; z ⟧`, up to 16 entries (`HDisplay.rmax`), and nested
+   renamings `⟦ x | Γ \ y | Γ[⟦ y | Γ \ z | Γ[…] ⟧] ⟧` beyond: the
+   one form's variables are written past the outputs before them, so
+   its size, and that of the proof, is quadratic in its entries (RA
+   240 took 6.5 s and a 13 s `Qed` as one form, against 1.4 s and
+   1.3 s nested). Accept the threshold, change it, or keep one style
+   for every length.
 
 ## Possibilities
 

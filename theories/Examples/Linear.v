@@ -88,11 +88,11 @@ Proof.
   exists u; split; [apply ule_refl|apply ule_refl].
 Qed.
 
-(** Contraction: [x¹] and [x⁰], of the same type, made one ([⟦ x as x⁰ ⟧])
+(** Contraction: [x¹] and [x⁰], of the same type, made one ([⟦ x as a; x as a \ x as a ⟧])
     by a renaming whose linear map adds their usages ([lren]). *)
 Corollary contraction {Γ u b A B} x p q :
   Γ & x ~ A & x ~ A ; ucons (ucons u x p) x q ⊢ b ~ B ->
-  Γ & x ~ A ; ucons u x (radd p q) ⊢ rename ⟦ x as (fvar x 0) ⟧ b ~ B.
+  Γ & x ~ A ; ucons u x (radd p q) ⊢ rename ⟦ x as a; x as a \ x as a ⟧ b ~ B.
 Proof.
   intros H; refine (renaming H _ _ _ _ (env_ren uis_var _ _ _ uis_var_kit _) (lrel_contract x u p q)); names.
 Qed.

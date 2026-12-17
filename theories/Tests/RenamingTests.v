@@ -144,11 +144,11 @@ Goal forall {V} (Γ : ctx V) y B, (⟦ \ y as _ ⟧ : renaming 0 0) ∷ Γ ⇒ (
 Proof. intros. names. Qed.
 
 (** Contraction is a renaming. *)
-Goal forall {V} (Γ : ctx V) x y (A : V), (⟦ y as (fvar x 0) ⟧ : renaming 0 0) ∷ (Γ & x ~ A & y ~ A)%ctx ⇒ (Γ & x ~ A)%ctx.
+Goal forall {V} (Γ : ctx V) x y (A : V), (⟦ y as a; x as a \ x as a ⟧ : renaming 0 0) ∷ (Γ & x ~ A & y ~ A)%ctx ⇒ (Γ & x ~ A)%ctx.
 Proof. intros. names. Qed.
 
 (** The inverse of weakening. *)
-Goal forall {V} (Γ : ctx V) y (B : V), (⟦ y as (fvar y 0) ⟧ : renaming 0 0) ∷ (Γ & y ~ B & y ~ B)%ctx ⇒ (Γ & y ~ B)%ctx.
+Goal forall {V} (Γ : ctx V) y (B : V), (⟦ y as a; y as a \ y as a ⟧ : renaming 0 0) ∷ (Γ & y ~ B & y ~ B)%ctx ⇒ (Γ & y ~ B)%ctx.
 Proof. intros. names. Qed.
 
 (** Under a binder, and past an empty binding (also by [names_equiv]). *)
@@ -163,5 +163,5 @@ Proof. intros V Γ Δ r v A H. apply crel_renaming_iff, H. Qed.
 End C.
 
 (** Contraction. *)
-Goal forall N x, (⟦ \ x as _ ⟧ ⨾ ⟦ x as (fvar x 0) ⟧ : renaming N N) = identity.
+Goal forall N x, (⟦ \ x as _ ⟧ ⨾ ⟦ x as a; x as a \ x as a ⟧ : renaming N N) = identity.
 Proof. intros. names; reflexivity. Qed.

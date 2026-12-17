@@ -289,7 +289,10 @@ Ltac2 s_ent (l : constr) (b : constr) := let n := s_nil () in open_constr:(cform
 Ltac2 s_bnd (b : constr) := let n := s_nil () in open_constr:(cform_id (@OShortT _ _ 0 _ _ _ (STail (@cbnd _ _ (@cbnd_short _ _ _ _ _) $n) $b))).
 Ltac2 s_sub (x : constr) (b : constr) := let n := s_nil () in open_constr:(cform_id (@OShortT _ _ 0 _ _ _ (STail (@csub _ _ _ (@csub_short _ _ _ _ _) $n $x _) $b))).
 Ltac2 s_subb (b : constr) := let n := s_nil () in open_constr:(cform_id (@OShortT _ _ 0 _ _ _ (STail (@csubb _ _ _ (@csubb_short _ _ _ _ _) $n _) $b))).
-Ltac2 s_contr (x : constr) := let n := s_nil () in open_constr:(cform_id (OShort (@cren _ _ _ (@cren_short _ _ _ _ _) $n $x (fvar $x 0)))).
+(** The contraction [⟦ x as a; x as a \ x as a ⟧]. *)
+Ltac2 s_contr (x : constr) :=
+  let n := i_nil () in
+  open_constr:(cform_id (ONamF $x (fun a => OEnd (@cren _ _ _ (@cren_full _ _ _ _ _ _) (@cren _ _ _ (@cren_full _ _ _ _ _ _) $n $x a) $x a)))).
 
 (** The renaming [⟦ ins \ outs ⟧]. *)
 Ltac2 ren_form (ins : constr option list) (outs : constr option list) : constr :=
@@ -333,6 +336,38 @@ Ltac2 wk_form (x : constr option) : constr :=
   | None => open_constr:(cform_id (ONamB (fun _ => OEnd $n)))
   end.
 
+(** The contraction [⟦ x as a; y as a \ y as a ⟧]: [x]. *)
+Ltac2 contr_of (a : constr) : constr option :=
+  match is_app constr:(@cform_id) 7 a with
+  | Some c =>
+      match is_app constr:(@ONamF) 12 (Array.get c 6) with
+      | Some o =>
+          let y := Array.get o 10 in
+          match Constr.Unsafe.kind (Array.get o 11) with
+          | Constr.Unsafe.Lambda _ b =>
+              let r1 := Constr.Unsafe.make (Constr.Unsafe.Rel 1) in
+              match is_app constr:(@OEnd) 7 b with
+              | Some e =>
+                  match is_app constr:(@cren) 7 (Array.get e 6) with
+                  | Some i2 =>
+                      match is_app constr:(@cren) 7 (Array.get i2 4) with
+                      | Some i1 =>
+                          if Bool.and (Bool.and (Constr.equal (Array.get i2 5) y) (Constr.equal (Array.get i2 6) r1))
+                               (Bool.and (Constr.equal (Array.get i1 6) r1) (Option.is_some (is_app constr:(@cnil) 2 (Array.get i1 4))))
+                          then Some (Array.get i1 5) else None
+                      | None => None
+                      end
+                  | None => None
+                  end
+              | None => None
+              end
+          | _ => None
+          end
+      | None => None
+      end
+  | None => None
+  end.
+
 (** Whether the evar [c] is a label. *)
 Ltac2 is_label_evar (c : constr) : bool :=
   let t := Constr.type c in
@@ -359,6 +394,9 @@ Ltac2 rec inv (pre : bool) (a : constr) : constr option :=
   | Some x => if pre then None else
       (match x with Some x => Some (s_contr x) | None => None end)
   | None =>
+  match contr_of a with
+  | Some x => if pre then Some (wk_form (Some x)) else None
+  | None =>
   lazy_match! a with
   | compose ?g ?f =>
       match inv pre f, inv pre g with
@@ -372,13 +410,13 @@ Ltac2 rec inv (pre : bool) (a : constr) : constr option :=
       match inv pre b with Some b' => Some (s_bnd b') | None => None end
   | cform_id (OShort (csub cnil ?x _)) => if pre then Some (wk_form (Some x)) else None
   | cform_id (OShort (csubb cnil _)) => if pre then Some (wk_form None) else None
-  | cform_id (OShort (cren cnil ?x _)) => if pre then Some (wk_form (Some x)) else None
   | cform_id ?o =>
       match ren_parts o with
       | Some (outs, ins) => if Int.equal (List.length outs) (List.length ins) then Some (ren_form outs ins) else None
       | None => None
       end
   | _ => None
+  end
   end
   end.
 

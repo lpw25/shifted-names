@@ -117,7 +117,7 @@ Proof. intros. names; same_form. Qed.
 Goal forall N (v : var N) (u : tm N), subst ⟦ · := u ⟧ (tvar (rn_var ⟦ \ · as _ ⟧ v)) = tvar v.
 Proof. intros. names; same_form. Qed.
 
-Goal forall N x y (v : var N), rename ⟦ x as (fvar y 0) ⟧ (tvar (rn_var ⟦ \ x as _ ⟧ v)) = tvar v.
+Goal forall N x y (v : var N), rename ⟦ x as a; y as a \ y as a ⟧ (tvar (rn_var ⟦ \ x as _ ⟧ v)) = tvar v.
 Proof. intros. names; same_form. Qed.
 
 Goal forall N x y (v : var N), subst ⟦ x \ y ⟧ (tvar (rn_var ⟦ \ x as _ ⟧ v)) = tvar (rn_var ⟦ \ y as _ ⟧ v).
@@ -265,32 +265,26 @@ Proof. intros. names; same_form. Qed.
 Goal forall x (u : tm 0), subst ⟦ x := u ⟧ (tvar (rn_var ⟦ \ x as _ ⟧ (fvar x 0))) = tvar (fvar x 0).
 Proof. intros. names; same_form. Qed.
 
-(** A form's entry onto such a variable: the entry looking the variable
-    up, read with the form. *)
-Goal (⟦ "y" as (rn_var ⟦ \ "x" as _ ⟧ (fvar "x" 0)) ⟧ : renaming 0 0) = ⟦ "y" as (fvar "x" 1) ⟧.
+(** A form's term entry onto such a variable: the variable evaluated,
+    read with the form. *)
+Goal (⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ (fvar "x" 0))) ⟧ : sub 0 0) = ⟦ "y" := (tvar (fvar "x" 1)) ⟧.
 Proof. names; same_form. Qed.
 
-Goal forall x, (⟦ "y" as (rn_var ⟦ \ x as _ ⟧ (rn_var ⟦ \ x as _ ⟧ (fvar x 0))) ⟧ : renaming 0 0) = ⟦ "y" as (fvar x 2) ⟧.
+Goal forall x, (⟦ "y" := (tvar (rn_var ⟦ \ x as _ ⟧ (rn_var ⟦ \ x as _ ⟧ (fvar x 0)))) ⟧ : sub 0 0) = ⟦ "y" := (tvar (fvar x 2)) ⟧.
 Proof. intros. names; same_form. Qed.
 
-Goal (⟦ · as (rn_var ⟦ \ "x" as _ ⟧ (fvar "x" 0)) ⟧ : renaming 1 0) = ⟦ · as (fvar "x" 1) ⟧.
+Goal (⟦ · := (tvar (rn_var ⟦ \ "x" as _ ⟧ (fvar "x" 0))) ⟧ : sub 1 0) = ⟦ · := (tvar (fvar "x" 1)) ⟧.
 Proof. names; same_form. Qed.
 
-Goal (⟦ "y" as (rn_var ⟦ \ "x" as _ ⟧ (fvar "x" 0)) ⟧ : sub 0 0) = ⟦ "y" as (fvar "x" 1) ⟧.
-Proof. names; same_form. Qed.
-
-Goal forall x, ⟦ "y" as (rn_var ⟦ \ x as _ ⟧ (fvar x 0)) ⟧ ⨾ (⟦ \ "y" as _ ⟧ : renaming 0 0) = ⟦ "y" as (fvar x 1) ⟧ ⨾ ⟦ \ "y" as _ ⟧.
+Goal forall x, ⟦ "y" := (tvar (rn_var ⟦ \ x as _ ⟧ (fvar x 0))) ⟧ ⨾ (⟦ \ "y" as _ ⟧ : sub 0 0) = ⟦ "y" := (tvar (fvar x 1)) ⟧ ⨾ ⟦ \ "y" as _ ⟧.
 Proof. intros. names; same_form. Qed.
 
 (** Through an atom, the entry is a look-up through it, and the form is
     normalised around it. *)
-Goal forall (r : renaming 0 0), ⟦ "y" as (rn_var r (fvar "x" 0)) ⟧ = ⟦ "y" as (@fvar 0 "x" 0)⟨| r ⟩ ⟧.
+Goal forall (r : renaming 0 0), (⟦ "y" := (tvar (rn_var r (fvar "x" 0))) ⟧ : sub 0 0) = ⟦ "y" := (rename r (tvar (fvar "x" 0))) ⟧.
 Proof. intros. names; same_form. Qed.
 
-Goal forall (r : renaming 0 0), (⟦ "y" as (rn_var r (fvar "x" 0)) ⟧ : sub 0 0) = ⟦ "y" as (@fvar 0 "x" 0)⟨| to_adj r ⟩ ⟧.
-Proof. intros. names; same_form. Qed.
-
-Goal forall (r : renaming 0 0), ⟦ \ "y" as _ ⟧ ⨾ ⟦ "y" as (rn_var r (fvar "x" 0)) ⟧ = (identity : renaming 0 0).
+Goal forall (r : renaming 0 0), ⟦ \ "y" as _ ⟧ ⨾ (⟦ "y" := (tvar (rn_var r (fvar "x" 0))) ⟧ : sub 0 0) = identity.
 Proof. intros. names; same_form. Qed.
 
 (** [apply_var] at such a variable. *)
@@ -474,13 +468,14 @@ Proof.
   names. shows (P (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) | σ ⟧ t)).
 Abort.
 
-(** A written variable through an atom is a variable: the form is a
-    renaming's, shown as one, as [⟦ y := rename r (tvar w) ⟧] is. *)
+(** A written variable through an atom: evaluated up to the atom, and
+    the entry is left a term entry, as no form sends ["y"] alone to
+    where [r] sends a variable. *)
 Goal forall N (r : renaming N N) (t : tm N) (P : tm N -> Prop),
   P (subst ⟦ "y" := (tvar (rn_var (⟦ \ "x" as _ ⟧ ⨾ r) (fvar "x" 0))) ⟧ t).
 Proof.
-  intros. names. shows (P (rename ⟦ "y" as (fvar "x" 1)⟨| r ⟩ ⟧ t)).
-  names. shows (P (rename ⟦ "y" as (fvar "x" 1)⟨| r ⟩ ⟧ t)).
+  intros. names. shows (P (subst ⟦ "y" := (tvar (rn_var r (fvar "x" 1))) ⟧ t)).
+  names. shows (P (subst ⟦ "y" := (tvar (rn_var r (fvar "x" 1))) ⟧ t)).
 Abort.
 End RE.
 

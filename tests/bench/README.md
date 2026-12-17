@@ -37,7 +37,7 @@ Composition is the slow part. Each step of building the `w` singletons,
 composite over all of `a`'s `i` entries (the known cost in
 `docs/design.md`, "Costs"): the step takes time linear in `i`, about
 0.1 ms per entry at `i = 350`, hence `w²` overall. A step of the chain,
-`a ⨾ ⟦ xᵢ as xᵢ₊₁ ⟧`, retargets all `i` entries (each sends its variable
+`a ⨾ ⟦ xᵢ as a; xᵢ₊₁ as a \ xᵢ₊₁ as a ⟧`, retargets all `i` entries (each sends its variable
 to `xᵢ`), so it is linear in `i` too, at about 0.2 ms per entry. In both, most
 of the time goes on count-map merges (`Trie.mmerge`) in the lazy lifts
 of entries read back (`aget`, `klift`) and in `eunshift`. A label's

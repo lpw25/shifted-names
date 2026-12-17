@@ -80,11 +80,17 @@ innermost entry first, and the bound label is written `·`.
 
 - **Full form.** The input context sends each input to a slot (`a as x`),
   to a term (`y := u`), or, written alone, to the output written alone in
-  the same position among those (`⟦ a \ b ⟧` renames `a` to `b`). The
+  the same position among those (`⟦ a \ b ⟧` renames `a` to `b`,
+  `⟦ a; b \ b; c ⟧` `a` to `b` and `b` to `c` at once). The
   output context declares slots, `a as x`, or positionally just `a`.
   `| Γ` names the rest of the input context, and `| Γ[σ]` (or `| Γ`) the
   rest of the output context with `σ` applied to it. Without them the
-  tail is the identity.
+  tail is the identity. What follows `as` is always a slot, never a
+  variable: a variable is reached through the output that gives it, so
+  a contraction of `x` onto `y` is `⟦ x as a; y as a \ y as a ⟧`. A
+  contraction onto a variable that is not written out (`y ^ n` with `n`
+  symbolic, an opaque `w`, `rn_var r w`) has no form: it stays a
+  substitution, `⟦ x := tvar w ⟧`.
 - **Short form.** Only an input context: a label alone is a lift (in both
   contexts, linked), `x := u` a substitution, `| σ` the tail. `⟦ · | σ ⟧`
   is `σ` under a binder (`lift σ` abbreviates it), `⟦ x := u ⟧`
@@ -143,7 +149,9 @@ syntax's instances, its substitution law. `names` makes one pass:
    chain). The rewrites below are then made together, in one traversal
    of the goal and one proof (`rewrite_many`). For each node not inside
    an adjustment, it converts `a` (`Conv.aconvn`): a term that is a variable `tvar w` with a
-   payload `W` becomes a look-up of `w` through `W` (`x as w⟨| W ⟩`), and
+   payload `W` becomes a look-up of `w` through `W` (shown, when `w` is
+   written out, as a contraction followed by `W`:
+   `⟦ x as a; w as a \ w as a ⟧ ⨾ W`), and
    a term that is a substitution `csubst L c u` becomes `u` with `c` in
    its payload (`u⟨| W ∘ c ⟩`), all the way down through the `c`s. A node
    on a variable, `csubst L a (tvar v)`, is the look-up of `v` through

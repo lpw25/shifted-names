@@ -38,7 +38,8 @@ definition.
 
 **Lifts and renamings.** The word of a lift `⟦ h | a ⟧` is the entry
 `h ↦ h₀`, then `a`, then a weakening of `h` at the end. Cell by cell,
-that would show as `⟦ h as h | a ⨾ ⟦ \ h as _ ⟧ ⟧`. A last pass
+that would show as an entry sending `h` to `h⁰` over the rest
+`a ⨾ ⟦ \ h as _ ⟧`. A last pass
 (`HDisplay.post`) takes the final weakening off the rest when that is a
 matter of syntax (`unwk`, on expressions of at most 64 nodes, so the
 pass stays linear). The renderer then shows `⟦ h | a ⟧`, `⟦ ·; · | a ⟧`
@@ -48,8 +49,33 @@ and renamings show as written rather than as a weakening followed by
 their entries: a run of entries at labels known distinct from a
 weakening's is moved inside it (`kd_pop_push`), and a look-up through the
 identity is a variable. So `⟦ · \ x ⟧ ⨾ ⟦ x | a ⟧` shows as
-`⟦ · | G \ x | G[a] ⟧`, not `⟦ \ x as _ ⟧ ⨾ ⟦ · as x | … ⟧`
-(`Tests/NamesTests.v`, `shown_open` and after).
+`⟦ · | G \ x | G[a] ⟧`, not a weakening by `x` followed by an entry
+sending `·` to `x⁰` (`Tests/NamesTests.v`, `shown_open` and after).
+The same rewrites show a contraction, a weakened entry sent to a
+variable written out, as one full form with slots: `⟦ x := tvar y ⟧`
+shows as `⟦ x as a; y as a \ y as a ⟧`, and `⟦ x := tvar y² ⟧` as
+`⟦ x as a; y; y; y as a \ y; y; y as a ⟧` (`HDisplay.contr`).
+Renamings, entries onto variables over weakenings only and each output
+taken once, are one form of two entries or more, `⟦ x; y \ y; z ⟧`
+(`HDisplay.rform`): its outputs are put in the order of its entries, or
+its entries in the order of its outputs, moving only past labels known
+distinct, so that each entry takes the output in its position, and
+slots are used when neither can be. A form's variables are written
+past the outputs before them, so its size is quadratic in its entries:
+a run of more than 16 renamings (`rmax`) is shown as nested renamings
+instead, `⟦ x | Γ \ y | Γ[⟦ y | Γ \ z | Γ[…] ⟧] ⟧` (`rnestf`, linear),
+and nothing inside a longer run is shown as a form of renamings when
+that cannot be done. What follows `as` is always a slot: an entry on a
+variable that is not written out (`y ^ n` with `n` an atom, an opaque
+`w`) stays a term entry. An entry onto a variable looked up through an atom has no form
+of its own: it is shown as the entry onto the variable followed by
+the atom when the rest ends in the same atom (`stripc`, so
+`⟦ x \ y ⟧ ⨾ s` shows as written), or moved back inside the lift
+the normal form pushed it out of (`pullrun`, so
+`⟦ · | ⟦ x \ · ⟧ ⨾ t ⟧` shows as written). A shared definition can
+hide the atom these look for; the display is then made without
+sharing (`HDisplay.display`). What is still left is kept as written
+([todo.md](todo.md), item 4).
 `HDisplaySound` proves the pass sound in every comprehension model
 consistent with the facts.
 
@@ -115,35 +141,26 @@ alone.
    variable) is `w` looked up through `r`, as `apply_var r w` is (step
    4); nested, `rn_var r₂ (rn_var r₁ w)` is `w` looked up through the
    composite of `r₁` and `r₂` (`RenamingBase.sends_compose`). It is
-   read so before normalising, in two rewrites (`rewrite_many`), each
+   read so before normalising, in one rewrite (`rewrite_many`),
    proved by lemmas, not by conversion: the look-up's denotation,
    `RRename` of a variable taken from the reflected word, is not
    convertible with `RRename (var_raw (rn_var r w))` while `r` has
    atoms, as `rn_var` is a match stuck on them.
-   - An entry of a short form that is such a variable,
-     `⟦ y as rn_var r w ⟧` (or `⟦ · as … ⟧`), becomes the entry looking
-     `w` up, `⟦ y as w⟨| r ⟩ ⟧` (`to_adj r` in a form of another family),
-     which the reading of forms reads as any look-up entry (`reify_look`)
-     (`RenamingBase.sctx_ren_look_f`, `sctx_ren_look_b`; nested, the
-     composite, `sctx_look_look_f`, `sctx_look_look_b`). So
-     `⟦ y as rn_var ⟦ \ x as _ ⟧ (fvar x 0) ⟧` normalises to
-     `⟦ y as x¹ ⟧`, and through an atom, `⟦ y as rn_var r w ⟧` to
-     `⟦ y as w⟨| r ⟩ ⟧`.
-   - Any other is evaluated through the normal form of the composite
-     at `noterm`, read from `w` as step 3.3 reads a node on a variable
-     (`hlook_showDN`, through the atoms' definitions, so a `share` is
-     looked up through as its definition): to the variable it gives
-     (`sends_var`), or, when
-     `w` reaches an atom or a label the facts do not decide, to
-     `rn_var r' w'`, with `w'` what the look-up has reached and `r'` the
-     rest of the normal form (`sends_look`), split at its composites
-     into nested `rn_var`s, the first innermost, as step 6 shows them
-     (`rn_var_compose`). So `rn_var ⟦ \ x as _ ⟧ (fvar x 0)` is `fvar x 1`
-     for a label atom `x`, `rn_var (⟦ \ "x" as _ ⟧ ⨾ r) (fvar "y" 0)` is
-     `rn_var r (fvar "y" 0)`, and `rn_var ⟦ \ y as _ ⟧ (fvar x 0)` with
-     nothing known of `x` and `y` stays. A variable inside one is
-     evaluated first, so `apply_var a (rn_var r w)` is `apply_var a`
-     at a written variable, which step 4 evaluates.
+   It is evaluated through the normal form of the composite
+   at `noterm`, read from `w` as step 3.3 reads a node on a variable
+   (`hlook_showDN`, through the atoms' definitions, so a `share` is
+   looked up through as its definition): to the variable it gives
+   (`sends_var`), or, when
+   `w` reaches an atom or a label the facts do not decide, to
+   `rn_var r' w'`, with `w'` what the look-up has reached and `r'` the
+   rest of the normal form (`sends_look`), split at its composites
+   into nested `rn_var`s, the first innermost, as step 6 shows them
+   (`rn_var_compose`). So `rn_var ⟦ \ x as _ ⟧ (fvar x 0)` is `fvar x 1`
+   for a label atom `x`, `rn_var (⟦ \ "x" as _ ⟧ ⨾ r) (fvar "y" 0)` is
+   `rn_var r (fvar "y" 0)`, and `rn_var ⟦ \ y as _ ⟧ (fvar x 0)` with
+   nothing known of `x` and `y` stays. A variable inside one is
+   evaluated first, so `apply_var a (rn_var r w)` is `apply_var a`
+   at a written variable, which step 4 evaluates.
 
    A variable that is not written out, `rn_var r v` with `v` an atom, is
    left: there is nothing to look up. The rest of the goal is not
@@ -783,14 +800,16 @@ it builds check the first; the second is `Conv.conv_sound`.
       only under a substitution. A goal that had `rn_var`
       may leave a renaming to show (step 6 and `Renaming.rn_show`) even
       with `noterm` not written, `r` being an atom.
-    - *What is not read.* A renaming's entry onto one,
-      `⟦ y as (rn_var ⟦ \ x as _ ⟧ v) ⟧` with `v` opaque: the variables
-      of a form are read by their constructors (`Names.reify_var`), so
-      the form is read as an atom. (With `v` written out, the entry is a
-      look-up, step 1.) A contraction onto an opaque variable,
-      `subst ⟦ x as w ⟧ (tvar v)`, is not shown as a variable: the form
-      is read as an atom, at the family and at `noterm` alike, so the
-      equation `to_adj ⟦ x as w ⟧ = ⟦ x as w ⟧` is not proved.
+    - *What is not shown.* A contraction onto a variable that is not
+      written out (`y ^ n` with `n` symbolic, an opaque `w`, or
+      `rn_var r w` that does not evaluate): what follows `as` in a form
+      is a slot, never a variable, and such a variable is not the
+      output of any form, so the entry stays a term,
+      `⟦ x := tvar (y ^ n) ⟧`, and a renaming `rename r (subst ⟦ x :=
+      tvar (y ^ n) ⟧ t)` stays a substitution, `subst (⟦ x := tvar
+      (y ^ n) ⟧ ⨾ to_adj r) t`. The same holds of an entry whose
+      variable is looked up through an atom, `⟦ x := subst r (tvar y) ⟧`
+      or `⟦ x := tvar (rn_var r y¹) ⟧`: it stays as written.
 - **Substitutions under a binder that uses the bound variable.**
   - *Example.* `map (fun z => subst ⟦ x := tvar z ⟧ t) l`. The node
     `subst ⟦ x := tvar z ⟧ t` mentions the bound `z`.

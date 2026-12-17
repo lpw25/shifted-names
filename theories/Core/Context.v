@@ -276,12 +276,18 @@ Proof.
   - rewrite unshift_shift_rvar, to_target_apply_var; reflexivity.
 Qed.
 
-(** Contracting [x] into [w] undoes the weakening past [x]. *)
-Lemma apply_var_contract_shift {N} x (w : var N) (v : var N) : apply_var (⟦ x as w ⟧ : adj T N N) (rn_var ⟦ \ x as _ ⟧ v) = Rename v.
+(** Contracting [x] into [y]: [x] sent to [y], the rest kept. *)
+Lemma contract_in_free {N} x y : (⟦ x as a; y as a \ y as a ⟧ : adj T N N) = in_free x (Rename (fvar y 0)) identity.
 Proof.
-  replace (⟦ x as w ⟧ : adj T N N) with (in_free x (Rename w) (@identity T N)) by (apply adj_eq; reflexivity).
-  rewrite apply_var_in_free_shift; apply apply_var_identity.
+  apply adj_eq; change (adj_raw (⟦ x as a; y as a \ y as a ⟧ : adj T N N))
+    with (rpush_inner (Some x) (RRename (mk_rvar (Some y) 0)) (rlift (Some y) (@ridentity (sigT T)))).
+  rewrite rlift_identity; reflexivity.
 Qed.
+
+(** Contracting [x] into [y] undoes the weakening past [x]. *)
+Lemma apply_var_contract_shift {N} x y (v : var N) :
+  apply_var (⟦ x as a; y as a \ y as a ⟧ : adj T N N) (rn_var ⟦ \ x as _ ⟧ v) = Rename v.
+Proof. rewrite contract_in_free, apply_var_in_free_shift; apply apply_var_identity. Qed.
 
 (** A composition at a variable the first renames. *)
 Lemma apply_var_compose_rename {N M K} (a : adj T M K) (b : adj T N M) (v : var N) (w : var M) :
@@ -297,7 +303,7 @@ Lemma apply_var_compose_weaken x σ (v : var 0) :
 Proof. exact (apply_var_compose_rename σ _ v _ (apply_var_weaken x v)). Qed.
 
 (** Contracting [x] after weakening past it is the identity. *)
-Lemma compose_contract_weaken x (w : var 0) : compose (⟦ x as w ⟧ : adj T 0 0) ⟦ \ x as _ ⟧ = identity.
+Lemma compose_contract_weaken x y : compose (⟦ x as a; y as a \ y as a ⟧ : adj T 0 0) ⟦ \ x as _ ⟧ = identity.
 Proof.
   apply extensionality; intros v; rewrite <- !to_target_apply_var.
   rewrite apply_var_compose_weaken, apply_var_contract_shift, apply_var_identity; reflexivity.
@@ -535,7 +541,7 @@ Proof.
 Qed.
 
 (** Contracting an empty binding away, and forgetting an entry's value. *)
-Lemma vrel_contract_skip Δ y (w : var 0) : vrel ⟦ y as w ⟧ (ctx_skip Δ y) Δ.
+Lemma vrel_contract_skip Δ y z : vrel ⟦ y as a; z as a \ z as a ⟧ (ctx_skip Δ y) Δ.
 Proof.
   intros v A Hv; destruct (has_skip_cases Δ y v A Hv) as [v' [-> Hv']].
   rewrite apply_var_contract_shift; exact Hv'.

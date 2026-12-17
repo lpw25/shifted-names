@@ -133,11 +133,11 @@ Example subst_var {N} x : subst ⟦ · \ x ⟧ (tvar bvar0 : tm (S N)) = tvar x.
 Proof. names; reflexivity. Qed.
 
 (** A term that is a variable is substituted as a renaming. *)
-Example subst_var_term x y (M : tm 0) : subst ⟦ x := (tvar (fvar y 0)) ⟧ M = subst ⟦ x as (fvar y 0) ⟧ M.
+Example subst_var_term x y (M : tm 0) : subst ⟦ x := (tvar (fvar y 0)) ⟧ M = subst ⟦ x as a; y as a \ y as a ⟧ M.
 Proof. names; reflexivity. Qed.
 
 Example subst_var_term_atom x y (M : tm 0) (s : sub 0 0) :
-  subst (⟦ x := (tvar (fvar y 0)) ⟧ ⨾ s) M = subst s (subst (⟦ x as (fvar y 0) ⟧ : sub 0 0) M).
+  subst (⟦ x := (tvar (fvar y 0)) ⟧ ⨾ s) M = subst s (subst (⟦ x as a; y as a \ y as a ⟧ : sub 0 0) M).
 Proof. names; reflexivity. Qed.
 
 (** A variable that a substitution sends through an atom is left there. *)
@@ -147,7 +147,7 @@ Proof. names; reflexivity. Qed.
 
 (** Substitutions nested in substitutions are converted all the way down. *)
 Example nested_var_var x y z (M : tm 0) :
-  subst ⟦ x := (subst ⟦ y := (tvar (fvar z 0)) ⟧ (tvar (fvar y 0))) ⟧ M = subst ⟦ x as (fvar z 0) ⟧ M.
+  subst ⟦ x := (subst ⟦ y := (tvar (fvar z 0)) ⟧ (tvar (fvar y 0))) ⟧ M = subst ⟦ x as a; z as a \ z as a ⟧ M.
 Proof. names; reflexivity. Qed.
 
 Example nested_var_term x y (u M : tm 0) (s : sub 0 0) :
@@ -162,7 +162,7 @@ Proof. names; reflexivity. Qed.
 (** A substitution in a term of a substitution is normalised as part of
     the payload of that term. *)
 Example nested_var x y z (u M : tm 0) :
-  subst ⟦ x := (subst ⟦ y := (tvar (fvar z 0)) ⟧ u) ⟧ M = subst ⟦ x := (subst (⟦ y as (fvar z 0) ⟧ : sub 0 0) u) ⟧ M.
+  subst ⟦ x := (subst ⟦ y := (tvar (fvar z 0)) ⟧ u) ⟧ M = subst ⟦ x := (subst (⟦ y as a; z as a \ z as a ⟧ : sub 0 0) u) ⟧ M.
 Proof. names; reflexivity. Qed.
 
 Example nested_open_close x y (u N M : tm 0) :

@@ -233,7 +233,7 @@ Proof.
   intros v A Hv; exists (rn_var ⟦ \ y as _ ⟧ v); split; [apply sub_tv_rename, apply_var_weaken|apply thas_skip_shift, Hv].
 Qed.
 
-Lemma trel_is_var_contract_skip (Δ : tele) y (w : var 0) : trel tis_var ⟦ y as w ⟧ (tskip Δ y) Δ.
+Lemma trel_is_var_contract_skip (Δ : tele) y z : trel tis_var ⟦ y as a; z as a \ z as a ⟧ (tskip Δ y) Δ.
 Proof.
   intros v B Hv; destruct (thas_skip_cases _ _ _ _ Hv) as [v' [B' [-> [Hv' ->]]]].
   exists v'; split; [apply sub_tv_rename, apply_var_contract_shift|].
@@ -267,7 +267,7 @@ Qed.
 Lemma trel_wk_skip_inv_kit P {K : TKit (Sb := Sb) P} σ Γ Δ y :
   trel P (compose ⟦ \ y as _ ⟧ σ) Γ (tskip Δ y) -> trel P σ Γ Δ.
 Proof.
-  intros H; assert (Hr : trel tis_var ((to_adj (⟦ y as (fvar y 0) ⟧ : renaming 0 0) : adj T 0 0)) (tskip Δ y) Δ)
+  intros H; assert (Hr : trel tis_var ((to_adj (⟦ y as a; y as a \ y as a ⟧ : renaming 0 0) : adj T 0 0)) (tskip Δ y) Δ)
     by (rewrite to_adj_contract; apply trel_is_var_contract_skip).
   pose proof (trel_ren_kit P _ _ Γ _ _ Hr H) as R.
   rewrite to_adj_contract, compose_assoc, compose_contract_weaken, compose_identity_l in R; exact R.
