@@ -99,18 +99,19 @@ ordinary variable standing for it (`s`, an atom).
 
 | expression | normal form `names` shows |
 |---|---|
-| `subst s (subst ⟦ · \ x ⟧ b)` (`o ⨾ ?σ`) | `subst ⟦ · as x⟨\| s ⟩ \| ⟦ \ x as _ ⟧ ⨾ s ⟧ b` |
-| `subst s (subst ⟦ x \ y ⟧ t)` | `subst ⟦ x as y⟨\| s ⟩ \| ⟦ \ y as _ ⟧ ⨾ s ⟧ t` |
+| `subst s (subst ⟦ · \ x ⟧ b)` (`o ⨾ ?σ`) | `subst (⟦ · \ x ⟧ ⨾ s) b` |
+| `subst s (subst ⟦ x \ y ⟧ t)` | `subst (⟦ x \ y ⟧ ⨾ s) t` |
 | `subst ⟦ \ x as _ ⟧ (subst s t)` (`?σ ⨾ q`) | `subst (s ⨾ ⟦ \ x as _ ⟧) t` |
 | `subst ⟦ x := u ⟧ (subst s t)` | `subst (s ⨾ ⟦ x := u ⟧) t` |
 | the goal `subst ⟦ · \ x ⟧ (subst (lift h) b)` | `subst ⟦ · \| G \ x \| G[h] ⟧ b` |
 
 Three things follow.
 
-1. **An atom on the right of known steps is spread over the word.**
-   `o ⨾ ?σ` becomes a cell for the bound variable whose payload is
-   `?σ` (`x⟨| ?σ ⟩`, `x` looked up through `?σ`), followed by the rest
-   `⟦ \ x as _ ⟧ ⨾ ?σ`. The hole occurs twice in the normal form.
+1. **An atom on the right of known steps stays a block.** `o ⨾ ?σ`
+   stays as it is: what follows `as` in a context form is a slot, never
+   a variable, so no entry looks `x` up through `?σ`, and the hole is
+   not spread over the word (when the experiment was run, such
+   entries existed and the hole occurred twice in the normal form).
 2. **An atom on the left of known steps stays a block.** `?σ ⨾ q`
    stays as it is: no law moves steps of `q` past an atom.
 3. **The goal side is displayed with shared definitions** (`G \ x |
@@ -160,8 +161,8 @@ form has its inverse written as another context form.
 | closing `⟦ x \ · ⟧` | opening `⟦ · \ x ⟧` | the same |
 | renaming `⟦ x \ y ⟧` | `⟦ y \ x ⟧` | the same |
 | entry `⟦ x := u ⟧` | weakening `⟦ \ x as _ ⟧` | none: see 2.3 |
-| contraction `⟦ x as x⁰ ⟧` | weakening `⟦ \ x as _ ⟧` | none |
-| weakening `⟦ \ x as _ ⟧` | none: see 2.2 | contraction `⟦ x as x⁰ ⟧` |
+| contraction `⟦ x as a; x as a \ x as a ⟧` | weakening `⟦ \ x as _ ⟧` | none |
+| weakening `⟦ \ x as _ ⟧` | none: see 2.2 | contraction `⟦ x as a; x as a \ x as a ⟧` |
 | lift `⟦ x \| a ⟧`, `⟦ · \| a ⟧` | `⟦ x \| ā ⟧`, `ā` the pre-inverse of `a` | `⟦ x \| ā ⟧`, `ā` the post-inverse of `a` |
 | `a ⨾ b` | `b̄ ⨾ ā` (pre-inverses) | `b̄ ⨾ ā` (post-inverses) |
 | an atom | none | none |

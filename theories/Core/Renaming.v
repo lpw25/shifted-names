@@ -11,8 +11,8 @@
       [⟦ \ · as _ ⟧];
     - opening [⟦ · \ x ⟧] and closing [⟦ x \ · ⟧];
     - renaming one name to another [⟦ x \ y ⟧];
-    - contracting a name into a variable [⟦ x as w ⟧] (with [w = x⁰], the
-      inverse of weakening by [x]);
+    - contracting a name into another, [⟦ x as a; y as a \ y as a ⟧]
+      (with [y = x], the inverse of weakening by [x]);
     - going under a binder, bound or named: [⟦ · | r ⟧], [⟦ x | r ⟧];
     - and composition [s ⨾ r], [s] first.
 
@@ -89,8 +89,12 @@ Proof. apply adj_eq; reflexivity. Qed.
 Lemma form_rename x y : (⟦ x \ y ⟧ : adj T N N) = in_free x (Rename (fvar y 0)) (out_free y identity).
 Proof. apply adj_eq; reflexivity. Qed.
 
-Lemma form_contract x (w : var N) : (⟦ x as w ⟧ : adj T N N) = in_free x (Rename w) identity.
-Proof. apply adj_eq; reflexivity. Qed.
+Lemma form_contract x y : (⟦ x as a; y as a \ y as a ⟧ : adj T N N) = in_free x (Rename (fvar y 0)) identity.
+Proof.
+  apply adj_eq; change (adj_raw (⟦ x as a; y as a \ y as a ⟧ : adj T N N))
+    with (rpush_inner (Some x) (RRename (mk_rvar (Some y) 0)) (rlift (Some y) (@ridentity (sigT T)))).
+  rewrite rlift_identity; reflexivity.
+Qed.
 
 End Forms.
 
@@ -122,7 +126,7 @@ Proof. prim. Qed.
 Lemma to_adj_rename {N} x y : to_adj (⟦ x \ y ⟧ : renaming N N) = (⟦ x \ y ⟧ : adj T N N).
 Proof. prim. Qed.
 
-Lemma to_adj_contract {N} x w : to_adj (⟦ x as w ⟧ : renaming N N) = (⟦ x as w ⟧ : adj T N N).
+Lemma to_adj_contract {N} x y : to_adj (⟦ x as a; y as a \ y as a ⟧ : renaming N N) = (⟦ x as a; y as a \ y as a ⟧ : adj T N N).
 Proof. prim. Qed.
 
 Lemma to_adj_lift {N M} (r : renaming N M) : to_adj (⟦ · | r ⟧ : renaming (S N) (S M)) = (⟦ · | to_adj r ⟧ : adj T (S N) (S M)).
@@ -216,7 +220,7 @@ Qed.
 Lemma crel_wk_skip_inv_kit P {K : Kit (Sb := Sb) P} σ Γ Δ y :
   crel P (compose ⟦ \ y as _ ⟧ σ) Γ (ctx_skip (Δ : ctx V) y) -> crel P σ Γ Δ.
 Proof.
-  intros H; assert (Hr : (⟦ y as (fvar y 0) ⟧ : renaming 0 0) ∷ ctx_skip Δ y ⇒ Δ)
+  intros H; assert (Hr : (⟦ y as a; y as a \ y as a ⟧ : renaming 0 0) ∷ ctx_skip Δ y ⇒ Δ)
     by (apply vrel_contract_skip).
   pose proof (crel_ren_kit P _ _ Γ _ _ Hr H) as R.
   rewrite to_adj_contract, compose_assoc, compose_contract_weaken, compose_identity_l in R; exact R.

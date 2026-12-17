@@ -223,8 +223,8 @@ Ltac2 Type rh := {
   h_OShort : constr; h_OShortT : constr; h_STail : constr;
   h_IEmpty : constr; h_IPosF : constr; h_IPosB : constr; h_IRenF : constr; h_IRenB : constr; h_ISubF : constr; h_ISubB : constr;
   h_ISubFA : constr; h_ISubBA : constr;
-  h_SEmpty : constr; h_SLiftF : constr; h_SLiftB : constr; h_SSubF : constr; h_SSubB : constr; h_SRenF : constr;
-  h_SRenB : constr; h_SSubFA : constr; h_SSubBA : constr; h_SLookF : constr; h_SLookB : constr;
+  h_SEmpty : constr; h_SLiftF : constr; h_SLiftB : constr; h_SSubF : constr; h_SSubB : constr;
+  h_SSubFA : constr; h_SSubBA : constr;
   h_methods : (constr * int) list; h_insts : (constr * constr) list;
   h_bvar : constr; h_bvar0 : constr; h_mkvar : constr; h_fvar : constr; h_lvar : constr;
   h_O : constr; h_S : constr;
@@ -243,8 +243,7 @@ Ltac2 mk_rh () : rh := {
   h_IRenB := constr:(@IRenB); h_ISubF := constr:(@ISubF); h_ISubB := constr:(@ISubB);
   h_ISubFA := constr:(@ISubFA); h_ISubBA := constr:(@ISubBA);
   h_SEmpty := constr:(@SEmpty); h_SLiftF := constr:(@SLiftF); h_SLiftB := constr:(@SLiftB); h_SSubF := constr:(@SSubF);
-  h_SSubB := constr:(@SSubB); h_SRenF := constr:(@SRenF); h_SRenB := constr:(@SRenB); h_SSubFA := constr:(@SSubFA);
-  h_SSubBA := constr:(@SSubBA); h_SLookF := constr:(@SLookF); h_SLookB := constr:(@SLookB);
+  h_SSubB := constr:(@SSubB); h_SSubFA := constr:(@SSubFA); h_SSubBA := constr:(@SSubBA);
   (* each method, with the number of its class's parameters before the instance *)
   h_methods := [(constr:(@cnil), 1); (constr:(@cent), 2); (constr:(@cbnd), 2); (constr:(@csub), 3);
                 (constr:(@csubb), 3); (constr:(@cren), 3); (constr:(@crenb), 3); (constr:(@csuba), 4);
@@ -255,8 +254,7 @@ Ltac2 mk_rh () : rh := {
               (constr:(@cbnd_full), constr:(@IPosB)); (constr:(@cbnd_short), constr:(@SLiftB));
               (constr:(@csub_full), constr:(@ISubF)); (constr:(@csub_short), constr:(@SSubF));
               (constr:(@csubb_full), constr:(@ISubB)); (constr:(@csubb_short), constr:(@SSubB));
-              (constr:(@cren_full), constr:(@IRenF)); (constr:(@cren_short), constr:(@SRenF));
-              (constr:(@crenb_full), constr:(@IRenB)); (constr:(@crenb_short), constr:(@SRenB));
+              (constr:(@cren_full), constr:(@IRenF)); (constr:(@crenb_full), constr:(@IRenB));
               (constr:(@csuba_full), constr:(@ISubFA)); (constr:(@csuba_short), constr:(@SSubFA));
               (constr:(@csubba_full), constr:(@ISubBA)); (constr:(@csubba_short), constr:(@SSubBA))];
   h_bvar := constr:(@bvar); h_bvar0 := constr:(@bvar0); h_mkvar := constr:(@Indexed.mk_var); h_fvar := constr:(@fvar); h_lvar := constr:(@lvar);
@@ -689,10 +687,6 @@ with reify_sctx (s : st) (t : constr) (c : constr) (x : constr) : constr :=
     reify_sctx s t (Array.get a 5) (ent (reify_lab s (Array.get a 6)) (bind mb (Array.get a 7) (h.(r_NId))))
   else if is_h f (h.(h_SSubB)) then
     reify_sctx s t (Array.get a 5) (ent (h.(r_LNone)) (bind mb (Array.get a 6) (h.(r_NId))))
-  else if is_h f (h.(h_SRenF)) then
-    reify_sctx s t (Array.get a 5) (ent (reify_lab s (Array.get a 6)) (reify_var s (Array.get a 7)))
-  else if is_h f (h.(h_SRenB)) then
-    reify_sctx s t (Array.get a 5) (ent (h.(r_LNone)) (reify_var s (Array.get a 6)))
   else if is_h f (h.(h_SSubFA)) then
     let k := Array.get a 7 in
     reify_sctx s t (Array.get a 5)
@@ -700,10 +694,6 @@ with reify_sctx (s : st) (t : constr) (c : constr) (x : constr) : constr :=
   else if is_h f (h.(h_SSubBA)) then
     let k := Array.get a 6 in
     reify_sctx s t (Array.get a 5) (ent (h.(r_LNone)) (bind k (Array.get a 7) (reify_adj s t k mb (Array.get a 8))))
-  else if is_h f (h.(h_SLookF)) then
-    reify_sctx s t (Array.get a 6) (ent (reify_lab s (Array.get a 7)) (reify_look s t a (Array.get a 8) (Array.get a 9)))
-  else if is_h f (h.(h_SLookB)) then
-    reify_sctx s t (Array.get a 6) (ent (h.(r_LNone)) (reify_look s t a (Array.get a 7) (Array.get a 8)))
   else Control.zero Not_found
 
 
@@ -843,15 +833,7 @@ with reify_pmap (s : st) (t : constr) (n : constr) (m : constr) (a : constr) : c
              refl constr:(bool) constr:(true);
              refl (app constr:(@radj) [pT]) (app constr:(@adj_raw) [tT; n; m; a0])])) (s.(sproofs));
       Some (app constr:(NAtom) [n_lit k])) (fun _ => None)
-  else None
-
-(** [rapply_target r w]: [w] a plain variable, [r : adj t K Mb]. *)
-with reify_look (s : st) (t : constr) (a : constr array) (w : constr) (r : constr) : constr :=
-  let h := s.(heads) in
-  let (vf, va) := split_app (reify_var s w) in
-  if is_h vf (h.(r_NVarE)) then
-    app (h.(r_NLookE)) [Array.get va 0; Array.get va 1; Array.get va 2; reify_adj s t (Array.get a 5) (Array.get a 2) r]
-  else Control.zero Not_found.
+  else None.
 
 (** The label order facts in the context, and their proofs, in order. *)
 Ltac2 collect_facts (s : st) : (constr * constr * ident) list :=
@@ -890,7 +872,11 @@ Ltac2 fresh (base : ident) : ident := Fresh.in_goal base.
     A shown normal form, shared definitions and expressions, is built as
     a term directly:
     - a run of entries as a short form over its tail, lifts first:
-      [x := u], [x := u⟨| r ⟩], [x as w], [x as w⟨| r ⟩];
+      [x := u], [x := u⟨| r ⟩];
+    - entries onto the variables of outputs only, one output taken
+      twice, as a full form [⟦ x as a; y as a \ y as a ⟧]
+      ([full_plan]): what a contraction is shown with; each output taken
+      once, by two inputs or more, as [⟦ x; y \ y; z ⟧];
     - [x ↦ g₀] over a pop of [g] as [⟦ x | Γ \ g | Γ[σ] ⟧] (a lift when
       [x = g]);
     - pops alone as outputs [⟦ \ y as _ ⟧];
@@ -942,27 +928,28 @@ Ltac2 ix_eq (a : ix) (b : ix) (k : int) : unit :=
 (** The constructors, looked up once. *)
 Ltac2 Type kc := {
   kO : constr; kS : constr; kN0 : constr; kAId : constr; kAAtom : constr; kACompose : constr; kAOuter : constr; kAInner : constr;
-  kTVarE : constr; kTBindE : constr; kTLookE : constr; kLNone : constr; kLCon : constr;
+  kTVarE : constr; kTBindE : constr; kTShiftE : constr; kTLookE : constr; kLNone : constr; kLCon : constr;
   kidentity : constr; kcompose : constr; kcform : constr; kcform_id : constr; kshare : constr; kadj : constr;
   kONamF : constr; kONamB : constr; kOEnd : constr; kOEndT : constr; kOPosF : constr; kOPosB : constr;
-  kOShort : constr; kOShortT : constr; kIEmpty : constr; kIPosF : constr; kIPosB : constr; kSTail : constr;
-  kSEmpty : constr; kSLiftF : constr; kSLiftB : constr; kSSubF : constr; kSSubB : constr; kSRenF : constr;
-  kSRenB : constr; kSSubFA : constr; kSSubBA : constr; kSLookF : constr; kSLookB : constr;
+  kOShort : constr; kOShortT : constr; kIEmpty : constr; kIPosF : constr; kIPosB : constr; kIRenF : constr;
+  kIRenB : constr; kISubF : constr; kISubB : constr; kSTail : constr;
+  kSEmpty : constr; kSLiftF : constr; kSLiftB : constr; kSSubF : constr; kSSubB : constr;
+  kSSubFA : constr; kSSubBA : constr;
   kbvar : constr; kfvar : constr; kstt : constr; kslot : constr; ktname : constr; kSome : constr; kNone : constr;
   kNoneN : constr }.
 
 Ltac2 mk_kc () : kc := {
   kO := constr:(O); kS := constr:(S); kN0 := constr:(N0); kAId := constr:(NId); kAAtom := constr:(NAtom); kACompose := constr:(NCompose);
   kAOuter := constr:(NOuter); kAInner := constr:(NInner); kTVarE := constr:(NVarE); kTBindE := constr:(NBindE);
-  kTLookE := constr:(NLookE); kLNone := constr:(LNone); kLCon := constr:(LCon);
+  kTShiftE := constr:(NShiftE); kTLookE := constr:(NLookE); kLNone := constr:(LNone); kLCon := constr:(LCon);
   kidentity := constr:(@identity); kcompose := constr:(@compose); kcform := constr:(@cform); kcform_id := constr:(@cform_id);
   kshare := constr:(@Indexed.share); kadj := constr:(@adj);
   kONamF := constr:(@ONamF); kONamB := constr:(@ONamB); kOEnd := constr:(@OEnd); kOEndT := constr:(@OEndT);
   kOPosF := constr:(@OPosF); kOPosB := constr:(@OPosB); kOShort := constr:(@OShort); kOShortT := constr:(@OShortT);
-  kIEmpty := constr:(@IEmpty); kIPosF := constr:(@IPosF); kIPosB := constr:(@IPosB); kSTail := constr:(@STail);
+  kIEmpty := constr:(@IEmpty); kIPosF := constr:(@IPosF); kIPosB := constr:(@IPosB); kIRenF := constr:(@IRenF);
+  kIRenB := constr:(@IRenB); kISubF := constr:(@ISubF); kISubB := constr:(@ISubB); kSTail := constr:(@STail);
   kSEmpty := constr:(@SEmpty); kSLiftF := constr:(@SLiftF); kSLiftB := constr:(@SLiftB); kSSubF := constr:(@SSubF);
-  kSSubB := constr:(@SSubB); kSRenF := constr:(@SRenF); kSRenB := constr:(@SRenB); kSSubFA := constr:(@SSubFA);
-  kSSubBA := constr:(@SSubBA); kSLookF := constr:(@SLookF); kSLookB := constr:(@SLookB);
+  kSSubB := constr:(@SSubB); kSSubFA := constr:(@SSubFA); kSSubBA := constr:(@SSubBA);
   kbvar := constr:(@bvar); kfvar := constr:(@fvar); kstt := constr:(stt); kslot := constr:(slot); ktname := constr:(tname);
   kSome := constr:(@Some tname); kNone := constr:(@None tname); kNoneN := constr:(@None N) }.
 
@@ -972,8 +959,7 @@ Ltac2 mk_kc_data () : kc :=
   let k := mk_kc () in
   { k with kcompose := constr:(@MCompose); kcform := constr:(@MCform);
     kSEmpty := constr:(@MSEmpty); kSLiftF := constr:(@MSLiftF); kSLiftB := constr:(@MSLiftB); kSSubF := constr:(@MSSubF);
-    kSSubB := constr:(@MSSubB); kSRenF := constr:(@MSRenF); kSRenB := constr:(@MSRenB); kSSubFA := constr:(@MSSubFA);
-    kSSubBA := constr:(@MSSubBA); kSLookF := constr:(@MSLookF); kSLookB := constr:(@MSLookB) }.
+    kSSubB := constr:(@MSSubB); kSSubFA := constr:(@MSSubFA); kSSubBA := constr:(@MSSubBA) }.
 
 (** The universe constraints the constructors' applications to [t]
     need, which building terms directly does not add. *)
@@ -983,10 +969,10 @@ Ltac2 univs (t : constr) : unit :=
   let _ := '(@Indexed.share $t) in let _ := '(@adj $t) in let _ := '(@ONamF $t) in let _ := '(@ONamB $t) in
   let _ := '(@OEnd $t) in let _ := '(@OEndT $t) in let _ := '(@OPosF $t) in let _ := '(@OPosB $t) in
   let _ := '(@OShort $t) in let _ := '(@OShortT $t) in let _ := '(@IEmpty $t) in let _ := '(@IPosF $t) in
-  let _ := '(@IPosB $t) in let _ := '(@STail $t) in let _ := '(@SEmpty $t) in let _ := '(@SLiftF $t) in
-  let _ := '(@SLiftB $t) in let _ := '(@SSubF $t) in let _ := '(@SSubB $t) in let _ := '(@SRenF $t) in
-  let _ := '(@SRenB $t) in let _ := '(@SSubFA $t) in let _ := '(@SSubBA $t) in let _ := '(@SLookF $t) in
-  let _ := '(@SLookB $t) in let _ := '(@share_intro_p $t) in let _ := '(@adj_raw $t) in
+  let _ := '(@IPosB $t) in let _ := '(@IRenF $t) in let _ := '(@IRenB $t) in let _ := '(@ISubF $t) in
+  let _ := '(@ISubB $t) in let _ := '(@STail $t) in let _ := '(@SEmpty $t) in let _ := '(@SLiftF $t) in
+  let _ := '(@SLiftB $t) in let _ := '(@SSubF $t) in let _ := '(@SSubB $t) in
+  let _ := '(@SSubFA $t) in let _ := '(@SSubBA $t) in let _ := '(@share_intro_p $t) in let _ := '(@adj_raw $t) in
   let _ := '(@Adjustment.radj $p) in let _ := '(@adj_eq $t) in let _ := '(@apply_var_bind $t) in
   let _ := '(@CRoot $t) in let _ := '(@CShare $t) in let _ := '(@chain_intro $t) in
   let _ := '(@hshowDB_sound $p) in let _ := '(@hlookB_term $p) in let _ := '(@hlookB_var $p) in let _ := '(@hlookB_look $p) in
@@ -1125,8 +1111,169 @@ Ltac2 rec collect_short (r : rnd) (e : constr) (lifts : bool) (acc : (constr * c
     if pop then
       if Bool.and lifts (Constr.equal x (Array.get ta 0)) then collect_short r (Array.get ba 1) true ((x, None) :: acc)
       else (acc, e)
+    else if Bool.or (Constr.equal th (k.(kTVarE))) (Constr.equal th (k.(kTShiftE))) then (acc, e)
     else collect_short r b false ((x, Some t) :: acc)
   else (acc, e).
+
+(** A full form, when [e] is one with an output taken by two inputs: its
+    inputs, innermost first, each with the output it takes (numbered
+    innermost first) or the term of its entry, and its outputs, innermost
+    first.  An input takes an output when its target is the variable the
+    form gives the output ([octx_probe]). *)
+Ltac2 full_plan (r : rnd) (e : constr) : ((constr * int option * constr) list * constr list) option :=
+  let k := r.(rk) in
+  let rec ins e acc :=
+    let (h, a) := hd_args e in
+    if Constr.equal h (k.(kAInner)) then ins (Array.get a 2) ((Array.get a 0, Array.get a 1) :: acc) else (List.rev acc, e) in
+  let (es, tl) := ins e [] in
+  let rec outs e acc :=
+    let (h, a) := hd_args e in
+    if Constr.equal h (k.(kAOuter)) then outs (Array.get a 1) (Array.get a 0 :: acc) else (List.rev acc, e) in
+  let (ys, en) := outs tl [] in
+  let (eh, _) := hd_args en in
+  if Constr.equal eh (k.(kAId)) then
+    let rec probes pre ys :=
+      match ys with
+      | [] => []
+      | y :: ys' =>
+          let v := List.fold_right (fun p v => app (k.(kTShiftE)) [p; v]) pre (app (k.(kTVarE)) [y; k.(kNoneN); k.(kN0)]) in
+          v :: probes (List.append pre [y]) ys'
+      end in
+    let ps := probes [] ys in
+    let rec find t ps i :=
+      match ps with [] => None | p :: ps' => if Constr.equal p t then Some i else find t ps' (Int.add i 1) end in
+    let uses := Array.make (List.length ys) 0 in
+    let rec ents es :=
+      match es with
+      | [] => Some []
+      | xt :: es' =>
+          let (x, t) := xt in
+          let (th, ta) := hd_args t in
+          let this :=
+            if Constr.equal th (k.(kTBindE)) then
+              let (ph, _) := hd_args (Array.get ta 1) in
+              if Constr.equal ph (k.(kAId)) then Some (x, None, Array.get ta 0) else None
+            else
+              match find t ps 0 with
+              | Some i => Array.set uses i (Int.add (Array.get uses i) 1); Some (x, Some i, t)
+              | None => None
+              end in
+          match this with
+          | Some c => match ents es' with Some l => Some (c :: l) | None => None end
+          | None => None
+          end
+      end in
+    match ents es with
+    | Some l =>
+        let ix := List.seq 0 1 (List.length ys) in
+        (* a contraction, or two renamings or more *)
+        if List.exist (fun i => Int.le 2 (Array.get uses i)) ix then Some (l, ys)
+        else if Bool.and (Int.le 2 (List.length l))
+                  (Bool.and (List.for_all (fun (_, o, _) => match o with Some _ => true | None => false end) l)
+                     (List.for_all (fun i => Int.equal (Array.get uses i) 1) ix))
+        then Some (l, ys) else None
+    | None => None
+    end
+  else None.
+
+(** The full form of [full_plan]: an output is positional when one input
+    of its own label alone takes it (any one input, when the form only
+    renames), in the order of the positional ones so far; otherwise a
+    slot [a], which the inputs taking it name. *)
+Ltac2 render_full (r : rnd) (es : (constr * int option * constr) list) (ys : constr list) :=
+  let k := r.(rk) in
+  let t := r.(rt) in
+  let ny := List.length ys in
+  let kk := nat_lit (r.(rns)) ny in
+  let ya := Array.of_list ys in
+  let ea := Array.of_list es in
+  let ne := Array.length ea in
+  (* the inputs taking each output *)
+  let uses := Array.make ny 0 in
+  let user := Array.make ny 0 in
+  Array.iteri (fun i (_, o, _) =>
+    match o with Some j => Array.set uses j (Int.add (Array.get uses j) 1); Array.set user j i | None => () end) ea;
+  (* renamings alone: each output taken by one input, its own or not *)
+  let ren := Bool.and (Int.equal ne ny)
+               (List.for_all (fun j => Int.equal (Array.get uses j) 1) (List.seq 0 1 ny)) in
+  let opos := Array.make ny false in
+  let ipos := Array.make ne false in
+  let last := Array.make 1 (-1) in
+  Array.iteri (fun j y =>
+    if Int.equal (Array.get uses j) 1 then
+      let i := Array.get user j in
+      let (x, _, _) := Array.get ea i in
+      if Bool.and (Bool.or ren (Constr.equal x y)) (Int.lt (Array.get last 0) i) then
+        (Array.set opos j true; Array.set ipos i true; Array.set last 0 i)
+      else ()
+    else ()) ya;
+  (* [a.(i)]: how many [i' < i] have [f i'] *)
+  let pre f n :=
+    let a := Array.make (Int.add n 1) 0 in
+    let rec go i :=
+      if Int.equal i n then ()
+      else (Array.set a (Int.add i 1) (Int.add (Array.get a i) (if f i then 1 else 0)); go (Int.add i 1)) in
+    go 0; a in
+  let iba := Array.map (fun (x, _, _) => is_lnone' r x) ea in
+  let oba := Array.map (fun y => is_lnone' r y) ya in
+  let pib := pre (fun i => Array.get iba i) ne in
+  let pob := pre (fun j => Array.get oba j) ny in
+  let pip := pre (fun i => Array.get ipos i) ne in
+  let pop := pre (fun j => Array.get opos j) ny in
+  let np := Array.get pop ny in
+  let nnamed := Int.sub ny np in
+  let nt := new_ix r in
+  let n := ie_add nt (Array.get pib ne) in
+  let m := ie_add nt (Array.get pob ny) in
+  (* the terms are in the output scope *)
+  Array.iter (fun (_, o, u) =>
+    match o with None => ie_eq (const_ix r (r.(rscope) (int_of_n u))) m | Some _ => () end) ea;
+  (n, m, (fun sb d =>
+     let (nNt, nN, nM) := (ie_nat r nt, ie_nat r n, ie_nat r m) in
+     let lit := nat_lit (r.(rns)) in
+     let z := k.(kO) in
+     let nP := lit np in
+     (* the inputs, innermost first: [Nb] counts the bound ones outside *)
+     let rec inp i acc :=
+       if Int.equal i ne then acc
+       else
+         let (x, o, u) := Array.get ea i in
+         let xb := is_lnone' r x in
+         let nb := ie_nat r (ie_add nt (Int.sub (Array.get pib ne) (Array.get pib (Int.add i 1)))) in
+         let pp := lit (Array.get pip i) in
+         let hd := [t; kk; nM; nb; nN; pp; acc] in
+         let c :=
+           match o with
+           | Some j =>
+               if Array.get ipos i then
+                 if xb then app (k.(kIPosB)) hd else app (k.(kIPosF)) (List.append hd [rlab r x])
+               else
+                 let sl := rel (Int.add 1 (Int.sub j (Array.get pop j))) in
+                 if xb then app (k.(kIRenB)) (List.append hd [sl]) else app (k.(kIRenF)) (List.append hd [rlab r x; sl])
+           | None =>
+               let uc := r.(rterm) (int_of_n u) sb (Int.add d nnamed) in
+               if xb then app (k.(kISubB)) (List.append hd [uc]) else app (k.(kISubF)) (List.append hd [rlab r x; uc])
+           end in
+         inp (Int.add i 1) c in
+     let ic := inp 0 (app (k.(kIEmpty)) [t; kk; nM; nN]) in
+     (* the outputs, innermost first *)
+     let rec out j acc :=
+       if Int.equal j ny then acc
+       else
+         let y := Array.get ya j in
+         let yb := is_lnone' r y in
+         let po := lit (Array.get pop j) in
+         let jj := ie_nat r (ie_add nt (Int.sub (Array.get pob ny) (Array.get pob (Int.add j 1)))) in
+         let hd := [t; kk; nNt; nN; nM; nP; po; jj; lit j; k.(kNone)] in
+         let c :=
+           if Array.get opos j then
+             if yb then app (k.(kOPosB)) (List.append hd [acc]) else app (k.(kOPosF)) (List.append hd [acc; rlab r y])
+           else
+             let l := lam @a (app (k.(kslot)) [kk]) acc in
+             if yb then app (k.(kONamB)) (List.append hd [l]) else app (k.(kONamF)) (List.append hd [rlab r y; l]) in
+         out (Int.add j 1) c in
+     let o := out 0 (app (k.(kOEnd)) [t; kk; nNt; nN; nM; nP; ic]) in
+     as_is r nN nM (app (k.(kcform_id)) [t; kk; nNt; nN; nM; nP; o]))).
 
 Ltac2 rec render_a (r : rnd) (e : constr) : (ix * int) * (ix * int) * ((int -> int) -> int -> constr) :=
   let k := r.(rk) in
@@ -1151,7 +1298,12 @@ Ltac2 rec render_a (r : rnd) (e : constr) : (ix * int) * (ix * int) * ((int -> i
   else if Constr.equal h (k.(kAInner)) then
     match is_ren r a with
     | Some xgb => let (x, g, b) := xgb in render_ren r x g b
-    | None => render_short r e
+    | None =>
+        let (th, _) := hd_args (Array.get a 1) in
+        match if Bool.or (Constr.equal th (k.(kTVarE))) (Constr.equal th (k.(kTShiftE))) then full_plan r e else None with
+        | Some p => let (es, ys) := p in render_full r es ys
+        | None => render_short r e
+        end
     end
   else Control.zero Not_found
 with render_outs (r : rnd) (e : constr) :=
@@ -1235,6 +1387,7 @@ with render_short (r : rnd) (e : constr) :=
   let t := r.(rt) in
   let z := k.(kO) in
   let (acc, tl) := collect_short r e true [] in
+  (if List.is_empty acc then Control.zero Not_found else ());
   let be := List.length (List.filter (fun (x, _) => is_lnone' r x) acc) in
   let bl := List.length (List.filter (fun (x, o) => Bool.and (is_lnone' r x) (match o with None => true | Some _ => false end)) acc) in
   let (th, _) := hd_args tl in
@@ -1264,13 +1417,7 @@ with render_short (r : rnd) (e : constr) :=
         | Some tm =>
             let inner := ents l' cb' cl in
             let (th, ta) := hd_args tm in
-            if Constr.equal th (k.(kTVarE)) then
-              (fun sb d =>
-                 let s := inner sb d in
-                 let w := rvar r (Array.get ta 0) (Array.get ta 1) (Array.get ta 2) (ie_nat r mbi) in
-                 if xb then app (k.(kSRenB)) (List.append (hd sb d) [s; w])
-                 else app (k.(kSRenF)) (List.append (hd sb d) [s; rlab r x; w]))
-            else if Constr.equal th (k.(kTBindE)) then
+            if Constr.equal th (k.(kTBindE)) then
               let u := int_of_n (Array.get ta 0) in
               let ku := const_ix r (r.(rscope) u) in
               let rr := Array.get ta 1 in
@@ -1292,16 +1439,6 @@ with render_short (r : rnd) (e : constr) :=
                    let kr := ie_nat r nr in
                    if xb then app (k.(kSSubBA)) (List.append (hd sb d) [s; kr; uc; br sb d])
                    else app (k.(kSSubFA)) (List.append (hd sb d) [s; rlab r x; kr; uc; br sb d]))
-            else if Constr.equal th (k.(kTLookE)) then
-              let (nr, mr, br) := render_a r (Array.get ta 3) in
-              ie_eq mr mbi;
-              (fun sb d =>
-                 let s := inner sb d in
-                 let kr := ie_nat r nr in
-                 let w := rvar r (Array.get ta 0) (Array.get ta 1) (Array.get ta 2) kr in
-                 let hk := List.append (hd sb d) [kr] in
-                 if xb then app (k.(kSLookB)) (List.append hk [s; w; br sb d])
-                 else app (k.(kSLookF)) (List.append hk [s; rlab r x; w; br sb d]))
             else Control.zero Not_found
         end
     end in
@@ -1402,15 +1539,14 @@ Ltac2 render_term (t : constr) (ty : constr) (ns : nats) (labs : constr array) (
     definitions and their binders are kept as they are. *)
 Ltac2 Type dk := {
   dAtom : constr; dComp : constr; dShort : constr; dShortT : constr; dCform : constr;
-  dEmpty : constr; dLiftF : constr; dLiftB : constr; dSubF : constr; dSubB : constr; dRenF : constr; dRenB : constr;
-  dSubFA : constr; dSubBA : constr; dLookF : constr; dLookB : constr;
+  dEmpty : constr; dLiftF : constr; dLiftB : constr; dSubF : constr; dSubB : constr;
+  dSubFA : constr; dSubBA : constr;
   gshare : constr; gCShare : constr; gCRoot : constr; gk : kc }.
 
 Ltac2 mk_dk () : dk := {
   dAtom := constr:(@MAtom); dComp := constr:(@MCompose); dShort := constr:(@MShort); dShortT := constr:(@MShortT);
   dCform := constr:(@MCform); dEmpty := constr:(@MSEmpty); dLiftF := constr:(@MSLiftF); dLiftB := constr:(@MSLiftB);
-  dSubF := constr:(@MSSubF); dSubB := constr:(@MSSubB); dRenF := constr:(@MSRenF); dRenB := constr:(@MSRenB);
-  dSubFA := constr:(@MSSubFA); dSubBA := constr:(@MSSubBA); dLookF := constr:(@MSLookF); dLookB := constr:(@MSLookB);
+  dSubF := constr:(@MSSubF); dSubB := constr:(@MSSubB); dSubFA := constr:(@MSSubFA); dSubBA := constr:(@MSSubBA);
   gshare := constr:(@Indexed.share); gCShare := constr:(@CShare); gCRoot := constr:(@CRoot); gk := mk_kc () }.
 
 (** Whether a short form has a lift ([MatShow.mlift]). *)
@@ -1419,8 +1555,6 @@ Ltac2 rec dlift (d : dk) (s : constr) : bool :=
   if Constr.equal f (d.(dEmpty)) then false
   else if Constr.equal f (d.(dLiftF)) then true
   else if Constr.equal f (d.(dLiftB)) then true
-  else if Constr.equal f (d.(dLookF)) then dlift d (Array.get a 6)
-  else if Constr.equal f (d.(dLookB)) then dlift d (Array.get a 6)
   else dlift d (Array.get a 5).
 
 Ltac2 rec dconv (d : dk) (msub : constr -> constr -> constr -> constr -> constr) (mat : bool) (c : constr) : constr :=
@@ -1463,8 +1597,6 @@ with sconv (d : dk) (msub : constr -> constr -> constr -> constr -> constr) (m :
   else if Constr.equal f (d.(dLiftB)) then mk (k.(kSLiftB)) 5
   else if Constr.equal f (d.(dSubF)) then mk (k.(kSSubF)) 5
   else if Constr.equal f (d.(dSubB)) then mk (k.(kSSubB)) 5
-  else if Constr.equal f (d.(dRenF)) then mk (k.(kSRenF)) 5
-  else if Constr.equal f (d.(dRenB)) then mk (k.(kSRenB)) 5
   else if Constr.equal f (d.(dSubFA)) then
     (* T Nb Mb N M s x K u r *)
     if m then app (k.(kSSubF)) [g 0; g 1; g 2; g 3; g 4; sconv d msub m (g 5); g 6; msub (g 7) (g 2) (dconv d msub true (g 9)) (g 8)]
@@ -1473,11 +1605,6 @@ with sconv (d : dk) (msub : constr -> constr -> constr -> constr -> constr) (m :
     (* T Nb Mb N M s K u r *)
     if m then app (k.(kSSubB)) [g 0; g 1; g 2; g 3; g 4; sconv d msub m (g 5); msub (g 6) (g 2) (dconv d msub true (g 8)) (g 7)]
     else app (k.(kSSubBA)) [g 0; g 1; g 2; g 3; g 4; sconv d msub m (g 5); g 6; g 7; dconv d msub false (g 8)]
-  else if Constr.equal f (d.(dLookF)) then
-    (* T Nb Mb N M K s x w r *)
-    app (k.(kSLookF)) [g 0; g 1; g 2; g 3; g 4; g 5; sconv d msub m (g 6); g 7; g 8; dconv d msub m (g 9)]
-  else if Constr.equal f (d.(dLookB)) then
-    app (k.(kSLookB)) [g 0; g 1; g 2; g 3; g 4; g 5; sconv d msub m (g 6); g 7; dconv d msub m (g 8)]
   else s.
 
 (** ** Proofs about renderings
@@ -2443,16 +2570,11 @@ Ltac2 names_apply () : unit :=
     [rn_var r w] is [w] looked up through [r]; nested,
     [rn_var r₂ (rn_var r₁ w)] is [w] looked up through the composite
     [r₂ ∘ r₁] ([RenamingBase.sends_compose]).  With [w] written out,
-    [names] reads it so ([names_rn], before the normaliser):
-    - an entry of a short form that is such a variable,
-      [⟦ y as rn_var r w ⟧], becomes the entry looking [w] up,
-      [⟦ y as w⟨| r ⟩ ⟧] ([sctx_ren_look_f] and the like; [to_adj r] in
-      a form of another family), which the normaliser reads
-      ([reify_look]);
-    - any other is evaluated as [apply_var r w] is, through the normal
-      form of [r]: to the variable it gives ([sends_var]), or, when [w]
-      reaches an atom, to [rn_var r' w'] with [w'] looked up through
-      the rest [r'] of the normal form ([sends_look]). *)
+    [names] evaluates it ([names_rn], before the normaliser) as
+    [apply_var r w] is, through the normal form of [r]: to the variable
+    it gives ([sends_var]), or, when [w] reaches an atom, to
+    [rn_var r' w'] with [w'] looked up through the rest [r'] of the
+    normal form ([sends_look]). *)
 
 Ltac2 rn_args (c : constr) : constr array option :=
   let (f, a) := split_app c in
@@ -2467,16 +2589,13 @@ Ltac2 rn_layers (c : constr) : constr * constr array list :=
 (** Whether [w] is a variable written out ([reify_var] reads it). *)
 Ltac2 var_written (s : st) (w : constr) : bool := attempt (fun () => let _ := reify_var s w in true) (fun _ => false).
 
-(** The layers of [c = rn_var r_k (… (rn_var r_1 w))] at the family
-    [t]: the composite [b] of the [r_i] (each as [to_adj r_i] unless [t]
-    is [noterm]), and a proof of [sends b w c]. *)
-Ltac2 rn_look (t : constr) (ls : constr array list) : constr * constr :=
-  let nt := Constr.equal t constr:(noterm) in
+(** The layers of [c = rn_var r_k (… (rn_var r_1 w))]: the composite
+    [b] of the [r_i], and a proof of [sends b w c]. *)
+Ltac2 rn_look (ls : constr array list) : constr * constr :=
+  let t := constr:(noterm) in
   let step a :=
     let (n, m, r, v) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3) in
-    if nt then (r, app constr:(@sends_rn) [n; m; r; v])
-    else (app constr:(@pmap) [constr:(noterm); t; app constr:(@noterm_elim) [t]; n; m; r],
-          app constr:(@sends_to_adj) [t; n; m; r; v]) in
+    (r, app constr:(@sends_rn) [n; m; r; v]) in
   match ls with
   | [] => Control.throw Not_found
   | a1 :: rest =>
@@ -2524,7 +2643,7 @@ Ltac2 rec rn_split (n : constr) (m : constr) (r : constr) (w : constr) : constr 
 Ltac2 rn_eval (c : constr) : (constr * constr) option :=
   let (w, ls) := rn_layers c in
   let t := constr:(noterm) in
-  let (b, sp) := rn_look t ls in
+  let (b, sp) := rn_look ls in
   let n := Array.get (List.hd ls) 0 in
   let m := Array.get (List.last ls) 1 in
   let s := new_st () in
@@ -2569,154 +2688,6 @@ Ltac2 rn_eval (c : constr) : (constr * constr) option :=
   | _ => None
   end.
 
-(** A copy of [a] with [x] at [i]. *)
-Ltac2 set_arg (a : constr array) (i : int) (x : constr) : constr array :=
-  let b := Array.copy a in Array.set b i x; b.
-
-Ltac2 app_a (f : constr) (a : constr array) : constr := Constr.Unsafe.make (Constr.Unsafe.App f a).
-
-(** A short form [⟦ … ⟧] or [⟦ … | σ ⟧], under outputs or not: its
-    entries [s], the adjustment [s] is applied to (the identity, or the
-    tail [σ], the outputs on it), and the form with other entries. *)
-Ltac2 short_form (c : constr) : (constr * constr * (constr -> constr)) option :=
-  let (f, a) := split_app c in
-  if (if Constr.equal f constr:(@cform_id) then Int.equal (Array.length a) 7 else false) then
-    let tT := Array.get a 0 in
-    let rec walk o base :=
-      let (g, b) := split_app o in
-      let n := Array.length b in
-      let put i x := app_a g (set_arg b i x) in
-      let is k ar := if Constr.equal g k then Int.equal n ar else false in
-      (* an output, the rest at [i] (under the slot's binder when [lam]) *)
-      let out i lam base' :=
-        let inner := Array.get b i in
-        if lam then
-          match Constr.Unsafe.kind inner with
-          | Constr.Unsafe.Lambda bd body =>
-              if Constr.Unsafe.noccurn 1 body then
-                match walk (Constr.Unsafe.substnl [constr:(I)] 0 body) base' with
-                | Some (s, bs, wth) => Some (s, bs, (fun s' => put i (Constr.Unsafe.make (Constr.Unsafe.Lambda bd (wth s')))))
-                | None => None
-                end
-              else None
-          | _ => None
-          end
-        else
-          match walk inner base' with
-          | Some (s, bs, wth) => Some (s, bs, (fun s' => put i (wth s')))
-          | None => None
-          end in
-      let ofree y := app constr:(@out_free) [tT; Array.get b 2; Array.get b 7; y; base] in
-      let obound () := app constr:(@out_bound) [tT; Array.get b 2; Array.get b 7; base] in
-      if is constr:(@OShort) 7 then Some (Array.get b 6, base, (fun s' => put 6 s'))
-      else if is constr:(@OShortT) 7 then
-        let (st, sa) := split_app (Array.get b 6) in
-        if (if Constr.equal st constr:(@STail) then Int.equal (Array.length sa) 7 else false) then
-          Some (Array.get sa 5, Array.get sa 6, (fun s' => put 6 (app_a st (set_arg sa 5 s'))))
-        else None
-      else if is constr:(@ONamF) 12 then out 11 true (ofree (Array.get b 10))
-      else if is constr:(@ONamB) 11 then out 10 true (obound ())
-      else if is constr:(@OPosF) 12 then out 10 false (ofree (Array.get b 11))
-      else if is constr:(@OPosB) 11 then out 10 false (obound ())
-      else None in
-    match walk (Array.get a 6) (app constr:(@identity) [tT; Array.get a 2]) with
-    | Some (s, base, wth) => Some (s, base, (fun s' => app_a f (set_arg a 6 (wth s'))))
-    | None => None
-    end
-  else None.
-
-(** An entry of [s] that is a variable looked up through renamings, [w]
-    written out, made the entry looking [w] up: the new entries [s'] and
-    a proof of [sctx_den s base = sctx_den s' base]. *)
-Ltac2 short_step (sc : st) (s : constr) (base : constr) : (constr * constr) option :=
-  let h := sc.(heads) in
-  let node c :=
-    attempt (fun () =>
-      let (f, a) := view h c in
-      let n := Array.length a in
-      let inner :=
-        if Constr.equal f (h.(h_SLookF)) then (if Int.equal n 10 then Some 6 else None)
-        else if Constr.equal f (h.(h_SLookB)) then (if Int.equal n 9 then Some 6 else None)
-        else if List.exist (Constr.equal f) [h.(h_SLiftF); h.(h_SLiftB); h.(h_SSubF); h.(h_SSubB); h.(h_SRenF); h.(h_SRenB);
-                                             h.(h_SSubFA); h.(h_SSubBA)] then Some 5
-        else None in
-      match inner with Some i => Some (f, a, i) | None => None end) (fun _ => None) in
-  (* the entry's variable *)
-  let var_at f a :=
-    let n := Array.length a in
-    if Constr.equal f (h.(h_SRenF)) then (if Int.equal n 8 then Some 7 else None)
-    else if Constr.equal f (h.(h_SRenB)) then (if Int.equal n 7 then Some 6 else None)
-    else if Constr.equal f (h.(h_SLookF)) then Some 8
-    else if Constr.equal f (h.(h_SLookB)) then Some 7
-    else None in
-  (* [path]: the entries outside, the nearest first *)
-  let rec go c path :=
-    match node c with
-    | None => None
-    | Some (f, a, i) =>
-        let hit :=
-          match var_at f a with
-          | Some vp =>
-              let (w, ls) := rn_layers (Array.get a vp) in
-              (match ls with [] => None | _ => if var_written sc w then Some (w, ls) else None end)
-          | None => None
-          end in
-        match hit with
-        | None => go (Array.get a i) ((f, a, i) :: path)
-        | Some (w, ls) =>
-            let (tT, nb, mb, nn, mm, si) := (Array.get a 0, Array.get a 1, Array.get a 2, Array.get a 3, Array.get a 4, Array.get a i) in
-            let (b, sp) := rn_look tT ls in
-            let k0 := Array.get (List.hd ls) 0 in
-            (* the entries outside, ending in [SEmpty] at this one's tail *)
-            let cs := List.fold_left (fun cur (f', a', i') => app_a f' (set_arg (set_arg (set_arg a' 3 nb) 4 mb) i' cur))
-                        (app constr:(@SEmpty) [tT; nb; mb]) path in
-            let y := match path with
-                     | [] => base
-                     | _ => let (_, ra, _) := List.last path in
-                            app constr:(@sctx_den) [tT; Array.get ra 1; Array.get ra 2; nb; mb; cs; base]
-                     end in
-            let (n', lem) :=
-              if Constr.equal f (h.(h_SRenF)) then
-                let x := Array.get a 6 in
-                (app constr:(@SLookF) [tT; nb; mb; nn; mm; k0; si; x; w; b],
-                 app constr:(@sctx_ren_look_f) [tT; nb; mb; nn; mm; k0; si; x; b; w; Array.get a 7; y; sp])
-              else if Constr.equal f (h.(h_SRenB)) then
-                (app constr:(@SLookB) [tT; nb; mb; nn; mm; k0; si; w; b],
-                 app constr:(@sctx_ren_look_b) [tT; nb; mb; nn; mm; k0; si; b; w; Array.get a 6; y; sp])
-              else if Constr.equal f (h.(h_SLookF)) then
-                let (l, x, r) := (Array.get a 5, Array.get a 7, Array.get a 9) in
-                (app constr:(@SLookF) [tT; nb; mb; nn; mm; k0; si; x; w; app constr:(@compose) [tT; k0; l; mb; r; b]],
-                 app constr:(@sctx_look_look_f) [tT; nb; mb; nn; mm; k0; l; si; x; r; b; w; Array.get a 8; y; sp])
-              else
-                let (l, r) := (Array.get a 5, Array.get a 8) in
-                (app constr:(@SLookB) [tT; nb; mb; nn; mm; k0; si; w; app constr:(@compose) [tT; k0; l; mb; r; b]],
-                 app constr:(@sctx_look_look_b) [tT; nb; mb; nn; mm; k0; l; si; r; b; w; Array.get a 7; y; sp]) in
-            let s' := List.fold_left (fun cur (f', a', i') => app_a f' (set_arg a' i' cur)) n' path in
-            Some (s', lem)
-        end
-    end in
-  go s [].
-
-(** A short form [c] with such entries, and the form with them looking
-    their variables up, with a proof of the equation. *)
-Ltac2 short_look (sc : st) (c : constr) : (constr * constr) option :=
-  let ty := let (_, a) := split_app c in app constr:(@adj) [Array.get a 0; Array.get a 3; Array.get a 4] in
-  let rec loop cur pf :=
-    match short_form cur with
-    | Some (s, base, wth) =>
-        match short_step sc s base with
-        | Some (s', lem) =>
-            let nxt := wth s' in
-            loop nxt (Some (match pf with None => lem | Some p => app constr:(@eq_trans) [ty; c; cur; nxt; p; lem] end))
-        | None => (cur, pf)
-        end
-    | None => (cur, pf)
-    end in
-  match loop c None with
-  | (c', Some pf) => Some (c', pf)
-  | (_, None) => None
-  end.
-
 (** The closed subterms of [c] [pick] gives a result for, not inside one
     another, each once. *)
 Ltac2 collect (pick : constr -> 'a option) (c : constr) : (constr * 'a) list :=
@@ -2732,12 +2703,9 @@ Ltac2 collect (pick : constr -> 'a option) (c : constr) : (constr * 'a) list :=
   scan c;
   List.rev (acc.(contents)).
 
-(** The step: the short forms' entries, then the other variables. *)
+(** The step: each variable looked up through renamings. *)
 Ltac2 names_rn () : unit :=
   let sc := new_st () in
-  let is_form c := let (f, a) := split_app c in if Constr.equal f constr:(@cform_id) then Int.equal (Array.length a) 7 else false in
-  let forms := collect (fun c => if is_form c then short_look sc c else None) (goal_now ()) in
-  (match forms with [] => () | _ => rewrite_many (List.map (fun (x, (y, p)) => (x, y, p)) forms) end);
   let vars := collect (fun c =>
                 match rn_args c with
                 | Some _ =>
@@ -3106,7 +3074,10 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
           match attempt (fun () =>
                   let ev := reify_var s w in
                   let (ef, ea) := split_app ev in
-                  if Constr.equal ef (s.(heads).(r_NVarE))
+                  (* a variable with an index atom, [y ^ n], is kept as
+                     a term: no form shows it *)
+                  if (if Constr.equal ef (s.(heads).(r_NVarE))
+                      then Constr.equal (Array.get ea 1) (s.(heads).(r_NoneN)) else false)
                   then Some (k, Array.get ea 0, Array.get ea 1, Array.get ea 2, kw, w, it)
                   else None)
                   (fun _ => None) with
@@ -3656,11 +3627,10 @@ Ltac2 names_norm () : unit := let _ := names_norm_with no_reader no_render in ()
 
     The [names] tactic ([SingleNames]), in one pass:
     1. reads a variable looked up through renamings, [rn_var r w] with
-       [w] written out, as [apply_var r w] is read ([names_rn]): a
-       short form's entry onto one becomes the entry looking [w] up
-       through [r], and any other is rewritten to what the normal form
-       of [r] sends [w] to, or, undecided, to [rn_var] of the rest on
-       what the look-up has reached;
+       [w] written out, as [apply_var r w] is read ([names_rn]): it is
+       rewritten to what the normal form of [r] sends [w] to, or,
+       undecided, to [rn_var] of the rest on what the look-up has
+       reached;
     2. normalises ([names_norm_with]), reading the goal's substitutions
        as nodes [csubst L a t] (and a family's [fsubst]) through the
        syntax's [reader], each with the proof the reading needs (none

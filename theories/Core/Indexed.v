@@ -196,22 +196,6 @@ Definition in_free {N M} (x : label) (t : target T M) (a : adj T N M) : adj T N 
   mk_adj (rpush_inner (Some x) (to_target t) (adj_raw a))
     (Is_true_s_intro (scoped_push_inner_some x N M _ _ (adj_scoped a) (to_target_wf t))).
 
-Lemma look_wf {K M} (r : adj T K M) (v : var K) :
-  result_wf M (rtarget_result (rapply_target (adj_raw r) (RRename (var_raw v)))) = true.
-Proof.
-  pose proof (apply_wf r v) as H; unfold apply in H; unfold rapply_target.
-  destruct (rapply (adj_raw r) (var_raw v)) as [w|[u ρ]]; exact H.
-Qed.
-
-(** An input entry sending the input to wherever [r] sends [v]. *)
-Definition in_look_free {N M K} (x : label) (r : adj T K M) (v : var K) (a : adj T N M) : adj T N M :=
-  mk_adj (rpush_inner (Some x) (rapply_target (adj_raw r) (RRename (var_raw v))) (adj_raw a))
-    (Is_true_s_intro (scoped_push_inner_some x N M _ _ (adj_scoped a) (look_wf r v))).
-
-Definition in_look_bound {N M K} (r : adj T K M) (v : var K) (a : adj T N M) : adj T (S N) M :=
-  mk_adj (rpush_inner None (rapply_target (adj_raw r) (RRename (var_raw v))) (adj_raw a))
-    (Is_true_s_intro (scoped_push_inner_none N M _ _ (adj_scoped a) (look_wf r v))).
-
 Lemma apply_var_bind {N M K} (a : adj T N M) (v : var N) (u : T K) (b : adj T K M) :
   rapply (adj_raw a) (var_raw v) = inr (existT T K u, adj_raw b) ->
   apply_var a v = Bind u b.
@@ -260,9 +244,11 @@ End Indexed.
 
     - The full form [⟦ I \ O ⟧], or [⟦ I | Γ \ O | Γ[σ] ⟧] with a tail.
       [I] is the input context, innermost entry first: an input ([x], or
-      [·] for the bound label) is sent to a variable ([x as v]), to a term
-      ([x := u]), or, written alone, to the output in the same position
-      among the outputs written alone.  [O] is the output context,
+      [·] for the bound label) is sent to a slot of the output context
+      ([x as a]), to a term ([x := u]), or, written alone, to the output
+      in the same position among the outputs written alone.  What
+      follows [as] is always a slot, never a variable: a variable is
+      reached through the output that gives it.  [O] is the output context,
       innermost first: [y as a] declares a slot [a] that inputs refer to,
       and [y] alone a positional slot.  The tail [Γ] names the rest of the
       input context; [Γ[σ]] (or just [Γ]) is the rest of the output
@@ -273,8 +259,8 @@ End Indexed.
       u] a substitution.  [⟦ · | σ ⟧] lifts [σ] under a binder, [⟦ x := u
       ⟧] substitutes [u] for [x], [⟦ · := u ⟧] instantiates.
 
-    Variables [v] in [x as v] are in the scope of their entry's output, and
-    so are terms [u] in [x := u], which get the identity payload.  [x :=
+    Terms [u] in [x := u] are in the scope of their entry's output, with
+    the identity payload.  [x :=
     u⟨| σ ⟩] gives [u], of any scope, the payload [σ] into that scope, and
     [x := u⟨ c ⟩] is [x := u⟨| ⟦ c ⟧ ⟩]. *)
 
@@ -332,12 +318,8 @@ Inductive sctx : nat -> nat -> nat -> nat -> Type :=
 | SLiftB {Nb Mb N M} (s : sctx (S Nb) (S Mb) N M) : sctx Nb Mb N M
 | SSubF {Nb Mb N M} (s : sctx Nb Mb N M) (x : label) (u : T Mb) : sctx Nb Mb N M
 | SSubB {Nb Mb N M} (s : sctx (S Nb) Mb N M) (u : T Mb) : sctx Nb Mb N M
-| SRenF {Nb Mb N M} (s : sctx Nb Mb N M) (x : label) (w : var Mb) : sctx Nb Mb N M
-| SRenB {Nb Mb N M} (s : sctx (S Nb) Mb N M) (w : var Mb) : sctx Nb Mb N M
 | SSubFA {Nb Mb N M} (s : sctx Nb Mb N M) (x : label) {K} (u : T K) (r : adj T K Mb) : sctx Nb Mb N M
-| SSubBA {Nb Mb N M} (s : sctx (S Nb) Mb N M) {K} (u : T K) (r : adj T K Mb) : sctx Nb Mb N M
-| SLookF {Nb Mb N M K} (s : sctx Nb Mb N M) (x : label) (w : var K) (r : adj T K Mb) : sctx Nb Mb N M
-| SLookB {Nb Mb N M K} (s : sctx (S Nb) Mb N M) (w : var K) (r : adj T K Mb) : sctx Nb Mb N M.
+| SSubBA {Nb Mb N M} (s : sctx (S Nb) Mb N M) {K} (u : T K) (r : adj T K Mb) : sctx Nb Mb N M.
 
 Inductive sclosed (N M : nat) : Type :=
 | STail {Nb Mb} (s : sctx Nb Mb N M) (σ : adj T Nb Mb).
@@ -351,12 +333,8 @@ Fixpoint sctx_den {Nb Mb N M} (s : sctx Nb Mb N M) : adj T Nb Mb -> adj T N M :=
   | SLiftB s => fun X => sctx_den s (in_bound (Rename bvar0) (out_bound X))
   | SSubF s x u => fun X => sctx_den s (in_free x (Bind u identity) X)
   | SSubB s u => fun X => sctx_den s (in_bound (Bind u identity) X)
-  | SRenF s x w => fun X => sctx_den s (in_free x (Rename w) X)
-  | SRenB s w => fun X => sctx_den s (in_bound (Rename w) X)
   | SSubFA s x u r => fun X => sctx_den s (in_free x (Bind u r) X)
   | SSubBA s u r => fun X => sctx_den s (in_bound (Bind u r) X)
-  | SLookF s x w r => fun X => sctx_den s (in_look_free x r w X)
-  | SLookB s w r => fun X => sctx_den s (in_look_bound r w X)
   end.
 
 (** *** The full form
@@ -501,12 +479,8 @@ Arguments SLiftF {T Nb Mb N M} s x.
 Arguments SLiftB {T Nb Mb N M} s.
 Arguments SSubF {T Nb Mb N M} s x u.
 Arguments SSubB {T Nb Mb N M} s u.
-Arguments SRenF {T Nb Mb N M} s x w%_var.
-Arguments SRenB {T Nb Mb N M} s w%_var.
 Arguments SSubFA {T Nb Mb N M} s x {K} u r.
 Arguments SSubBA {T Nb Mb N M} s {K} u r.
-Arguments SLookF {T Nb Mb N M K} s x w%_var r.
-Arguments SLookB {T Nb Mb N M K} s w%_var r.
 Arguments STail {T N M Nb Mb} s σ.
 
 (** *** Entries shared by both forms
@@ -540,9 +514,7 @@ Class CRenB (V C R : Type) := crenb : C -> V -> R.
 #[export] Instance csubba_full {T : nat -> Type@{ctx_u}} {K M Nb N P} : CSubBA T M (@ictx T K M (S Nb) N P) (ictx K M Nb N P) := @ISubBA T K M Nb N P.
 #[export] Instance csubba_short {T : nat -> Type@{ctx_u}} {Nb Mb N M} : CSubBA T Mb (@sctx T (S Nb) Mb N M) (sctx Nb Mb N M) := @SSubBA T Nb Mb N M.
 #[export] Instance cren_full {T : nat -> Type@{ctx_u}} {K M Nb N P} : CRen (slot K) (@ictx T K M Nb N P) (ictx K M Nb N P) := IRenF.
-#[export] Instance cren_short {T : nat -> Type@{ctx_u}} {Nb Mb N M} : CRen (var Mb) (@sctx T Nb Mb N M) (sctx Nb Mb N M) := SRenF.
 #[export] Instance crenb_full {T : nat -> Type@{ctx_u}} {K M Nb N P} : CRenB (slot K) (@ictx T K M (S Nb) N P) (ictx K M Nb N P) := IRenB.
-#[export] Instance crenb_short {T : nat -> Type@{ctx_u}} {Nb Mb N M} : CRenB (var Mb) (@sctx T (S Nb) Mb N M) (sctx Nb Mb N M) := SRenB.
 (** *** Notation *)
 
 Declare Custom Entry adj_in.
@@ -555,8 +527,10 @@ Notation "i ; x ':=' u" := (ISubF i x u) (only printing, in custom adj_in at lev
 Notation "i ; '·' ':=' u" := (ISubB i u) (only printing, in custom adj_in at level 2, left associativity, u constr at level 0).
 Notation "x" := (IPosF IEmpty x) (only printing, in custom adj_in at level 1, x constr at level 0).
 Notation "'·'" := (IPosB IEmpty) (only printing, in custom adj_in at level 1).
-Notation "x 'as' v" := (IRenF IEmpty x v) (only printing, in custom adj_in at level 1, x constr at level 0, v constr at level 1).
-Notation "'·' 'as' v" := (IRenB IEmpty v) (only printing, in custom adj_in at level 1, v constr at level 1).
+Notation "i ; x 'as' a" := (IRenF i x a) (only printing, in custom adj_in at level 2, left associativity, x constr at level 0, a constr at level 1).
+Notation "i ; '·' 'as' a" := (IRenB i a) (only printing, in custom adj_in at level 2, left associativity, a constr at level 1).
+Notation "x 'as' a" := (IRenF IEmpty x a) (only printing, in custom adj_in at level 1, x constr at level 0, a constr at level 1).
+Notation "'·' 'as' a" := (IRenB IEmpty a) (only printing, in custom adj_in at level 1, a constr at level 1).
 Notation "x ':=' u" := (ISubF IEmpty x u) (only printing, in custom adj_in at level 1, x constr at level 0, u constr at level 0).
 Notation "'·' ':=' u" := (ISubB IEmpty u) (only printing, in custom adj_in at level 1, u constr at level 0).
 Notation "i ; x" := (SLiftF i x) (only printing, in custom adj_in at level 2, left associativity, x constr at level 0).
@@ -567,10 +541,6 @@ Notation "i ; x ':=' u" := (SSubF i x u) (only printing, in custom adj_in at lev
 Notation "i ; '·' ':=' u" := (SSubB i u) (only printing, in custom adj_in at level 2, left associativity, u constr at level 0).
 Notation "x ':=' u" := (SSubF SEmpty x u) (only printing, in custom adj_in at level 1, x constr at level 0, u constr at level 0).
 Notation "'·' ':=' u" := (SSubB SEmpty u) (only printing, in custom adj_in at level 1, u constr at level 0).
-Notation "i ; x 'as' w" := (SRenF i x w) (only printing, in custom adj_in at level 2, left associativity, x constr at level 0, w constr at level 1).
-Notation "i ; '·' 'as' w" := (SRenB i w) (only printing, in custom adj_in at level 2, left associativity, w constr at level 1).
-Notation "x 'as' w" := (SRenF SEmpty x w) (only printing, in custom adj_in at level 1, x constr at level 0, w constr at level 1).
-Notation "'·' 'as' w" := (SRenB SEmpty w) (only printing, in custom adj_in at level 1, w constr at level 1).
 Notation "i ; x ':=' u '⟨' '|' r '⟩'" := (SSubFA i x u r) (only printing, in custom adj_in at level 2, left associativity, x constr at level 0, u constr at level 0, r constr at level 200, format "i ;  x  :=  u '⟨' '|'  r  '⟩'").
 Notation "i ; '·' ':=' u '⟨' '|' r '⟩'" := (SSubBA i u r) (only printing, in custom adj_in at level 2, left associativity, u constr at level 0, r constr at level 200, format "i ;  ·  :=  u '⟨' '|'  r  '⟩'").
 Notation "x ':=' u '⟨' '|' r '⟩'" := (SSubFA SEmpty x u r) (only printing, in custom adj_in at level 1, x constr at level 0, u constr at level 0, r constr at level 200, format "x  :=  u '⟨' '|'  r  '⟩'").
@@ -587,10 +557,6 @@ Notation "i ; x ':=' u '⟨' c '⟩'" := (ISubFA i x u (cform_id c)) (only print
 Notation "i ; '·' ':=' u '⟨' c '⟩'" := (ISubBA i u (cform_id c)) (only printing, in custom adj_in at level 2, left associativity, u constr at level 0, c custom adj_out at level 4, format "i ;  ·  :=  u '⟨'  c  '⟩'").
 Notation "x ':=' u '⟨' c '⟩'" := (ISubFA IEmpty x u (cform_id c)) (only printing, in custom adj_in at level 1, x constr at level 0, u constr at level 0, c custom adj_out at level 4, format "x  :=  u '⟨'  c  '⟩'").
 Notation "'·' ':=' u '⟨' c '⟩'" := (ISubBA IEmpty u (cform_id c)) (only printing, in custom adj_in at level 1, u constr at level 0, c custom adj_out at level 4, format "·  :=  u '⟨'  c  '⟩'").
-Notation "i ; x 'as' w '⟨' '|' r '⟩'" := (SLookF i x w r) (in custom adj_in at level 2, left associativity, x constr at level 0, w constr at level 1, r constr at level 200, format "i ;  x  as  w '⟨' '|'  r  '⟩'").
-Notation "i ; '·' 'as' w '⟨' '|' r '⟩'" := (SLookB i w r) (in custom adj_in at level 2, left associativity, w constr at level 1, r constr at level 200, format "i ;  ·  as  w '⟨' '|'  r  '⟩'").
-Notation "x 'as' w '⟨' '|' r '⟩'" := (SLookF SEmpty x w r) (in custom adj_in at level 1, x constr at level 0, w constr at level 1, r constr at level 200, format "x  as  w '⟨' '|'  r  '⟩'").
-Notation "'·' 'as' w '⟨' '|' r '⟩'" := (SLookB SEmpty w r) (in custom adj_in at level 1, w constr at level 1, r constr at level 200, format "·  as  w '⟨' '|'  r  '⟩'").
 Notation "i" := (OShort i) (only printing, in custom adj_out at level 3, i custom adj_in at level 2).
 Notation "'\'" := (OEnd IEmpty) (only printing, in custom adj_out at level 3).
 Notation "'\' y" := (OPosF (OEnd IEmpty) y) (only printing, in custom adj_out at level 3, y constr at level 0).

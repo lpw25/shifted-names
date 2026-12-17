@@ -47,11 +47,11 @@ Proof. names; same_form. Qed.
 Example subst_var {N} x : subst ⟦ · \ x ⟧ (tvar bvar0 : tm (S N)) = tvar x.
 Proof. names; same_form. Qed.
 
-Example subst_var_term x y (M : tm 0) : subst ⟦ x := (tvar (fvar y 0)) ⟧ M = subst ⟦ x as (fvar y 0) ⟧ M.
+Example subst_var_term x y (M : tm 0) : subst ⟦ x := (tvar (fvar y 0)) ⟧ M = subst ⟦ x as a; y as a \ y as a ⟧ M.
 Proof. names; same_form. Qed.
 
 Example subst_var_term_atom x y (M : tm 0) (s : sub 0 0) :
-  subst (⟦ x := (tvar (fvar y 0)) ⟧ ⨾ s) M = subst s (subst (⟦ x as (fvar y 0) ⟧ : sub 0 0) M).
+  subst (⟦ x := (tvar (fvar y 0)) ⟧ ⨾ s) M = subst s (subst (⟦ x as a; y as a \ y as a ⟧ : sub 0 0) M).
 Proof. names; same_form. Qed.
 
 Example var_through_atom x y (s : sub 0 0) :
@@ -59,7 +59,7 @@ Example var_through_atom x y (s : sub 0 0) :
 Proof. names; same_form. Qed.
 
 Example nested_var_var x y z (M : tm 0) :
-  subst ⟦ x := (subst ⟦ y := (tvar (fvar z 0)) ⟧ (tvar (fvar y 0))) ⟧ M = subst ⟦ x as (fvar z 0) ⟧ M.
+  subst ⟦ x := (subst ⟦ y := (tvar (fvar z 0)) ⟧ (tvar (fvar y 0))) ⟧ M = subst ⟦ x as a; z as a \ z as a ⟧ M.
 Proof. names; same_form. Qed.
 
 Example nested_var_term x y (u M : tm 0) (s : sub 0 0) :
@@ -71,7 +71,7 @@ Example mat_atom x y (N L M : tm 0) (s : sub 0 0) :
 Proof. names; same_form. Qed.
 
 Example nested_var x y z (u M : tm 0) :
-  subst ⟦ x := (subst ⟦ y := (tvar (fvar z 0)) ⟧ u) ⟧ M = subst ⟦ x := (subst (⟦ y as (fvar z 0) ⟧ : sub 0 0) u) ⟧ M.
+  subst ⟦ x := (subst ⟦ y := (tvar (fvar z 0)) ⟧ u) ⟧ M = subst ⟦ x := (subst (⟦ y as a; z as a \ z as a ⟧ : sub 0 0) u) ⟧ M.
 Proof. names; same_form. Qed.
 
 Example nested_open_close x y (u N M : tm 0) :

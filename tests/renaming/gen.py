@@ -53,10 +53,12 @@ def liftf(x,r):
 def comp(r,s): return lambda v: r(s(v))
 # expressions: (rocq string, N, M, semantic-builder(env)->function)
 ATOMS={'r':(0,0),'s':(0,0),'t':(1,0)}
-def var_rocq(w,N):
-    l,i=w
-    if l is B: return 'bvar0' if i==0 else '(@bvar %d %d stt)'%(N,i)
-    return '(fvar "%s" %d)'%(l,i)
+def contract_rocq(x,w,N,M):
+    # x sent to w = l^j: the full form with j outputs l and a slot l as a
+    l,j=w
+    lab='·' if l is B else '"%s"'%l
+    pos=''.join('%s; '%lab for _ in range(j))
+    return '(⟦ "%s" as a; %s%s as a \\ %s%s as a ⟧ : renaming %d %d)'%(x,pos,lab,pos,lab,N,M)
 def gen(N,M,d):
     opts=[]
     if N==M: opts += ['id','weaken','rename','contract','liftf','comp']
@@ -82,7 +84,7 @@ def gen(N,M,d):
         y=random.choice([l for l in LABS if l!=x]); return ('(⟦ "%s" \\ "%s" ⟧ : renaming %d %d)'%(x,y,N,M), lambda env,x=x,y=y: ren(x,y))
     if o=='contract':
         ws=[(l,j) for l in LABS for j in range(2)]+[(B,i) for i in range(N)]
-        w=random.choice(ws); return ('(⟦ "%s" as (%s) ⟧ : renaming %d %d)'%(x,var_rocq(w,N),N,M), lambda env,x=x,w=w: contract(x,w))
+        w=random.choice(ws); return (contract_rocq(x,w,N,M), lambda env,x=x,w=w: contract(x,w))
     if o=='lift':
         e=gen(N-1,M-1,d-1); return ('(⟦ · | %s ⟧ : renaming %d %d)'%(e[0],N,M), lambda env,e=e: liftb(e[1](env)))
     if o=='liftf':

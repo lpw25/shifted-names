@@ -134,13 +134,13 @@ Definition env_ren {Γ} (r : renaming 0 0) (ρ : env Γ) : env Γ := fun v A h =
 
 (** Extending an environment with a value for [x⁰].  A variable of
     [Γ & x ~ A] is [x⁰], of type [A], or one of [Γ]'s shifted past [x],
-    which [⟦ x as x⁰ ⟧] shifts back.  Deciding which is a computation
-    (so that [nbe] runs); at [x⁰], the value is cast to the type the
-    context gives, which is [A]. *)
+    which [⟦ x as a; x as a \ x as a ⟧] shifts back.  Deciding which is
+    a computation (so that [nbe] runs); at [x⁰], the value is cast to
+    the type the context gives, which is [A]. *)
 Definition ty_eq_dec (A B : ty) : {A = B} + {A <> B}.
 Proof. decide equality. Defined.
 
-Lemma rn_var_contract_shift x (v : var 0) : rn_var ⟦ x as (fvar x 0) ⟧ (rn_var ⟦ \ x as _ ⟧ v) = v.
+Lemma rn_var_contract_shift x (v : var 0) : rn_var ⟦ x as a; x as a \ x as a ⟧ (rn_var ⟦ \ x as _ ⟧ v) = v.
 Proof. unfold rn_var at 1; rewrite apply_var_contract_shift; reflexivity. Qed.
 
 Definition cons_view {Γ : ctx ty} {x A} (v : var 0) {B} (h : Γ & x ~ A ∋ v ~ B) :
@@ -150,7 +150,7 @@ Proof.
   - assert (e : v = fvar x 0) by (apply var_eq, (reflect_iff _ _ (rvar_eqb_spec _ _)), E).
     destruct (ty_eq_dec A B) as [AB|n]; [left; split; assumption|exfalso].
     pose proof (has_here (N := 0) Γ x A) as h'; subst v; unfold has in *; congruence.
-  - right; exists (rn_var ⟦ x as (fvar x 0) ⟧ v).
+  - right; exists (rn_var ⟦ x as a; x as a \ x as a ⟧ v).
     destruct (has_cons_cases _ _ _ _ _ h) as [[e _]|[v' [-> h']]].
     + rewrite e, rvar_eqb_refl in E; discriminate.
     + rewrite rn_var_contract_shift; split; [reflexivity|exact h'].

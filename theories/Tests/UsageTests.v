@@ -79,7 +79,7 @@ Goal forall (r : renaming 0 0) u, lrel (lren r) u (uimg (rn_var r) u).
 Proof. intros. names. Qed.
 
 (** Contraction adds the two usages. *)
-Goal forall (u : use) x p q, lrel (lren ⟦ x as (fvar x 0) ⟧) (ucons (ucons u x p) x q) (ucons u x (radd q p)).
+Goal forall (u : use) x p q, lrel (lren ⟦ x as a; x as a \ x as a ⟧) (ucons (ucons u x p) x q) (ucons u x (radd q p)).
 Proof. intros. eapply lin_mono; [apply ule_refl| |apply lrel_contract]; names. Qed.
 
 (** A rule's usages described: an application, [u ≤ u₁ + r · u₂]. *)

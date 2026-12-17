@@ -25,7 +25,7 @@ Definition name (n : nat) : label := "v" ++ digits 20 n "".
 Definition sub_one (x : label) (u : tm 0) : sub 0 0 := ⟦ x := u ⟧.
 Definition sub_comp (a b : sub 0 0) : sub 0 0 := a ⨾ b.
 Definition sub_id : sub 0 0 := ⟦⟧.
-Definition sub_ren (x y : label) : sub 0 0 := ⟦ x as (fvar y 0) ⟧.
+Definition sub_ren (x y : label) : sub 0 0 := ⟦ x as a; y as a \ y as a ⟧.
 
 (** A locally nameless normal-order normaliser: binders are opened with
     fresh names, a redex is instantiated with a closed argument. *)

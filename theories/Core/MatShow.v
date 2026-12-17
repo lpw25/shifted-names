@@ -537,12 +537,8 @@ with msctx : nat -> nat -> nat -> nat -> Type :=
 | MSLiftB {Nb Mb N M} (s : msctx (S Nb) (S Mb) N M) : msctx Nb Mb N M
 | MSSubF {Nb Mb N M} (s : msctx Nb Mb N M) (x : label) (u : term Mb) : msctx Nb Mb N M
 | MSSubB {Nb Mb N M} (s : msctx (S Nb) Mb N M) (u : term Mb) : msctx Nb Mb N M
-| MSRenF {Nb Mb N M} (s : msctx Nb Mb N M) (x : label) (w : var Mb) : msctx Nb Mb N M
-| MSRenB {Nb Mb N M} (s : msctx (S Nb) Mb N M) (w : var Mb) : msctx Nb Mb N M
 | MSSubFA {Nb Mb N M} (s : msctx Nb Mb N M) (x : label) {K} (u : term K) (r : madj K Mb) : msctx Nb Mb N M
-| MSSubBA {Nb Mb N M} (s : msctx (S Nb) Mb N M) {K} (u : term K) (r : madj K Mb) : msctx Nb Mb N M
-| MSLookF {Nb Mb N M K} (s : msctx Nb Mb N M) (x : label) (w : var K) (r : madj K Mb) : msctx Nb Mb N M
-| MSLookB {Nb Mb N M K} (s : msctx (S Nb) Mb N M) (w : var K) (r : madj K Mb) : msctx Nb Mb N M.
+| MSSubBA {Nb Mb N M} (s : msctx (S Nb) Mb N M) {K} (u : term K) (r : madj K Mb) : msctx Nb Mb N M.
 
 Scheme madj_mind := Induction for madj Sort Prop
 with msctx_mind := Induction for msctx Sort Prop.
@@ -563,12 +559,8 @@ with msden {Nb Mb N M} (s : msctx Nb Mb N M) : @sctx term Nb Mb N M :=
   | MSLiftB s => SLiftB (msden s)
   | MSSubF s x u => SSubF (msden s) x u
   | MSSubB s u => SSubB (msden s) u
-  | MSRenF s x w => SRenF (msden s) x w
-  | MSRenB s w => SRenB (msden s) w
   | MSSubFA s x u r => SSubFA (msden s) x u (mden r)
   | MSSubBA s u r => SSubBA (msden s) u (mden r)
-  | MSLookF s x w r => SLookF (msden s) x w (mden r)
-  | MSLookB s w r => SLookB (msden s) w (mden r)
   end.
 
 (** Whether a short form has a lift. *)
@@ -576,8 +568,7 @@ Fixpoint mlift {Nb Mb N M} (s : msctx Nb Mb N M) : bool :=
   match s with
   | MSEmpty => false
   | MSLiftF _ _ | MSLiftB _ => true
-  | MSSubF s _ _ | MSSubB s _ | MSRenF s _ _ | MSRenB s _ | MSSubFA s _ _ _ | MSSubBA s _ _
-  | MSLookF s _ _ _ | MSLookB s _ _ => mlift s
+  | MSSubF s _ _ | MSSubB s _ | MSSubFA s _ _ _ | MSSubBA s _ _ => mlift s
   end.
 
 Variable sub : forall K M, adj term K M -> term K -> term M.
@@ -599,12 +590,8 @@ with msmat {Nb Mb N M} (s : msctx Nb Mb N M) : @sctx term Nb Mb N M :=
   | MSLiftB s => SLiftB (msmat s)
   | MSSubF s x u => SSubF (msmat s) x u
   | MSSubB s u => SSubB (msmat s) u
-  | MSRenF s x w => SRenF (msmat s) x w
-  | MSRenB s w => SRenB (msmat s) w
   | MSSubFA s x u r => SSubF (msmat s) x (sub _ _ (mmat r) u)
   | MSSubBA s u r => SSubB (msmat s) (sub _ _ (mmat r) u)
-  | MSLookF s x w r => SLookF (msmat s) x w (mmat r)
-  | MSLookB s w r => SLookB (msmat s) w (mmat r)
   end.
 
 End Mirror.
@@ -628,7 +615,7 @@ Definition Rt {N M} (a a' : adj term N M) : Prop := forall v, drel B (rapply (ad
 Definition SR {Nb Mb N M} (s s' : @sctx term Nb Mb N M) : Prop :=
   forall X X' : adj term Nb Mb, Rt X X' -> Rt (sctx_den s X) (sctx_den s' X').
 
-#[local] Transparent in_free in_bound in_look_free in_look_bound compose cform_id identity.
+#[local] Transparent in_free in_bound compose cform_id identity.
 
 Lemma Rt_refl {N M} (a : adj term N M) : Rt a a.
 Proof. intros v; apply DEq. Qed.
@@ -649,14 +636,7 @@ Lemma push_rel h t t' (A A' : radj P) :
   forall v, drel B (rapply (rpush_inner h t A) v) (rapply (rpush_inner h t' A') v).
 Proof. intros Ht HA v; rewrite !rapply_push_inner; destruct (rvar_eqb _ _); auto. Qed.
 
-Local Ltac push := let v := fresh "v" in intros v; unfold in_free, in_bound, in_look_free, in_look_bound; cbn [adj_raw]; revert v; apply push_rel.
-
-Lemma look_tgt {K M} (r r' : adj term K M) w : Rt r r' ->
-  drel B (rtarget_result (rapply_target (adj_raw r) (RRename w))) (rtarget_result (rapply_target (adj_raw r') (RRename w))).
-Proof.
-  intros H; specialize (H w); unfold rapply_target.
-  destruct (rapply (adj_raw r) w) as [a|[u ρ]], (rapply (adj_raw r') w) as [a'|[u' ρ']]; exact H.
-Qed.
+Local Ltac push := let v := fresh "v" in intros v; unfold in_free, in_bound; cbn [adj_raw]; revert v; apply push_rel.
 
 Lemma Rt_compose {N M K} (a a' : adj term M K) (b : adj term N M) : Rt a a' -> Rt (compose a b) (compose a' b).
 Proof.
@@ -681,12 +661,8 @@ Proof.
   - discriminate.
   - intros X X' HX; cbn [sctx_den]; apply H; [assumption|push; [apply DEq|exact HX]].
   - intros X X' HX; cbn [sctx_den]; apply H; [assumption|push; [apply DEq|exact HX]].
-  - intros X X' HX; cbn [sctx_den]; apply H; [assumption|push; [apply DEq|exact HX]].
-  - intros X X' HX; cbn [sctx_den]; apply H; [assumption|push; [apply DEq|exact HX]].
   - intros X X' HX; cbn [sctx_den]; apply H; [assumption|push; [apply tgt_mat, H0|exact HX]].
   - intros X X' HX; cbn [sctx_den]; apply H; [assumption|push; [apply tgt_mat, H0|exact HX]].
-  - intros X X' HX; cbn [sctx_den]; apply H; [assumption|push; [apply look_tgt, H0|exact HX]].
-  - intros X X' HX; cbn [sctx_den]; apply H; [assumption|push; [apply look_tgt, H0|exact HX]].
 Qed.
 
 Lemma mat_rel_a {N M} (c : madj term N M) : Rt (mden c) (mmat sub c).

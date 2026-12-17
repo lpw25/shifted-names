@@ -66,8 +66,6 @@ Arguments out_bound : simpl never.
 Arguments out_free : simpl never.
 Arguments in_bound : simpl never.
 Arguments in_free : simpl never.
-Arguments in_look_free : simpl never.
-Arguments in_look_bound : simpl never.
 Arguments cform_id : simpl never.
 Arguments cform : simpl never.
 Arguments cnil : simpl never.

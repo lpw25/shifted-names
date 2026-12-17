@@ -12,7 +12,7 @@ Import ListNotations.
 
 (** The input: term atoms below [n], adjustment atoms below [base]
     (what [names] reifies always is); what is shown is then in range too
-    ([HDisplaySound.display_s_aok]). *)
+    ([HDisplaySound.display_aok]). *)
 Definition inp (n base : nat) (e : aexp) : bool := aok n e && CRange.inrange n base e.
 
 (** Normalise [e] and show it, shared definitions numbered from
@@ -149,7 +149,7 @@ Proof.
   pose proof (kcons lenv tenv (aenv ++ rs) ienv _ (order_of_ok lenv l Hl)) as HM.
   destruct (kden lenv tenv (aenv ++ rs) ienv (List.length tenv) (le_n _)) as [Ka _].
   destruct (proj1 (norm_spec_all (order_of l) Hirr Htr) e [] HNorm.st0 [] w T0 Inv_st0 (RWNil _) En) as [I1 [_ R1]].
-  destruct (HDisplaySound.display_s_aok (order_of l) K HM (List.length aenv) (List.length tenv) true T0
+  destruct (HDisplaySound.display_aok (order_of l) K HM (List.length aenv) (List.length tenv) T0
               (HNorm.wid w) sh r _ I1 (RWord_RId _ _ _ R1) Oc E) as [Osh Or].
   assert (HS : forall s d, nth_error sh s = Some d -> forall x, @catom K (List.length aenv + s) x = @ca K d x).
   { intros s d Hd x; rewrite (Ka d) by (rewrite Forall_forall in Osh; apply Osh, (nth_error_In _ _ Hd)).
@@ -199,7 +199,7 @@ Proof.
   destruct (kden lenv tenv (aenv ++ rs) ienv (List.length tenv) (le_n _)) as [Ka _].
   destruct (proj1 (normD_spec (order_of l) Hirr Htr defs (dfuel defs e)) e e' He [] HNorm.st0 (PositiveMap.empty _) []
               w T0 m0 Inv_st0 (RWNil _) (MInv_empty _ defs _) En) as [I1 [_ [_ R1]]].
-  destruct (HDisplaySound.display_s_aok (order_of l) K HM B n true T0
+  destruct (HDisplaySound.display_aok (order_of l) K HM B n T0
               (HNorm.wid w) sh r _ I1 (RWord_RId _ _ _ R1) Oc E) as [Osh Or].
   assert (HS : forall s d, nth_error sh s = Some d -> forall x, @catom K (B + s) x = @ca K d x).
   { intros s d Hd0 x; rewrite (Ka d) by (rewrite Forall_forall in Osh; apply Osh, (nth_error_In _ _ Hd0)).
@@ -365,7 +365,7 @@ Proof.
   destruct (kden lenv tenv (aenv ++ rs) ienv (List.length tenv) (le_n _)) as [Ka _].
   destruct (RVal_term _ _ _ _ R2) as [cp [Ecp Rp]]; subst cv.
   inversion Ov as [|? ? _ Op|]; subst.
-  destruct (HDisplaySound.display_s_aok F K HM (List.length aenv) (List.length tenv) true T1 p sh r cp I2 Rp Op Ed)
+  destruct (HDisplaySound.display_aok F K HM (List.length aenv) (List.length tenv) T1 p sh r cp I2 Rp Op Ed)
     as [Osh Or].
   pose proof (HDisplaySound.display_sound F K HM (List.length aenv) (List.length tenv) T1 p sh r cp I2 Rp Op Ed
                 (shares_model l _ sh Hl (le_n _) Hs Osh) ridentity) as D.
@@ -389,7 +389,7 @@ Proof.
     by (inversion R2; subst; eexists; split; [reflexivity|eassumption]).
   destruct Ecx as [cx [-> Hx]].
   inversion Ov as [| |? ? ? ? Ox]; subst.
-  destruct (HDisplaySound.display_s_aok F K HM (List.length aenv) (List.length tenv) true T1 x sh r cx I2 Hx Ox Ed)
+  destruct (HDisplaySound.display_aok F K HM (List.length aenv) (List.length tenv) T1 x sh r cx I2 Hx Ox Ed)
     as [Osh Or].
   pose proof (HDisplaySound.display_sound F K HM (List.length aenv) (List.length tenv) T1 x sh r cx I2 Hx Ox Ed
                 (shares_model l _ sh Hl (le_n _) Hs Osh) ridentity) as D.

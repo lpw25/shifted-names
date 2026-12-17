@@ -415,15 +415,15 @@ leaves is closed by tactics that know nothing of `P`: `assumption`,
   the pass shows they commute (labels it can compare).
 
 Without a kit, the relation is left as it is, and the identity as its
-variable case (`crel_id`). Every step but two is an equivalence. Past
-an empty binding is one by the kit alone: weakening into it is a
-renaming, and so is its inverse, contracting the binding into anything
-(`⟦ y as y⁰ ⟧`; `crel_wk_skip_iff`). Forgetting an entry's value, and
-going under a binder (which forgets the binder's value in the same
-way), are not for every judgement: going back needs strengthening,
-dropping an entry that the terms do not mention, which is not a
-consequence of the kit (a judgement that can derive anything from an
-entry at an empty type is a counterexample). But it holds of typing,
+variable case (`crel_id`). Every step but two is an equivalence. Past an
+empty binding is one by the kit alone: weakening into it is a renaming,
+and so is its inverse, contracting the binding into the next one on its
+label (`⟦ y as a; y as a \ y as a ⟧`; `crel_wk_skip_iff`). Forgetting an
+entry's value, and going under a binder (which forgets the binder's
+value in the same way), are not for every judgement: going back needs
+strengthening, dropping an entry that the terms do not mention, which is
+not a consequence of the kit (a judgement that can derive anything from
+an entry at an empty type is a counterexample). But it holds of typing,
 subtyping and the like, so for them these steps are equalities too, and
 `names` takes them. `names_equiv` is `names` without them: it splits,
 peels empty bindings, and closes empty, variable and identity goals.
@@ -565,8 +565,8 @@ metatheory that needs `⊢ Γ`:
 
 What the example needed from the library, and where it fell short:
 
-1. **Lifts were shown as an entry over a weakening**,
-   `⟦ · as (· ^ 0) | σ ⨾ ⟦ \ · as _ ⟧ ⟧`, so a hypothesis with
+1. **Lifts were shown as an entry over a weakening**, the bound
+   variable `·⁰` entered over `σ ⨾ ⟦ \ · as _ ⟧`, so a hypothesis with
    `subst (lift σ) B` and a goal `names` had rewritten did not match.
    Fixed: `names` now shows `⟦ · | σ ⟧` ([docs/names.md](names.md)).
 2. **`⊢ Γ`**: `twf` and `twf_thas`, added to `TeleRel.v`.
@@ -650,15 +650,19 @@ context forms, as any adjustment is:
 | weakening | `⟦ \ x as _ ⟧`, `⟦ \ · as _ ⟧` |
 | opening, closing | `⟦ · \ x ⟧`, `⟦ x \ · ⟧` |
 | renaming a name | `⟦ x \ y ⟧` |
-| contraction | `⟦ x as w ⟧` |
+| contraction | `⟦ x as a; y as a \ y as a ⟧` |
 | under a binder | `⟦ · \| r ⟧`, `⟦ x \| r ⟧` |
 | composition | `s ⨾ r` (`s` first) |
 
 A substitution is not one: it has terms. Two variables may go to the
-same one: contraction is a renaming, and `⟦ x as x⁰ ⟧` is the inverse of
-weakening by `x`. Two renamings are equal when they are equal as
-adjustments, and `names` decides that as for any adjustments. Every
-variable goes to a variable, `rn_var r v` (`apply_var_to_adj`).
+same one: contraction is a renaming, and `⟦ x as a; x as a \ x as a ⟧`
+is the inverse of weakening by `x`. What follows `as` is a slot, so a
+contraction is onto a variable written out: onto `y ^ n` with `n`
+symbolic, an opaque `w` or `rn_var r w` there is no form, and
+`⟦ x := tvar w ⟧` stays a substitution. Two renamings are equal when
+they are equal as adjustments, and `names` decides that as for any
+adjustments. Every variable goes to a variable, `rn_var r v`
+(`apply_var_to_adj`).
 
 - `to_adj r : adj T N M` is the renaming as an adjustment of any family:
   `pmap noterm_elim r`, by name only (an abbreviation), as there are no
@@ -1070,9 +1074,10 @@ monotone, `uimg_comp`, `uimg_ucons`, `uimg_id`) and its linear map
 kit (`uis_var`), and `env_id`, `env_under`, `env_weaken` (with
 `lcomp Ψ (lwk y)`) and `env_single`. `Core/UsageRen.v` has a renaming's
 map, `lren r := limg (rn_var r)`, with weakening (`lrel_weaken`: the new
-variable `0`), contraction (`lrel_contract`: `⟦ x as x⁰ ⟧` adds `x¹`'s
-usage to `x⁰`'s) and `env_ren` (`r ∷ Γ ⇒ Δ` gives an environment
-`to_adj r ; lren r` for any kit). It is a file of its own so that
+variable `0`), contraction (`lrel_contract`:
+`⟦ x as a; x as a \ x as a ⟧` adds `x¹`'s usage to `x⁰`'s) and
+`env_ren` (`r ∷ Γ ⇒ Δ` gives an environment `to_adj r ; lren r` for
+any kit). It is a file of its own so that
 `Usage.v` does not load `Renaming.v`.
 
 Differences from the proposal above:
@@ -1415,8 +1420,9 @@ were found wrong by the families and fixed:
    later.
 6. Gaps in domains are allowed: a context is a finite map with `option`
    entries.
-7. Contraction is a renaming (`⟦ x as w ⟧`), stated through the
-   relation (`⟦ x as x⁰ ⟧ ∷ Γ & x ~ A & x ~ A ⇒ Γ & x ~ A`). There
+7. Contraction is a renaming (`⟦ x as a; y as a \ y as a ⟧`), stated
+   through the relation
+   (`⟦ x as a; x as a \ x as a ⟧ ∷ Γ & x ~ A & x ~ A ⇒ Γ & x ~ A`). There
    is no transport of a context along an adjustment or a renaming.
 8. The context normaliser is separate from the adjustment one, which is
    much more complicated than contexts need; they share the decision of
