@@ -447,6 +447,18 @@ Definition g_lterm {T : Type} (le : list label) (te : list T) (ae : list (radj T
     (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae Ie d0) rs shN) (hx : bnth Te u = Some x) :=
   hlookB_term le te ae rs ie Le Te Ae Ie hLe hTe hAe hIe l e h o i u shN rN x hl hres hs hx.
 
+(** A variable through one, looked up through the rest ([names] on
+    [rn_var r v]). *)
+Definition g_llook {T : Type} (le : list label) (te : list T) (ae : list (radj T)) (ie : list nat)
+    (Le : braun label) (Te : braun T) (Ie : braun nat)
+    (l : list (lexp * lexp)) (e : aexpN) (h : lexp) (o : option N) (i : nat) (g : lexp) (og : option N) (j : N)
+    (shN : list aexpN) (rN : aexpN)
+    (hl : lfacts_okB Le l)
+    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) e h o i = Some (VSLookN g og j (shN, rN)))
+    (rs : list (radj T)) (Ae : braun (radj T)) (hLe : Le = bof le) (hTe : Te = bof te) (hIe : Ie = bof ie) (hAe : Ae = bof (ae ++ rs))
+    (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae Ie d0) rs shN) :=
+  hlookB_look le te ae rs ie Le Te Ae Ie hLe hTe hAe hIe l e h o i g og j shN rN hl hres hs.
+
 End Glue.
 
 Lemma share_intro_r {T N M K L} (a : adj T N M) (A : adj T K L) (f : adj T K L -> adj T N M) :

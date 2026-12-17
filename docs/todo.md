@@ -49,10 +49,18 @@ the library's design and are to be agreed before they are started.
    - such a variable as an adjustment's entry,
      `⟦ y := tvar (rn_var ⟦ \ x as _ ⟧ v) ⟧`, is an opaque term: terms
      inside an adjustment are read by conversion only; and a renaming's
-     entry onto one, `⟦ y as (rn_var ⟦ \ x as _ ⟧ w) ⟧`, makes the form
-     an atom, even with `w` written out (a form's variables are read by
-     their constructors, and `rn_var` of a weakening does not compute on
-     a label atom);
+     entry onto one, `⟦ y as (rn_var ⟦ \ x as _ ⟧ v) ⟧` with `v` opaque,
+     makes the form an atom (a form's variables are read by their
+     constructors; with `v` written out the entry is a look-up,
+     `Names.names_rn`);
+   - a look-up through an atom with a definition, such as
+     `to_adj ⟦ \ x as _ ⟧` (a map `pmap h a`, read by `reify_pmap`), does
+     not use the definition (`HShow.hlook_showN` ignores them):
+     `subst ⟦ "x" := u ⟧ (rename ⟦ \ "x" as _ ⟧ (rename r (tvar "y")))`
+     and `subst ⟦ "x" := u ⟧ (tvar (rn_var (r ⨾ ⟦ \ "x" as _ ⟧) "y"))`
+     are left
+     `subst (to_adj r ⨾ to_adj ⟦ \ "x" as _ ⟧ ⨾ ⟦ "x" := u ⟧) (tvar "y")`,
+     not `rename r (tvar "y")`;
    - a contraction onto an opaque variable, `⟦ \ x as _ ⟧ ⨾ ⟦ x as w ⟧`
      with `w` not written out, is not normalised to the identity: the
      form is read as an atom. For the same reason

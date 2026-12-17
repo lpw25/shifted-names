@@ -8,7 +8,8 @@
     it, or along the record [up] and [on] compute to; at a variable of
     [gi], the adjustment's morphism.  [names]'s normaliser reads them
     through this file's reader ([read_sub]), in its own traversal, each
-    with the proof it needs; nothing is written in the goal first:
+    with the proof it needs; nothing is written in the goal first but
+    the variables looked up through renamings ([Names.names_rn]):
     1. the descents emptied: a substitution along binders (as [up]s, the
        record [on] computes to, or the morphism at a variable) is the one
        at the root, [a] lifted past the sort's own binders and its
@@ -3081,17 +3082,22 @@ Ltac2 var_show (prove : unit -> unit) : unit :=
     is the one before the pass, which the pass reads anyway: the one
     after it can be much larger (payloads shown). *)
 Ltac2 rec names_pass_rn () : bool :=
-  let av := occurs pat:(@var_at) constr:(@var_at) in
+  (* variables looked up through renamings, read first *)
+  let hr := occurs pat:(@rn_var) constr:(@rn_var) in
+  (if hr then Names.phase "rn" Names.names_rn else ());
   let any := { contents := false } in
   let fs := first_sub any in
   let rs := match fs with Some _ => true | None => false end in
-  let rm := occurs pat:(@amorph) constr:(@amorph) in
   (* no substitution of the core: nothing to read or [post]
-     (the laws' variables and functions they fold come from one) *)
-  let single := if av then true else if rs then true else if rm then true else
+     (the laws' variables and functions they fold come from one); each
+     look only when the ones before found nothing *)
+  let single := if rs then true else if occurs pat:(@var_at) constr:(@var_at) then true
+                else if occurs pat:(@amorph) constr:(@amorph) then true else
                 (* a sort's variable at a function of [var_laws] is a
-                   substitution *)
-                List.exist (fun (p, _, _) => occurs p constr:(I)) (var_laws ()) in
+                   substitution ([rn_var] only if it was there before
+                   [names_rn]) *)
+                List.exist (fun (p, h, _) => if (if hr then false else Constr.equal h constr:(@rn_var)) then false else occurs p constr:(I))
+                  (var_laws ()) in
   (* several sorts: substitutions of two may commute *)
   let multi := if single then (match fs with Some (n, _, _) => (match int_of_nat n with Some k => Int.lt 1 k | None => false end) | None => false end) else false in
   (* maps of substitutions on another family: only with several sorts *)

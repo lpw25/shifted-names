@@ -99,6 +99,9 @@ pass with nothing to do costs one look. The looks are cheap:
 - The usage-vector pass looks only at the goal's head and arguments.
 - `rn_show` runs only when the pass read a `noterm` in its input, since
   only a renaming carries one (`SingleNames.names_pass_rn`).
+- The pass looks for `rn_var` (step 1) and for a substitution; only
+  when it finds none does it look for what else it reads (`var_at`,
+  `amorph`, `rn_var` again only if it was there).
 
 `NamesTac` exports `SingleNames`, so a development imports `NamesTac`
 alone.
@@ -106,9 +109,45 @@ alone.
 0. **The user's `cbn`.** This is not part of `names`. Substitution is the
    user's Kleisli function along `gsub`, so `cbn` pushes it through the
    syntax's constructors, and `names` knows nothing about them.
-1. (Nothing is written in the goal before normalising: what passes once
-   did, emptying what `cbn` leaves, commuting substitutions of two sorts
-   and writing nodes, is now the reading below.)
+1. **Variables looked up through renamings** (`Names.names_rn`). A
+   variable `rn_var r w` with `w` written out (a variable `reify_var`
+   reads: `fvar x i` with a literal or atom label and index, a bound
+   variable) is `w` looked up through `r`, as `apply_var r w` is (step
+   4); nested, `rn_var r₂ (rn_var r₁ w)` is `w` looked up through the
+   composite of `r₁` and `r₂` (`RenamingBase.sends_compose`). It is
+   read so before normalising, in two rewrites (`rewrite_many`), each
+   proved by lemmas, not by conversion: the look-up's denotation,
+   `RRename` of a variable taken from the reflected word, is not
+   convertible with `RRename (var_raw (rn_var r w))` while `r` has
+   atoms, as `rn_var` is a match stuck on them.
+   - An entry of a short form that is such a variable,
+     `⟦ y as rn_var r w ⟧` (or `⟦ · as … ⟧`), becomes the entry looking
+     `w` up, `⟦ y as w⟨| r ⟩ ⟧` (`to_adj r` in a form of another family),
+     which the reading of forms reads as any look-up entry (`reify_look`)
+     (`RenamingBase.sctx_ren_look_f`, `sctx_ren_look_b`; nested, the
+     composite, `sctx_look_look_f`, `sctx_look_look_b`). So
+     `⟦ y as rn_var ⟦ \ x as _ ⟧ (fvar x 0) ⟧` normalises to
+     `⟦ y as x¹ ⟧`, and through an atom, `⟦ y as rn_var r w ⟧` to
+     `⟦ y as w⟨| r ⟩ ⟧`.
+   - Any other is evaluated through the normal form of the composite
+     at `noterm`, read from `w` as step 3.3 reads a node on a variable
+     (`hlook_showN`): to the variable it gives (`sends_var`), or, when
+     `w` reaches an atom or a label the facts do not decide, to
+     `rn_var r' w'`, with `w'` what the look-up has reached and `r'` the
+     rest of the normal form (`sends_look`), split at its composites
+     into nested `rn_var`s, the first innermost, as step 6 shows them
+     (`rn_var_compose`). So `rn_var ⟦ \ x as _ ⟧ (fvar x 0)` is `fvar x 1`
+     for a label atom `x`, `rn_var (⟦ \ "x" as _ ⟧ ⨾ r) (fvar "y" 0)` is
+     `rn_var r (fvar "y" 0)`, and `rn_var ⟦ \ y as _ ⟧ (fvar x 0)` with
+     nothing known of `x` and `y` stays. A variable inside one is
+     evaluated first, so `apply_var a (rn_var r w)` is `apply_var a`
+     at a written variable, which step 4 evaluates.
+
+   A variable that is not written out, `rn_var r v` with `v` an atom, is
+   left: there is nothing to look up. The rest of the goal is not
+   written before normalising: what passes once did, emptying what
+   `cbn` leaves, commuting substitutions of two sorts and writing
+   nodes, is now the reading below.
 2. **Reading.** The normaliser reads the goal's substitutions itself, in
    its own traversal, through a reader the syntax's tactic gives it
    (`Names.reader`; `SingleNames.read_sub`). At a subterm, the reader
@@ -159,7 +198,7 @@ alone.
        rewritten to its node even when normal: `rename r (tsubst (to_adj s)
        (rsubst_tm (to_adj s') (tmvar v)))` is `rename r (tmvar v)`.
 
-   Nothing is written in the goal first. The normaliser composes each
+   Nothing else is written in the goal first. The normaliser composes each
    reading's proof with its own (`eq_trans`, and `f_equal` through a
    chain), and its rewrites start from the node, not from the user's
    form, which stays only in the goal: the kernel checks the conversion
@@ -703,11 +742,10 @@ it builds check the first; the second is `Conv.conv_sound`.
       `⟦ y := tvar (rn_var ⟦ \ x as _ ⟧ v) ⟧`: terms inside an adjustment
       are read by conversion only (`conv_one`), so the entry stays an
       opaque term. A renaming's entry onto one,
-      `⟦ y as (rn_var ⟦ \ x as _ ⟧ w) ⟧`, even with `w` written out: the
-      variables of a form are read by their constructors
-      (`Names.reify_var`, checked by conversion, and `rn_var` of a
-      weakening on a variable with a label atom does not compute), so the
-      form is read as an atom. A contraction onto an opaque variable,
+      `⟦ y as (rn_var ⟦ \ x as _ ⟧ v) ⟧` with `v` opaque: the variables
+      of a form are read by their constructors (`Names.reify_var`), so
+      the form is read as an atom. (With `v` written out, the entry is a
+      look-up, step 1.) A contraction onto an opaque variable,
       `subst ⟦ x as w ⟧ (tvar v)`, is not shown as a variable: the form
       is read as an atom, at the family and at `noterm` alike, so the
       equation `to_adj ⟦ x as w ⟧ = ⟦ x as w ⟧` is not proved.
