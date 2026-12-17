@@ -131,7 +131,9 @@ alone.
      `⟦ y as w⟨| r ⟩ ⟧`.
    - Any other is evaluated through the normal form of the composite
      at `noterm`, read from `w` as step 3.3 reads a node on a variable
-     (`hlook_showN`): to the variable it gives (`sends_var`), or, when
+     (`hlook_showDN`, through the atoms' definitions, so a `share` is
+     looked up through as its definition): to the variable it gives
+     (`sends_var`), or, when
      `w` reaches an atom or a label the facts do not decide, to
      `rn_var r' w'`, with `w'` what the look-up has reached and `r'` the
      rest of the normal form (`sends_look`), split at its composites
@@ -230,13 +232,29 @@ alone.
       - a term that is a substitution, `x := subst c u`, becomes `u` with `c`
         in its payload;
       - a term that is a variable, `x := tvar w`, becomes a look-up of
-        `w` through its payload.
+        `w` through its payload;
+      - a term that is a sort's variable at a renaming, `x := tvar
+        (rn_var r v)` with `v` not written out, is read as outside an
+        adjustment (step 6's "Variables computed from one"), as
+        `rename r (tvar v)`, so it becomes `tvar v` with `to_adj r` in
+        its payload. This term's fact (`nf_cons`) is proved by the
+        reading's proof (`RenamingBase.tv_rn_var`, under `f_equal`), not
+        by conversion: the two are not convertible while `v` or `r` is
+        opaque.
 
       This goes all the way down: the terms of each `c` are converted
-      too.
+      too (a nested `rn_var` is a further term, converted in the next
+      round).
    3. **If `t` is a variable `v`**, normalise the converted expression and
       follow it from `v` once (`HNorm.follow`, through
-      `HShow.hlook_show`). There are three outcomes:
+      `HShow.hlook_showD`). The normalisation is the one step 3.4 makes
+      (`HNorm.normD`): an atom with a definition, a `share` or a map
+      `pmap h a` (`to_adj ⟦ \ x as _ ⟧`, say), is followed through its
+      definition, so `subst (to_adj r ⨾ to_adj ⟦ \ "x" as _ ⟧ ⨾
+      ⟦ "x" := u ⟧) (tvar "y")` is `rename r (tvar "y")`. With no
+      definition among the atoms, the look-up is `HShow.hlook_show`, as
+      before, and needs no facts for them (`HShowB.hlook_showDN`,
+      `dfacts`). There are three outcomes:
       - a variable `w`, so the node becomes `tvar w`;
       - a term `u` with a payload `b`, so it becomes `csubst L b u`;
       - `w` looked up through the rest `b` of the word, say an atom, so
@@ -327,6 +345,14 @@ alone.
      (`subst_ren_tv`);
    - a composite by `subst_compose_tv`.
 
+   This holds inside an adjustment of a substitution too: an entry's
+   term shown materialised, `⟦ y := subst ⟦ \ x as _ ⟧ (tvar v) ⟧`, is
+   shown `⟦ y := tvar (rn_var ⟦ \ x as _ ⟧ v) ⟧`, which step 3.2 reads
+   back as it was. They are looked for only when step 3.2 kept a
+   variable's term as a term in an entry (`v` not written out), which
+   may be shown so (`rb_mvar`, noted as the term is read, not as it is
+   materialised: a test there, on each entry shown, cost 0.25% of
+   PN 30); the user's `⟦ y := subst a (tvar v) ⟧` is one.
    So `subst ⟦ \ x as _ ⟧ (tvar v)` is `tvar (rn_var ⟦ \ x as _ ⟧ v)`,
    `subst (⟦ \ x as _ ⟧ ⨾ ⟦ \ y as _ ⟧) (tvar v)` is
    `tvar (rn_var ⟦ \ y as _ ⟧ (rn_var ⟦ \ x as _ ⟧ v))`,
@@ -343,10 +369,14 @@ alone.
    stays a substitution, as the result depends on `v`. Each display is
    a rewrite proved by the lemmas above, none by conversion. A goal with
    no `subst` costs one look; otherwise one traversal of the goal, which
-   in a substitution looks only in its term: not in its instance, which
-   is large, nor in its adjustment's payloads, which are read by
-   conversion only (a substitution on a variable there is left as it
-   is).
+   in a substitution looks in its term, not in its adjustment or its
+   instance, which are large. When step 3.2 kept a variable's term in an
+   entry, the matcher (`Pattern.matches_subterm`) finds them in the
+   adjustments too. Only then: the adjustments are most of the goal,
+   not yet shared, and any traversal of them is costly: one in Ltac2
+   made `names` with `Qed` up to 31% costlier (MO 10, in instructions),
+   and one by the matcher (or by `change`'s, as `occurs` does) took
+   0.1 s on RA 120.
 
 **Nested substitutions, in two positions.** Step 3 handles both:
 - a substitution applied to the *result* of another, `subst b (subst a t)`, the
@@ -738,10 +768,22 @@ it builds check the first; the second is `Conv.conv_sound`.
       functions are a fixed list: `rn_var` and its lemma are in
       `Core/RenamingBase.v`, which `Names` and `SingleNames` load
       (`Renaming.v` re-exports it).
-    - *What is not read.* Such a variable as an adjustment's entry,
-      `⟦ y := tvar (rn_var ⟦ \ x as _ ⟧ v) ⟧`: terms inside an adjustment
-      are read by conversion only (`conv_one`), so the entry stays an
-      opaque term. A renaming's entry onto one,
+    - *As an adjustment's entry.* `⟦ y := tvar (rn_var r v) ⟧` is read
+      the same way (step 3.2): its term is `tvar v` with the payload
+      `to_adj r`, which composes with what follows, so, with the labels `"x"` and `"y"`,
+      `subst ⟦ "y" := tvar (rn_var ⟦ \ "x" as _ ⟧ v) ⟧ (rename ⟦ \ "x" as _ ⟧ t)`
+      and `rename ⟦ \ "x" as _ ⟧ (subst ⟦ "y" := tvar v ⟧ t)` have one normal
+      form, `subst ⟦ "y" := tvar (rn_var ⟦ \ "x" as _ ⟧ v) | ⟦ \ "x" as _ ⟧ ⟧ t`
+      (the payload shown as the variable, step 6), and
+      `subst ⟦ "x" := u ⟧ (subst ⟦ "y" := tvar (rn_var ⟦ \ "x" as _ ⟧ v) ⟧ t)` is
+      `subst ⟦ "y" := tvar v; "x" := u ⟧ t`. Only a node's adjustment is
+      read so: outside a node (`a ⨾ b = c`) adjustments are compared by
+      equality, and `⟦ y := tvar (rn_var r v) ⟧` and the entry `tvar v`
+      with the payload `to_adj r` are different adjustments, which agree
+      only under a substitution. A goal that had `rn_var`
+      may leave a renaming to show (step 6 and `Renaming.rn_show`) even
+      with `noterm` not written, `r` being an atom.
+    - *What is not read.* A renaming's entry onto one,
       `⟦ y as (rn_var ⟦ \ x as _ ⟧ v) ⟧` with `v` opaque: the variables
       of a form are read by their constructors (`Names.reify_var`), so
       the form is read as an atom. (With `v` written out, the entry is a

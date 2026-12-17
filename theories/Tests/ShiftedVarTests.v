@@ -303,3 +303,208 @@ Proof. intros. names; same_form. Qed.
 Goal forall x, apply_var (⟦ \ x as _ ⟧ : renaming 0 0) (rn_var ⟦ \ x as _ ⟧ (fvar x 0)) = Rename (fvar x 2).
 Proof. intros. names; same_form. Qed.
 End R.
+
+(** ** Look-ups through an atom with a definition
+
+    An atom [names] records a definition for, such as [to_adj] of a
+    renaming written with forms (a map [pmap h a], read by [reify_pmap])
+    or a [share], is looked up through as through its definition
+    ([HShow.hlook_showD]), as the normaliser of the whole adjustment
+    already did: a variable through it, a term reached through it, and
+    [rn_var] through it ([Names.names_rn]). *)
+Module RD.
+Import Lambda.
+
+(** The weakening's [to_adj], undone by the substitution after it. *)
+Goal forall (r : renaming 0 0) (u : tm 0) (P : tm 0 -> Prop),
+  P (subst ⟦ "x" := u ⟧ (rename ⟦ \ "x" as _ ⟧ (rename r (tvar (fvar "y" 0))))).
+Proof.
+  intros. names. shows (P (tvar (rn_var r (fvar "y" 0)))).
+  names. shows (P (tvar (rn_var r (fvar "y" 0)))).
+Abort.
+
+Goal forall (r : renaming 0 0) (u : tm 0) (P : tm 0 -> Prop),
+  P (subst ⟦ "x" := u ⟧ (tvar (rn_var (r ⨾ ⟦ \ "x" as _ ⟧) (fvar "y" 0)))).
+Proof.
+  intros. names. shows (P (tvar (rn_var r (fvar "y" 0)))).
+  names. shows (P (tvar (rn_var r (fvar "y" 0)))).
+Abort.
+
+Goal forall (r : renaming 0 0) (u : tm 0),
+  subst ⟦ "x" := u ⟧ (rename ⟦ \ "x" as _ ⟧ (rename r (tvar (fvar "y" 0)))) = rename r (tvar (fvar "y" 0)).
+Proof. intros. names; same_form. Qed.
+
+Goal forall (r : renaming 0 0) (u : tm 0),
+  subst ⟦ "x" := u ⟧ (tvar (rn_var (r ⨾ ⟦ \ "x" as _ ⟧) (fvar "y" 0))) = rename r (tvar (fvar "y" 0)).
+Proof. intros. names; same_form. Qed.
+
+(** Label variables, an opaque variable. *)
+Goal forall x y N (r : renaming N N) (u : tm N) (P : tm N -> Prop),
+  P (subst ⟦ x := u ⟧ (rename ⟦ \ x as _ ⟧ (rename r (tvar (fvar y 0))))).
+Proof.
+  intros. names. shows (P (tvar (rn_var r (fvar y 0)))).
+  names. shows (P (tvar (rn_var r (fvar y 0)))).
+Abort.
+
+Goal forall x N (r : renaming N N) (u : tm N) (v : var N),
+  subst ⟦ x := u ⟧ (tvar (rn_var (r ⨾ ⟦ \ x as _ ⟧) v)) = tvar (rn_var r v).
+Proof. intros. names; same_form. Qed.
+
+(** Bound variables. *)
+Goal forall N (r : renaming (S N) (S N)) (u : tm (S N)),
+  subst ⟦ · := u ⟧ (rename ⟦ \ · as _ ⟧ (rename r (tvar bvar0))) = rename r (tvar bvar0).
+Proof. intros. names; same_form. Qed.
+
+Goal forall N (r : renaming N N) (u : tm N) (v : var N), subst ⟦ · := u ⟧ (tvar (rn_var (r ⨾ ⟦ \ · as _ ⟧) v)) = tvar (rn_var r v).
+Proof. intros. names; same_form. Qed.
+
+(** A term reached through the definition, and [apply_var]. *)
+Goal forall (u : tm 0) (P : tm 0 -> Prop), P (subst (to_adj ⟦ "y" \ "x" ⟧ ⨾ ⟦ "x" := u ⟧) (tvar (fvar "y" 0))).
+Proof. intros. names. shows (P u). Abort.
+
+Goal forall (u : tm 0), apply_var (to_adj (⟦ \ "x" as _ ⟧ : renaming 0 0) ⨾ ⟦ "x" := u ⟧) (fvar "x" 0) = Rename (fvar "x" 0).
+Proof. intros. names; same_form. Qed.
+
+(** [rn_var] through a [share]: through its definition each time. *)
+Goal forall (r : renaming 0 0) (P : var 0 -> Prop),
+  P (rn_var (Indexed.share (⟦ \ "x" as _ ⟧ : renaming 0 0) (fun s => s ⨾ r ⨾ s)) (fvar "x" 0)).
+Proof.
+  intros. names. shows (P (rn_var ⟦ \ "x" as _ ⟧ (rn_var r (fvar "x" 1)))).
+  names. shows (P (rn_var ⟦ \ "x" as _ ⟧ (rn_var r (fvar "x" 1)))).
+Abort.
+End RD.
+
+(** ** A variable computed from an opaque one, as an entry's term
+
+    [K (rn_var r v)], [K] a sort's variable constructor and [v] not
+    written out, as an adjustment's entry ([⟦ y := tvar (rn_var r v) ⟧]),
+    is read as outside one: as [rename r (K v)], by the same lemma
+    ([RenamingBase.tv_rn_var]), a term with a payload that composes with
+    what follows; and a payload left on such a variable, shown
+    materialised, is shown as the variable ([SingleNames.var_show]). *)
+Module RE.
+Import Lambda.
+
+(** The entry commutes with the weakening, as the term [tvar v]
+    weakened. *)
+Goal forall N (v : var N) (t : tm N),
+  subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧ (rename ⟦ \ "x" as _ ⟧ t) = rename ⟦ \ "x" as _ ⟧ (subst ⟦ "y" := (tvar v) ⟧ t).
+Proof. intros. names; same_form. Qed.
+
+Goal forall N (v : var N) (t : tm N),
+  subst (⟦ \ "x" as _ ⟧ ⨾ ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧) t = subst (⟦ "y" := (tvar v) ⟧ ⨾ ⟦ \ "x" as _ ⟧) t.
+Proof. intros. names; same_form. Qed.
+
+(** Shown so from either side, and read again, shown the same. *)
+Goal forall N (v : var N) (t : tm N) (P : tm N -> Prop),
+  P (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧ (rename ⟦ \ "x" as _ ⟧ t)).
+Proof.
+  intros. names. shows (P (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) | ⟦ \ "x" as _ ⟧ ⟧ t)).
+  names. shows (P (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) | ⟦ \ "x" as _ ⟧ ⟧ t)).
+Abort.
+
+Goal forall N (v : var N) (t : tm N) (P : tm N -> Prop), P (rename ⟦ \ "x" as _ ⟧ (subst ⟦ "y" := (tvar v) ⟧ t)).
+Proof. intros. names. shows (P (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) | ⟦ \ "x" as _ ⟧ ⟧ t)). Abort.
+
+(** The entry written materialised: shown as the variable too. *)
+Goal forall N (v : var N) (t : tm N) (P : tm N -> Prop), P (subst ⟦ "y" := (subst ⟦ \ "x" as _ ⟧ (tvar v)) ⟧ t).
+Proof.
+  intros. names. shows (P (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧ t)).
+  names. shows (P (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧ t)).
+Abort.
+
+(** Label variables: with the labels' order known, and not. *)
+Goal forall x y N (v : var N) (t : tm N), label_lt x y ->
+  subst ⟦ y := (tvar (rn_var ⟦ \ x as _ ⟧ v)) ⟧ (rename ⟦ \ x as _ ⟧ t) = rename ⟦ \ x as _ ⟧ (subst ⟦ y := (tvar v) ⟧ t).
+Proof. intros. names; same_form. Qed.
+
+Goal forall x y N (v : var N) (t : tm N) (P : tm N -> Prop),
+  P (subst ⟦ y := (tvar (rn_var ⟦ \ x as _ ⟧ v)) ⟧ (rename ⟦ \ x as _ ⟧ t)).
+Proof.
+  intros. names. shows (P (subst (⟦ \ x as _ ⟧ ⨾ ⟦ y := (tvar (rn_var ⟦ \ x as _ ⟧ v)) ⟧) t)).
+  names. shows (P (subst (⟦ \ x as _ ⟧ ⨾ ⟦ y := (tvar (rn_var ⟦ \ x as _ ⟧ v)) ⟧) t)).
+Abort.
+
+(** Bound variables. *)
+Goal forall N (v : var N) (t : tm (S N)),
+  subst ⟦ · := (tvar (rn_var ⟦ \ · as _ ⟧ v)) ⟧ (rename ⟦ · | ⟦ \ · as _ ⟧ ⟧ t) = rename ⟦ \ · as _ ⟧ (subst ⟦ · := (tvar v) ⟧ t).
+Proof. intros. names; same_form. Qed.
+
+Goal forall N (v : var N) (t : tm (S N)) (P : tm (S N) -> Prop),
+  P (subst ⟦ · := (tvar (rn_var ⟦ \ · as _ ⟧ v)) ⟧ (rename ⟦ · | ⟦ \ · as _ ⟧ ⟧ t)).
+Proof.
+  intros. names. shows (P (subst (⟦ · := (tvar v) ⟧ ⨾ ⟦ \ · as _ ⟧) t)).
+  names. shows (P (subst (⟦ · := (tvar v) ⟧ ⨾ ⟦ \ · as _ ⟧) t)).
+Abort.
+
+(** Composed with a substitution after it, which undoes the weakening. *)
+Goal forall N (v : var N) (u t : tm N),
+  subst ⟦ "x" := u ⟧ (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧ t) = subst ⟦ "y" := (tvar v); "x" := u ⟧ t.
+Proof. intros. names; same_form. Qed.
+
+(** On a variable written out: the entry's term. *)
+Goal forall N (v : var N), subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧ (tvar (fvar "y" 0)) = tvar (rn_var ⟦ \ "x" as _ ⟧ v).
+Proof. intros. names; same_form. Qed.
+
+Goal forall N (v : var N) (P : tm N -> Prop),
+  P (subst ⟦ "x" := (tvar (fvar "z" 0)) ⟧ (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧ (tvar (fvar "y" 0)))).
+Proof. intros. names. shows (P (tvar v)). Abort.
+
+(** Renaming atoms: nested, left as written; [rename r (tvar v)] as an
+    entry shown as the variable. *)
+Goal forall N (r s : renaming N N) (v : var N) (t : tm N) (P : tm N -> Prop),
+  P (subst ⟦ "y" := (tvar (rn_var s (rn_var r v))) ⟧ t).
+Proof.
+  intros. names. shows (P (subst ⟦ "y" := (tvar (rn_var s (rn_var r v))) ⟧ t)).
+  names. shows (P (subst ⟦ "y" := (tvar (rn_var s (rn_var r v))) ⟧ t)).
+Abort.
+
+Goal forall N (r s : renaming N N) (v : var N) (t : tm N),
+  subst ⟦ "y" := (tvar (rn_var s (rn_var r v))) ⟧ t = subst ⟦ "y" := (rename (r ⨾ s) (tvar v)) ⟧ t.
+Proof. intros. names; same_form. Qed.
+
+Goal forall N (r : renaming N N) (v : var N) (t : tm N) (P : tm N -> Prop), P (subst ⟦ "y" := (rename r (tvar v)) ⟧ t).
+Proof. intros. names. shows (P (subst ⟦ "y" := (tvar (rn_var r v)) ⟧ t)). Abort.
+
+(** Over a tail. *)
+Goal forall N (v : var N) (σ : sub N N) (t : tm N) (P : tm N -> Prop),
+  P (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) | σ ⟧ t).
+Proof.
+  intros. names. shows (P (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) | σ ⟧ t)).
+  names. shows (P (subst ⟦ "y" := (tvar (rn_var ⟦ \ "x" as _ ⟧ v)) | σ ⟧ t)).
+Abort.
+
+(** A written variable through an atom is a variable: the form is a
+    renaming's, shown as one, as [⟦ y := rename r (tvar w) ⟧] is. *)
+Goal forall N (r : renaming N N) (t : tm N) (P : tm N -> Prop),
+  P (subst ⟦ "y" := (tvar (rn_var (⟦ \ "x" as _ ⟧ ⨾ r) (fvar "x" 0))) ⟧ t).
+Proof.
+  intros. names. shows (P (rename ⟦ "y" as (fvar "x" 1)⟨| r ⟩ ⟧ t)).
+  names. shows (P (rename ⟦ "y" as (fvar "x" 1)⟨| r ⟩ ⟧ t)).
+Abort.
+End RE.
+
+Module RF.
+Import SystemF.
+
+(** Two sorts: a type variable as a type substitution's entry, on a
+    term and on a type; a term variable as a term substitution's. *)
+Goal forall N K (v : var N) (t : tm N K),
+  tsubst ⟦ "y" := (tyvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧ (tsubst ⟦ \ "x" as _ ⟧ t) = tsubst ⟦ \ "x" as _ ⟧ (tsubst ⟦ "y" := (tyvar v) ⟧ t).
+Proof. intros. names; same_form. Qed.
+
+Goal forall N (v : var N) (A : ty N),
+  subst ⟦ "y" := (tyvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧ (subst ⟦ \ "x" as _ ⟧ A) = subst ⟦ \ "x" as _ ⟧ (subst ⟦ "y" := (tyvar v) ⟧ A).
+Proof. intros. names; same_form. Qed.
+
+Goal forall N K (v : var K) (t : tm N K),
+  subst ⟦ "y" := (tmvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧ (subst ⟦ \ "x" as _ ⟧ t) = subst ⟦ \ "x" as _ ⟧ (subst ⟦ "y" := (tmvar v) ⟧ t).
+Proof. intros. names; same_form. Qed.
+
+Goal forall N K (v : var N) (t : tm N K) (P : tm N K -> Prop),
+  P (tsubst ⟦ "y" := (tyvar (rn_var ⟦ \ "x" as _ ⟧ v)) ⟧ (tsubst ⟦ \ "x" as _ ⟧ t)).
+Proof.
+  intros. names. shows (P (tsubst ⟦ "y" := (tyvar (rn_var ⟦ \ "x" as _ ⟧ v)) | ⟦ \ "x" as _ ⟧ ⟧ t)).
+  names. shows (P (tsubst ⟦ "y" := (tyvar (rn_var ⟦ \ "x" as _ ⟧ v)) | ⟦ \ "x" as _ ⟧ ⟧ t)).
+Abort.
+End RF.

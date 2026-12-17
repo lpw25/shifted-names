@@ -148,7 +148,8 @@ syntax's instances, its substitution law. `names` makes one pass:
    its payload (`u⟨| W ∘ c ⟩`), all the way down through the `c`s. A node
    on a variable, `csubst L a (tvar v)`, is the look-up of `v` through
    `a`: the normal form of the converted `a` is followed from `v` once
-   (`HNorm.follow`, through `HShow.hlook_show`), to a variable `w`
+   (`HNorm.follow`, through `HShow.hlook_showD`, which follows an atom
+   with a definition through it), to a variable `w`
    (giving `tvar w`), a term `u` with a payload `b` (giving `csubst L b
    u`), or `w` looked up through the rest `b` of the word, say an atom
    (giving `csubst L b (tvar w)`); the law's `sl_res` makes the rewrite.

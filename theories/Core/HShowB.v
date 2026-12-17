@@ -153,6 +153,23 @@ Definition enc_vshow (v : vshow) : vshowN :=
 Definition hlook_showN (F : order) (n base : nat) (e : aexpN) (h : lexp) (o : option N) (i : nat) : option vshowN :=
   option_map enc_vshow (hlook_show F n base (adec e) h (option_map N.to_nat o) i).
 
+(** The same through the atoms' definitions [defs] ([hlook_showD]); with
+    none, [[]], as [hlook_showN]. *)
+Definition hlook_showDN (F : order) (n base : nat) (defs : list (option aexpN)) (e : aexpN) (h : lexp) (o : option N) (i : nat)
+    : option vshowN :=
+  match defs with
+  | [] => hlook_showN F n base e h o i
+  | _ :: _ => option_map enc_vshow (hlook_showD F n base (map (option_map adec) defs) (adec e) h (option_map N.to_nat o) i)
+  end.
+
+(** What [hlook_showDN] needs of the definitions: nothing with none. *)
+Definition dfacts {T : Type} (Le : braun label) (Te : braun T) (Ae : braun (radj T)) (Ie : braun nat) (ae : list (radj T))
+    (defs : list (option aexpN)) : Prop :=
+  match defs with
+  | [] => True
+  | _ :: _ => Forall2 (fun x od => match od with Some d => x = aedenB Le Te Ae Ie d | None => True end) ae defs
+  end.
+
 Section Sound.
 
 Context {T : Type}.
@@ -224,6 +241,54 @@ Proof.
   injection E as <- <- <- <- <-.
   rewrite den_dec, den_enc, HLe, HIe, !ldenB_bof, !idenB_bof, odec_oenc, Nat2N.id.
   apply (hlook_show_look le te ae rs ie l _ _ _ _ g0 o0 j0 sh r (lfacts_den l Hl) E0 (shares_den _ Hs)).
+Qed.
+
+Lemma defs_den defs : Forall2 (fun x od => match od with Some d => x = den d | None => True end) ae defs ->
+  Forall2 (fun x od => match od with Some d => x = aeden le te (ae ++ rs) ie d | None => True end) ae (map (option_map adec) defs).
+Proof.
+  intros Hd; apply Forall2_map_r; revert Hd; apply Forall2_impl; intros x [d|]; cbn [option_map]; [|trivial].
+  rewrite den_dec; exact (fun H => H).
+Qed.
+
+Theorem hlookDB_var l defs e h o i h' o' j : lfacts_okB Le l ->
+  hlook_showDN (order_of l) (List.length te) (List.length ae) defs e h o i = Some (VSVarN h' o' j) ->
+  dfacts Le Te Ae Ie ae defs ->
+  rapply (den e) (mk_rvar (ldenB Le h) (idenB Ie o i)) = inl (mk_rvar (ldenB Le h') (idenB Ie o' (N.to_nat j))).
+Proof.
+  intros Hl E Hd; destruct defs as [|od ds]; [exact (hlookB_var l e h o i h' o' j Hl E)|].
+  unfold hlook_showDN in E.
+  destruct (hlook_showD _ _ _ _ _ _ _ _) as [[h0 o0 j0|u0 [sh r]|g0 o0 j0 [sh r]]|] eqn:E0; try discriminate.
+  injection E as <- <- <-; rewrite den_dec, HLe, HIe, !ldenB_bof, !idenB_bof, odec_oenc, Nat2N.id.
+  apply (hlook_showD_var le te ae rs ie _ (defs_den _ Hd) l _ _ _ _ h0 o0 j0 (lfacts_den l Hl) E0).
+Qed.
+
+Theorem hlookDB_term l defs e h o i u shN rN x : lfacts_okB Le l ->
+  hlook_showDN (order_of l) (List.length te) (List.length ae) defs e h o i = Some (VSTermN u (shN, rN)) ->
+  dfacts Le Te Ae Ie ae defs ->
+  Forall2 (fun y d => y = den d) rs shN -> bnth Te u = Some x ->
+  rapply (den e) (mk_rvar (ldenB Le h) (idenB Ie o i)) = inr (x, den rN).
+Proof.
+  intros Hl E Hd Hs Hx; destruct defs as [|od ds]; [exact (hlookB_term l e h o i u shN rN x Hl E Hs Hx)|].
+  unfold hlook_showDN in E.
+  destruct (hlook_showD _ _ _ _ _ _ _ _) as [[h0 o0 j0|u0 [sh r]|g0 o0 j0 [sh r]]|] eqn:E0; try discriminate.
+  injection E as <- <- <-.
+  rewrite den_dec, den_enc, HLe, HIe, ldenB_bof, idenB_bof.
+  apply (hlook_showD_term le te ae rs ie _ (defs_den _ Hd) l _ _ _ _ u0 sh r x (lfacts_den l Hl) E0 (shares_den _ Hs)).
+  rewrite HTe, bnth_bof, Nat2N.id in Hx; exact Hx.
+Qed.
+
+Theorem hlookDB_look l defs e h o i g og j shN rN : lfacts_okB Le l ->
+  hlook_showDN (order_of l) (List.length te) (List.length ae) defs e h o i = Some (VSLookN g og j (shN, rN)) ->
+  dfacts Le Te Ae Ie ae defs ->
+  Forall2 (fun y d => y = den d) rs shN ->
+  rapply (den e) (mk_rvar (ldenB Le h) (idenB Ie o i)) = rapply (den rN) (mk_rvar (ldenB Le g) (idenB Ie og (N.to_nat j))).
+Proof.
+  intros Hl E Hd Hs; destruct defs as [|od ds]; [exact (hlookB_look l e h o i g og j shN rN Hl E Hs)|].
+  unfold hlook_showDN in E.
+  destruct (hlook_showD _ _ _ _ _ _ _ _) as [[h0 o0 j0|u0 [sh r]|g0 o0 j0 [sh r]]|] eqn:E0; try discriminate.
+  injection E as <- <- <- <- <-.
+  rewrite den_dec, den_enc, HLe, HIe, !ldenB_bof, !idenB_bof, odec_oenc, Nat2N.id.
+  apply (hlook_showD_look le te ae rs ie _ (defs_den _ Hd) l _ _ _ _ g0 o0 j0 sh r (lfacts_den l Hl) E0 (shares_den _ Hs)).
 Qed.
 
 End Sound.
