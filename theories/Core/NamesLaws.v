@@ -345,80 +345,84 @@ Definition g_adj (term : nat -> Type) (tv : forall K, var K -> term K) (sub : fo
 Definition g_var_var (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
     nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term))) (ie : list nat)
     (Le : braun label) (Te : braun (P term)) (Ie : braun nat) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (h : lexp) (o : option N) (i : nat) (h' : lexp) (o' : option N) (j : N)
+    (h : lexp) (o : option N) (i : nat) (defs : list (option aexpN)) (h' : lexp) (o' : option N) (j : N)
     (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h o i = Some (VSVarN h' o' j))
+    (hres : hlook_showDN (order_of l) (List.length te) (List.length ae) defs (aconvn nf vf fuel e) h o i = Some (VSVarN h' o' j))
     (Ae : braun (radj (P term)))
     (hLe : Le = bof le) (hTe : Te = bof te) (hIe : Ie = bof ie) (hAe : Ae = bof (ae ++ []))
-    (hn : Forall (nfactP term sub Le Te Ie Ae) nf) (hv : Forall (vfactP term tv Le Te Ie) vf) :=
+    (hn : Forall (nfactP term sub Le Te Ie Ae) nf) (hv : Forall (vfactP term tv Le Te Ie) vf)
+    (hd : dfacts Le Te Ae Ie ae defs) :=
   conv_res tv sub nf vf Le Te Ie Ae _ fuel e (mk_rvar (ldenB Le h) (idenB Ie o i)) _ hn hv eq_refl
-    (hlookB_var le te ae [] ie Le Te Ae Ie hLe hTe hAe hIe l (aconvn nf vf fuel e) h o i h' o' j hl hres).
+    (hlookDB_var le te ae [] ie Le Te Ae Ie hLe hTe hAe hIe l defs (aconvn nf vf fuel e) h o i h' o' j hl hres hd).
 
 (** A node on a variable that the normal form sends to a term, its
     payload shown materialised. *)
 Definition g_var_term_mat (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
     nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term))) (ie : list nat)
     (Le : braun label) (Te : braun (P term)) (Ie : braun nat) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (h : lexp) (o : option N) (i : nat) (u : N) (shN : list aexpN) (rN : aexpN) (x : P term)
+    (h : lexp) (o : option N) (i : nat) (defs : list (option aexpN)) (u : N) (shN : list aexpN) (rN : aexpN) (x : P term)
     (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h o i = Some (VSTermN u (shN, rN)))
+    (hres : hlook_showDN (order_of l) (List.length te) (List.length ae) defs (aconvn nf vf fuel e) h o i = Some (VSTermN u (shN, rN)))
     (hm : safeN (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shN rN = true)
     (Ae0 : braun (radj (P term))) (hLe : Le = bof le) (hTe : Te = bof te) (hIe : Ie = bof ie) (hA0 : Ae0 = bof ae) (hx : bnth Te u = Some x)
-    (hn : Forall (nfactP term sub Le Te Ie Ae0) nf) (hv : Forall (vfactP term tv Le Te Ie) vf)
+    (hd : dfacts Le Te Ae0 Ie ae defs) (hn : Forall (nfactP term sub Le Te Ie Ae0) nf) (hv : Forall (vfactP term tv Le Te Ie) vf)
     (rs : list (radj (P term))) (Ae' : braun (radj (P term))) (hAe' : Ae' = bof (ae ++ rs))
     (hs : Forall2 (fun z d => forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' Ie d) v) (rapply z v)) rs shN)
     (R : radj (P term)) (hr : forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' Ie rN) v) (rapply R v)) :=
   DTrans _ _ _ _ (conv_res tv sub nf vf Le Te Ie Ae0 _ fuel e (mk_rvar (ldenB Le h) (idenB Ie o i)) _ hn hv eq_refl eq_refl)
     (DTrans _ _ _ _
-       (term_rel tv sub le te ae rs ie Le Te Ae0 Ae' Ie hLe hTe hA0 hAe' hIe l (aconvn nf vf fuel e) h o i u shN rN x hl hres hx hm hs)
+       (term_rel tv sub le te ae rs ie Le Te Ae0 Ae' Ie hLe hTe hA0 hAe' hIe l defs (aconvn nf vf fuel e) h o i u shN rN x hl hres hd hx hm hs)
        (pay_rel _ x _ _ hr)).
 
 (** The same, not materialised. *)
 Definition g_var_term (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
     nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term))) (ie : list nat)
     (Le : braun label) (Te : braun (P term)) (Ie : braun nat) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (h : lexp) (o : option N) (i : nat) (u : N) (shN : list aexpN) (rN : aexpN) (x : P term)
+    (h : lexp) (o : option N) (i : nat) (defs : list (option aexpN)) (u : N) (shN : list aexpN) (rN : aexpN) (x : P term)
     (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h o i = Some (VSTermN u (shN, rN)))
+    (hres : hlook_showDN (order_of l) (List.length te) (List.length ae) defs (aconvn nf vf fuel e) h o i = Some (VSTermN u (shN, rN)))
     (rs : list (radj (P term))) (Ae : braun (radj (P term)))
     (hLe : Le = bof le) (hTe : Te = bof te) (hIe : Ie = bof ie) (hAe : Ae = bof (ae ++ rs))
     (hn : Forall (nfactP term sub Le Te Ie Ae) nf) (hv : Forall (vfactP term tv Le Te Ie) vf)
+    (hd : dfacts Le Te Ae Ie ae defs)
     (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae Ie d0) rs shN) (hx : bnth Te u = Some x) :=
   conv_res tv sub nf vf Le Te Ie Ae _ fuel e (mk_rvar (ldenB Le h) (idenB Ie o i)) _ hn hv eq_refl
-    (hlookB_term le te ae rs ie Le Te Ae Ie hLe hTe hAe hIe l (aconvn nf vf fuel e) h o i u shN rN x hl hres hs hx).
+    (hlookDB_term le te ae rs ie Le Te Ae Ie hLe hTe hAe hIe l defs (aconvn nf vf fuel e) h o i u shN rN x hl hres hd hs hx).
 
 (** A node on a variable that the normal form looks up through the rest,
     shown materialised. *)
 Definition g_var_look_mat (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
     nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term))) (ie : list nat)
     (Le : braun label) (Te : braun (P term)) (Ie : braun nat) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (h : lexp) (o : option N) (i : nat) (g : lexp) (og : option N) (j : N) (shN : list aexpN) (rN : aexpN)
+    (h : lexp) (o : option N) (i : nat) (defs : list (option aexpN)) (g : lexp) (og : option N) (j : N) (shN : list aexpN) (rN : aexpN)
     (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h o i = Some (VSLookN g og j (shN, rN)))
+    (hres : hlook_showDN (order_of l) (List.length te) (List.length ae) defs (aconvn nf vf fuel e) h o i = Some (VSLookN g og j (shN, rN)))
     (hm : safeN (N.of_nat (List.length te)) (N.of_nat (List.length ae)) shN rN = true)
     (Ae0 : braun (radj (P term))) (hLe : Le = bof le) (hTe : Te = bof te) (hIe : Ie = bof ie) (hA0 : Ae0 = bof ae)
+    (hd : dfacts Le Te Ae0 Ie ae defs)
     (hn : Forall (nfactP term sub Le Te Ie Ae0) nf) (hv : Forall (vfactP term tv Le Te Ie) vf)
     (rs : list (radj (P term))) (Ae' : braun (radj (P term))) (hAe' : Ae' = bof (ae ++ rs))
     (hs : Forall2 (fun z d => forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' Ie d) v) (rapply z v)) rs shN)
     (R : radj (P term)) (hr : forall v, drel (lawbase tv sub) (rapply (aedenB Le Te Ae' Ie rN) v) (rapply R v)) :=
   DTrans _ _ _ _ (conv_res tv sub nf vf Le Te Ie Ae0 _ fuel e (mk_rvar (ldenB Le h) (idenB Ie o i)) _ hn hv eq_refl eq_refl)
     (DTrans _ _ _ _
-       (look_rel tv sub le te ae rs ie Le Te Ae0 Ae' Ie hLe hTe hA0 hAe' hIe l (aconvn nf vf fuel e) h o i g og j shN rN hl hres hm hs)
+       (look_rel tv sub le te ae rs ie Le Te Ae0 Ae' Ie hLe hTe hA0 hAe' hIe l defs (aconvn nf vf fuel e) h o i g og j shN rN hl hres hd hm hs)
        (hr (mk_rvar (ldenB Le g) (idenB Ie og (N.to_nat j))))).
 
 (** The same, not materialised. *)
 Definition g_var_look (term : nat -> Type) (tv : forall K, var K -> term K) (sub : forall N M, adj term N M -> term N -> term M)
     nf vf (le : list label) (te : list (P term)) (ae : list (radj (P term))) (ie : list nat)
     (Le : braun label) (Te : braun (P term)) (Ie : braun nat) (fuel : nat) (e : aexpN) (l : list (lexp * lexp))
-    (h : lexp) (o : option N) (i : nat) (g : lexp) (og : option N) (j : N) (shN : list aexpN) (rN : aexpN)
+    (h : lexp) (o : option N) (i : nat) (defs : list (option aexpN)) (g : lexp) (og : option N) (j : N) (shN : list aexpN) (rN : aexpN)
     (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) (aconvn nf vf fuel e) h o i = Some (VSLookN g og j (shN, rN)))
+    (hres : hlook_showDN (order_of l) (List.length te) (List.length ae) defs (aconvn nf vf fuel e) h o i = Some (VSLookN g og j (shN, rN)))
     (rs : list (radj (P term))) (Ae : braun (radj (P term)))
     (hLe : Le = bof le) (hTe : Te = bof te) (hIe : Ie = bof ie) (hAe : Ae = bof (ae ++ rs))
     (hn : Forall (nfactP term sub Le Te Ie Ae) nf) (hv : Forall (vfactP term tv Le Te Ie) vf)
+    (hd : dfacts Le Te Ae Ie ae defs)
     (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae Ie d0) rs shN) :=
   conv_res tv sub nf vf Le Te Ie Ae _ fuel e (mk_rvar (ldenB Le h) (idenB Ie o i)) _ hn hv eq_refl
-    (hlookB_look le te ae rs ie Le Te Ae Ie hLe hTe hAe hIe l (aconvn nf vf fuel e) h o i g og j shN rN hl hres hs).
+    (hlookDB_look le te ae rs ie Le Te Ae Ie hLe hTe hAe hIe l defs (aconvn nf vf fuel e) h o i g og j shN rN hl hres hd hs).
 
 (** An adjustment outside a node, normalised and shown; a variable
     through one, renamed or sent to a term ([names_apply]). *)
@@ -433,31 +437,34 @@ Definition g_show {T : Type} (le : list label) (te : list T) (ae : list (radj T)
 
 Definition g_lvar {T : Type} (le : list label) (te : list T) (ae : list (radj T)) (ie : list nat)
     (Le : braun label) (Te : braun T) (Ie : braun nat)
-    (l : list (lexp * lexp)) (e : aexpN) (h : lexp) (o : option N) (i : nat) (h' : lexp) (o' : option N) (j : N)
-    (hl : lfacts_okB Le l) (hres : hlook_showN (order_of l) (List.length te) (List.length ae) e h o i = Some (VSVarN h' o' j))
-    (Ae : braun (radj T)) (hLe : Le = bof le) (hTe : Te = bof te) (hIe : Ie = bof ie) (hAe : Ae = bof (ae ++ [])) :=
-  hlookB_var le te ae [] ie Le Te Ae Ie hLe hTe hAe hIe l e h o i h' o' j hl hres.
+    (l : list (lexp * lexp)) (e : aexpN) (h : lexp) (o : option N) (i : nat) (defs : list (option aexpN)) (h' : lexp) (o' : option N) (j : N)
+    (hl : lfacts_okB Le l) (hres : hlook_showDN (order_of l) (List.length te) (List.length ae) defs e h o i = Some (VSVarN h' o' j))
+    (Ae : braun (radj T)) (hLe : Le = bof le) (hTe : Te = bof te) (hIe : Ie = bof ie) (hAe : Ae = bof (ae ++ []))
+    (hd : dfacts Le Te Ae Ie ae defs) :=
+  hlookDB_var le te ae [] ie Le Te Ae Ie hLe hTe hAe hIe l defs e h o i h' o' j hl hres hd.
 
 Definition g_lterm {T : Type} (le : list label) (te : list T) (ae : list (radj T)) (ie : list nat)
     (Le : braun label) (Te : braun T) (Ie : braun nat)
-    (l : list (lexp * lexp)) (e : aexpN) (h : lexp) (o : option N) (i : nat) (u : N) (shN : list aexpN) (rN : aexpN) (x : T)
+    (l : list (lexp * lexp)) (e : aexpN) (h : lexp) (o : option N) (i : nat) (defs : list (option aexpN)) (u : N) (shN : list aexpN) (rN : aexpN) (x : T)
     (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) e h o i = Some (VSTermN u (shN, rN)))
+    (hres : hlook_showDN (order_of l) (List.length te) (List.length ae) defs e h o i = Some (VSTermN u (shN, rN)))
     (rs : list (radj T)) (Ae : braun (radj T)) (hLe : Le = bof le) (hTe : Te = bof te) (hIe : Ie = bof ie) (hAe : Ae = bof (ae ++ rs))
+    (hd : dfacts Le Te Ae Ie ae defs)
     (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae Ie d0) rs shN) (hx : bnth Te u = Some x) :=
-  hlookB_term le te ae rs ie Le Te Ae Ie hLe hTe hAe hIe l e h o i u shN rN x hl hres hs hx.
+  hlookDB_term le te ae rs ie Le Te Ae Ie hLe hTe hAe hIe l defs e h o i u shN rN x hl hres hd hs hx.
 
 (** A variable through one, looked up through the rest ([names] on
     [rn_var r v]). *)
 Definition g_llook {T : Type} (le : list label) (te : list T) (ae : list (radj T)) (ie : list nat)
     (Le : braun label) (Te : braun T) (Ie : braun nat)
-    (l : list (lexp * lexp)) (e : aexpN) (h : lexp) (o : option N) (i : nat) (g : lexp) (og : option N) (j : N)
+    (l : list (lexp * lexp)) (e : aexpN) (h : lexp) (o : option N) (i : nat) (defs : list (option aexpN)) (g : lexp) (og : option N) (j : N)
     (shN : list aexpN) (rN : aexpN)
     (hl : lfacts_okB Le l)
-    (hres : hlook_showN (order_of l) (List.length te) (List.length ae) e h o i = Some (VSLookN g og j (shN, rN)))
+    (hres : hlook_showDN (order_of l) (List.length te) (List.length ae) defs e h o i = Some (VSLookN g og j (shN, rN)))
     (rs : list (radj T)) (Ae : braun (radj T)) (hLe : Le = bof le) (hTe : Te = bof te) (hIe : Ie = bof ie) (hAe : Ae = bof (ae ++ rs))
+    (hd : dfacts Le Te Ae Ie ae defs)
     (hs : Forall2 (fun z0 d0 => z0 = aedenB Le Te Ae Ie d0) rs shN) :=
-  hlookB_look le te ae rs ie Le Te Ae Ie hLe hTe hAe hIe l e h o i g og j shN rN hl hres hs.
+  hlookDB_look le te ae rs ie Le Te Ae Ie hLe hTe hAe hIe l defs e h o i g og j shN rN hl hres hd hs.
 
 End Glue.
 

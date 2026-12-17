@@ -2983,36 +2983,55 @@ Ltac2 rec vs_hyps (s : vstep) : ident list :=
   | _ => []
   end.
 
-Ltac2 var_show (prove : unit -> unit) : unit :=
+Ltac2 var_show (prove : unit -> unit) (in_entry : bool) : unit :=
   if Bool.neg (occurs pat:(@NamesLaws.subst) constr:(@NamesLaws.subst)) then () else
-  let li := Names.lit_inds () in
   let heads := { contents := [] } in
   let heads_of tv :=
     match List.find_opt (fun (t, _) => Constr.equal t tv) (heads.(contents)) with
     | Some (_, h) => h
     | None => let h := Names.var_heads tv in heads.(contents) := (tv, h) :: heads.(contents); h
     end in
-  (* the substitutions on a variable, closed, once each; in a
-     substitution, only its term is looked in (its adjustment's payloads
-     are read by conversion only, and its instance is large) *)
+  (* the substitutions on a variable, closed, once each.  In a term:
+     in a substitution, only its term is looked in (its instance is
+     large).  In an adjustment too, as an entry's term shown
+     materialised, [⟦ y := subst a (tv K v) ⟧] (shown as the variable
+     too), when the normalisation kept a variable's term as a term in an
+     entry ([in_entry], [Names.rb_mvar]): adjustments are most of a
+     goal, not yet shared,
+     so a traversal of them is costly, in Ltac2 the most.  They are all
+     found then by the matcher, which leaves out the terms under a
+     binder they are not closed of. *)
   let occs := { contents := [] } in
-  let rec go c :=
-    if Names.is_lit li c then () else
-    match Constr.Unsafe.kind c with
-    | Constr.Unsafe.App f a =>
-        let k := Array.length a in
-        if (if Constr.equal f constr:(@NamesLaws.subst) then Int.equal k 7 else false) then
-          (match Names.var_term (heads_of (Array.get a 1)) (Array.get a 6) with
-           | Some _ =>
-               if List.exist (Constr.equal c) (occs.(contents)) then ()
-               else if Constr.Unsafe.is_closed c then occs.(contents) := c :: occs.(contents) else ()
-           | None => go (Array.get a 6)
-           end)
-        else if (if Constr.equal f constr:(@NamesLaws.subst_on) then Int.equal k 9 else false) then go (Array.get a 8)
-        else (go f; Array.iter go a)
-    | _ => Constr.Unsafe.iter go c
-    end in
-  go (Names.goal_now ());
+  let add c :=
+    if List.exist (Constr.equal c) (occs.(contents)) then ()
+    else if Constr.Unsafe.is_closed c then occs.(contents) := c :: occs.(contents) else () in
+  (if in_entry then
+     let sbc := constr:(@NamesLaws.subst) in
+     let _ := Control.case (fun () =>
+       (* the arguments in the order of their names, which is theirs *)
+       let (_, b) := Pattern.matches_subterm_vect pat:(@NamesLaws.subst ?a ?b ?c ?d ?e ?f ?g) (Names.goal_now ()) in
+       (match Names.var_term (heads_of (Array.get b 1)) (Array.get b 6) with
+        | Some _ => add (Names.app sbc (Array.to_list b))
+        | None => ()
+        end);
+       Control.zero Not_found) in ()
+   else
+     let li := Names.lit_inds () in
+     let rec go c :=
+       if Names.is_lit li c then () else
+       match Constr.Unsafe.kind c with
+       | Constr.Unsafe.App f a =>
+           let k := Array.length a in
+           if (if Constr.equal f constr:(@NamesLaws.subst) then Int.equal k 7 else false) then
+             (match Names.var_term (heads_of (Array.get a 1)) (Array.get a 6) with
+              | Some _ => add c
+              | None => go (Array.get a 6)
+              end)
+           else if (if Constr.equal f constr:(@NamesLaws.subst_on) then Int.equal k 9 else false) then go (Array.get a 8)
+           else (go f; Array.iter go a)
+       | _ => Constr.Unsafe.iter go c
+       end in
+     go (Names.goal_now ()));
   match occs.(contents) with
   | [] => ()
   | _ =>
@@ -3077,8 +3096,11 @@ Ltac2 var_show (prove : unit -> unit) : unit :=
     laws' substitutions ([names_post]) and in the syntax's notations
     ([post]).  [names_pass_rn] says also whether the goal had a
     renaming's family ([noterm]) where the pass reads ([single], or a
-    substitution of no syntax): only then can a substitution by a
-    renaming be left to show ([Renaming.rn_show]).  The goal it looks in
+    substitution of no syntax), or a variable looked up through a
+    renaming ([rn_var r v], read as [rename r (tv K v)] with the
+    renaming [r] at [noterm] though it may be an atom, [noterm] then not
+    written): only then can a substitution by a renaming be left to
+    show ([Renaming.rn_show]).  The goal it looks in
     is the one before the pass, which the pass reads anyway: the one
     after it can be much larger (payloads shown). *)
 Ltac2 rec names_pass_rn () : bool :=
@@ -3102,11 +3124,11 @@ Ltac2 rec names_pass_rn () : bool :=
   let multi := if single then (match fs with Some (n, _, _) => (match int_of_nat n with Some k => Int.lt 1 k | None => false end) | None => false end) else false in
   (* maps of substitutions on another family: only with several sorts *)
   let pm := if multi then occurs pat:(@pmap) constr:(@pmap) else false in
-  let rn := if (if single then true else any.(contents)) then occurs pat:(@noterm) constr:(@noterm) else false in
+  let rn := if (if single then true else any.(contents)) then (if hr then true else occurs pat:(@noterm) constr:(@noterm)) else false in
   let phase := Names.phase in
   (if pm then phase "pmap" (fun () => let _ := pmap_fuse () in pmap_norm ()) else ());
   let st := new_rstate multi fs in
-  phase "norm" (fun () => Names.names_norm_with (if single then read_sub st else Names.no_reader) sub_render);
+  let mvar := phase "norm" (fun () => Names.names_norm_with (if single then read_sub st else Names.no_reader) sub_render) in
   phase "apply" Names.names_apply;
   phase "post" (fun () => Names.names_post sub_render);
   (if single then phase "post2" post else ());
@@ -3115,7 +3137,7 @@ Ltac2 rec names_pass_rn () : bool :=
   (if (if pm then true else if multi then occurs pat:(@pmap) constr:(@pmap) else false)
    then (if pmap_fuse () then pmap_norm () else ()) else ());
   (if single then phase "refold" (fun () => refold_subst st) else ());
-  (if single then phase "vars" (fun () => var_show names_pass) else ());
+  (if single then phase "vars" (fun () => var_show names_pass mvar) else ());
   rn
 
 with names_pass () : unit := let _ := names_pass_rn () in ().

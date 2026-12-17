@@ -43,24 +43,18 @@ the library's design and are to be agreed before they are started.
    (`subst_lift_bvar0` and the like).
 4. **Variables computed from an opaque one, what is left**
    (`SingleNames.var_laws`, `var_show`; `Tests/ShiftedVarTests.v`).
-   `names` reads `tvar (rn_var r v)` as `rename r (tvar v)` and shows a
-   renaming left on `tvar v` as `rn_var` of it; inside an adjustment it
-   does not:
-   - such a variable as an adjustment's entry,
-     `⟦ y := tvar (rn_var ⟦ \ x as _ ⟧ v) ⟧`, is an opaque term: terms
-     inside an adjustment are read by conversion only; and a renaming's
-     entry onto one, `⟦ y as (rn_var ⟦ \ x as _ ⟧ v) ⟧` with `v` opaque,
-     makes the form an atom (a form's variables are read by their
-     constructors; with `v` written out the entry is a look-up,
-     `Names.names_rn`);
-   - a look-up through an atom with a definition, such as
-     `to_adj ⟦ \ x as _ ⟧` (a map `pmap h a`, read by `reify_pmap`), does
-     not use the definition (`HShow.hlook_showN` ignores them):
-     `subst ⟦ "x" := u ⟧ (rename ⟦ \ "x" as _ ⟧ (rename r (tvar "y")))`
-     and `subst ⟦ "x" := u ⟧ (tvar (rn_var (r ⨾ ⟦ \ "x" as _ ⟧) "y"))`
-     are left
-     `subst (to_adj r ⨾ to_adj ⟦ \ "x" as _ ⟧ ⨾ ⟦ "x" := u ⟧) (tvar "y")`,
-     not `rename r (tvar "y")`;
+   `names` reads `tvar (rn_var r v)` as `rename r (tvar v)`, also as a
+   term entry of a node's adjustment (`⟦ y := tvar (rn_var r v) ⟧`), and
+   shows a renaming left on `tvar v` as `rn_var` of it, also on an
+   entry's term; what is left is a form whose *variable* is computed
+   from an opaque one:
+   - a renaming's entry onto one, `⟦ y as (rn_var ⟦ \ x as _ ⟧ v) ⟧` with
+     `v` opaque, makes the form an atom (a form's variables are read by
+     their constructors; with `v` written out the entry is a look-up,
+     `Names.names_rn`): `rename ⟦ "y" as (rn_var ⟦ \ x as _ ⟧ v) ⟧ (tvar "y")`
+     is left `tvar (rn_var ⟦ "y" as (rn_var ⟦ \ x as _ ⟧ v) ⟧ "y")`, not
+     `tvar (rn_var ⟦ \ x as _ ⟧ v)`, and `"z"` for `"y"` is not
+     `tvar "z"`;
    - a contraction onto an opaque variable, `⟦ \ x as _ ⟧ ⨾ ⟦ x as w ⟧`
      with `w` not written out, is not normalised to the identity: the
      form is read as an atom. For the same reason

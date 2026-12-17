@@ -2058,9 +2058,11 @@ Ltac2 Type rb := { mutable rb_eqs : (constr * constr * constr) list; mutable rb_
                    mutable rb_as : (constr * (constr * constr)) list;
                    mutable rb_nodes : constr list option;
                    mutable rb_sb : ((constr * constr) * constr option) list;
-                   mutable rb_copies : constr list; rb_render : render }.
+                   mutable rb_copies : constr list; rb_render : render;
+                   mutable rb_mvar : bool }.
 
-Ltac2 new_rb (r : render) : rb := { rb_eqs := []; rb_hyps := []; rb_as := []; rb_nodes := None; rb_sb := []; rb_copies := []; rb_render := r }.
+Ltac2 new_rb (r : render) : rb := { rb_eqs := []; rb_hyps := []; rb_as := []; rb_nodes := None; rb_sb := []; rb_copies := []; rb_render := r;
+                                    rb_mvar := false }.
 
 (** [sub_body fam sub], once per pass: the user's form of a
     substitution can take a type class search to find. *)
@@ -2197,6 +2199,16 @@ Ltac2 defs_hd (en : env) (t : constr) (at_ : constr) (ats : constr list) : const
   defs_proof t (app hrel [at_]) (Array.to_list (en.(e_atoms))) (en.(e_defl)) (en.(e_sproofs)) lt it (en.(e_te))
     (list_of '(radj $pt) ats).
 
+(** The definitions a look-up goes through ([hlook_showDN]): [[]] when
+    no atom has one, as the look-up needs none then; and the fact it
+    needs of them at [at_] ([dfacts]): [I] when there are none. *)
+Ltac2 has_defs (en : env) : bool := List.exist (fun od => match od with Some _ => true | None => false end) (en.(e_defl)).
+
+Ltac2 look_defs (en : env) : constr := if has_defs en then en.(e_defs) else constr:(@nil (option aexpN)).
+
+Ltac2 dfact (en : env) (t : constr) (at_ : constr) (ats : constr list) : constr :=
+  if has_defs en then defs_hd en t at_ ats else constr:(I).
+
 (** The rendering of a normal form [sh], of type [ty]; materialised as
     data when [dat]. *)
 Ltac2 render_shown (en : env) (t : constr) (ty : constr) (sh : shown) (dat : bool) : rendered :=
@@ -2207,12 +2219,12 @@ Ltac2 render_shown (en : env) (t : constr) (ty : constr) (sh : shown) (dat : boo
     normal form [sh], by [share_proof], from the lemma [q] at the shared
     definitions [rs]: [q] is applied to their list, the atom environment
     [at_] with them, the environments' equalities, [facts at_] (the
-    conversion's facts, in a node), the facts for the atoms' definitions
-    when [defs], the facts that each [r] is its shown definition, and
-    [extra].  [fin root q'] is the proof from [q'], the lemma applied,
+    conversion's facts, in a node), [hdefs at_ ats] (the facts for the
+    atoms' definitions, [ats] the atoms then the shared variables), the
+    facts that each [r] is its shown definition, and [extra].  [fin root q'] is the proof from [q'], the lemma applied,
     and [root], the rendering's root under the shared variables. *)
 Ltac2 shown_proof (en : env) (t : constr) (n : constr) (m : constr) (p : constr) (rd : rendered) (sh : shown)
-    (q : constr) (facts : constr -> constr list) (defs : bool) (extra : constr list)
+    (q : constr) (facts : constr -> constr list) (hdefs : constr -> constr list -> constr list) (extra : constr list)
     (fin : constr -> constr -> constr) : constr :=
   let pt := raw_ty t in
   let rty := '(radj $pt) in
@@ -2222,7 +2234,7 @@ Ltac2 shown_proof (en : env) (t : constr) (n : constr) (m : constr) (p : constr)
   share_proof t n m p rd (fun rs hs root =>
     let ats := List.append atoms rs in
     let at_ := btree rty ats in
-    let hd := if defs then [defs_hd en t at_ ats] else [] in
+    let hd := hdefs at_ ats in
     let hsp := forall2_proof rty constr:(aexpN) (app srel [at_]) rs (sh.(sh_l)) hs in
     fin root (app q (List.concat [[list_of rty rs; at_; refl constr:(braun label) lt; refl '(braun $pt) tt;
                                      refl constr:(braun nat) it; refl '(braun (radj $pt)) at_];
@@ -2259,7 +2271,7 @@ Ltac2 show_adj_with (rw : constr -> constr -> unit) (a : constr) : outcome :=
            let pt := raw_ty t in
            let q := app '(@g_show $pt) [en.(e_le); en.(e_te); en.(e_ae); en.(e_ie); en.(e_lt); en.(e_tt); en.(e_it); l; defs; e;
                                        sh.(sh_c); sh.(sh_root); en.(e_hl); show_check shc sh] in
-           let pf := shown_proof en t n m '(fun x : $ty => $a = x) rd sh q (fun _ => []) true []
+           let pf := shown_proof en t n m '(fun x : $ty => $a = x) rd sh q (fun _ => []) (fun at_ ats => [defs_hd en t at_ ats]) []
                        (fun root q' => app constr:(@adj_eq) [t; n; m; a; root; q']) in
            rw b pf);
           Shown b
@@ -2309,7 +2321,7 @@ Ltac2 rec is_adj_head_in (hs : heads) (c : constr) : bool :=
 Ltac2 add_new (c : constr) (acc : constr list) : constr list :=
   if List.exist (Constr.equal c) acc then acc else c :: acc.
 
-(** The result of [hlook_showN], read back. *)
+(** The result of [hlook_showDN], read back. *)
 Ltac2 Type vsh := [ SVar (constr, constr, constr) | STerm (constr, shown) | SLook (constr, constr, constr, shown) ].
 
 Ltac2 vm_vshow (c : constr) : (vsh * constr) option :=
@@ -2353,8 +2365,8 @@ Ltac2 mk_var (labs : constr array) (inds : ixs) (ns : nats) (k : constr) (h : co
     with its proof from the final lemma [q], applied to the look-up's
     arguments.  [look_var]: the variable [w] (at scope [m]) it renames
     to; [q] then takes [w]'s reification, the check, the atom
-    environment, its equalities and [facts] at it (the conversion's
-    facts, in a node). *)
+    environment, its equalities, [facts] at it (the conversion's facts,
+    in a node) and the definitions' fact ([dfact]). *)
 Ltac2 look_var (en : env) (t : constr) (m : constr) (look : constr) (res : constr) (h' : constr) (o' : constr) (j : constr)
     (q : constr) (facts : constr -> constr list) : constr * constr :=
   let w := mk_var (en.(e_labs)) (en.(e_inds)) (en.(e_ns)) m h' o' j in
@@ -2362,12 +2374,13 @@ Ltac2 look_var (en : env) (t : constr) (m : constr) (look : constr) (res : const
   let at_ := btree '(radj $pt) (Array.to_list (en.(e_atoms))) in
   (w, app q (List.append [h'; o'; j; en.(e_hl); vm_eq constr:(option vshowN) look res; at_;
                           refl constr:(braun label) (en.(e_lt)); refl '(braun $pt) (en.(e_tt)); refl constr:(braun nat) (en.(e_it));
-                          refl '(braun (radj $pt)) at_] (facts at_))).
+                          refl '(braun (radj $pt)) at_] (List.append (facts at_) [dfact en t at_ (Array.to_list (en.(e_atoms)))]))).
 
 (** [look_term]: the term [ux] (at scope [kx]) it sends to, and its
     payload [b], shown (not materialised); [q] then takes the term's
     number, the payload's normal form, the term, the check, the rest as
-    [shown_proof] with [facts], and the term's look-up.  [p x kx] is the
+    [shown_proof] with [facts] and the definitions' fact, and the term's
+    look-up.  [p x kx] is the
     statement, of the payload. *)
 Ltac2 look_term (en : env) (t : constr) (m : constr) (look : constr) (res : constr) (u : constr) (sh : shown)
     (q : constr) (facts : constr -> constr list) (p : constr -> constr -> constr) : constr * constr * constr * constr :=
@@ -2377,7 +2390,8 @@ Ltac2 look_term (en : env) (t : constr) (m : constr) (look : constr) (res : cons
   let pt := raw_ty t in
   let q := app q [u; sh.(sh_c); sh.(sh_root); x; en.(e_hl); vm_eq constr:(option vshowN) look res] in
   (kx, ux, rd.(rd_term),
-   shown_proof en t kx m (p x kx) rd sh q facts false [refl '(option $pt) (app constr:(@Some) [pt; x])] (fun _ q' => q')).
+   shown_proof en t kx m (p x kx) rd sh q facts (fun at_ ats => [dfact en t at_ ats])
+     [refl '(option $pt) (app constr:(@Some) [pt; x])] (fun _ q' => q')).
 
 (** [apply_var a v]: when the normal form of [a] sends [v] to a variable
     or a term, an equation [id : apply_var a v = ...] for it, by step
@@ -2399,8 +2413,9 @@ Ltac2 var_eq (t : constr) (id : ident) : unit :=
       let l := en.(e_l) in
       let pt := raw_ty ty in
       univs ty;
-      let look := '(hlook_showN (order_of $l) $nt $nb $e $eh $eo $i) in
-      let lem g := app g [en.(e_le); en.(e_te); en.(e_ae); en.(e_ie); en.(e_lt); en.(e_tt); en.(e_it); l; e; eh; eo; i] in
+      let ld := look_defs en in
+      let look := '(hlook_showDN (order_of $l) $nt $nb $ld $e $eh $eo $i) in
+      let lem g := app g [en.(e_le); en.(e_te); en.(e_ae); en.(e_ie); en.(e_lt); en.(e_tt); en.(e_it); l; e; eh; eo; i; ld] in
       match vm_vshow look with
       | Some (SVar h' o' j, res) =>
           let (w, pf) := look_var en ty m look res h' o' j (lem '(@g_lvar $pt)) (fun _ => []) in
@@ -2525,8 +2540,9 @@ Ltac2 rn_eval (c : constr) : (constr * constr) option :=
   let l := en.(e_l) in
   let pt := raw_ty t in
   univs t;
-  let look := '(hlook_showN (order_of $l) $nt $nb $e $eh $eo $i) in
-  let lem g := app g [en.(e_le); en.(e_te); en.(e_ae); en.(e_ie); en.(e_lt); en.(e_tt); en.(e_it); l; e; eh; eo; i] in
+  let ld := look_defs en in
+  let look := '(hlook_showDN (order_of $l) $nt $nb $ld $e $eh $eo $i) in
+  let lem g := app g [en.(e_le); en.(e_te); en.(e_ae); en.(e_ie); en.(e_lt); en.(e_tt); en.(e_it); l; e; eh; eo; i; ld] in
   match vm_vshow look with
   | Some (SVar h' o' j, res) =>
       let (w', pf) := look_var en t m look res h' o' j (lem '(@g_lvar $pt)) (fun _ => []) in
@@ -2544,7 +2560,7 @@ Ltac2 rn_eval (c : constr) : (constr * constr) option :=
       if Constr.equal c' c then None else
       let p := '(fun y : adj $t $k $m => rapply (adj_raw $b) (var_raw $w) = rapply (adj_raw y) (var_raw $w')) in
       let q := app (lem '(@g_llook $pt)) [g; og; j; sh.(sh_c); sh.(sh_root); en.(e_hl); vm_eq constr:(option vshowN) look res] in
-      let pf := shown_proof en t k m p rd sh q (fun _ => []) false [] (fun _ q' => q') in
+      let pf := shown_proof en t k m p rd sh q (fun _ => []) (fun at_ ats => [dfact en t at_ ats]) [] (fun _ q' => q') in
       let pf := app constr:(@sends_look) [n; m; k; b; w; c; r'; w'; sp; pf] in
       Some (c', (match spl with
                  | Some ps => app constr:(@eq_trans) ['(var $m); c; app constr:(@rn_var) [k; m; r'; w']; c'; pf; ps]
@@ -3026,6 +3042,23 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
         | None => None
         end
     end in
+  (* a sort's variable at a function of [var_laws] on a variable not
+     written out, [tv K (rn_var r v)]: the substitution the reader reads
+     it as (at this node's law), [rename r (tv K v)], with the reading's
+     proof (a lemma, not conversion) *)
+  let var_node u :=
+    match rd u with
+    | Some w =>
+        (match w.(v_pf) with
+         | Some q =>
+             if w.(v_repl) then None else
+             let (wf, wa) := split_app (w.(v_node)) in
+             if (if Constr.equal wf cs then (if Int.equal (Array.length wa) 8 then Constr.equal (Array.get wa 3) lw else false) else false)
+             then Some (w.(v_node), q) else None
+         | None => None
+         end)
+    | None => None
+    end in
   (* the node's variable, when it is on one written out *)
   let vv := match (if fam then None else var_term vh t) with
             | Some (_, v) =>
@@ -3038,26 +3071,10 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
             end in
   (* the terms of [a], then those of the nested substitutions found, in
      rounds *)
-  let one acc ki :=
-      let (nfs, vfs) := acc in let (k, it) := ki in
-      let (_, u) := term_parts it in
-      let (uf, ua) := split_app u in
-      match var_term vh u with
-      | Some (kw, w) =>
-          match attempt (fun () =>
-                  let ev := reify_var s w in
-                  let (ef, ea) := split_app ev in
-                  if Constr.equal ef (s.(heads).(r_NVarE))
-                  then Some (k, Array.get ea 0, Array.get ea 1, Array.get ea 2, kw, w, it)
-                  else None)
-                  (fun _ => None) with
-          | Some x => (nfs, x :: vfs)
-          | None => (nfs, vfs)
-          end
-      | None =>
-      match as_node_rd cs term vr sub lw sbody u with
-      | Some nd =>
-          (* a chain [u' [a₁] … [aₙ]]: one fact about its composite *)
+  (* the term [it] (number [k]), [nd] as a node: a chain [u' [a₁] … [aₙ]],
+     one fact about its composite ([pq]: a proof of [u = nd], with its
+     type and sides, when not by conversion) *)
+  let nest nfs k it nd pq :=
           let rec coll nd acc :=
             let (_, ua) := split_app nd in
             let acc := (Array.get ua 4, Array.get ua 5, Array.get ua 6) :: acc in
@@ -3080,7 +3097,38 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
           let kc := let (nn, _, _) := List.hd ch in nn in
           let ce := reify_adj s ty kc mc c in
           let k' := tbl_add (s.(lets)) (s.(terms)) (raw_term ty kc u') in
-          ((k, k', ce, kc, mc, l, u', it) :: nfs, vfs)
+          (k, k', ce, kc, mc, l, u', it, pq) :: nfs in
+  let one acc ki :=
+      let (nfs, vfs) := acc in let (k, it) := ki in
+      let (_, u) := term_parts it in
+      match var_term vh u with
+      | Some (kw, w) =>
+          match attempt (fun () =>
+                  let ev := reify_var s w in
+                  let (ef, ea) := split_app ev in
+                  if Constr.equal ef (s.(heads).(r_NVarE))
+                  then Some (k, Array.get ea 0, Array.get ea 1, Array.get ea 2, kw, w, it)
+                  else None)
+                  (fun _ => None) with
+          | Some x => (nfs, x :: vfs)
+          | None =>
+              (* a variable's term kept as a term: it may be shown
+                 materialised, [subst r (tv K v)] ([rb_mvar], for
+                 [SingleNames.var_show]); noted here, where it is
+                 looked at anyway, not where it is materialised, once
+                 per entry *)
+              (bt.(rb_mvar) := true);
+              match var_node u with
+              | Some (nd, q) =>
+                  (* [q : u = nd] at the type of [u], its sides *)
+                  let (_, qa) := split_app (Constr.type q) in
+                  (nest nfs k it nd (Some (Array.get qa 0, Array.get qa 1, Array.get qa 2, q)), vfs)
+              | None => (nfs, vfs)
+              end
+          end
+      | None =>
+      match as_node_rd cs term vr sub lw sbody u with
+      | Some nd => (nest nfs k it nd None, vfs)
       | None => (nfs, vfs)
       end
       end in
@@ -3101,7 +3149,9 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
            let pt := raw_ty ty in
            (abst, close, { en with e_te := list_of pt vts; e_tt := btree pt vts })
     end in
-  let nfs := List.map (fun (k, k', ce, kc, mc, c, u', itm) => (k, k', ce, kc, mc, abst c, abst u', abst itm)) nfs in
+  let nfs := List.map (fun (k, k', ce, kc, mc, c, u', itm, pq) =>
+                (k, k', ce, kc, mc, abst c, abst u', abst itm,
+                 (match pq with Some (ty, l, r, q) => Some (abst ty, abst l, abst r, abst q) | None => None end))) nfs in
   let vfs := List.map (fun (k, h, o, i, kw, w, itm) => (k, h, o, i, kw, w, abst itm)) vfs in
   let ns := en.(e_ns) in
   let nt := nat_lit ns (en.(e_nt)) in
@@ -3113,7 +3163,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
   let (pnn, pna, pvl, pln, poi) := (constr:(@pair N (N * aexpN)), constr:(@pair N aexpN),
                                     constr:(@pair N (lexp * (option N * N))), constr:(@pair lexp (option N * N)),
                                     constr:(@pair (option N) N)) in
-  let nfi := List.map (fun (k, k', ce, _, _, _, _, _) => app pnn [n_lit k; app pna [n_lit k'; ce]]) nfs in
+  let nfi := List.map (fun (k, k', ce, _, _, _, _, _, _) => app pnn [n_lit k; app pna [n_lit k'; ce]]) nfs in
   let vfi := List.map (fun (k, h, o, i, _, _, _) => app pvl [n_lit k; app pln [h; app poi [o; i]]]) vfs in
   (* the lists with their tails, shared with the facts' proofs *)
   let tails ty xs :=
@@ -3152,11 +3202,22 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
       let rec go i fs :=
         match fs with
         | [] => app constr:(@nf_nil) [term; sub; lt; tt; it; at_]
-        | (k, k', ce, kc, mc, c, u', itm) :: fs =>
+        | (k, k', ce, kc, mc, c, u', itm, pq) :: fs =>
+            (* the term is the chain: by conversion, or by the reading's
+               proof [q : u = nd] *)
+            let h3 := match pq with
+                      | None => refl '(option $pt) (app constr:(@Some) [pt; itm])
+                      | Some (tmc, ql, qr, q) =>
+                          let (_, ia) := split_app itm in
+                          let some_at := Constr.Unsafe.make (Constr.Unsafe.Lambda
+                                           (Constr.Binder.unsafe_make None Constr.Binder.Relevant tmc)
+                                           (app constr:(@Some) [pt; app constr:(@existT) [Array.get ia 0; Array.get ia 1; mc; Constr.Unsafe.make (Constr.Unsafe.Rel 1)]])) in
+                          app constr:(@f_equal) [tmc; '(option $pt); some_at; ql; qr; q]
+                      end in
             app constr:(@nf_cons) [term; vr; sub; lw; lt; tt; it; at_; ce; kc; mc; c; u'; n_lit k; n_lit k'; lr (Int.add i 1);
                    refl rty (app constr:(@adj_raw) [ty; kc; mc; app constr:(@fch_comp) [ty; kc; mc; c]]);
                    refl '(option $pt) (app constr:(@Some) [pt; raw_term ty kc u']);
-                   refl '(option $pt) (app constr:(@Some) [pt; itm]); go (Int.add i 1) fs]
+                   h3; go (Int.add i 1) fs]
         end in
       go 0 nfs) in
   (* the conversion's facts at an atom environment *)
@@ -3299,13 +3360,14 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
           let a' := rd.(rd_term) in
           (if (if Constr.equal a a' then Bool.neg (is_id a') else false) then Control.zero Not_found else ());
           let q := app (glue '(@g_adj $term)) [defs; sh.(sh_c); sh.(sh_root); n; hl; show_check shc sh] in
-          node_rewrite a' (shown_proof en ty n m adj_p rd sh q facts true [] (fun _ q' => q')))
+          node_rewrite a' (shown_proof en ty n m adj_p rd sh q facts (fun at_ ats => [defs_hd en ty at_ ats]) [] (fun _ q' => q')))
       | None => Control.zero Not_found
       end in
   (* a node on a variable: the normal form followed from it, once *)
   let var_path v eh eo i :=
-      let look := '(hlook_showN (order_of $l) $nt $nb $ce $eh $eo $i) in
-      let lem g := app (glue g) [eh; eo; i] in
+      let ld := look_defs en in
+      let look := '(hlook_showDN (order_of $l) $nt $nb $ld $ce $eh $eo $i) in
+      let lem g := app (glue g) [eh; eo; i; ld] in
       match vm_vshow look with
       | Some (SVar h' o' j, res) =>
           let (w, pf) := look_var en ty m look res h' o' j (lem '(@g_var_var $term)) facts in
@@ -3321,7 +3383,7 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
               let rd := mat_rd rdd in
               let q := app (lem '(@g_var_term_mat $term)) [u; sh.(sh_c); sh.(sh_root); x; hl; vm_eq constr:(option vshowN) look res; hm] in
               term_rewrite (rd.(rd_term)) kx ux v
-                (mat_proof kx (p x kx) rdd rd sh q [refl '(option $pt) (app constr:(@Some) [pt; x])])
+                (mat_proof kx (p x kx) rdd rd sh q [refl '(option $pt) (app constr:(@Some) [pt; x]); dfact en ty at0 atoms])
           | None =>
               let (kx, ux, b, pf) := look_term en ty m look res u sh (lem '(@g_var_term $term)) facts p in
               term_rewrite b kx ux v pf
@@ -3342,13 +3404,13 @@ Ltac2 conv_one (bt : rb) (rd : reader) (grp : view list) : unit :=
                 let k := rd.(rd_n) in
                 let w := mk_var (en.(e_labs)) (en.(e_inds)) ns k g og j in
                 let q := app (lem '(@g_var_look_mat $term)) [g; og; j; sh.(sh_c); sh.(sh_root); hl; hres; hm] in
-                (k, rd.(rd_term), w, mat_proof k (p k w) rdd rd sh q [])
+                (k, rd.(rd_term), w, mat_proof k (p k w) rdd rd sh q [dfact en ty at0 atoms])
             | None =>
                 let rd := render false in
                 let k := rd.(rd_n) in
                 let w := mk_var (en.(e_labs)) (en.(e_inds)) ns k g og j in
                 let q := app (lem '(@g_var_look $term)) [g; og; j; sh.(sh_c); sh.(sh_root); hl; hres] in
-                (k, rd.(rd_term), w, shown_proof en ty k m (p k w) rd sh q facts false [] (fun _ q' => q'))
+                (k, rd.(rd_term), w, shown_proof en ty k m (p k w) rd sh q facts (fun at_ ats => [dfact en ty at_ ats]) [] (fun _ q' => q'))
             end in
           push_view bt v0 (msub k m b (app vr [k; w])) (app constr:(@node_look) [term; vr; sub; lw; n; m; k; a; v; b; w; close pf])
       | None => Control.zero Not_found
@@ -3538,8 +3600,10 @@ Ltac2 node_key (c : constr) : constr :=
     on its own; the others in groups of one node but for the term.  Each
     substitution is rewritten from its form in the goal, its reading's
     proof composed with the normal form's; one read with a proof but
-    already normal is rewritten to its node, as the user's substitution. *)
-Ltac2 names_norm_with (rd : reader) (r : render) : unit :=
+    already normal is rewritten to its node, as the user's substitution.
+    Whether a variable's term was kept as a term in an entry, which may
+    then be shown materialised ([rb_mvar]). *)
+Ltac2 names_norm_with (rd : reader) (r : render) : bool :=
   let cs := node_heads () in
   let items := phase "read" (fun () => List.rev (outer_v (lit_inds ()) cs (adj_heads ()) rd (Control.goal ()) [])) in
   let views := List.flat_map (fun it => match it with INode v => [v] | _ => [] end) items in
@@ -3583,9 +3647,10 @@ Ltac2 names_norm_with (rd : reader) (r : render) : unit :=
         else rb_push_as bt (v.(v_occ)) (v.(v_as)) (view_ty v) (node_to_sub cache (v.(v_node))) p
     | None => ()
     end) views;
-  phase "flush" (fun () => rb_flush bt).
+  phase "flush" (fun () => rb_flush bt);
+  bt.(rb_mvar).
 
-Ltac2 names_norm () : unit := names_norm_with no_reader no_render.
+Ltac2 names_norm () : unit := let _ := names_norm_with no_reader no_render in ().
 
 (** ** The steps
 
@@ -3603,9 +3668,11 @@ Ltac2 names_norm () : unit := names_norm_with no_reader no_render.
        substitutions read sorted, by the commuting laws); a chain of
        nodes is read as one
        ([fuse_views]); in each node's adjustment, the terms
-       that are substitutions become payloads and those that are
-       variables look-ups, all the way down ([conv_one]); then a node on
-       a variable [v] becomes what the normal form, followed from [v],
+       that are substitutions become payloads (a sort's variable at a
+       renaming, [tv K (rn_var r v)], read as one by the reader, with
+       its proof) and those that are variables look-ups, all the way
+       down ([conv_one]); then a node on a variable [v] becomes what the
+       normal form, followed from [v] (through the atoms' definitions),
        gives (a variable, a term with its payload, or a variable looked
        up through the rest), and any other node's adjustment, and any
        other adjustment, is normalised; in a node, payloads shown are
