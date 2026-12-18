@@ -230,15 +230,6 @@ D3. **The cost of always loading the usage pass.** `NamesTac` loads
    (`Env.get` on a pass constant, `Usage` re-exporting `UsageNorm`):
    `names` would again depend on what is imported, as with hooks.
    Currently accepted.
-D4. **How renamings are shown.** With the short entries onto a variable
-   removed, two renamings or more onto distinct outputs are one form,
-   `⟦ x; y \ y; z ⟧`, up to 16 entries (`HDisplay.rmax`), and nested
-   renamings `⟦ x | Γ \ y | Γ[⟦ y | Γ \ z | Γ[…] ⟧] ⟧` beyond: the
-   one form's variables are written past the outputs before them, so
-   its size, and that of the proof, is quadratic in its entries (RA
-   240 took 6.5 s and a 13 s `Qed` as one form, against 1.4 s and
-   1.3 s nested). Accept the threshold, change it, or keep one style
-   for every length.
 
 ## Possibilities
 
